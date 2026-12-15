@@ -98,3 +98,5 @@ corresponding vertex property isn't present in that particular file.
   surface as a `LoaderException` during `load()`/iteration.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
   in memory.
+* Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are not
+  supported. Keywords and separators are expected to be ASCII.

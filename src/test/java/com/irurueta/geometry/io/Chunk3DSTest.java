@@ -17,6 +17,12 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -344,5 +350,21 @@ class Chunk3DSTest {
         // check correctness
         assertEquals(pos, chunk.getEndStreamPosition());
         assertTrue(chunk.isEndStreamPositionAvailable());
+    }
+
+    @Test
+    void testLoad(@TempDir final File dir) throws IOException {
+        final var file = new File(dir, "chunk.3ds");
+        // chunk id 0x4D4D and size 16, both little endian
+        Files.write(file.toPath(), new byte[]{0x4D, 0x4D, 0x10, 0x00, 0x00, 0x00});
+
+        try (final var reader = new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+            final var chunk = Chunk3DS.load(reader);
+
+            assertEquals(Chunk3DS.M3DMAGIC, chunk.getChunkId());
+            assertEquals(16, chunk.getSize());
+            assertEquals(0, chunk.getStartStreamPosition());
+            assertEquals(16, chunk.getEndStreamPosition());
+        }
     }
 }

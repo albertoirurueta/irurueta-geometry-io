@@ -100,7 +100,7 @@ public class ElementPLY {
      * @return True if element is set (different of null), false otherwise.
      */
     public boolean isNameAvailable() {
-        return (name != null);
+        return name != null;
     }
 
     /**
@@ -134,7 +134,7 @@ public class ElementPLY {
      * @return True if properties are available, false otherwise.
      */
     public boolean arePropertiesAvailable() {
-        return (properties != null);
+        return properties != null;
     }
 
     /**

@@ -102,10 +102,13 @@ public enum DataTypePLY {
      */
     PLY_DOUBLE("double");
 
+    /**
+     * Lookup of data types by their PLY name.
+     */
     private static final Map<String, DataTypePLY> LOOKUP = new HashMap<>();
 
     static {
-        for (final var value : DataTypePLY.values()) {
+        for (final var value : values()) {
             LOOKUP.put(value.getValue(), value);
         }
     }

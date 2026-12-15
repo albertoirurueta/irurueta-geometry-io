@@ -80,3 +80,5 @@ against `"solid"`) — the caller never needs to specify which variant a file us
   STL has no name field.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
   in memory.
+* ASCII STL text, including the solid name, is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are
+  not supported.

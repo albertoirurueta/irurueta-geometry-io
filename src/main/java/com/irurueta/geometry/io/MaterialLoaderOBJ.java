@@ -40,7 +40,7 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     /**
      * Current material being loaded.
      */
-    private MaterialOBJ currentMaterial = null;
+    private MaterialOBJ currentMaterial;
 
     /**
      * Number of textures that have been found in MTL file.
@@ -258,7 +258,9 @@ public class MaterialLoaderOBJ extends MaterialLoader {
                 if (textureValidationEnabled && listener != null) {
                     valid = listener.onValidateTexture(this, tex);
                 }
-                if (!valid) throw new InvalidTextureException();
+                if (!valid) {
+                    throw new InvalidTextureException();
+                }
 
                 currentMaterial.setAmbientTextureMap(tex);
 
@@ -307,7 +309,7 @@ public class MaterialLoaderOBJ extends MaterialLoader {
 
                 currentMaterial.setBumpTextureMap(tex);
             }
-        } catch (final Exception t) {
+        } catch (final LoaderException | RuntimeException t) {
             throw new LoaderException(t);
         }
     }

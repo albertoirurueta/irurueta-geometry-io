@@ -118,3 +118,5 @@ material exposes it via `chunk.getMaterial()` / `chunk.isMaterialAvailable()`.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
   in memory.
 * `chunk.getColorData()` is always `null` for OBJ — this format has no vertex-color data.
+* Text is read as UTF-8, so non-ASCII material and texture names in `mtllib`, `usemtl`, `newmtl` and `map_Kd` lines are
+  decoded correctly. Malformed bytes become `U+FFFD`, and other encodings are not supported.

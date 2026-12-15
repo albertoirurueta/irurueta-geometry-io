@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 public class LoaderSTL extends Loader {
     /**
@@ -37,8 +38,14 @@ public class LoaderSTL extends Loader {
      */
     public static final float PROGRESS_DELTA = 0.01f;
 
+    /**
+     * Iterator in charge of loading file data in chunks.
+     */
     private LoaderIteratorSTL loaderIterator;
 
+    /**
+     * Maximum number of vertices allowed in a chunk.
+     */
     private int maxVerticesInChunk;
 
     /**
@@ -211,12 +218,7 @@ public class LoaderSTL extends Loader {
      */
     @Override
     public boolean isValidFile() throws LockedException, IOException {
-        if (!hasFile()) {
-            throw new IOException();
-        }
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkCanValidateFile();
         return true;
     }
 
@@ -233,22 +235,12 @@ public class LoaderSTL extends Loader {
      */
     @Override
     public LoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        setLocked(true);
-        if (listener != null) {
-            listener.onLoadStart(this);
-        }
+        prepareLoading();
 
         // do not leave this loader locked if file cannot be loaded
         loaderIterator = loadReleasingLockOnFailure(
                 () -> new LoaderIteratorSTL(this));
-        loaderIterator.setListener(new LoaderIteratorListenerImpl(this));
+        loaderIterator.setListener(createRestartingIteratorListener());
         return loaderIterator;
     }
 
@@ -276,53 +268,15 @@ public class LoaderSTL extends Loader {
      * This method is reused both in the constructor and in the setter of
      * maximum number of vertices allowed in a chunk.
      *
-     * @param maxVerticesInChunk maximum allowed number of vertices to be set.
+     * @param newMaxVerticesInChunk maximum allowed number of vertices to be set.
      * @throws IllegalArgumentException if provided value is lower than 1.
      */
-    private void internalSetMaxVerticesInChunk(final int maxVerticesInChunk) {
-        if (maxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
+    private void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
+        if (newMaxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
             throw new IllegalArgumentException();
         }
 
-        this.maxVerticesInChunk = maxVerticesInChunk;
-    }
-
-    /**
-     * Internal listener to be notified when loading process finishes.
-     * This listener is used to free resources when loading process finishes.
-     */
-    private class LoaderIteratorListenerImpl implements LoaderIteratorListener {
-        /**
-         * Reference to Loader loading an STL file.
-         */
-        private final LoaderSTL loader;
-
-        public LoaderIteratorListenerImpl(final LoaderSTL loader) {
-            this.loader = loader;
-        }
-
-        /**
-         * Method to be notified when the loading process finishes.
-         *
-         * @param iterator iterator loading the file in chunks.
-         */
-        @Override
-        public void onIteratorFinished(final LoaderIterator iterator) {
-            // because iterator is finished, we should allow subsequent calls to
-            // load method
-            try {
-                // attempt restart stream to initial position
-                reader.seek(0);
-            } catch (final Exception ignore) {
-                // this is the best effort operation, if it fails it is ignored
-            }
-
-            // on subsequent calls
-            if (listener != null) {
-                listener.onLoadEnd(loader);
-            }
-            setLocked(false);
-        }
+        maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -333,6 +287,76 @@ public class LoaderSTL extends Loader {
      * performance).
      */
     private class LoaderIteratorSTL implements LoaderIterator {
+
+        /**
+         * Constant defining beginning of 3D file.
+         */
+        public static final String ASCII_START = "solid";
+
+        /**
+         * Constant defining end of 3D file.
+         */
+        public static final String ASCII_END = "endsolid";
+
+        /**
+         * Constant defining a face (i.e. triangle or polygon).
+         */
+        public static final String ASCII_FACET = "facet";
+
+        /**
+         * Constant defining a normal.
+         */
+        public static final String ASCII_NORMAL = "normal";
+
+        /**
+         * Constant defining grouping levels.
+         */
+        public static final String ASCII_OUTER = "outer";
+
+        /**
+         * Constant defining a loop that will contain vertices.
+         */
+        public static final String ASCII_LOOP = "loop";
+
+        /**
+         * Constant defining a vertex.
+         */
+        public static final String ASCII_VERTEX = "vertex";
+
+        /**
+         * Constant defining end of loop containing vertices.
+         */
+        public static final String ASCII_END_LOOP = "endloop";
+
+        /**
+         * Constant defining end of 3D face (i.e. triangle or polygon).
+         */
+        public static final String ASCII_END_FACET = "endfacet";
+
+        /**
+         * Header size for binary format.
+         */
+        public static final int BINARY_HEADER_SIZE = 80;
+
+        /**
+         * Constant defining number of vertices in a triangle.
+         */
+        public static final int VERTICES_PER_TRIANGLE = 3;
+
+        /**
+         * Size in bytes of the number of triangles field in binary files.
+         */
+        private static final int BINARY_COUNT_SIZE = 4;
+
+        /**
+         * Size in bytes of each triangle (normal, 3 vertices and attribute).
+         */
+        private static final int BINARY_TRIANGLE_SIZE = 50;
+
+        /**
+         * Number of coordinates (x, y, z) of a vertex or normal.
+         */
+        private static final int COORDS_PER_VERTEX = 3;
 
         /**
          * Reference to loader loading STL file.
@@ -482,71 +506,6 @@ public class LoaderSTL extends Loader {
         private String solidName;
 
         /**
-         * Constant defining beginning of 3D file.
-         */
-        public static final String ASCII_START = "solid";
-
-        /**
-         * Constant defining end of 3D file.
-         */
-        public static final String ASCII_END = "endsolid";
-
-        /**
-         * Constant defining a face (i.e. triangle or polygon).
-         */
-        public static final String ASCII_FACET = "facet";
-
-        /**
-         * Constant defining a normal.
-         */
-        public static final String ASCII_NORMAL = "normal";
-
-        /**
-         * Constant defining grouping levels.
-         */
-        public static final String ASCII_OUTER = "outer";
-
-        /**
-         * Constant defining a loop that will contain vertices.
-         */
-        public static final String ASCII_LOOP = "loop";
-
-        /**
-         * Constant defining a vertex.
-         */
-        public static final String ASCII_VERTEX = "vertex";
-
-        /**
-         * Constant defining end of loop containing vertices.
-         */
-        public static final String ASCII_END_LOOP = "endloop";
-
-        /**
-         * Constant defining end of 3D face (i.e. triangle or polygon).
-         */
-        public static final String ASCII_END_FACET = "endfacet";
-
-        /**
-         * Header size for binary format.
-         */
-        public static final int BINARY_HEADER_SIZE = 80;
-
-        /**
-         * Constant defining number of vertices in a triangle.
-         */
-        public static final int VERTICES_PER_TRIANGLE = 3;
-
-        /**
-         * Size in bytes of the number of triangles field in binary files.
-         */
-        private static final int BINARY_COUNT_SIZE = 4;
-
-        /**
-         * Size in bytes of each triangle (normal, 3 vertices and attribute).
-         */
-        private static final int BINARY_TRIANGLE_SIZE = 50;
-
-        /**
          * Constructor.
          *
          * @param loader reference to loader loading binary file.
@@ -554,7 +513,7 @@ public class LoaderSTL extends Loader {
          * @throws LoaderException if file data is corrupt or cannot be
          *                         understood.
          */
-        public LoaderIteratorSTL(final LoaderSTL loader) throws IOException, LoaderException {
+        LoaderIteratorSTL(final LoaderSTL loader) throws IOException, LoaderException {
             this.loader = loader;
             nX = nY = nZ = 1.0f;
             listener = null;
@@ -645,7 +604,7 @@ public class LoaderSTL extends Loader {
             var endOfChunk = false;
             final var fileLength = file.length();
 
-            final var progressStep = Math.max((long) (LoaderSTL.PROGRESS_DELTA * fileLength), 1);
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * fileLength), 1);
             var previousPos = 0L;
 
             try {
@@ -740,7 +699,7 @@ public class LoaderSTL extends Loader {
                         if ((loader.listener != null) && (reader.getPosition() - previousPos) >= progressStep) {
                             previousPos = reader.getPosition();
                             loader.listener.onLoadProgressChange(loader,
-                                    (float) (reader.getPosition()) / fileLength);
+                                    (float) reader.getPosition() / fileLength);
                         }
 
                     } while (!endOfFileReached);
@@ -788,7 +747,7 @@ public class LoaderSTL extends Loader {
                         if ((loader.listener != null) && (reader.getPosition() - previousPos) >= progressStep) {
                             previousPos = reader.getPosition();
                             loader.listener.onLoadProgressChange(loader,
-                                    (float) (reader.getPosition()) / fileLength);
+                                    (float) reader.getPosition() / fileLength);
                         }
 
                         if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
@@ -894,7 +853,7 @@ public class LoaderSTL extends Loader {
          * new vertex.
          */
         private void addNewVertexDataToChunk() {
-            var pos = 3 * verticesInChunk;
+            var pos = COORDS_PER_VERTEX * verticesInChunk;
 
             coordsInChunkArray[pos] = coordX;
             normalsInChunkArray[pos] = nX;
@@ -1010,7 +969,7 @@ public class LoaderSTL extends Loader {
             if (n != magicStartLength) {
                 throw new LoaderException();
             }
-            final var str = new String(buffer);
+            final var str = new String(buffer, StandardCharsets.US_ASCII);
 
             isAscii = str.equalsIgnoreCase(ASCII_START);
             if (isAscii) {

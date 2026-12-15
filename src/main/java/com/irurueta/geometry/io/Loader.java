@@ -15,33 +15,20 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
-import java.nio.channels.FileChannel;
 
 /**
  * Abstract class defining the interface for file loaders.
  * Specific implementations must be done for each file format to be supported.
  */
-public abstract class Loader implements Closeable {
+public abstract class Loader extends AbstractFileLoader {
 
     /**
      * Default limit of bytes to keep mapped in memory.
      */
-    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = 50000000;
-
-    /**
-     * Instance in charge of reading data from file.
-     */
-    protected AbstractFileReaderAndWriter reader;
-
-    /**
-     * Boolean indicating that this instance is locked because decoding is being
-     * done.
-     */
-    protected boolean locked;
+    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 
     /**
      * Listener in charge of notifying when the decoding starts, ends or
@@ -50,23 +37,9 @@ public abstract class Loader implements Closeable {
     protected LoaderListener listener;
 
     /**
-     * File to be read.
-     */
-    protected File file;
-
-    /**
-     * Limit of bytes to keep mapped in memory. If provided file exceeds this
-     * value, then it is not mapped into memory.
-     */
-    private long fileSizeLimitToKeepInMemory;
-
-    /**
      * Default Constructor.
      */
     protected Loader() {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        reader = null;
-        locked = false;
         listener = null;
     }
 
@@ -78,14 +51,7 @@ public abstract class Loader implements Closeable {
      *                     exception occurs.
      */
     protected Loader(final File f) throws IOException {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        file = f;
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-        locked = false;
+        super(f);
         listener = null;
     }
 
@@ -95,9 +61,6 @@ public abstract class Loader implements Closeable {
      * @param listener listener to notify start, end and progress events.
      */
     protected Loader(final LoaderListener listener) {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        reader = null;
-        locked = false;
         this.listener = listener;
     }
 
@@ -110,119 +73,8 @@ public abstract class Loader implements Closeable {
      *                     exception occurs.
      */
     protected Loader(final File f, final LoaderListener listener) throws IOException {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        file = f;
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-        locked = false;
+        super(f);
         this.listener = listener;
-    }
-
-    /**
-     * Get maximum size (in bytes) to determine whether a file is completely
-     * cached in memory (if lower than maximum size), or if it is just streamed
-     * (if greater than maximum size).
-     *
-     * @return Maximum size to determine whether file is cached in memory or not.
-     */
-    public long getFileSizeLimitToKeepInMemory() {
-        return fileSizeLimitToKeepInMemory;
-    }
-
-    /**
-     * Sets maximum size (in bytes) to determine whether a file is completely
-     * cached in memory (if lower than maximum size), or if it is just streamed
-     * (if greater than maximum size).
-     *
-     * @param fileSizeLimitToKeepInMemory maximum size to determine whether file
-     *                                    is cached in memory or not.
-     * @throws LockedException if loader is locked because it is currently
-     *                         processing a file.
-     */
-    public void setFileSizeLimitToKeepInMemory(final long fileSizeLimitToKeepInMemory) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.fileSizeLimitToKeepInMemory = fileSizeLimitToKeepInMemory;
-    }
-
-    /**
-     * Indicates whether a file to be loaded has already been set.
-     *
-     * @return True if file has already been provided, false otherwise.
-     */
-    public boolean hasFile() {
-        return reader != null;
-    }
-
-    /**
-     * Sets file to be loaded.
-     *
-     * @param f file to be loaded.
-     * @throws LockedException raised if this instance is loaded because a file
-     *                         is already being loaded.
-     * @throws IOException     raised if provided file does not exist or if an I/O
-     *                         exception occurs.
-     */
-    @SuppressWarnings("DuplicatedCode")
-    public void setFile(final File f) throws LockedException, IOException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        file = f;
-
-        if (reader != null) {
-            // close previous file
-            reader.close();
-        }
-
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-    }
-
-    /**
-     * Closes file provided to this loader.
-     *
-     * @throws IOException if an I/O error occurs.
-     */
-    @Override
-    public void close() throws IOException {
-        if (reader != null) {
-            reader.close();
-            reader = null;
-        }
-    }
-
-    /**
-     * Determines whether this instance is locked.
-     * A loader remains locked while decoding of a file is being done.
-     * This instance will remain locked once the loading process starts until
-     * it finishes either successfully or not.
-     * While this instance remains locked no parameters can be changed,
-     * otherwise a LockedException will be raised.
-     *
-     * @return True if instance is locked, false otherwise.
-     */
-    public synchronized boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Sets the lock value of this instance so that no parameters cannot be
-     * changed until this instance is unlocked.
-     *
-     * @param locked value that determines whether this instance is locked or
-     *               not.
-     */
-    protected synchronized void setLocked(final boolean locked) {
-        this.locked = locked;
     }
 
     /**
@@ -253,6 +105,53 @@ public abstract class Loader implements Closeable {
     }
 
     /**
+     * Checks that a file has been set and that this loader is not locked, so
+     * that the file can be validated.
+     *
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if no file has been set.
+     */
+    void checkCanValidateFile() throws LockedException, IOException {
+        if (!hasFile()) {
+            throw new IOException();
+        }
+        if (isLocked()) {
+            throw new LockedException();
+        }
+    }
+
+    /**
+     * Prepares the loading process: checks that this loader is neither locked
+     * nor not ready, locks it and notifies the listener.
+     *
+     * @throws LockedException   raised if this instance is already locked.
+     * @throws NotReadyException raised if this instance is not yet ready.
+     */
+    void prepareLoading() throws LockedException, NotReadyException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+
+        setLocked(true);
+        if (listener != null) {
+            listener.onLoadStart(this);
+        }
+    }
+
+    /**
+     * Creates a listener that restarts the stream and unlocks this loader
+     * once an iterator finishes.
+     *
+     * @return listener to be set to the iterator.
+     */
+    LoaderIteratorListener createRestartingIteratorListener() {
+        return new RestartingIteratorListener();
+    }
+
+    /**
      * Reads a chunk of data while iterating a file and releases the lock of
      * this loader if reading fails, so that this loader can be reused after a
      * corrupted or unreadable file.
@@ -279,44 +178,6 @@ public abstract class Loader implements Closeable {
             setLocked(false);
             throw e;
         }
-    }
-
-    /**
-     * Step of the loading process executed while this loader is locked.
-     *
-     * @param <T> type of result returned by the loading step.
-     */
-    @FunctionalInterface
-    protected interface LoadOperation<T> {
-
-        /**
-         * Executes loading step.
-         *
-         * @return result of the loading step.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file is corrupted or cannot be
-         *                         interpreted.
-         */
-        T run() throws IOException, LoaderException;
-    }
-
-    /**
-     * Reads a chunk of data while iterating a file.
-     */
-    @FunctionalInterface
-    protected interface ReadOperation {
-
-        /**
-         * Reads a chunk of data.
-         *
-         * @return read chunk of data.
-         * @throws IOException           if an I/O error occurs.
-         * @throws LoaderException       if file is corrupted or cannot be
-         *                               interpreted.
-         * @throws NotAvailableException if no more data is available.
-         */
-        DataChunk run()
-                throws IOException, LoaderException, NotAvailableException;
     }
 
     /**
@@ -381,4 +242,72 @@ public abstract class Loader implements Closeable {
      * @throws LoaderException   if file is corrupted or cannot be interpreted.
      */
     public abstract LoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException;
+
+    /**
+     * Step of the loading process executed while this loader is locked.
+     *
+     * @param <T> type of result returned by the loading step.
+     */
+    @FunctionalInterface
+    protected interface LoadOperation<T> {
+
+        /**
+         * Executes loading step.
+         *
+         * @return result of the loading step.
+         * @throws IOException     if an I/O error occurs.
+         * @throws LoaderException if file is corrupted or cannot be
+         *                         interpreted.
+         */
+        T run() throws IOException, LoaderException;
+    }
+
+    /**
+     * Reads a chunk of data while iterating a file.
+     */
+    @FunctionalInterface
+    protected interface ReadOperation {
+
+        /**
+         * Reads a chunk of data.
+         *
+         * @return read chunk of data.
+         * @throws IOException           if an I/O error occurs.
+         * @throws LoaderException       if file is corrupted or cannot be
+         *                               interpreted.
+         * @throws NotAvailableException if no more data is available.
+         */
+        DataChunk run()
+                throws IOException, LoaderException, NotAvailableException;
+    }
+
+    /**
+     * Internal listener to be notified when loading process finishes.
+     * This listener is used to free resources when loading process finishes.
+     */
+    private class RestartingIteratorListener implements LoaderIteratorListener {
+
+        /**
+         * Method to be notified when the loading process finishes.
+         *
+         * @param iterator iterator loading the file in chunks.
+         */
+        @Override
+        public void onIteratorFinished(final LoaderIterator iterator) {
+            // because iterator is finished, we should allow subsequent calls to
+            // load method
+            try {
+                // attempt restart stream to initial position
+                reader.seek(0);
+            } catch (final Exception ignored) {
+                // this is the best effort operation, if it fails it is ignored
+            }
+
+            // on subsequent calls
+            if (listener != null) {
+                listener.onLoadEnd(Loader.this);
+            }
+            setLocked(false);
+        }
+    }
 }

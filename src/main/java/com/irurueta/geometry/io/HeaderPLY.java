@@ -24,6 +24,11 @@ import java.util.List;
  */
 public class HeaderPLY {
     /**
+     * Line terminator used in the header.
+     */
+    private static final String NEW_LINE = "\n";
+
+    /**
      * Indicates storage mode of the file. This can be either binary big-endian,
      * binary little-endian or ascii text.
      */
@@ -46,7 +51,7 @@ public class HeaderPLY {
     private final List<String> objInfos;
 
     /**
-     * Constructor
+     * Constructor.
      */
     public HeaderPLY() {
         storageMode = PLYStorageMode.PLY_ASCII;
@@ -128,16 +133,16 @@ public class HeaderPLY {
         }
 
         // add version
-        builder.append("1.0\n");
+        builder.append("1.0").append(NEW_LINE);
 
         // add comments
         for (final var comment : comments) {
-            builder.append("comment ").append(comment).append("\n");
+            builder.append("comment ").append(comment).append(NEW_LINE);
         }
 
         // add obj_infos
         for (final var objInfo : objInfos) {
-            builder.append("obj_info ").append(objInfo).append("\n");
+            builder.append("obj_info ").append(objInfo).append(NEW_LINE);
         }
 
         // dd elements

@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -1189,6 +1190,129 @@ class FileReaderAndWriterTest {
             assertEquals(4, readerWriter.getPosition());
             assertEquals(0, readerWriter.skip(10));
         }
+    }
+
+    /**
+     * Checks that lines containing 2-, 3- and 4-byte UTF-8 characters are decoded correctly and that the
+     * position matches the number of bytes consumed.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testReadLineDecodesUtf8() throws IOException {
+        final var f = tempDir.resolve("utf8Lines.txt").toFile();
+        final var content = "ma\u00f1ana\n\u65e5\u672c\n\ud83d\ude00";
+        Files.write(f.toPath(), content.getBytes(StandardCharsets.UTF_8));
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("ma\u00f1ana", readerWriter.readLine());
+            assertEquals(8, readerWriter.getPosition());
+            assertEquals("\u65e5\u672c", readerWriter.readLine());
+            assertEquals(15, readerWriter.getPosition());
+
+            // end of file without terminator
+            assertEquals("\ud83d\ude00", readerWriter.readLine());
+            assertEquals(19, readerWriter.getPosition());
+            assertNull(readerWriter.readLine());
+        }
+    }
+
+    /**
+     * Checks that words containing multi-byte UTF-8 characters are decoded correctly and that reading
+     * continues at the right place.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testReadWordDecodesUtf8() throws IOException {
+        final var f = tempDir.resolve("utf8Words.txt").toFile();
+        final var content = "ma\u00f1ana \u65e5\u672c\t\ud83d\ude00\nend";
+        Files.write(f.toPath(), content.getBytes(StandardCharsets.UTF_8));
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("ma\u00f1ana", readerWriter.readWord());
+            assertEquals(8, readerWriter.getPosition());
+            assertEquals("\u65e5\u672c", readerWriter.readWord());
+            assertEquals(15, readerWriter.getPosition());
+            assertEquals("\ud83d\ude00", readerWriter.readWord());
+            assertEquals(20, readerWriter.getPosition());
+            assertEquals("end", readerWriter.readWord());
+            assertNull(readerWriter.readWord());
+        }
+    }
+
+    /**
+     * Checks that reading until a stop character decodes multi-byte UTF-8 characters, and that malformed
+     * input is decoded as the replacement character.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testReadUntilAnyOfTheseCharactersIsFoundDecodesUtf8() throws IOException {
+        final var f = tempDir.resolve("utf8Until.bin").toFile();
+        final var prefix = "\u65e5\u672c;ma\u00f1ana".getBytes(StandardCharsets.UTF_8);
+        final var bytes = new byte[prefix.length + 3];
+        System.arraycopy(prefix, 0, bytes, 0, prefix.length);
+        bytes[prefix.length] = (byte) 0xff;
+        bytes[prefix.length + 1] = 'x';
+        bytes[prefix.length + 2] = '|';
+        Files.write(f.toPath(), bytes);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("\u65e5\u672c", readerWriter.readUntilAnyOfTheseCharactersIsFound(";"));
+            assertEquals(7, readerWriter.getPosition());
+            assertEquals("ma\u00f1ana\ufffdx", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
+            assertEquals(bytes.length, readerWriter.getPosition());
+            assertTrue(readerWriter.isEndOfStream());
+            assertEquals("", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
+        }
+    }
+
+    /**
+     * Checks that unsigned bytes, shorts and ints at their boundaries survive a write and read round trip.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void testUnsignedBoundaryRoundTrip() throws IOException {
+        final var f = tempDir.resolve("unsignedBoundaries.bin").toFile();
+        final var bytes = new short[]{0, Byte.MAX_VALUE, Byte.MAX_VALUE + 1, 255};
+        final var shorts = new int[]{0, Short.MAX_VALUE, Short.MAX_VALUE + 1, 0xffff};
+        final var ints = new long[]{0L, Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, 0xffffffffL};
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            for (final var v : bytes) {
+                readerWriter.writeUnsignedByte(v);
+            }
+            for (final var v : shorts) {
+                readerWriter.writeUnsignedShort(v);
+                readerWriter.writeUnsignedShort(v, EndianType.BIG_ENDIAN_TYPE);
+                readerWriter.writeUnsignedShort(v, EndianType.LITTLE_ENDIAN_TYPE);
+            }
+            for (final var v : ints) {
+                readerWriter.writeUnsignedInt(v);
+                readerWriter.writeUnsignedInt(v, EndianType.BIG_ENDIAN_TYPE);
+                readerWriter.writeUnsignedInt(v, EndianType.LITTLE_ENDIAN_TYPE);
+            }
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            for (final var v : bytes) {
+                assertEquals(v, readerWriter.readUnsignedByte());
+            }
+            for (final var v : shorts) {
+                assertEquals(v, readerWriter.readUnsignedShort());
+                assertEquals(v, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
+                assertEquals(v, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+            }
+            for (final var v : ints) {
+                assertEquals(v, readerWriter.readUnsignedInt());
+                assertEquals(v, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
+                assertEquals(v, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
+            }
+            assertTrue(readerWriter.isEndOfStream());
+        }
+
     }
 
     /**

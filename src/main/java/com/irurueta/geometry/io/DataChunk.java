@@ -29,7 +29,7 @@ public class DataChunk {
     public static final int MIN_COLOR_COMPONENTS = 1;
 
     /**
-     * Constant defining default number of color components for RGB
+     * Constant defining default number of color components for RGB.
      */
     public static final int DEFAULT_COLOR_COMPONENTS = 3;
 
@@ -128,7 +128,7 @@ public class DataChunk {
     private Material material;
 
     /**
-     * Default Constructor
+     * Default Constructor.
      */
     public DataChunk() {
         coords = null;
@@ -148,10 +148,10 @@ public class DataChunk {
      * consecutive order, that is, array will contain values x0, y0, z0, x1, y1,
      * z1, ... and so on.
      *
-     * @param coords Array containing 3D coordinates for all points in a chunk.
+     * @param newCoords Array containing 3D coordinates for all points in a chunk.
      */
-    public void setVerticesCoordinatesData(final float[] coords) {
-        this.coords = coords;
+    public void setVerticesCoordinatesData(final float[] newCoords) {
+        this.coords = newCoords;
     }
 
     /**
@@ -181,11 +181,11 @@ public class DataChunk {
      * and so on. If transparency is provided, then array will be stored as
      * r0, g0, b0, a0, r1, g1, b1, a1...
      *
-     * @param colors Array containing the color for each vertex to be set
+     * @param newColors Array containing the color for each vertex to be set
      * @see #getColorComponents()
      */
-    public void setColorData(final short[] colors) {
-        this.colors = colors;
+    public void setColorData(final short[] newColors) {
+        this.colors = newColors;
     }
 
     /**
@@ -219,10 +219,10 @@ public class DataChunk {
      * Provided indices will be used to pick appropriate point coordinates,
      * texture coordinates, normals or colors from their corresponding arrays
      *
-     * @param indices indices of vertices to build triangles.
+     * @param newIndices indices of vertices to build triangles.
      */
-    public void setIndicesData(final int[] indices) {
-        this.indices = indices;
+    public void setIndicesData(final int[] newIndices) {
+        this.indices = newIndices;
     }
 
     /**
@@ -258,11 +258,11 @@ public class DataChunk {
      * when exceeding its borders, and negative values indicate that the image
      * will be reversed.
      *
-     * @param textureCoords Array containing texture coordinates in a texture
+     * @param newTextureCoords Array containing texture coordinates in a texture
      *                      image.
      */
-    public void setTextureCoordinatesData(final float[] textureCoords) {
-        this.textureCoords = textureCoords;
+    public void setTextureCoordinatesData(final float[] newTextureCoords) {
+        this.textureCoords = newTextureCoords;
     }
 
     /**
@@ -295,10 +295,10 @@ public class DataChunk {
      * coordinates are useful to draw correct lighting. All normal coordinates
      * are stored consecutively in the array as: x0, y0, z0, x1, y1, z1, etc.
      *
-     * @param normals Array containing normal coordinates for each vertex.
+     * @param newNormals Array containing normal coordinates for each vertex.
      */
-    public void setNormalsData(final float[] normals) {
-        this.normals = normals;
+    public void setNormalsData(final float[] newNormals) {
+        this.normals = newNormals;
     }
 
     /**
@@ -499,8 +499,4 @@ public class DataChunk {
     public boolean isMaterialAvailable() {
         return material != null;
     }
-
-    //TODO: create class to compute DataChunk statistics: bounding box, vertex
-    // average, color limits, standard deviation and average, normal limits,
-    // standard deviation and average, etc.
 }

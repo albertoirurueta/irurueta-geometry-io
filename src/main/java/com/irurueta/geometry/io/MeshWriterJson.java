@@ -15,8 +15,6 @@
  */
 package com.irurueta.geometry.io;
 
-import org.apache.commons.codec.binary.Base64;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
@@ -24,6 +22,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
+import org.apache.commons.codec.binary.Base64;
 
 public class MeshWriterJson extends MeshWriter {
 
@@ -44,6 +43,41 @@ public class MeshWriterJson extends MeshWriter {
      * mean.
      */
     public static final boolean DEFAULT_USE_REMOTE_TEXTURE_ID = false;
+
+    /**
+     * JSON separator between elements.
+     */
+    private static final String COMMA = ",";
+
+    /**
+     * JSON array closing token.
+     */
+    private static final String CLOSE_BRACKET = "]";
+
+    /**
+     * JSON array closing token followed by a separator.
+     */
+    private static final String CLOSE_BRACKET_COMMA = "],";
+
+    /**
+     * JSON object closing token.
+     */
+    private static final String CLOSE_BRACE = "}";
+
+    /**
+     * JSON string delimiter.
+     */
+    private static final String QUOTE = "\"";
+
+    /**
+     * JSON key of the minimum corner of a bounding box, followed by the array opening.
+     */
+    private static final String MIN_CORNER_OPEN = "\"minCorner\":[";
+
+    /**
+     * JSON key of the maximum corner of a bounding box, followed by the array opening.
+     */
+    private static final String MAX_CORNER_OPEN = "\"maxCorner\":[";
 
     /**
      * Indicates charset to use in resulting JSON file. By default, this will be
@@ -139,7 +173,7 @@ public class MeshWriterJson extends MeshWriter {
      * @return true if default charset (UTF-8) will be used, false otherwise.
      */
     public boolean isDefaultCharsetBeingUsed() {
-        return (charset == null);
+        return charset == null;
     }
 
     /**
@@ -159,15 +193,15 @@ public class MeshWriterJson extends MeshWriter {
      * When embedding textures their stream of bytes is written using BASE64 to
      * the output stream.
      *
-     * @param embedTexturesEnabled true if textures will be embedded into
-     *                             resulting JSON, false.
+     * @param newEmbedTexturesEnabled true if textures will be embedded into
+     *                                resulting JSON, false.
      * @throws LockedException if this mesh writer is locked processing a file.
      */
-    public void setEmbedTexturedEnabled(final boolean embedTexturesEnabled) throws LockedException {
+    public void setEmbedTexturedEnabled(final boolean newEmbedTexturesEnabled) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.embedTexturesEnabled = embedTexturesEnabled;
+        embedTexturesEnabled = newEmbedTexturesEnabled;
     }
 
     /**
@@ -232,7 +266,6 @@ public class MeshWriterJson extends MeshWriter {
      *                           loader has not been provided or an output stream has not been provided.
      * @throws LockedException   if this mesh writer is locked processing a file.
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
         if (!isReady()) {
@@ -245,7 +278,7 @@ public class MeshWriterJson extends MeshWriter {
         try {
             if (charset == null) {
                 // use default charset
-                writer = new BufferedWriter(new OutputStreamWriter(stream));
+                writer = new BufferedWriter(new OutputStreamWriter(stream, Charset.defaultCharset()));
             } else {
                 // use provided charset
                 writer = new BufferedWriter(new OutputStreamWriter(stream, charset));
@@ -257,17 +290,12 @@ public class MeshWriterJson extends MeshWriter {
                 listener.onWriteStart(this);
             }
 
-            loader.setListener(this.internalListeners);
+            loader.setListener(getInternalListeners());
 
             writer.write("{\"textures\":[");
             final var iter = loader.load();
 
-            var minX = Float.MAX_VALUE;
-            var minY = Float.MAX_VALUE;
-            var minZ = Float.MAX_VALUE;
-            var maxX = -Float.MAX_VALUE;
-            var maxY = -Float.MAX_VALUE;
-            var maxZ = -Float.MAX_VALUE;
+            final var boundingBox = new BoundingBox();
 
             // write array opening
             writer.write("],\"chunks\":[");
@@ -283,32 +311,14 @@ public class MeshWriterJson extends MeshWriter {
 
                 final var material = chunk.getMaterial();
 
-                final var coordsAvailable = (coords != null);
-                final var colorsAvailable = (colors != null);
-                final var indicesAvailable = (indices != null);
-                final var textureCoordsAvailable = (textureCoords != null);
-                final var normalsAvailable = (normals != null);
+                final var coordsAvailable = coords != null;
+                final var colorsAvailable = colors != null;
+                final var indicesAvailable = indices != null;
+                final var textureCoordsAvailable = textureCoords != null;
+                final var normalsAvailable = normals != null;
                 var hasPreviousContent = false;
 
-                if (chunk.getMinX() < minX) {
-                    minX = chunk.getMinX();
-                }
-                if (chunk.getMinY() < minY) {
-                    minY = chunk.getMinY();
-                }
-                if (chunk.getMinZ() < minZ) {
-                    minZ = chunk.getMinZ();
-                }
-
-                if (chunk.getMaxX() > maxX) {
-                    maxX = chunk.getMaxX();
-                }
-                if (chunk.getMaxY() > maxY) {
-                    maxY = chunk.getMaxY();
-                }
-                if (chunk.getMaxZ() > maxZ) {
-                    maxZ = chunk.getMaxZ();
-                }
+                boundingBox.add(chunk);
 
                 //write chunk opening
                 writer.write("{");
@@ -322,7 +332,7 @@ public class MeshWriterJson extends MeshWriter {
                 if (indicesAvailable) {
                     // write separator for next piece of data
                     if (hasPreviousContent) {
-                        writer.write(",");
+                        writer.write(COMMA);
                     }
 
                     // write indices opening
@@ -330,18 +340,18 @@ public class MeshWriterJson extends MeshWriter {
                     for (var i = 0; i < indices.length; i++) {
                         writer.write(Integer.toString(indices[i]));
                         // write separator if more elements in array
-                        if (i < (indices.length - 1)) {
-                            writer.write(",");
+                        if (i < indices.length - 1) {
+                            writer.write(COMMA);
                         }
                     }
                     // write indices closing
-                    writer.write("]");
+                    writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
                 }
                 if (normalsAvailable) {
                     // write separator for next piece of data
                     if (hasPreviousContent) {
-                        writer.write(",");
+                        writer.write(COMMA);
                     }
 
                     // write normals opening
@@ -353,18 +363,18 @@ public class MeshWriterJson extends MeshWriter {
                             writer.write(Float.toString(normals[i]));
                         }
                         // write separator if more elements in array
-                        if (i < (normals.length - 1)) {
-                            writer.write(",");
+                        if (i < normals.length - 1) {
+                            writer.write(COMMA);
                         }
                     }
                     // write normals closing
-                    writer.write("]");
+                    writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
                 }
                 if (coordsAvailable) {
                     // write separator for next piece of data
                     if (hasPreviousContent) {
-                        writer.write(",");
+                        writer.write(COMMA);
                     }
 
                     // write coords opening
@@ -376,18 +386,18 @@ public class MeshWriterJson extends MeshWriter {
                             writer.write(Float.toString(coords[i]));
                         }
                         // write separator if more elements in array
-                        if (i < (coords.length - 1)) {
-                            writer.write(",");
+                        if (i < coords.length - 1) {
+                            writer.write(COMMA);
                         }
                     }
                     // write coords closing
-                    writer.write("]");
+                    writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
                 }
                 if (textureCoordsAvailable) {
                     // write separator for next piece of data
                     if (hasPreviousContent) {
-                        writer.write(",");
+                        writer.write(COMMA);
                     }
 
                     // write texture coords opening
@@ -399,30 +409,30 @@ public class MeshWriterJson extends MeshWriter {
                             writer.write(Float.toString(textureCoords[i]));
                         }
                         // write separator if more elements in array
-                        if (i < (textureCoords.length - 1)) {
-                            writer.write(",");
+                        if (i < textureCoords.length - 1) {
+                            writer.write(COMMA);
                         }
                     }
                     // write texture coords closing
-                    writer.write("]");
+                    writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
                 }
                 if (coordsAvailable) {
                     // write separator for next piece of data
-                    writer.write(",");
+                    writer.write(COMMA);
 
                     // write min corner
-                    writer.write("\"minCorner\":[" + chunk.getMinX() + "," + chunk.getMinY() + ","
-                            + chunk.getMinZ() + "],");
+                    writer.write(MIN_CORNER_OPEN + chunk.getMinX() + COMMA + chunk.getMinY() + COMMA
+                            + chunk.getMinZ() + CLOSE_BRACKET_COMMA);
 
                     // write max corner
-                    writer.write("\"maxCorner\":[" + chunk.getMaxX() + "," + chunk.getMaxY() + ","
-                            + chunk.getMaxZ() + "]");
+                    writer.write(MAX_CORNER_OPEN + chunk.getMaxX() + COMMA + chunk.getMaxY() + COMMA
+                            + chunk.getMaxZ() + CLOSE_BRACKET);
                 }
                 if (colorsAvailable) {
                     // write separator for next piece of data
                     if (hasPreviousContent) {
-                        writer.write(",");
+                        writer.write(COMMA);
                     }
 
                     // write colors opening
@@ -430,8 +440,8 @@ public class MeshWriterJson extends MeshWriter {
                     for (var i = 0; i < colors.length; i++) {
                         writer.write(Short.toString(colors[i]));
 
-                        if (i < (colors.length - 1)) {
-                            writer.write(",");
+                        if (i < colors.length - 1) {
+                            writer.write(COMMA);
                         }
                     }
 
@@ -440,26 +450,28 @@ public class MeshWriterJson extends MeshWriter {
                 }
 
                 // write chunk closing
-                writer.write("}");
+                writer.write(CLOSE_BRACE);
 
                 // write chunk separator if more chunks are available
                 if (iter.hasNext()) {
-                    writer.write(",");
+                    writer.write(COMMA);
                 }
 
                 writer.flush();
             }
             // write array closing
-            writer.write("],");
+            writer.write(CLOSE_BRACKET_COMMA);
             // write bounding box for all chunks
             // write min corner
-            writer.write("\"minCorner\":[" + minX + "," + minY + "," + minZ + "],");
+            writer.write(MIN_CORNER_OPEN + boundingBox.getMinX() + COMMA + boundingBox.getMinY() + COMMA
+                    + boundingBox.getMinZ() + CLOSE_BRACKET_COMMA);
 
             // write max corner
-            writer.write("\"maxCorner\":[" + maxX + "," + maxY + "," + maxZ + "]");
+            writer.write(MAX_CORNER_OPEN + boundingBox.getMaxX() + COMMA + boundingBox.getMaxY() + COMMA
+                    + boundingBox.getMaxZ() + CLOSE_BRACKET);
 
             // write object closing
-            writer.write("}");
+            writer.write(CLOSE_BRACE);
             writer.flush();
 
             if (listener != null) {
@@ -488,7 +500,7 @@ public class MeshWriterJson extends MeshWriter {
     @Override
     protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
         if (textureCounter > 0) {
-            writer.write(",");
+            writer.write(COMMA);
         }
         writer.write("{\"id\":" + texture.getId());
         writer.write(",\"width\":" + texture.getWidth());
@@ -498,14 +510,14 @@ public class MeshWriterJson extends MeshWriter {
                 final String remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
                 if (remoteUrl != null) {
                     // add url to json
-                    writer.write(",\"remoteUrl\":\"" + remoteUrl + "\"");
+                    writer.write(",\"remoteUrl\":\"" + remoteUrl + QUOTE);
                 }
             }
             if (remoteTextureIdEnabled) {
                 final var remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
                 if (remoteId != null) {
                     // add id to json
-                    writer.write(",\"remoteId\": \"" + remoteId + "\"");
+                    writer.write(",\"remoteId\": \"" + remoteId + QUOTE);
                 }
             }
 
@@ -518,22 +530,20 @@ public class MeshWriterJson extends MeshWriter {
             writer.flush();
 
 
-            try (final var textureStream = Files.newInputStream(textureFile.toPath())) {
+            try (var textureStream = Files.newInputStream(textureFile.toPath())) {
                 final var imageData = new byte[(int) textureFile.length()];
 
                 if (textureStream.read(imageData) > 0) {
                     // convert image byte array into Base64 string
-                    //TODO: could we use a Base64OutputStream to reduce memory usage,
-                    // but doing the same replacement for safe json generation?
                     String base64 = Base64.encodeBase64String(imageData);
                     base64 = base64.replace("/", "\\/");
                     writer.write(base64);
                     writer.flush();
                 }
             }
-            writer.write("\"");
+            writer.write(QUOTE);
         }
-        writer.write("}");
+        writer.write(CLOSE_BRACE);
         textureCounter++;
     }
 
@@ -547,16 +557,16 @@ public class MeshWriterJson extends MeshWriter {
         writer.write("\"material\":{");
         writer.write("\"id\":" + material.getId());
         if (material.isAmbientColorAvailable()) {
-            writer.write(",\"ambientColor\":[" + material.getAmbientRedColor() + ","
-                    + material.getAmbientGreenColor() + "," + material.getAmbientBlueColor() + "]");
+            writer.write(",\"ambientColor\":[" + material.getAmbientRedColor() + COMMA
+                    + material.getAmbientGreenColor() + COMMA + material.getAmbientBlueColor() + CLOSE_BRACKET);
         }
         if (material.isDiffuseColorAvailable()) {
-            writer.write(",\"diffuseColor\":[" + material.getDiffuseRedColor() + ","
-                    + material.getDiffuseGreenColor() + "," + material.getDiffuseBlueColor() + "]");
+            writer.write(",\"diffuseColor\":[" + material.getDiffuseRedColor() + COMMA
+                    + material.getDiffuseGreenColor() + COMMA + material.getDiffuseBlueColor() + CLOSE_BRACKET);
         }
         if (material.isSpecularColorAvailable()) {
-            writer.write(",\"specularColor\":[" + material.getSpecularRedColor() + ","
-                    + material.getSpecularGreenColor() + "," + material.getSpecularBlueColor() + "]");
+            writer.write(",\"specularColor\":[" + material.getSpecularRedColor() + COMMA
+                    + material.getSpecularGreenColor() + COMMA + material.getSpecularBlueColor() + CLOSE_BRACKET);
         }
         if (material.isSpecularCoefficientAvailable()) {
             writer.write(",\"specularCoefficient\":" + material.getSpecularCoefficient());
@@ -585,8 +595,8 @@ public class MeshWriterJson extends MeshWriter {
             writer.write(",\"transparency\":" + material.getTransparency());
         }
         if (material.isIlluminationAvailable()) {
-            writer.write(",\"illumination\":\"" + material.getIllumination().name() + "\"");
+            writer.write(",\"illumination\":\"" + material.getIllumination().name() + QUOTE);
         }
-        writer.write("}");
+        writer.write(CLOSE_BRACE);
     }
 }

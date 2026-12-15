@@ -19,7 +19,6 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Triangulator3D;
 import com.irurueta.geometry.TriangulatorException;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -99,6 +98,41 @@ public class LoaderPLY extends Loader {
      * be notified again.
      */
     public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE_VERTICES = 3;
+
+    /**
+     * Number of coordinates (x, y, z) of a vertex or normal.
+     */
+    private static final int COORDS_PER_VERTEX = 3;
+
+    /**
+     * Number of color components when a color has no alpha channel (RGB).
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of color components when a color has alpha channel (RGBA).
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Default (opaque) value of the alpha channel.
+     */
+    private static final short OPAQUE_ALPHA = 255;
+
+    /**
+     * Name of the vertex element in a PLY header.
+     */
+    private static final String VERTEX_ELEMENT = "vertex";
+
+    /**
+     * Name of the face element in a PLY header.
+     */
+    private static final String FACE_ELEMENT = "face";
 
     /**
      * Keeps PLY header data.
@@ -675,17 +709,17 @@ public class LoaderPLY extends Loader {
      * Internal method to set maximum number of vertices to keep in a chunk of
      * data.
      *
-     * @param maxVerticesInChunk Indicates maximum number of vertices to keep in
-     *                           a chunk of data.
+     * @param newMaxVerticesInChunk Indicates maximum number of vertices to keep in
+     *                              a chunk of data.
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
      */
-    private void internalSetMaxVerticesInChunk(final int maxVerticesInChunk) {
-        if (maxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
+    private void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
+        if (newMaxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
             throw new IllegalArgumentException();
         }
 
-        this.maxVerticesInChunk = maxVerticesInChunk;
+        this.maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -710,16 +744,16 @@ public class LoaderPLY extends Loader {
      * This only has effect on ASCII PLY files. For binary PLY files this
      * setting is ignored.
      *
-     * @param maxStreamPositions Maximum number of stream positions to be cached.
+     * @param newMaxStreamPositions Maximum number of stream positions to be cached.
      * @throws IllegalArgumentException Raised if provided value is lower than
      *                                  DEFAULT_MAX_STREAM_POSITIONS.
      */
-    private void internalSetMaxStreamPositions(final long maxStreamPositions) {
-        if (maxStreamPositions < MIN_STREAM_POSITIONS) {
+    private void internalSetMaxStreamPositions(final long newMaxStreamPositions) {
+        if (newMaxStreamPositions < MIN_STREAM_POSITIONS) {
             throw new IllegalArgumentException();
         }
 
-        this.maxStreamPositions = maxStreamPositions;
+        this.maxStreamPositions = newMaxStreamPositions;
     }
 
     /**
@@ -793,7 +827,7 @@ public class LoaderPLY extends Loader {
             // loop is to avoid empty strings
             // (because of duplicate spaces or carriage returns)
             str = readWordOrEmpty();
-        } while ((str.isEmpty()) && !reader.isEndOfStream());
+        } while (str.isEmpty() && !reader.isEndOfStream());
 
         if (!"format".equals(str) || reader.isEndOfStream()) {
             validStream = false;
@@ -804,7 +838,7 @@ public class LoaderPLY extends Loader {
         do {
             // loop to avoid empty strings
             str = readWordOrEmpty();
-        } while ((str.isEmpty()) && !reader.isEndOfStream());
+        } while (str.isEmpty() && !reader.isEndOfStream());
 
         if (reader.isEndOfStream()) {
             validStream = false;
@@ -832,7 +866,7 @@ public class LoaderPLY extends Loader {
         do {
             // loop to avoid empty strings
             str = readWordOrEmpty();
-        } while ((str.isEmpty()) && !reader.isEndOfStream());
+        } while (str.isEmpty() && !reader.isEndOfStream());
 
         if (!"1.0".equals(str) || reader.isEndOfStream()) {
             validStream = false;
@@ -852,7 +886,7 @@ public class LoaderPLY extends Loader {
             do {
                 // loop to avoid empty strings
                 str = readWordOrEmpty();
-            } while ((str.isEmpty()) && !reader.isEndOfStream());
+            } while (str.isEmpty() && !reader.isEndOfStream());
 
             if ("comment".equals(str)) {
                 // if word is "comment", read until end of line
@@ -872,7 +906,7 @@ public class LoaderPLY extends Loader {
                 do {
                     // loop to avoid empty strings
                     str = readWordOrEmpty();
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 if (reader.isEndOfStream()) {
                     validStream = false;
@@ -884,7 +918,7 @@ public class LoaderPLY extends Loader {
                 // next word contains number of instances of this element
                 do {
                     str = readWordOrEmpty();
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 if (reader.isEndOfStream()) {
                     validStream = false;
@@ -923,7 +957,7 @@ public class LoaderPLY extends Loader {
                 do {
                     // loop to avoid empty strings
                     str = readWordOrEmpty();
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 if (reader.isEndOfStream()) {
                     validStream = false;
@@ -939,7 +973,7 @@ public class LoaderPLY extends Loader {
                         do {
                             // loop to avoid empty strings
                             str = readWordOrEmpty();
-                        } while ((str.isEmpty()) && !reader.isEndOfStream());
+                        } while (str.isEmpty() && !reader.isEndOfStream());
 
                         if (reader.isEndOfStream()) {
                             validStream = false;
@@ -951,7 +985,7 @@ public class LoaderPLY extends Loader {
                         // read value data type
                         do {
                             str = readWordOrEmpty();
-                        } while ((str.isEmpty()) && !reader.isEndOfStream());
+                        } while (str.isEmpty() && !reader.isEndOfStream());
 
                         if (reader.isEndOfStream()) {
                             validStream = false;
@@ -968,7 +1002,7 @@ public class LoaderPLY extends Loader {
                     // read property name
                     do {
                         str = readWordOrEmpty();
-                    } while ((str.isEmpty()) && !reader.isEndOfStream());
+                    } while (str.isEmpty() && !reader.isEndOfStream());
 
                     if (reader.isEndOfStream()) {
                         validStream = false;
@@ -994,7 +1028,7 @@ public class LoaderPLY extends Loader {
                     // read property name
                     do {
                         str = readWordOrEmpty();
-                    } while ((str.isEmpty()) && !reader.isEndOfStream());
+                    } while (str.isEmpty() && !reader.isEndOfStream());
 
                     if (reader.isEndOfStream()) {
                         validStream = false;
@@ -1089,7 +1123,7 @@ public class LoaderPLY extends Loader {
          *
          * @param loader reference to Loader.
          */
-        public LoaderIteratorListenerImpl(final LoaderPLY loader) {
+        LoaderIteratorListenerImpl(final LoaderPLY loader) {
             this.loader = loader;
         }
 
@@ -1103,13 +1137,15 @@ public class LoaderPLY extends Loader {
             // because iterator is finished, we should allow subsequent calls to
             // load method
             try {
-                reader.seek(0); // attempt restart stream to current position
-            } catch (final Exception ignore) {
+                // attempt restart stream to current position
+                reader.seek(0);
+            } catch (final Exception ignored) {
                 // operation is attempted, if it fails it is ignored
             }
 
             // on subsequent calls
-            validityChecked = false; // reset in case we want to read more data
+            // reset in case we want to read more data
+            validityChecked = false;
             if (listener != null) {
                 listener.onLoadEnd(loader);
             }
@@ -1414,11 +1450,11 @@ public class LoaderPLY extends Loader {
          *                         loaded.
          * @throws IOException     if an I/O error occurs.
          */
-        public LoaderIteratorPLY(final LoaderPLY loader) throws LoaderException, IOException {
+        LoaderIteratorPLY(final LoaderPLY loader) throws LoaderException, IOException {
             this.loader = loader;
             listElems = 1;
             nX = nY = nZ = 1.0f;
-            alpha = 255;
+            alpha = OPAQUE_ALPHA;
             index = 0;
             colorComponents = 0;
             verticesAvailable = colorsAvailable = indicesAvailable = normalsAvailable = false;
@@ -1469,7 +1505,7 @@ public class LoaderPLY extends Loader {
          */
         @Override
         public boolean hasNext() {
-            return (currentFace < numberOfFaces);
+            return currentFace < numberOfFaces;
         }
 
         /**
@@ -1565,9 +1601,9 @@ public class LoaderPLY extends Loader {
                     }
 
                     var needsTriangulation = false;
-                    if (listElems > 3) {
+                    if (listElems > TRIANGLE_VERTICES) {
                         needsTriangulation = true;
-                    } else if (listElems < 3) {
+                    } else if (listElems < TRIANGLE_VERTICES) {
                         // list does not form a triangle or polygon
                         throw new LoaderException();
                     }
@@ -1794,7 +1830,7 @@ public class LoaderPLY extends Loader {
             final var triangulator = Triangulator3D.create();
             final var triangles = triangulator.triangulate(polygonVertices, indices);
 
-            final var result = new long[triangles.size() * 3];
+            final var result = new long[triangles.size() * TRIANGLE_VERTICES];
             var pos = 0;
             long plyIndex;
             for (final var triangleIndices : indices) {
@@ -1813,11 +1849,11 @@ public class LoaderPLY extends Loader {
          * Initializes arrays where chunk data will be stored.
          */
         private void initChunkArrays() {
-            coordsInChunkArray = new float[loader.maxVerticesInChunk * 3];
+            coordsInChunkArray = new float[loader.maxVerticesInChunk * COORDS_PER_VERTEX];
             colorsInChunkArray = new short[loader.maxVerticesInChunk * colorComponents];
             indicesInChunkArray = new int[loader.maxVerticesInChunk];
             originalIndicesInChunkArray = new long[loader.maxVerticesInChunk];
-            normalsInChunkArray = new float[loader.maxVerticesInChunk * 3];
+            normalsInChunkArray = new float[loader.maxVerticesInChunk * COORDS_PER_VERTEX];
             verticesInChunk = 0;
             indicesInChunk = 0;
             indicesInChunkSize = loader.maxVerticesInChunk;
@@ -1866,7 +1902,7 @@ public class LoaderPLY extends Loader {
          * chunk of data.
          */
         private void addNewVertexDataToChunk() {
-            var pos = 3 * verticesInChunk;
+            var pos = COORDS_PER_VERTEX * verticesInChunk;
             var colorPos = colorComponents * verticesInChunk;
             coordsInChunkArray[pos] = coordX;
             normalsInChunkArray[pos] = nX;
@@ -1888,11 +1924,11 @@ public class LoaderPLY extends Loader {
 
             coordsInChunkArray[pos] = coordZ;
             normalsInChunkArray[pos] = nZ;
-            if (colorComponents >= 3) {
+            if (colorComponents >= RGB_COMPONENTS) {
                 colorsInChunkArray[colorPos] = blue;
             }
 
-            if (colorComponents >= 4) {
+            if (colorComponents >= RGBA_COMPONENTS) {
                 colorPos++;
                 colorsInChunkArray[colorPos] = alpha;
             }
@@ -2039,7 +2075,7 @@ public class LoaderPLY extends Loader {
                     }
                     totalInstances += element.getNumberOfInstances();
 
-                    if ("vertex".equals(element.getName())) {
+                    if (VERTEX_ELEMENT.equals(element.getName())) {
                         vertexElement = element;
 
                         // obtain position of first vertex
@@ -2789,7 +2825,7 @@ public class LoaderPLY extends Loader {
                             streamPositionOffset += numberOfVertices * vertexDataSize;
                         }
 
-                    } else if ("face".equals(element.getName())) {
+                    } else if (FACE_ELEMENT.equals(element.getName())) {
                         faceElement = element;
                         indicesAvailable = true;
 
@@ -2916,10 +2952,10 @@ public class LoaderPLY extends Loader {
          */
         private long sizeForDataType(final DataTypePLY type) {
             return switch (type) {
-                case PLY_INT8, PLY_UINT8, PLY_CHAR, PLY_UCHAR -> 1; // 1 byte
-                case PLY_INT16, PLY_UINT16, PLY_SHORT, PLY_USHORT -> 2; // 2 bytes
-                case PLY_INT32, PLY_UINT32, PLY_FLOAT32, PLY_INT, PLY_UINT, PLY_FLOAT -> 4; // 4 bytes
-                case PLY_FLOAT64, PLY_DOUBLE -> 8; // 8 bytes
+                case PLY_INT8, PLY_UINT8, PLY_CHAR, PLY_UCHAR -> Byte.BYTES;
+                case PLY_INT16, PLY_UINT16, PLY_SHORT, PLY_USHORT -> Short.BYTES;
+                case PLY_INT32, PLY_UINT32, PLY_FLOAT32, PLY_INT, PLY_UINT, PLY_FLOAT -> Integer.BYTES;
+                case PLY_FLOAT64, PLY_DOUBLE -> Double.BYTES;
             };
         }
 
@@ -2951,7 +2987,7 @@ public class LoaderPLY extends Loader {
                 }
 
                 var stop = false;
-                if ("vertex".equals(element.getName())) {
+                if (VERTEX_ELEMENT.equals(element.getName())) {
                     // FIRST VERTEX FOUND!
                     firstVertexStreamPosition = reader.getPosition();
                     firstVertexStreamPositionAvailable = true;
@@ -2960,7 +2996,7 @@ public class LoaderPLY extends Loader {
 
                     // stop if both 1st vertex and face are known
                     stop = firstFaceStreamPositionAvailable;
-                } else if ("face".equals(element.getName())) {
+                } else if (FACE_ELEMENT.equals(element.getName())) {
                     // FIRST FACE FOUND!
                     firstFaceStreamPosition = reader.getPosition();
                     firstFaceStreamPositionAvailable = true;
@@ -3025,6 +3061,190 @@ public class LoaderPLY extends Loader {
         }
 
         /**
+         * Sets the listener to read data from the file stream for a given
+         * PLY header property and using provided storage mode.
+         *
+         * @param property    A PLY header property.
+         * @param storageMode Storage mode of file.
+         * @throws NotAvailableException Raised if the listener cannot be set
+         *                               for provided property and storage mode.
+         */
+        private void setReadValueFromStreamListener(final PropertyPLY property, final PLYStorageMode storageMode)
+                throws NotAvailableException {
+            property.setReadValueFromStreamListener(getReadFromStreamListener(property.getValueType(), storageMode));
+        }
+
+        /**
+         * Sets the listener to read length value of a property from the file
+         * stream for a given PLY header property and using provided storage
+         * mode.
+         *
+         * @param property    A PLY header property.
+         * @param storageMode Storage mode of file.
+         * @throws NotAvailableException Raised if the listener cannot be set
+         *                               for provided property and storage mode.
+         */
+        private void setReadLengthValueFromStreamListener(
+                final PropertyPLY property, final PLYStorageMode storageMode) throws NotAvailableException {
+            property.setReadLengthValueFromStreamListener(
+                    getReadFromStreamListener(property.getLengthType(), storageMode));
+        }
+
+        /**
+         * Returns a listener to read data from the file stream using provided
+         * data type (int8, uint8, int16, uint16, etc.) and storage mode (ascii,
+         * little endian or big endian).
+         *
+         * @param dataType    Data type to read.
+         * @param storageMode Storage mode of file.
+         * @return A listener.
+         */
+        private PLYReadValueFromStreamListener getReadFromStreamListener(
+                final DataTypePLY dataType, final PLYStorageMode storageMode) {
+            return switch (dataType) {
+                case PLY_INT8 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiInt8ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryInt8ReadValueFromStreamListener();
+                };
+                case PLY_UINT8 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUint8ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryUint8ReadValueFromStreamListener();
+                };
+                case PLY_INT16 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiInt16ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianInt16ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianInt16ReadValueFromStreamListener();
+                };
+                case PLY_UINT16 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUint16ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUint16ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUint16ReadValueFromStreamListener();
+                };
+                case PLY_INT32 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiInt32ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianInt32ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianInt32ReadValueFromStreamListener();
+                };
+                case PLY_UINT32 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUint32ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUint32ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUint32ReadValueFromStreamListener();
+                };
+                case PLY_FLOAT32 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiFloat32ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloat32ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloat32ReadValueFromStreamListener();
+                };
+                case PLY_FLOAT64 -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiFloat64ReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloat64ReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloat64ReadValueFromStreamListener();
+                };
+                case PLY_CHAR -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiCharReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryCharReadValueFromStreamListener();
+                };
+                case PLY_UCHAR -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUcharReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryUcharReadValueFromStreamListener();
+                };
+                case PLY_SHORT -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiShortReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianShortReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianShortReadValueFromStreamListener();
+                };
+                case PLY_USHORT -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUshortReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUshortReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUshortReadValueFromStreamListener();
+                };
+                case PLY_INT -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiIntReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianIntReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianIntReadValueFromStreamListener();
+                };
+                case PLY_UINT -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiUintReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUintReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUintReadValueFromStreamListener();
+                };
+                case PLY_FLOAT -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiFloatReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloatReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloatReadValueFromStreamListener();
+                };
+                case PLY_DOUBLE -> switch (storageMode) {
+                    case PLY_ASCII -> new AsciiDoubleReadValueFromStreamListener();
+                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianDoubleReadValueFromStreamListener();
+                    case PLY_BIG_ENDIAN -> new BinaryBigEndianDoubleReadValueFromStreamListener();
+                };
+            };
+        }
+
+        /**
+         * Sets the listener to read length value from temporal buffer to
+         * provided property.
+         *
+         * @param property A PLY header property.
+         * @throws NotAvailableException Raised if a listener cannot be set
+         *                               for given property because its data type is not supported.
+         */
+        private void setReadLengthValueFromBufferListener(final PropertyPLY property) throws NotAvailableException {
+            switch (property.getLengthType()) {
+                case PLY_INT8:
+                    property.setReadLengthValueFromBufferListener(new FaceInt8ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_UINT8:
+                    property.setReadLengthValueFromBufferListener(new FaceUint8ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_INT16:
+                    property.setReadLengthValueFromBufferListener(new FaceInt16ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_UINT16:
+                    property.setReadLengthValueFromBufferListener(new FaceUint16ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_INT32:
+                    property.setReadLengthValueFromBufferListener(new FaceInt32ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_UINT32:
+                    property.setReadLengthValueFromBufferListener(new FaceUint32ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_FLOAT32:
+                    property.setReadLengthValueFromBufferListener(new FaceFloat32ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_FLOAT64:
+                    property.setReadLengthValueFromBufferListener(new FaceFloat64ReadLengthValueFromBufferListener());
+                    break;
+                case PLY_CHAR:
+                    property.setReadLengthValueFromBufferListener(new FaceCharReadLengthValueFromBufferListener());
+                    break;
+                case PLY_UCHAR:
+                    property.setReadLengthValueFromBufferListener(new FaceUcharReadLengthValueFromBufferListener());
+                    break;
+                case PLY_SHORT:
+                    property.setReadLengthValueFromBufferListener(new FaceShortReadLengthValueFromBufferListener());
+                    break;
+                case PLY_USHORT:
+                    property.setReadLengthValueFromBufferListener(new FaceUshortReadLengthValueFromBufferListener());
+                    break;
+                case PLY_INT:
+                    property.setReadLengthValueFromBufferListener(new FaceIntReadLengthValueFromBufferListener());
+                    break;
+                case PLY_UINT:
+                    property.setReadLengthValueFromBufferListener(new FaceUintReadLengthValueFromBufferListener());
+                    break;
+                case PLY_FLOAT:
+                    property.setReadLengthValueFromBufferListener(new FaceFloatReadLengthValueFromBufferListener());
+                    break;
+                case PLY_DOUBLE:
+                    property.setReadLengthValueFromBufferListener(new FaceDoubleReadLengthValueFromBufferListener());
+                    break;
+                default:
+                    throw new NotAvailableException();
+            }
+        }
+
+        /**
          * Class to fetch vertex position within the file stream for a binary.
          * file.
          */
@@ -3034,19 +3254,19 @@ public class LoaderPLY extends Loader {
              * Fetches vertex position and sets current stream position to
              * desired vertex.
              *
-             * @param index index of vertex to be searched.
+             * @param vertexIndex vertexIndex of vertex to be searched.
              * @throws LoaderException if file is corrupted.
              * @throws IOException     if an I/O error occurs.
              */
             @Override
-            public void fetch(final long index) throws LoaderException, IOException {
+            public void fetch(final long vertexIndex) throws LoaderException, IOException {
 
                 final var nElems = vertexElement.getNumberOfInstances();
-                if (index < 0 || index >= nElems) {
+                if (vertexIndex < 0 || vertexIndex >= nElems) {
                     throw new LoaderException();
                 }
 
-                final var pos = firstVertexStreamPosition + (index * vertexDataSize);
+                final var pos = firstVertexStreamPosition + (vertexIndex * vertexDataSize);
                 if (reader.getPosition() != pos) {
                     reader.seek(pos);
                 }
@@ -3063,17 +3283,17 @@ public class LoaderPLY extends Loader {
              * Fetches vertex position and sets current stream position to
              * desired vertex.
              *
-             * @param index index of vertex to be searched.
+             * @param vertexIndex vertexIndex of vertex to be searched.
              * @throws LoaderException       if file is corrupted.
              * @throws IOException           if an I/O error occurs.
              * @throws NotAvailableException if a given element in the header
              *                               is not available.
              */
             @Override
-            public void fetch(final long index) throws LoaderException, IOException, NotAvailableException {
+            public void fetch(final long vertexIndex) throws LoaderException, IOException, NotAvailableException {
 
                 final var nElems = vertexElement.getNumberOfInstances();
-                if (index < 0 || index >= nElems) {
+                if (vertexIndex < 0 || vertexIndex >= nElems) {
                     throw new LoaderException();
                 }
 
@@ -3084,12 +3304,12 @@ public class LoaderPLY extends Loader {
 
                 if (!verticesStreamPositionsMap.isEmpty()) {
                     // with floorEntry, we will pick element immediately
-                    // before or equal to index if any exists
-                    final var entry = verticesStreamPositionsMap.floorEntry(index);
+                    // before or equal to vertexIndex if any exists
+                    final var entry = verticesStreamPositionsMap.floorEntry(vertexIndex);
                     if (entry != null) {
                         final var origIndex = entry.getKey();
                         final var pos = entry.getValue();
-                        if ((origIndex <= index) && (pos >= 0)) {
+                        if ((origIndex <= vertexIndex) && (pos >= 0)) {
                             startIndex = origIndex;
                             startStreamPos = pos;
                         }
@@ -3105,10 +3325,10 @@ public class LoaderPLY extends Loader {
                 }
 
                 // read from stream until start of data of desired vertex
-                for (var i = startIndex; i < index; i++) {
+                for (var i = startIndex; i < vertexIndex; i++) {
 
                     // when traversing stream of data until reaching desired
-                    // index, we add all vertex positions into map
+                    // vertexIndex, we add all vertex positions into map
                     final var streamPosition = reader.getPosition();
                     addVertexPositionToMap(i, streamPosition);
 
@@ -3125,7 +3345,7 @@ public class LoaderPLY extends Loader {
                         // and read value
                         readValueFromStreamListener.readFromStream(fetchBuffer);
 
-                        if (reader.isEndOfStream() && (i < (index - 1))) {
+                        if (reader.isEndOfStream() && (i < (vertexIndex - 1))) {
                             throw new LoaderException();
                         }
                     }
@@ -6523,7 +6743,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6559,7 +6779,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -6596,7 +6816,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6632,7 +6852,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -6669,7 +6889,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6705,7 +6925,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -6742,7 +6962,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6778,7 +6998,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6814,7 +7034,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6850,7 +7070,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -6887,7 +7107,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6923,7 +7143,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -6960,7 +7180,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -6996,7 +7216,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // Because Java doesn't support unsigned types we use the next type
                 // capable of holding all values
@@ -7033,7 +7253,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -7069,7 +7289,7 @@ public class LoaderPLY extends Loader {
                 do {
                     str = readWordOrEmpty();
                     // loop to avoid empty strings
-                } while ((str.isEmpty()) && !reader.isEndOfStream());
+                } while (str.isEmpty() && !reader.isEndOfStream());
 
                 // retrieve word value
                 try {
@@ -8070,192 +8290,5 @@ public class LoaderPLY extends Loader {
                 loaderIterator.listElems = (int) value;
             }
         }
-
-        /**
-         * Sets the listener to read data from the file stream for a given
-         * PLY header property and using provided storage mode.
-         *
-         * @param property    A PLY header property.
-         * @param storageMode Storage mode of file.
-         * @throws NotAvailableException Raised if the listener cannot be set
-         *                               for provided property and storage mode.
-         */
-        private void setReadValueFromStreamListener(final PropertyPLY property, final PLYStorageMode storageMode)
-                throws NotAvailableException {
-            property.setReadValueFromStreamListener(getReadFromStreamListener(property.getValueType(), storageMode));
-        }
-
-        /**
-         * Sets the listener to read length value of a property from the file
-         * stream for a given PLY header property and using provided storage
-         * mode.
-         *
-         * @param property    A PLY header property.
-         * @param storageMode Storage mode of file.
-         * @throws NotAvailableException Raised if the listener cannot be set
-         *                               for provided property and storage mode.
-         */
-        private void setReadLengthValueFromStreamListener(
-                final PropertyPLY property, final PLYStorageMode storageMode) throws NotAvailableException {
-            property.setReadLengthValueFromStreamListener(
-                    getReadFromStreamListener(property.getLengthType(), storageMode));
-        }
-
-        /**
-         * Returns a listener to read data from the file stream using provided
-         * data type (int8, uint8, int16, uint16, etc.) and storage mode (ascii,
-         * little endian or big endian).
-         *
-         * @param dataType    Data type to read.
-         * @param storageMode Storage mode of file.
-         * @return A listener.
-         */
-        private PLYReadValueFromStreamListener getReadFromStreamListener(
-                final DataTypePLY dataType, final PLYStorageMode storageMode) {
-            return switch (dataType) {
-                case PLY_INT8 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiInt8ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryInt8ReadValueFromStreamListener();
-                };
-                case PLY_UINT8 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUint8ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryUint8ReadValueFromStreamListener();
-                };
-                case PLY_INT16 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiInt16ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianInt16ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianInt16ReadValueFromStreamListener();
-                };
-                case PLY_UINT16 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUint16ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUint16ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUint16ReadValueFromStreamListener();
-                };
-                case PLY_INT32 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiInt32ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianInt32ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianInt32ReadValueFromStreamListener();
-                };
-                case PLY_UINT32 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUint32ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUint32ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUint32ReadValueFromStreamListener();
-                };
-                case PLY_FLOAT32 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiFloat32ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloat32ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloat32ReadValueFromStreamListener();
-                };
-                case PLY_FLOAT64 -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiFloat64ReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloat64ReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloat64ReadValueFromStreamListener();
-                };
-                case PLY_CHAR -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiCharReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryCharReadValueFromStreamListener();
-                };
-                case PLY_UCHAR -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUcharReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN, PLY_BIG_ENDIAN -> new BinaryUcharReadValueFromStreamListener();
-                };
-                case PLY_SHORT -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiShortReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianShortReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianShortReadValueFromStreamListener();
-                };
-                case PLY_USHORT -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUshortReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUshortReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUshortReadValueFromStreamListener();
-                };
-                case PLY_INT -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiIntReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianIntReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianIntReadValueFromStreamListener();
-                };
-                case PLY_UINT -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiUintReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianUintReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianUintReadValueFromStreamListener();
-                };
-                case PLY_FLOAT -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiFloatReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianFloatReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianFloatReadValueFromStreamListener();
-                };
-                case PLY_DOUBLE -> switch (storageMode) {
-                    case PLY_ASCII -> new AsciiDoubleReadValueFromStreamListener();
-                    case PLY_LITTLE_ENDIAN -> new BinaryLittleEndianDoubleReadValueFromStreamListener();
-                    case PLY_BIG_ENDIAN -> new BinaryBigEndianDoubleReadValueFromStreamListener();
-                };
-            };
-        }
-
-        /**
-         * Sets the listener to read length value from temporal buffer to
-         * provided property.
-         *
-         * @param property A PLY header property.
-         * @throws NotAvailableException Raised if a listener cannot be set
-         *                               for given property because its data type is not supported.
-         */
-        private void setReadLengthValueFromBufferListener(final PropertyPLY property) throws NotAvailableException {
-            switch (property.getLengthType()) {
-                case PLY_INT8:
-                    property.setReadLengthValueFromBufferListener(new FaceInt8ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT8:
-                    property.setReadLengthValueFromBufferListener(new FaceUint8ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT16:
-                    property.setReadLengthValueFromBufferListener(new FaceInt16ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT16:
-                    property.setReadLengthValueFromBufferListener(new FaceUint16ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT32:
-                    property.setReadLengthValueFromBufferListener(new FaceInt32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT32:
-                    property.setReadLengthValueFromBufferListener(new FaceUint32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT32:
-                    property.setReadLengthValueFromBufferListener(new FaceFloat32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT64:
-                    property.setReadLengthValueFromBufferListener(new FaceFloat64ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_CHAR:
-                    property.setReadLengthValueFromBufferListener(new FaceCharReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UCHAR:
-                    property.setReadLengthValueFromBufferListener(new FaceUcharReadLengthValueFromBufferListener());
-                    break;
-                case PLY_SHORT:
-                    property.setReadLengthValueFromBufferListener(new FaceShortReadLengthValueFromBufferListener());
-                    break;
-                case PLY_USHORT:
-                    property.setReadLengthValueFromBufferListener(new FaceUshortReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT:
-                    property.setReadLengthValueFromBufferListener(new FaceIntReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT:
-                    property.setReadLengthValueFromBufferListener(new FaceUintReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT:
-                    property.setReadLengthValueFromBufferListener(new FaceFloatReadLengthValueFromBufferListener());
-                    break;
-                case PLY_DOUBLE:
-                    property.setReadLengthValueFromBufferListener(new FaceDoubleReadLengthValueFromBufferListener());
-                    break;
-                default:
-                    throw new NotAvailableException();
-            }
-        }
     }
 }
-
-//TODO: add cancel method
-//TODO: add unit tests for loader ply

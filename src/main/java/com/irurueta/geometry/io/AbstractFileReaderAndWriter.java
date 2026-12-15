@@ -43,7 +43,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                     than end of file, or if the file has been closed, or if some other I/O
      *                     error occurs.
      */
-    public abstract int read(final byte[] b) throws IOException;
+    public abstract int read(byte[] b) throws IOException;
 
     /**
      * Reads up to len bytes of data from this file into an array of bytes. This
@@ -60,7 +60,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                     than end of file, or if the random access file has been closed, or if
      *                     some other I/O error occurs.
      */
-    public abstract int read(final byte[] b, final int off, final int len) throws IOException;
+    public abstract int read(byte[] b, int off, int len) throws IOException;
 
     /**
      * Attempts to skip over n byte of input discarding the skipped bytes.
@@ -74,7 +74,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the actual number of bytes skipped.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long skip(final long n) throws IOException;
+    public abstract long skip(long n) throws IOException;
 
     /**
      * Writes the specified byte to this file. The write starts at the current
@@ -83,7 +83,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param b the byte to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(final int b) throws IOException;
+    public abstract void write(int b) throws IOException;
 
     /**
      * Writes b.length bytes from the specified byte array to this file,
@@ -92,7 +92,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param b the data.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(final byte[] b) throws IOException;
+    public abstract void write(byte[] b) throws IOException;
 
     /**
      * Writes len bytes from the specified byte array starting at offset off to
@@ -103,7 +103,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param len the number of bytes to write.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void write(final byte[] b, final int off, final int len) throws IOException;
+    public abstract void write(byte[] b, int off, int len) throws IOException;
 
     /**
      * Returns the current offset in this file.
@@ -135,7 +135,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *            the file, at which to set the file pointer.
      * @throws IOException if pos is less than 0 or if an I/O error occurs.
      */
-    public abstract void seek(final long pos) throws IOException;
+    public abstract void seek(long pos) throws IOException;
 
     /**
      * Reads a boolean from this file. This method reads a single byte from the
@@ -201,7 +201,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * number encoded in provided endian type.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract short readShort(final EndianType endianType) throws IOException;
+    public abstract short readShort(EndianType endianType) throws IOException;
 
     /**
      * Reads an unsigned 16-bit number from this file. This method reads two
@@ -231,7 +231,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * 16-bit integer.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readUnsignedShort(final EndianType endianType)
+    public abstract int readUnsignedShort(EndianType endianType)
             throws IOException;
 
     /**
@@ -261,7 +261,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as an int.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract int readInt(final EndianType endianType) throws IOException;
+    public abstract int readInt(EndianType endianType) throws IOException;
 
     /**
      * Reads an unsigned 32-bit integer from this file. This method reads 4
@@ -290,7 +290,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as an int.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readUnsignedInt(final EndianType endianType)
+    public abstract long readUnsignedInt(EndianType endianType)
             throws IOException;
 
     /**
@@ -324,7 +324,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a long
      * @throws IOException if an I/O error occurs.
      */
-    public abstract long readLong(final EndianType endianType) throws IOException;
+    public abstract long readLong(EndianType endianType) throws IOException;
 
     /**
      * Reads a float from this file. This method reads an int value, starting at
@@ -350,7 +350,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next four bytes of this file, interpreted as a float.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract float readFloat(final EndianType endianType) throws IOException;
+    public abstract float readFloat(EndianType endianType) throws IOException;
 
     /**
      * Reads a double from this file. This method reads a long value, starting
@@ -377,15 +377,14 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @return the next eight bytes of this file, interpreted as a double.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract double readDouble(final EndianType endianType) throws IOException;
+    public abstract double readDouble(EndianType endianType) throws IOException;
 
     /**
      * Reads the next line of text from this file. This method successively
      * reads bytes from the file, starting at the current file pointer, until it
-     * reaches a line terminator of the end of the file. Each byte is converted
-     * into a character by taking the byte's value for the lower eight bits of
-     * the character and setting the high eight bits of the character to zero.
-     * This method does not, therefore, support the full Unicode character set.
+     * reaches a line terminator of the end of the file. Bytes are decoded as
+     * UTF-8 text, so multi-byte characters are supported, and malformed input
+     * is replaced by the Unicode replacement character (U+FFFD).
      * A line of text is terminated by a carriage-return character ('\r'), a
      * newline character('\n'), a carriage-return character immediately followed
      * by a newline character, or the end of the file. Line-terminating
@@ -405,6 +404,8 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * Sequentially reads characters starting at current file position until
      * either carriage return, new line, tab or space character is found.
      * The result is considered a word and it is returned.
+     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
+     * Unicode replacement character (U+FFFD).
      *
      * @return Next work starting at current file position or null if end of
      * stream is reached.
@@ -424,13 +425,15 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * of the characters in provided pattern is found.
      * All characters read so far will be returned without including any of the
      * pattern characters.
+     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
+     * Unicode replacement character (U+FFFD). Stop characters must be ASCII.
      *
-     * @param pattern Stop characters to stop reading when they are found.
+     * @param pattern Stop characters (ASCII) to stop reading when they are found.
      * @return String read so far until any of the pattern characters was found.
      * @throws IOException              if an I/O error occurs.
      * @throws IllegalArgumentException if no pattern characters are provided.
      */
-    public abstract String readUntilAnyOfTheseCharactersIsFound(final String pattern)
+    public abstract String readUntilAnyOfTheseCharactersIsFound(String pattern)
             throws IOException;
 
     /**
@@ -442,7 +445,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a boolean value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeBoolean(final boolean v) throws IOException;
+    public abstract void writeBoolean(boolean v) throws IOException;
 
     /**
      * Writes a byte to the file as a one-byte value. The write starts at the
@@ -451,7 +454,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a byte value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeByte(final byte v) throws IOException;
+    public abstract void writeByte(byte v) throws IOException;
 
     /**
      * Writes provided value in the range 0-255 as an unsigned byte. The write
@@ -460,7 +463,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a value to be written as an unsigned byte.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedByte(final short v) throws IOException;
+    public abstract void writeUnsignedByte(short v) throws IOException;
 
     /**
      * Writes a short to the file as two bytes, high byte first. The write
@@ -469,7 +472,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a short to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeShort(final short v) throws IOException;
+    public abstract void writeShort(short v) throws IOException;
 
     /**
      * Writes a short to the file as two bytes using provided endian type.
@@ -482,7 +485,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeShort(final short v, final EndianType endianType)
+    public abstract void writeShort(short v, EndianType endianType)
             throws IOException;
 
     /**
@@ -495,7 +498,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *          short).
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedShort(final int v) throws IOException;
+    public abstract void writeUnsignedShort(int v) throws IOException;
 
     /**
      * Writes an unsigned short to the file as two bytes, using provided endian
@@ -513,7 +516,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedShort(final int v, final EndianType endianType)
+    public abstract void writeUnsignedShort(int v, EndianType endianType)
             throws IOException;
 
     /**
@@ -523,7 +526,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v an int to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeInt(final int v) throws IOException;
+    public abstract void writeInt(int v) throws IOException;
 
     /**
      * Writes an int to the file as four bytes, using provided endian type.
@@ -537,7 +540,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeInt(final int v, final EndianType endianType)
+    public abstract void writeInt(int v, EndianType endianType)
             throws IOException;
 
     /**
@@ -550,7 +553,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *          int).
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedInt(final long v) throws IOException;
+    public abstract void writeUnsignedInt(long v) throws IOException;
 
     /**
      * Writes an unsigned int to the file as four bytes, using provided endian
@@ -568,7 +571,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeUnsignedInt(final long v, final EndianType endianType)
+    public abstract void writeUnsignedInt(long v, EndianType endianType)
             throws IOException;
 
     /**
@@ -578,7 +581,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a long to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeLong(final long v) throws IOException;
+    public abstract void writeLong(long v) throws IOException;
 
     /**
      * Writes a long to the file as eight bytes, using provided endian type.
@@ -592,7 +595,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeLong(final long v, final EndianType endianType)
+    public abstract void writeLong(long v, EndianType endianType)
             throws IOException;
 
     /**
@@ -604,7 +607,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a float value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeFloat(final float v) throws IOException;
+    public abstract void writeFloat(float v) throws IOException;
 
     /**
      * Converts the float argument to an int using the floatToIntBits method in
@@ -620,7 +623,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeFloat(final float v, final EndianType endianType)
+    public abstract void writeFloat(float v, EndianType endianType)
             throws IOException;
 
     /**
@@ -632,7 +635,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param v a double value to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeDouble(final double v) throws IOException;
+    public abstract void writeDouble(double v) throws IOException;
 
     /**
      * Converts the double argument to a long using the doubleToLongBits method
@@ -648,7 +651,7 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      *                   preserved, otherwise byte order is reversed.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeDouble(final double v, final EndianType endianType)
+    public abstract void writeDouble(double v, EndianType endianType)
             throws IOException;
 
     /**
@@ -659,5 +662,5 @@ public abstract class AbstractFileReaderAndWriter implements Closeable {
      * @param s a string of bytes to be written.
      * @throws IOException if an I/O error occurs.
      */
-    public abstract void writeASCII(final String s) throws IOException;
+    public abstract void writeASCII(String s) throws IOException;
 }

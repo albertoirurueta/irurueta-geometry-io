@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
+  writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
+  public API change.
+
+### Fixed
+
+- Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so non-ASCII
+  text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.
+
 ## [1.7.1] - 2026-11-25
 
 ### Changed

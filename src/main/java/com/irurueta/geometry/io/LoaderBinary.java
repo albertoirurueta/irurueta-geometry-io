@@ -42,7 +42,7 @@ public class LoaderBinary extends Loader {
      * the whole 3D object (which are 2 3D points = 2x3 coordinates =
      * 6 floats * 4 bytes per float).
      */
-    private static final int BOUNDING_BYTES_SIZE = 6 * Float.SIZE / 8;
+    private static final int BOUNDING_BYTES_SIZE = 6 * Float.BYTES;
 
     /**
      * Iterator to load binary data in small chunks.
@@ -142,12 +142,7 @@ public class LoaderBinary extends Loader {
      */
     @Override
     public boolean isValidFile() throws LockedException, IOException {
-        if (!hasFile()) {
-            throw new IOException();
-        }
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkCanValidateFile();
 
         if (!validityChecked) {
             // check that file version is supported
@@ -233,7 +228,7 @@ public class LoaderBinary extends Loader {
                     final var buffer = new byte[BUFFER_SIZE];
 
                     var counter = 0;
-                    try (final var outStream = Files.newOutputStream(texFile.toPath())) {
+                    try (var outStream = Files.newOutputStream(texFile.toPath())) {
                         int n;
                         var len = BUFFER_SIZE;
                         while (counter < texLength) {
@@ -291,7 +286,7 @@ public class LoaderBinary extends Loader {
          *
          * @param loader reference to Loader.
          */
-        public LoaderIteratorListenerImpl(final LoaderBinary loader) {
+        LoaderIteratorListenerImpl(final LoaderBinary loader) {
             this.loader = loader;
         }
 
@@ -339,7 +334,7 @@ public class LoaderBinary extends Loader {
          *
          * @param loader reference to loader loading binary file.
          */
-        public LoaderIteratorBinary(final LoaderBinary loader) {
+        LoaderIteratorBinary(final LoaderBinary loader) {
             this.loader = loader;
             listener = null;
         }
@@ -433,39 +428,39 @@ public class LoaderBinary extends Loader {
                     byte b;
                     // red
                     b = reader.readByte();
-                    material.setAmbientRedColor((short) (b & 0x000000ff));
+                    material.setAmbientRedColor((short) Byte.toUnsignedInt(b));
                     // green
                     b = reader.readByte();
-                    material.setAmbientGreenColor((short) (b & 0x000000ff));
+                    material.setAmbientGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
                     b = reader.readByte();
-                    material.setAmbientBlueColor((short) (b & 0x000000ff));
+                    material.setAmbientBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
                 if (reader.readBoolean()) {
                     // diffuse color is available
                     // red
                     var b = reader.readByte();
-                    material.setDiffuseRedColor((short) (b & 0x000000ff));
+                    material.setDiffuseRedColor((short) Byte.toUnsignedInt(b));
                     // green
                     b = reader.readByte();
-                    material.setDiffuseGreenColor((short) (b & 0x000000ff));
+                    material.setDiffuseGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
                     b = reader.readByte();
-                    material.setDiffuseBlueColor((short) (b & 0x000000ff));
+                    material.setDiffuseBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
                 if (reader.readBoolean()) {
                     // specular color is available
                     // red
                     var b = reader.readByte();
-                    material.setSpecularRedColor((short) (b & 0x000000ff));
+                    material.setSpecularRedColor((short) Byte.toUnsignedInt(b));
                     // green
                     b = reader.readByte();
-                    material.setSpecularGreenColor((short) (b & 0x000000ff));
+                    material.setSpecularGreenColor((short) Byte.toUnsignedInt(b));
                     // blue
                     b = reader.readByte();
-                    material.setSpecularBlueColor((short) (b & 0x000000ff));
+                    material.setSpecularBlueColor((short) Byte.toUnsignedInt(b));
                 }
 
                 if (reader.readBoolean()) {
@@ -526,7 +521,7 @@ public class LoaderBinary extends Loader {
                 if (reader.readBoolean()) {
                     // transparency is available
                     final var b = reader.readByte();
-                    material.setTransparency((short) (b & 0x000000ff));
+                    material.setTransparency((short) Byte.toUnsignedInt(b));
                 }
 
                 if (reader.readBoolean()) {
@@ -547,7 +542,7 @@ public class LoaderBinary extends Loader {
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
-            if (coordsSizeInBytes % (Float.SIZE / 8) != 0) {
+            if (coordsSizeInBytes % Float.BYTES != 0) {
                 throw new LoaderException();
             }
 
@@ -560,7 +555,7 @@ public class LoaderBinary extends Loader {
                 }
 
                 // get number of floats in coords
-                final var coordsLength = coordsSizeInBytes / (Float.SIZE / 8);
+                final var coordsLength = coordsSizeInBytes / Float.BYTES;
 
                 // read coordsSize bytes into array of floats
                 final var coords = new float[coordsLength];
@@ -575,7 +570,7 @@ public class LoaderBinary extends Loader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) (reader.getPosition()) / (float) (file.length()));
+                            (float) reader.getPosition() / (float) file.length());
                 }
             }
 
@@ -606,7 +601,7 @@ public class LoaderBinary extends Loader {
                 reader.read(bytes);
                 for (var i = 0; i < colorsSizeInBytes; i++) {
                     // convert signed bytes into unsigned bytes stored in shorts
-                    colors[i] = (short) (bytes[i] & 0x000000ff);
+                    colors[i] = (short) Byte.toUnsignedInt(bytes[i]);
                 }
                 chunk.setColorData(colors);
 
@@ -616,7 +611,7 @@ public class LoaderBinary extends Loader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) (reader.getPosition()) / (float) (file.length()));
+                            (float) reader.getPosition() / (float) file.length());
                 }
             }
 
@@ -630,7 +625,7 @@ public class LoaderBinary extends Loader {
                 throw new LoaderException();
             }
             // if size in bytes is not multiple of float size (4 bytes), then file is corrupted
-            if (indicesSizeInBytes % (Short.SIZE / 8) != 0) {
+            if (indicesSizeInBytes % Short.BYTES != 0) {
                 throw new LoaderException();
             }
 
@@ -642,7 +637,7 @@ public class LoaderBinary extends Loader {
                 }
 
                 // get number of shorts in indices
-                final var indicesLength = indicesSizeInBytes / (Short.SIZE / 8);
+                final var indicesLength = indicesSizeInBytes / Short.BYTES;
 
                 // read coordsSize bytes into array of floats
                 final var indices = new int[indicesLength];
@@ -652,18 +647,18 @@ public class LoaderBinary extends Loader {
                 int secondByte;
                 var counter = 0;
                 for (var i = 0; i < indicesLength; i++) {
-                    firstByte = bytes[counter] & 0x000000ff;
+                    firstByte = Byte.toUnsignedInt(bytes[counter]);
                     counter++;
-                    secondByte = bytes[counter] & 0x000000ff;
+                    secondByte = Byte.toUnsignedInt(bytes[counter]);
                     counter++;
-                    indices[i] = firstByte << 8 | secondByte;
+                    indices[i] = firstByte << Byte.SIZE | secondByte;
                 }
                 chunk.setIndicesData(indices);
 
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) (reader.getPosition()) / (float) (file.length()));
+                            (float) reader.getPosition() / (float) file.length());
                 }
             }
 
@@ -678,7 +673,7 @@ public class LoaderBinary extends Loader {
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
-            if (texCoordsSizeInBytes % (Float.SIZE / 8) != 0) {
+            if (texCoordsSizeInBytes % Float.BYTES != 0) {
                 throw new LoaderException();
             }
 
@@ -691,7 +686,7 @@ public class LoaderBinary extends Loader {
                 }
 
                 // get number of floats in coords
-                final var texCoordsLength = texCoordsSizeInBytes / (Float.SIZE / 8);
+                final var texCoordsLength = texCoordsSizeInBytes / Float.BYTES;
 
                 // read coordsSize bytes into array of floats
                 final var texCoords = new float[texCoordsLength];
@@ -705,7 +700,7 @@ public class LoaderBinary extends Loader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) (reader.getPosition()) / (float) (file.length()));
+                            (float) reader.getPosition() / (float) file.length());
                 }
             }
 
@@ -721,7 +716,7 @@ public class LoaderBinary extends Loader {
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
-            if (normalsSizeInBytes % (Float.SIZE / 8) != 0) {
+            if (normalsSizeInBytes % Float.BYTES != 0) {
                 throw new LoaderException();
             }
 
@@ -734,7 +729,7 @@ public class LoaderBinary extends Loader {
                 }
 
                 // get number of floats in coords
-                final var normalsLength = normalsSizeInBytes / (Float.SIZE / 8);
+                final var normalsLength = normalsSizeInBytes / Float.BYTES;
 
                 // read coordsSize bytes into array of floats
                 final var normals = new float[normalsLength];
@@ -748,14 +743,14 @@ public class LoaderBinary extends Loader {
                 // compute progress
                 if (loader.listener != null) {
                     loader.listener.onLoadProgressChange(loader,
-                            (float) (reader.getPosition()) / (float) (file.length()));
+                            (float) reader.getPosition() / (float) file.length());
                 }
             }
 
             // read bounding box for chunk (min/max x, y, z)
 
-            // we need to load 6 floats, so position + 6 * Float.SIZE / 8 bytes must fit within chunk
-            if (reader.getPosition() + (BOUNDING_BYTES_SIZE) > chunkEndPos) {
+            // we need to load 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
+            if (reader.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
                 throw new LoaderException();
             }
 
@@ -774,7 +769,7 @@ public class LoaderBinary extends Loader {
             // compute progress
             if (loader.listener != null) {
                 loader.listener.onLoadProgressChange(loader,
-                        (float) (reader.getPosition()) / (float) (file.length()));
+                        (float) reader.getPosition() / (float) file.length());
             }
 
             if (!hasNext() && listener != null) {

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -381,6 +382,34 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
             assertSame(material, loader.getMaterialByTextureMapName("ambient.png"));
             assertSame(material, loader.getMaterialByTextureMapName("specular.png"));
             assertSame(material, loader.getMaterialByTextureMapName("alpha.png"));
+        }
+    }
+
+    /**
+     * Checks that non-ASCII material and texture names are read identically by the mapped reader and the
+     * streaming reader.
+     */
+    @Test
+    void load_whenNonAsciiNames_decodesThemWithBothReaders() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var path = tempDir.resolve("unicode.mtl");
+        Files.writeString(path, "newmtl caf\u00e9 \u65e5\u672c\nmap_Kd texturas/ma\u00f1ana\ud83d\ude00.png\n",
+                StandardCharsets.UTF_8);
+        final var file = path.toFile();
+
+        forceLoaderException = false;
+        // the first limit keeps the file in memory (mapped reader), the second one streams it
+        for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
+            try (final var loader = new MaterialLoaderOBJ()) {
+                loader.setFileSizeLimitToKeepInMemory(limit);
+                loader.setFile(file);
+                loader.load();
+
+                final var material = loader.getMaterialByName("caf\u00e9 \u65e5\u672c");
+                assertNotNull(material);
+                assertEquals("texturas/ma\u00f1ana\ud83d\ude00.png", material.getDiffuseTextureMap().getFileName());
+                assertSame(material, loader.getMaterialByTextureMapName("texturas/ma\u00f1ana\ud83d\ude00.png"));
+            }
         }
     }
 

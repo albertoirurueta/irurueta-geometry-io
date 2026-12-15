@@ -15,10 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 
 /**
  * This class provides methods to access file data at random positions.
@@ -365,12 +367,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
         final var streamValue = randomAccessFile.readShort();
         final var value = Util.fromEndianType(endianType, streamValue);
 
-        // convert value to byte array
-        final var firstShortByte = 0xff & (value >> 8);
-        final var secondShortByte = 0xff & ((value << 8) >> 8);
-
-        // return it as integer
-        return 0xffff & ((firstShortByte << 8) | secondShortByte);
+        return Short.toUnsignedInt(value);
     }
 
     /**
@@ -425,14 +422,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
     public long readUnsignedInt() throws IOException {
         final var value = randomAccessFile.readInt();
 
-        // convert value to byte array
-        final var firstIntByte = 0xff & (value >> 24);
-        final var secondIntByte = 0xff & ((value << 8) >> 24);
-        final var thirdIntByte = 0xff & ((value << 16) >> 24);
-        final var fourthIntByte = 0xff & ((value << 24) >> 24);
-
-        // return it as integer
-        return ((long) firstIntByte << 24) | (secondIntByte << 16) | (thirdIntByte << 8) | fourthIntByte;
+        return Integer.toUnsignedLong(value);
     }
 
     /**
@@ -453,14 +443,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
         final var streamValue = randomAccessFile.readInt();
         final var value = Util.fromEndianType(endianType, streamValue);
 
-        // convert value to byte array
-        final var firstIntByte = 0xff & (value >> 24);
-        final var secondIntByte = 0xff & ((value << 8) >> 24);
-        final var thirdIntByte = 0xff & ((value << 16) >> 24);
-        final var fourthIntByte = 0xff & ((value << 24) >> 24);
-
-        // return it as integer
-        return ((long) firstIntByte << 24) | (secondIntByte << 16) | (thirdIntByte << 8) | fourthIntByte;
+        return Integer.toUnsignedLong(value);
     }
 
     /**
@@ -573,10 +556,9 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
     /**
      * Reads the next line of text from this file. This method successively
      * reads bytes from the file, starting at the current file pointer, until it
-     * reaches a line terminator of the end of the file. Each byte is converted
-     * into a character by taking the byte's value for the lower eight bits of
-     * the character and setting the high eight bits of the character to zero.
-     * This method does not, therefore, support the full Unicode character set.
+     * reaches a line terminator of the end of the file. Bytes are decoded as
+     * UTF-8 text, so multi-byte characters are supported, and malformed input
+     * is replaced by the Unicode replacement character (U+FFFD).
      * A line of text is terminated by a carriage-return character ('\r'), a
      * newline character('\n'), a carriage-return character immediately followed
      * by a newline character, or the end of the file. Line-terminating
@@ -592,7 +574,12 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public String readLine() throws IOException {
-        return randomAccessFile.readLine();
+        final var line = randomAccessFile.readLine();
+        if (line == null) {
+            return null;
+        }
+        // RandomAccessFile#readLine maps each byte to one character, so bytes are recovered and decoded as UTF-8
+        return new String(line.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
     }
 
     /**
@@ -618,8 +605,10 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      * of the characters in provided pattern is found.
      * All characters read so far will be returned without including any of the
      * pattern characters.
+     * Bytes are decoded as UTF-8 text and malformed input is replaced by the
+     * Unicode replacement character (U+FFFD). Stop characters must be ASCII.
      *
-     * @param pattern Stop characters to stop reading when they are found.
+     * @param pattern Stop characters (ASCII) to stop reading when they are found.
      * @return String read so far until any of the pattern characters was found
      * or an empty string if the first character is contained in provided
      * pattern.
@@ -632,20 +621,19 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
             throw new IllegalArgumentException();
         }
 
-        final var buffer = new StringBuilder();
+        final var buffer = new ByteArrayOutputStream();
         final var charBuffer = new byte[1];
-        String character;
         while (randomAccessFile.read(charBuffer) == 1) {
-            character = new String(charBuffer);
-            if (pattern.contains(character)) {
-                // character found
+            final var value = charBuffer[0];
+            if (value >= 0 && pattern.indexOf(value) >= 0) {
+                // ASCII stop character found
                 break;
             }
-            // add character to output buffer
-            buffer.append(character);
+            // add byte to output buffer
+            buffer.write(value);
         }
 
-        return buffer.toString();
+        return buffer.toString(StandardCharsets.UTF_8);
     }
 
     /**
@@ -683,7 +671,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void writeUnsignedByte(final short v) throws IOException {
-        final var data = (byte) (0xff & v);
+        final var data = (byte) v;
         randomAccessFile.writeByte(data);
     }
 
@@ -728,10 +716,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void writeUnsignedShort(final int v) throws IOException {
-        final var firstShortByte = 0xff & (v >> 8);
-        final var secondShortByte = 0xff & ((v << 8) >> 8);
-
-        final var value = (short) ((firstShortByte << 8) | secondShortByte);
+        final var value = (short) v;
 
         randomAccessFile.writeShort(value);
     }
@@ -754,10 +739,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void writeUnsignedShort(final int v, final EndianType endianType) throws IOException {
-        final var firstShortByte = 0xff & (v >> 8);
-        final var secondShortByte = 0xff & ((v << 8) >> 8);
-
-        final var machineValue = (short) ((firstShortByte << 8) | secondShortByte);
+        final var machineValue = (short) v;
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeShort(value);
@@ -805,12 +787,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void writeUnsignedInt(final long v) throws IOException {
-        final var firstIntByte = (int) (0xff & (v >> 24));
-        final var secondIntByte = (int) (0xff & ((v << 8) >> 24));
-        final var thirdIntByte = (int) (0xff & ((v << 16) >> 24));
-        final var fourthIntByte = (int) (0xff & ((v << 24) >> 24));
-
-        final var value = (firstIntByte << 24) | (secondIntByte << 16) | (thirdIntByte << 8) | fourthIntByte;
+        final var value = (int) v;
 
         randomAccessFile.writeInt(value);
     }
@@ -833,12 +810,7 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void writeUnsignedInt(final long v, final EndianType endianType) throws IOException {
-        final var firstIntByte = (int) (0xff & (v >> 24));
-        final var secondIntByte = (int) (0xff & ((v << 8) >> 24));
-        final var thirdIntByte = (int) (0xff & ((v << 16) >> 24));
-        final var fourthIntByte = (int) (0xff & ((v << 24) >> 24));
-
-        final var machineValue = (firstIntByte << 24) | (secondIntByte << 16) | (thirdIntByte << 8) | fourthIntByte;
+        final var machineValue = (int) v;
         final var value = Util.toEndianType(endianType, machineValue);
 
         randomAccessFile.writeInt(value);

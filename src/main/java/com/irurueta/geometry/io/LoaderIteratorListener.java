@@ -25,5 +25,5 @@ public interface LoaderIteratorListener {
      *
      * @param iterator Iterator loading a file.
      */
-    void onIteratorFinished(final LoaderIterator iterator);
+    void onIteratorFinished(LoaderIterator iterator);
 }

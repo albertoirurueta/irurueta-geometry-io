@@ -21,18 +21,18 @@ package com.irurueta.geometry.io;
  */
 public interface MaterialLoaderListener {
     /**
-     * This method is called when a MaterialLoader starts decoding a file
+     * This method is called when a MaterialLoader starts decoding a file.
      *
      * @param loader Loader decoding a material file.
      */
-    void onLoadStart(final MaterialLoader loader);
+    void onLoadStart(MaterialLoader loader);
 
     /**
-     * This method is called when a MaterialLoader ends decoding a file
+     * This method is called when a MaterialLoader ends decoding a file.
      *
      * @param loader Loader decoding a material file.
      */
-    void onLoadEnd(final MaterialLoader loader);
+    void onLoadEnd(MaterialLoader loader);
 
     /**
      * This method is called when texture validation is needed, to ensure that
@@ -42,5 +42,5 @@ public interface MaterialLoaderListener {
      * @param texture A texture.
      * @return true if texture is valid, false otherwise.
      */
-    boolean onValidateTexture(final MaterialLoader loader, final Texture texture);
+    boolean onValidateTexture(MaterialLoader loader, Texture texture);
 }
