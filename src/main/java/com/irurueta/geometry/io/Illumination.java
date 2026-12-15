@@ -117,8 +117,8 @@ public enum Illumination {
      * @return an illumination instance.
      */
     public static Illumination forValue(final int value) {
-        if (value >= 0 && value <= 10) {
-            return Illumination.values()[value];
+        if (value >= 0 && value < values().length) {
+            return values()[value];
         } else {
             return null;
         }

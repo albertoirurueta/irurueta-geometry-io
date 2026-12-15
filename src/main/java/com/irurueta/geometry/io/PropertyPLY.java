@@ -20,52 +20,57 @@ package com.irurueta.geometry.io;
  */
 public class PropertyPLY {
     /**
+     * Separator between the tokens of a property declaration.
+     */
+    private static final String SPACE = " ";
+
+    /**
      * Name of the property.
      */
-    final String name;
+    private final String name;
 
     /**
      * Property type (either scalar or list).
      */
-    final PropertyTypePLY type;
+    private final PropertyTypePLY type;
 
     /**
      * Data type of the value indicating length of the array for list properties.
      */
-    final DataTypePLY lengthType;
+    private final DataTypePLY lengthType;
 
     /**
      * Data type for the values contained within this property.
      */
-    final DataTypePLY valueType;
+    private final DataTypePLY valueType;
 
     /**
      * Listener to read the value of this property contained within the byte
      * read buffer and transform it into the appropriate data type for this
      * property.
      */
-    PLYReadValueFromBufferListener readValueFromBufferListener;
+    private PLYReadValueFromBufferListener readValueFromBufferListener;
 
     /**
      * Listener to read the appropriate amount of bytes from a PLY file
      * corresponding to this property data type. The amount of bytes read are
      * stored within the read buffer.
      */
-    PLYReadValueFromStreamListener readValueFromStreamListener;
+    private PLYReadValueFromStreamListener readValueFromStreamListener;
 
     /**
      * Listener to read the length value of this property contained within the
      * byte read buffer and transform it into the appropriate data type for this
      * property.
      */
-    PLYReadValueFromBufferListener readLengthValueFromBufferListener;
+    private PLYReadValueFromBufferListener readLengthValueFromBufferListener;
 
     /**
      * Listener to read the appropriate amount of bytes from a PLY file
      * corresponding to this property length data type. The amount of bytes
      * read are stored within the read buffer.
      */
-    PLYReadValueFromStreamListener readLengthValueFromStreamListener;
+    private PLYReadValueFromStreamListener readLengthValueFromStreamListener;
 
     /**
      * Constructor.
@@ -119,7 +124,7 @@ public class PropertyPLY {
      * @return True if name is available, false otherwise.
      */
     public boolean isNameAvailable() {
-        return (name != null);
+        return name != null;
     }
 
     /**
@@ -154,7 +159,7 @@ public class PropertyPLY {
      * @return True if length property type has been provided, false otherwise.
      */
     public boolean isLengthTypeAvailable() {
-        return (lengthType != null);
+        return lengthType != null;
     }
 
     /**
@@ -179,7 +184,7 @@ public class PropertyPLY {
      * is available for retrieval, false otherwise.
      */
     public boolean isValueTypeAvailable() {
-        return (valueType != null);
+        return valueType != null;
     }
 
     /**
@@ -210,12 +215,13 @@ public class PropertyPLY {
         // depending whether property is scalar or list
         if (type == PropertyTypePLY.PROPERTY_PLY_SCALAR) {
             // add value data type
-            builder.append(valueType.getValue()).append(" ");
+            builder.append(valueType.getValue()).append(SPACE);
 
         } else if (type == PropertyTypePLY.PROPERTY_PLY_LIST && lengthType != null) {
             // indicate it is a list by adding length data type and values
             // data type
-            builder.append("list ").append(lengthType.getValue()).append(" ").append(valueType.getValue()).append(" ");
+            builder.append("list ").append(lengthType.getValue()).append(SPACE)
+                    .append(valueType.getValue()).append(SPACE);
         }
         // add name
         builder.append(name).append("\n");

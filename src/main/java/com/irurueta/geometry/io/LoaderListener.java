@@ -25,14 +25,14 @@ public interface LoaderListener {
      *
      * @param loader Loader decoding a file.
      */
-    void onLoadStart(final Loader loader);
+    void onLoadStart(Loader loader);
 
     /**
      * This method is called when a Loader ends decoding a file.
      *
      * @param loader Loader decoding a file.
      */
-    void onLoadEnd(final Loader loader);
+    void onLoadEnd(Loader loader);
 
     /**
      * This method is called each time a substantial amount of the file is
@@ -42,5 +42,5 @@ public interface LoaderListener {
      * @param progress Amount of progress that has been decoded. Progress is
      *                 within the range 0.0 and 1.0.
      */
-    void onLoadProgressChange(final Loader loader, final float progress);
+    void onLoadProgressChange(Loader loader, float progress);
 }

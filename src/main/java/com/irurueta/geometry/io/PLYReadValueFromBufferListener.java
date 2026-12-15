@@ -28,5 +28,5 @@ public interface PLYReadValueFromBufferListener {
      *
      * @param buffer Byte buffer.
      */
-    void readValueFromBuffer(final ByteBuffer buffer);
+    void readValueFromBuffer(ByteBuffer buffer);
 }

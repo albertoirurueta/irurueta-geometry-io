@@ -26,7 +26,7 @@ public class Material {
      * This value is generated automatically when loading a 3D file, and it is
      * intended to uniquely identify a material.
      */
-    private int id = 0;
+    private int id;
 
     /**
      * Ambient red color component value. If defined, must be between 0 and 255
@@ -86,12 +86,12 @@ public class Material {
     /**
      * Specular coefficient that determines how much shininess the material has.
      */
-    private float specularCoefficient = 0.0f;
+    private float specularCoefficient;
 
     /**
      * Indicates if specular coefficient is available or not.
      */
-    private boolean specularCoefficientAvailable = false;
+    private boolean specularCoefficientAvailable;
 
     /**
      * Ambient texture.
@@ -623,7 +623,7 @@ public class Material {
     }
 
     /**
-     * Indicates if specular texture has been defined and is available
+     * Indicates if specular texture has been defined and is available.
      *
      * @return true if specular texture has been defined and is available, false
      * otherwise.

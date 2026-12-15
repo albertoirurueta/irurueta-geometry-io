@@ -153,7 +153,7 @@ public class VertexOBJ {
     }
 
     /**
-     * Indicates if texture assigned to this vertex is available or not
+     * Indicates if texture assigned to this vertex is available or not.
      *
      * @return true if available, false otherwise.
      */

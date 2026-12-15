@@ -15,39 +15,26 @@
  */
 package com.irurueta.geometry.io;
 
-import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.util.Set;
 
 /**
  * Abstract class defining the interface for classes in charge of loading
  * materials.
  */
-public abstract class MaterialLoader implements Closeable {
+public abstract class MaterialLoader extends AbstractFileLoader {
 
     /**
      * Maximum allowed file size to keep cached in memory. Files exceeding this
      * size will just be streamed.
      */
-    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = 50000000;
+    public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 
     /**
      * Constant defining whether textures must be validated by default.
      */
     public static final boolean DEFAULT_TEXTURE_VALIDATION_ENABLED = true;
-
-    /**
-     * Instance in charge of reading data from file.
-     */
-    protected AbstractFileReaderAndWriter reader;
-
-    /**
-     * Boolean indicating that this instance is locked because decoding is being
-     * done.
-     */
-    protected boolean locked;
 
     /**
      * Listener in charge of notifying when the decoding starts, ends or
@@ -56,29 +43,15 @@ public abstract class MaterialLoader implements Closeable {
     protected MaterialLoaderListener listener;
 
     /**
-     * File to be read.
-     */
-    protected File file;
-
-    /**
      * Indicates if texture images must be validated to ensure that they are
      * valid image files.
      */
-    protected boolean textureValidationEnabled;
-
-    /**
-     * Limit of bytes to keep mapped in memory. If provided file exceeds this
-     * value, then it is not mapped into memory.
-     */
-    private long fileSizeLimitToKeepInMemory;
+    protected volatile boolean textureValidationEnabled;
 
     /**
      * Default Constructor.
      */
     protected MaterialLoader() {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        reader = null;
-        locked = false;
         listener = null;
         textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;
     }
@@ -91,14 +64,7 @@ public abstract class MaterialLoader implements Closeable {
      *                     exception occurs.
      */
     protected MaterialLoader(final File f) throws IOException {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        file = f;
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-        locked = false;
+        super(f);
         listener = null;
         textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;
     }
@@ -110,9 +76,6 @@ public abstract class MaterialLoader implements Closeable {
      *                 events.
      */
     protected MaterialLoader(final MaterialLoaderListener listener) {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        reader = null;
-        locked = false;
         this.listener = listener;
         textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;
     }
@@ -127,92 +90,9 @@ public abstract class MaterialLoader implements Closeable {
      *                     exception occurs.
      */
     protected MaterialLoader(final File f, final MaterialLoaderListener listener) throws IOException {
-        fileSizeLimitToKeepInMemory = DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
-        file = f;
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-        locked = false;
+        super(f);
         this.listener = listener;
         textureValidationEnabled = DEFAULT_TEXTURE_VALIDATION_ENABLED;
-    }
-
-    /**
-     * Returns maximum allowed file size to keep cached in memory. Files
-     * exceeding this size will just be streamed.
-     *
-     * @return maximum allowed file size to keep cached in memory.
-     */
-    public long getFileSizeLimitToKeepInMemory() {
-        return fileSizeLimitToKeepInMemory;
-    }
-
-    /**
-     * Sets maximum allowed file size to keep cached in memory. Files exceeding
-     * this size will just be streamed.
-     *
-     * @param fileSizeLimitToKeepInMemory maximum allowed file size to keep
-     *                                    cached in memory.
-     * @throws LockedException if this instance is already loading another file.
-     */
-    public void setFileSizeLimitToKeepInMemory(final long fileSizeLimitToKeepInMemory) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.fileSizeLimitToKeepInMemory = fileSizeLimitToKeepInMemory;
-    }
-
-    /**
-     * Indicates whether a material file to be loaded has already been set.
-     *
-     * @return True if material file has already been provided, false otherwise.
-     */
-    public boolean hasFile() {
-        return reader != null;
-    }
-
-    /**
-     * Sets material file to be loaded.
-     *
-     * @param f material file to be loaded.
-     * @throws LockedException raised if this instance is loaded because a file
-     *                         is already being loaded.
-     * @throws IOException     raised if provided file does not exist or if an I/O
-     *                         exception occurs.
-     */
-    @SuppressWarnings("DuplicatedCode")
-    public void setFile(final File f) throws LockedException, IOException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        file = f;
-
-        if (reader != null) {
-            // close previous file
-            reader.close();
-        }
-
-        if (f.length() < fileSizeLimitToKeepInMemory) {
-            reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        } else {
-            reader = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-        }
-    }
-
-    /**
-     * Closes file provided to this loader.
-     *
-     * @throws IOException if an I/O error occurs.
-     */
-    @Override
-    public void close() throws IOException {
-        if (reader != null) {
-            reader.close();
-            reader = null;
-        }
     }
 
     /**
@@ -234,31 +114,6 @@ public abstract class MaterialLoader implements Closeable {
      */
     public void setTextureValidationEnabled(final boolean textureValidationEnabled) {
         this.textureValidationEnabled = textureValidationEnabled;
-    }
-
-    /**
-     * Determines whether this instance is locked.
-     * A material loader remains locked while decoding of a file is being done.
-     * This instance will remain locked once the loading process starts until
-     * it finishes either successfully or not.
-     * While this instance remains locked no parameters can be changed,
-     * otherwise a LockedException will be raised.
-     *
-     * @return True if instance is locked, false otherwise.
-     */
-    public synchronized boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Sets the lock value of this instance so that no parameters cannot be
-     * changed until this instance is unlocked.
-     *
-     * @param locked value that determines whether this instance is locked or
-     *               not.
-     */
-    protected synchronized void setLocked(final boolean locked) {
-        this.locked = locked;
     }
 
     /**

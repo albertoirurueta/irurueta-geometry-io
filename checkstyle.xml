@@ -40,15 +40,21 @@
 		</module>
 		<module name="HideUtilityClassConstructor"/>
 		<module name="MutableException"/>
+		<!-- Relaxed from 2: loaders legitimately declare several checked exceptions (same as irurueta-numerical) -->
 		<module name="ThrowsCount">
-		    <property name="max" value="2"/>
+		    <property name="max" value="4"/>
 		</module>
 		<module name="InnerTypeLast"/>	
 			
 		<!-- coding -->
 		<module name="EmptyStatement"/>
 		<module name="EqualsHashCode"/>
-		<module name="HiddenField"/>
+		<!-- Relaxed: constructor parameters and fluent/regular setters may share the name of the field they set -->
+		<module name="HiddenField">
+		    <property name="ignoreConstructorParameter" value="true"/>
+		    <property name="ignoreSetter" value="true"/>
+		    <property name="setterCanReturnItsClass" value="true"/>
+		</module>
 		<module name="MagicNumber"/>
 		<module name="MissingSwitchDefault"/>
 		<module name="ModifiedControlVariable"/>

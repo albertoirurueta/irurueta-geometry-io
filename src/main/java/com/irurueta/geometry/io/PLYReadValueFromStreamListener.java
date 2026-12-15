@@ -30,5 +30,5 @@ public interface PLYReadValueFromStreamListener {
      * @param buffer Buffer where data is stored.
      * @throws IOException if an I/O error occurs.
      */
-    void readFromStream(final ByteBuffer buffer) throws IOException;
+    void readFromStream(ByteBuffer buffer) throws IOException;
 }

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -1362,6 +1363,35 @@ class LoaderOBJTest implements LoaderListenerOBJ {
             assertEquals(255, second.getMaterial().getDiffuseBlueColor());
             assertEquals(3, first.getIndicesData().length);
             assertEquals(6, second.getIndicesData().length);
+        }
+    }
+
+    /**
+     * Checks that non-ASCII material names are read identically by the mapped reader and the streaming reader.
+     */
+    @Test
+    void next_whenNonAsciiMaterialName_isDecodedWithBothReaders() throws Exception {
+        final var mtl = tempDir.resolve("unicode.mtl");
+        Files.writeString(mtl, "newmtl caf\u00e9 \u65e5\u672c\nKd 1 0 0\n", StandardCharsets.UTF_8);
+        final var file = writeObj("mtllib " + mtl.toAbsolutePath(), "v 0 0 0", "v 1 0 0", "v 0 1 0",
+                "usemtl caf\u00e9 \u65e5\u672c", "f 1 2 3");
+
+        // the first limit keeps the file in memory (mapped reader), the second one streams it
+        for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
+            try (final var loader = new LoaderOBJ(1000)) {
+                loader.setFileSizeLimitToKeepInMemory(limit);
+                loader.setFile(file);
+
+                final var iterator = loader.load();
+                final var chunk = iterator.next();
+
+                assertFalse(iterator.hasNext());
+                assertEquals(1, loader.getMaterials().size());
+                assertNotNull(chunk.getMaterial());
+                // the chunk only gets the material if the decoded usemtl name matches the decoded newmtl name
+                assertSame(loader.getMaterials().iterator().next(), chunk.getMaterial());
+                assertEquals(255, chunk.getMaterial().getDiffuseRedColor());
+            }
         }
     }
 

@@ -50,13 +50,13 @@ public abstract class MeshWriter {
      * Indicates if texture validation will be ignored or not. If not ignored,
      * it will be ensured that textures are valid image files.
      */
-    protected boolean ignoreTextureValidation = false;
+    protected boolean ignoreTextureValidation;
 
     /**
      * Internal class implementing specific listeners for some specific loader
      * implementations.
      */
-    final Listeners internalListeners;
+    private final Listeners internalListeners;
 
     /**
      * Constructor.
@@ -88,6 +88,15 @@ public abstract class MeshWriter {
         locked = false;
 
         internalListeners = new Listeners(this);
+    }
+
+    /**
+     * Gets internal listeners to be attached to loaders.
+     *
+     * @return internal listeners.
+     */
+    LoaderListener getInternalListeners() {
+        return internalListeners;
     }
 
     /**
@@ -143,6 +152,28 @@ public abstract class MeshWriter {
     public boolean isReady() {
         return (stream != null) && (loader != null);
     }
+    /**
+     * Abstract method to process input file and write it into output stream.
+     *
+     * @throws LoaderException   if 3D file loading fails.
+     * @throws IOException       if an I/O error occurs.
+     * @throws NotReadyException if mesh writer is not ready because either a
+     *                           loader has not been provided or an output stream has not been provided.
+     * @throws LockedException   if this mesh writer is locked processing a file.
+     */
+    public abstract void write() throws LoaderException, IOException, NotReadyException, LockedException;
+
+    /**
+     * Abstract method to processes texture file. Usually this will imply
+     * validating that image file is not corrupt and has proper size (power of
+     * 2). If not image will be resized.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file where texture is temporarily copied.
+     * @throws IOException if an I/O error occurs.
+     */
+    protected abstract void processTextureFile(Texture texture, File textureFile) throws IOException;
+
 
     /**
      * Internal class implementing listeners for different specific loaders.
@@ -159,7 +190,7 @@ public abstract class MeshWriter {
          *
          * @param writer reference to mesh writer.
          */
-        public Listeners(final MeshWriter writer) {
+        Listeners(final MeshWriter writer) {
             this.writer = writer;
         }
 
@@ -168,31 +199,31 @@ public abstract class MeshWriter {
         /**
          * Method called when the loader starts processing a file.
          *
-         * @param loader reference to loader.
+         * @param sourceLoader reference to loader.
          */
         @Override
-        public void onLoadStart(final Loader loader) {
+        public void onLoadStart(final Loader sourceLoader) {
             //no action needed
         }
 
         /**
          * Method called when the loader ends processing a file.
          *
-         * @param loader reference to loader.
+         * @param sourceLoader reference to loader.
          */
         @Override
-        public void onLoadEnd(final Loader loader) {
+        public void onLoadEnd(final Loader sourceLoader) {
             //no action needed
         }
 
         /**
          * Method called when loading progress changes enough to be notified.
          *
-         * @param loader   reference to loader.
+         * @param sourceLoader   reference to loader.
          * @param progress progress amount as a value between 0.0 and 1.0.
          */
         @Override
-        public void onLoadProgressChange(final Loader loader, final float progress) {
+        public void onLoadProgressChange(final Loader sourceLoader, final float progress) {
             if (listener != null) {
                 listener.onWriteProgressChange(writer, progress);
             }
@@ -204,14 +235,14 @@ public abstract class MeshWriter {
          * Called when an OBJ loader requires a material loader to load the
          * associated material (MTL) file.
          *
-         * @param loader reference to loader.
+         * @param sourceLoader reference to loader.
          * @param path   path where MTL file should be found. It's up to the
          *               final implementation to determine where the file will be finally
          *               found.
          * @return an instance of a material loader.
          */
         @Override
-        public MaterialLoaderOBJ onMaterialLoaderRequested(final LoaderOBJ loader, final String path) {
+        public MaterialLoaderOBJ onMaterialLoaderRequested(final LoaderOBJ sourceLoader, final String path) {
             if (listener != null) {
                 final var materialFile = listener.onMaterialFileRequested(writer, path);
 
@@ -234,14 +265,14 @@ public abstract class MeshWriter {
         /**
          * Called when a texture has been found.
          *
-         * @param loader             reference to loader.
+         * @param sourceLoader             reference to loader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image that has been found.
          * @param textureImageHeight height of texture image that has been found.
          * @return File where texture data will be copied to.
          */
         @Override
-        public File onTextureReceived(final LoaderBinary loader, final int textureId, final int textureImageWidth,
+        public File onTextureReceived(final LoaderBinary sourceLoader, final int textureId, final int textureImageWidth,
                                       final int textureImageHeight) {
             if (listener != null) {
                 return listener.onTextureReceived(writer, textureImageWidth, textureImageHeight);
@@ -253,7 +284,7 @@ public abstract class MeshWriter {
         /**
          * Called when texture data is available to be retrieved.
          *
-         * @param loader             reference to loader.
+         * @param sourceLoader             reference to loader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -263,8 +294,9 @@ public abstract class MeshWriter {
          * needed, or input textureFile if no changes are needed.
          */
         @Override
-        public boolean onTextureDataAvailable(final LoaderBinary loader, final File textureFile, final int textureId,
-                                              final int textureImageWidth, final int textureImageHeight) {
+        public boolean onTextureDataAvailable(final LoaderBinary sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
             var valid = true;
             var convertedFile = textureFile;
             if (textureFile != null) {
@@ -301,20 +333,20 @@ public abstract class MeshWriter {
         /**
          * Called when material loader starts processing materials.
          *
-         * @param loader reference to loader.
+         * @param sourceLoader reference to loader.
          */
         @Override
-        public void onLoadStart(final MaterialLoader loader) {
+        public void onLoadStart(final MaterialLoader sourceLoader) {
             // no action required
         }
 
         /**
          * Called when material loader finishes processing materials.
          *
-         * @param loader reference to loader.
+         * @param sourceLoader reference to loader.
          */
         @Override
-        public void onLoadEnd(final MaterialLoader loader) {
+        public void onLoadEnd(final MaterialLoader sourceLoader) {
             // no action required
         }
 
@@ -322,12 +354,12 @@ public abstract class MeshWriter {
          * Called when a texture assigned to a material must be validated to
          * ensure that texture is valid.
          *
-         * @param loader  reference to loader.
+         * @param sourceLoader  reference to loader.
          * @param texture texture reference to be validated.
          * @return true if texture is valid, false otherwise.
          */
         @Override
-        public boolean onValidateTexture(final MaterialLoader loader, final Texture texture) {
+        public boolean onValidateTexture(final MaterialLoader sourceLoader, final Texture texture) {
             var valid = true;
             if (listener != null && !ignoreTextureValidation) {
                 final var textureFile = listener.onValidateTexture(writer, texture);
@@ -348,26 +380,4 @@ public abstract class MeshWriter {
             return valid;
         }
     }
-
-    /**
-     * Abstract method to process input file and write it into output stream.
-     *
-     * @throws LoaderException   if 3D file loading fails.
-     * @throws IOException       if an I/O error occurs.
-     * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output stream has not been provided.
-     * @throws LockedException   if this mesh writer is locked processing a file.
-     */
-    public abstract void write() throws LoaderException, IOException, NotReadyException, LockedException;
-
-    /**
-     * Abstract method to processes texture file. Usually this will imply
-     * validating that image file is not corrupt and has proper size (power of
-     * 2). If not image will be resized.
-     *
-     * @param texture     reference to texture.
-     * @param textureFile file where texture is temporarily copied.
-     * @throws IOException if an I/O error occurs.
-     */
-    protected abstract void processTextureFile(final Texture texture, final File textureFile) throws IOException;
 }

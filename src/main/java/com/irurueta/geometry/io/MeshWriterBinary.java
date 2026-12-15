@@ -38,6 +38,31 @@ public class MeshWriterBinary extends MeshWriter {
     public static final int BUFFER_SIZE = 1024;
 
     /**
+     * Mask to keep the lowest 8 bits of a value.
+     */
+    private static final int BYTE_MASK = 0x00ff;
+
+    /**
+     * Mask to keep the lowest 16 bits of a value.
+     */
+    private static final int SHORT_MASK = 0x0000ffff;
+
+    /**
+     * Number of color components (red, green, blue) stored for a color.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of integer fields storing sizes in a chunk.
+     */
+    private static final int SIZE_FIELDS_COUNT = 5;
+
+    /**
+     * Number of float values stored for the bounding box (min/max x, y, z) of a chunk.
+     */
+    private static final int MIN_MAX_VALUES_COUNT = 6;
+
+    /**
      * Stream to write binary data to output.
      */
     private DataOutputStream dataStream;
@@ -74,7 +99,6 @@ public class MeshWriterBinary extends MeshWriter {
      *                           loader has not been provided or an output stream has not been provided.
      * @throws LockedException   if this mesh writer is locked processing a file.
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
 
@@ -93,19 +117,12 @@ public class MeshWriterBinary extends MeshWriter {
                 listener.onWriteStart(this);
             }
 
-            loader.setListener(this.internalListeners);
+            loader.setListener(getInternalListeners());
 
             // write version
             dataStream.writeByte(VERSION);
 
             final var iter = loader.load();
-
-            var minX = Float.MAX_VALUE;
-            var minY = Float.MAX_VALUE;
-            var minZ = Float.MAX_VALUE;
-            var maxX = -Float.MAX_VALUE;
-            var maxY = -Float.MAX_VALUE;
-            var maxZ = -Float.MAX_VALUE;
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();
@@ -120,31 +137,11 @@ public class MeshWriterBinary extends MeshWriter {
                 final var normals = chunk.getNormalsData();
                 final var colorComponents = chunk.getColorComponents();
 
-                final var coordsAvailable = (coords != null);
-                final var colorsAvailable = (colors != null);
-                final var indicesAvailable = (indices != null);
-                final var textureCoordsAvailable = (textureCoords != null);
-                final var normalsAvailable = (normals != null);
-
-                if (chunk.getMinX() < minX) {
-                    minX = chunk.getMinX();
-                }
-                if (chunk.getMinY() < minY) {
-                    minY = chunk.getMinY();
-                }
-                if (chunk.getMinZ() < minZ) {
-                    minZ = chunk.getMinZ();
-                }
-
-                if (chunk.getMaxX() > maxX) {
-                    maxX = chunk.getMaxX();
-                }
-                if (chunk.getMaxY() > maxY) {
-                    maxY = chunk.getMaxY();
-                }
-                if (chunk.getMaxZ() > maxZ) {
-                    maxZ = chunk.getMaxZ();
-                }
+                final var coordsAvailable = coords != null;
+                final var colorsAvailable = colors != null;
+                final var indicesAvailable = indices != null;
+                final var textureCoordsAvailable = textureCoords != null;
+                final var normalsAvailable = normals != null;
 
                 // compute size of material in bytes
                 final var material = chunk.getMaterial();
@@ -154,14 +151,14 @@ public class MeshWriterBinary extends MeshWriter {
 
                 if (material != null) {
                     // material id (int)
-                    materialSizeInBytes += Integer.SIZE / 8;
+                    materialSizeInBytes += Integer.BYTES;
                     // ambient color (RGB) -> 3 bytes
 
                     //boolean indicating availability
                     materialSizeInBytes += 1;
                     if (material.isAmbientColorAvailable()) {
                         // RGB components
-                        materialSizeInBytes += 3;
+                        materialSizeInBytes += RGB_COMPONENTS;
                     }
 
                     // diffuse color
@@ -170,7 +167,7 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isDiffuseColorAvailable()) {
                         // RGB components
-                        materialSizeInBytes += 3;
+                        materialSizeInBytes += RGB_COMPONENTS;
                     }
 
                     // specular color
@@ -179,7 +176,7 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isSpecularColorAvailable()) {
                         // RGB components
-                        materialSizeInBytes += 3;
+                        materialSizeInBytes += RGB_COMPONENTS;
                     }
 
                     // specular coefficient (float)
@@ -187,7 +184,7 @@ public class MeshWriterBinary extends MeshWriter {
                     // boolean indicating availability
                     materialSizeInBytes += 1;
                     if (material.isSpecularCoefficientAvailable()) {
-                        materialSizeInBytes += Float.SIZE / 8;
+                        materialSizeInBytes += Float.BYTES;
                     }
 
                     // ambient texture map
@@ -196,11 +193,11 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isAmbientTextureMapAvailable()) {
                         // id of texture (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture width (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture height (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
 
                     // diffuse texture map
@@ -209,11 +206,11 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isDiffuseTextureMapAvailable()) {
                         // id of texture (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture width (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture height (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
 
                     // specular texture map
@@ -222,11 +219,11 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isSpecularTextureMapAvailable()) {
                         // id of texture (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture width (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture height (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
 
                     // alpha texture map
@@ -235,11 +232,11 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isAlphaTextureMapAvailable()) {
                         // id of texture (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture width (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture height (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
 
                     // bump texture map
@@ -248,11 +245,11 @@ public class MeshWriterBinary extends MeshWriter {
                     materialSizeInBytes += 1;
                     if (material.isBumpTextureMapAvailable()) {
                         // id of texture (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture width (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                         // texture height (int)
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
 
                     // transparency
@@ -269,7 +266,7 @@ public class MeshWriterBinary extends MeshWriter {
                     // boolean containing availability
                     materialSizeInBytes += 1;
                     if (material.isIlluminationAvailable()) {
-                        materialSizeInBytes += Integer.SIZE / 8;
+                        materialSizeInBytes += Integer.BYTES;
                     }
                 }
 
@@ -281,28 +278,28 @@ public class MeshWriterBinary extends MeshWriter {
                 var normalsSizeInBytes = 0;
 
                 if (coordsAvailable) {
-                    coordsSizeInBytes = coords.length * Float.SIZE / 8;
+                    coordsSizeInBytes = coords.length * Float.BYTES;
                 }
                 if (colorsAvailable) {
                     colorsSizeInBytes = colors.length;
                 }
                 if (indicesAvailable) {
-                    indicesSizeInBytes = indices.length * Short.SIZE / 8;
+                    indicesSizeInBytes = indices.length * Short.BYTES;
                 }
                 if (textureCoordsAvailable) {
-                    textureCoordsSizeInBytes = textureCoords.length * Float.SIZE / 8;
+                    textureCoordsSizeInBytes = textureCoords.length * Float.BYTES;
                 }
                 if (normalsAvailable) {
-                    normalsSizeInBytes = normals.length * Float.SIZE / 8;
+                    normalsSizeInBytes = normals.length * Float.BYTES;
                 }
 
                 int chunkSize = materialSizeInBytes + coordsSizeInBytes + colorsSizeInBytes + indicesSizeInBytes
                         + textureCoordsSizeInBytes + normalsSizeInBytes
-                        + (5 * Integer.SIZE / 8) + // sizes
-                        (6 * Float.SIZE / 8); // min/max values
+                        + SIZE_FIELDS_COUNT * Integer.BYTES
+                        + MIN_MAX_VALUES_COUNT * Float.BYTES;
                 if (colorsAvailable) {
                     // bytes for number of color components
-                    chunkSize += Integer.SIZE / 8;
+                    chunkSize += Integer.BYTES;
                 }
 
                 // indicate that no more textures follow
@@ -328,33 +325,33 @@ public class MeshWriterBinary extends MeshWriter {
                     // ambient color
                     dataStream.writeBoolean(material.isAmbientColorAvailable());
                     if (material.isAmbientColorAvailable()) {
-                        var b = (byte) (material.getAmbientRedColor() & 0x00ff);
+                        var b = (byte) (material.getAmbientRedColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getAmbientGreenColor() & 0x00ff);
+                        b = (byte) (material.getAmbientGreenColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getAmbientBlueColor() & 0x00ff);
+                        b = (byte) (material.getAmbientBlueColor() & BYTE_MASK);
                         dataStream.writeByte(b);
                     }
 
                     // diffuse color
                     dataStream.writeBoolean(material.isDiffuseColorAvailable());
                     if (material.isDiffuseColorAvailable()) {
-                        var b = (byte) (material.getDiffuseRedColor() & 0x00ff);
+                        var b = (byte) (material.getDiffuseRedColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getDiffuseGreenColor() & 0x00ff);
+                        b = (byte) (material.getDiffuseGreenColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getDiffuseBlueColor() & 0x00ff);
+                        b = (byte) (material.getDiffuseBlueColor() & BYTE_MASK);
                         dataStream.writeByte(b);
                     }
 
                     // specular color
                     dataStream.writeBoolean(material.isSpecularColorAvailable());
                     if (material.isSpecularColorAvailable()) {
-                        var b = (byte) (material.getSpecularRedColor() & 0x00ff);
+                        var b = (byte) (material.getSpecularRedColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getSpecularGreenColor() & 0x00ff);
+                        b = (byte) (material.getSpecularGreenColor() & BYTE_MASK);
                         dataStream.writeByte(b);
-                        b = (byte) (material.getSpecularBlueColor() & 0x00ff);
+                        b = (byte) (material.getSpecularBlueColor() & BYTE_MASK);
                         dataStream.writeByte(b);
                     }
 
@@ -426,7 +423,7 @@ public class MeshWriterBinary extends MeshWriter {
 
                     dataStream.writeBoolean(material.isTransparencyAvailable());
                     if (material.isTransparencyAvailable()) {
-                        final var b = (byte) (material.getTransparency() & 0x00ff);
+                        final var b = (byte) (material.getTransparency() & BYTE_MASK);
                         dataStream.writeByte(b);
                     }
 
@@ -451,7 +448,7 @@ public class MeshWriterBinary extends MeshWriter {
                 if (colorsAvailable) {
                     var i = 0;
                     while (i < colors.length) {
-                        final var b = (byte) (colors[i] & 0x00ff);
+                        final var b = (byte) (colors[i] & BYTE_MASK);
                         dataStream.writeByte(b);
                         i++;
                     }
@@ -463,7 +460,7 @@ public class MeshWriterBinary extends MeshWriter {
                 // write indices
                 if (indicesAvailable) {
                     for (final var index : indices) {
-                        final var s = (short) (index & 0x0000ffff);
+                        final var s = (short) (index & SHORT_MASK);
                         dataStream.writeShort(s);
                     }
                 }
@@ -546,7 +543,7 @@ public class MeshWriterBinary extends MeshWriter {
         dataStream.writeLong(length);
 
         // write file data
-        try (final var textureStream = Files.newInputStream(textureFile.toPath())) {
+        try (var textureStream = Files.newInputStream(textureFile.toPath())) {
             final var buffer = new byte[BUFFER_SIZE];
             int n;
             while ((n = textureStream.read(buffer)) > 0) {

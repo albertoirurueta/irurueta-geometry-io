@@ -17,6 +17,12 @@ package com.irurueta.geometry.io;
 
 public interface LoaderListenerOBJ extends LoaderListener {
 
-    // Returns a material loader if one is found, or null otherwise
-    MaterialLoaderOBJ onMaterialLoaderRequested(final LoaderOBJ loader, final String path);
+    /**
+     * Returns a material loader if one is found, or null otherwise.
+     *
+     * @param loader loader requesting the material loader.
+     * @param path   path of the material file.
+     * @return a material loader if one is found, or null otherwise.
+     */
+    MaterialLoaderOBJ onMaterialLoaderRequested(LoaderOBJ loader, String path);
 }
