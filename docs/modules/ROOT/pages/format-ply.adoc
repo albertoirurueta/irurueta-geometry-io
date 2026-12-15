@@ -100,3 +100,4 @@ corresponding vertex property isn't present in that particular file.
   in memory.
 * Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are not
   supported. Keywords and separators are expected to be ASCII.
+* Lines can end in LF or CRLF, also in the header of binary files.

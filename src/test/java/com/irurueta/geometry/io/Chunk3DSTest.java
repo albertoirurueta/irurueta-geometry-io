@@ -352,6 +352,12 @@ class Chunk3DSTest {
         assertTrue(chunk.isEndStreamPositionAvailable());
     }
 
+    /**
+     * Checks that identifier, size and stream positions of a chunk are read from a file.
+     *
+     * @param dir temporary directory.
+     * @throws IOException if an I/O error occurs.
+     */
     @Test
     void testLoad(@TempDir final File dir) throws IOException {
         final var file = new File(dir, "chunk.3ds");

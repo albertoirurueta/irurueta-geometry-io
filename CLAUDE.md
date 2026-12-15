@@ -29,7 +29,7 @@ commit it.
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 688, line coverage 97.9%, branch coverage 88.1%.
+Keep them at 0. Tests: 694, line coverage 97.9%, branch coverage 88.1%.
 
 ## Relaxed rules
 
@@ -45,7 +45,8 @@ Keep them at 0. Tests: 688, line coverage 97.9%, branch coverage 88.1%.
 
 Both readers (`FileReaderAndWriter`, `MappedFileReaderAndWriter`) decode text as UTF-8; malformed bytes become
 `U+FFFD`. Stop characters passed to `readUntilAnyOfTheseCharactersIsFound` must be ASCII. Both readers must return the
-same text and the same `getPosition()` (loaders seek back to stored positions). Other encodings are not supported.
+same text and the same `getPosition()` (loaders seek back to stored positions). Lines end in LF, CRLF or a lone CR.
+Other encodings are not supported.
 
 ## Conventions
 

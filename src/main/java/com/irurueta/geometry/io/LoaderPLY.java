@@ -1048,6 +1048,7 @@ public class LoaderPLY extends Loader {
                 }
             } else if ("end_header".equals(str)) {
                 // end of header has been found
+                skipLineFeedAfterCarriageReturn();
                 endOfHeader = true;
             } else {
                 // something else that cannot be understood
@@ -1057,6 +1058,21 @@ public class LoaderPLY extends Loader {
         } while (!endOfHeader);
 
         validStream = true;
+    }
+
+    /**
+     * Reading a word consumes a single separator. When the last one was a carriage return, this method also consumes
+     * the line feed following it (if any), so that data starts right after the header in files using CRLF.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void skipLineFeedAfterCarriageReturn() throws IOException {
+        final var position = reader.getPosition();
+        reader.seek(position - 1);
+        if (reader.read() == '\r' && reader.read() != '\n') {
+            // next byte is already data
+            reader.seek(position);
+        }
     }
 
     /**

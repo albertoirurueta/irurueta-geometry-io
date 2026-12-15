@@ -98,6 +98,11 @@ public class LoaderOBJ extends Loader {
     private static final int HOMOGENEOUS_SIZE = 4;
 
     /**
+     * Position of w among the x, y, z, w homogeneous coordinates of a vertex.
+     */
+    private static final int W_INDEX = 3;
+
+    /**
      * Identifies faces.
      */
     private static final String FACE_PREFIX = "f ";
@@ -1473,7 +1478,7 @@ public class LoaderOBJ extends Loader {
                                     if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
                                         // homogeneous coordinates x, y, z, w
 
-                                        final var w = Float.parseFloat(vertexCoordinates[TRIPLET_SIZE]);
+                                        final var w = Float.parseFloat(vertexCoordinates[W_INDEX]);
                                         coordX = Float.parseFloat(vertexCoordinates[0]) / w;
                                         coordY = Float.parseFloat(vertexCoordinates[1]) / w;
                                         coordZ = Float.parseFloat(vertexCoordinates[2]) / w;
@@ -1763,7 +1768,7 @@ public class LoaderOBJ extends Loader {
          * @throws LoaderException if data is corrupted or cannot be understood.
          * @throws IOException     if an I/O error occurs.
          */
-        public void fetchVertex(long index) throws LoaderException, IOException {
+        public void fetchVertex(final long index) throws LoaderException, IOException {
             fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositionMap, VERTEX_PREFIX);
         }
 
@@ -1902,7 +1907,7 @@ public class LoaderOBJ extends Loader {
                                     Double.parseDouble(vertexCoordinates[0]),
                                     Double.parseDouble(vertexCoordinates[1]),
                                     Double.parseDouble(vertexCoordinates[2]),
-                                    Double.parseDouble(vertexCoordinates[TRIPLET_SIZE]));
+                                    Double.parseDouble(vertexCoordinates[W_INDEX]));
                         } catch (final NumberFormatException e) {
                             // some vertex coordinate value could not be parsed
                             throw new LoaderException(e);

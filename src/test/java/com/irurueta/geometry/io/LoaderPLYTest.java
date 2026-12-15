@@ -24,6 +24,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 
@@ -881,6 +884,90 @@ class LoaderPLYTest implements LoaderListener {
                 }
             });
             assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that files whose header ends lines with CRLF provide the same data as the ones using LF, for all storage
+     * modes and with both readers.
+     *
+     * @param format storage mode.
+     * @param dir    temporary directory.
+     * @throws Exception if an error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenCrlfLineTerminators_returnsSameDataAsLf(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var lfFile = new PLYTestFileBuilder(format).comment("a comment").write(dir, "lf.ply");
+        final var content = new String(Files.readAllBytes(lfFile.toPath()), StandardCharsets.ISO_8859_1);
+        final var bodyStart = content.indexOf("end_header\n") + "end_header\n".length();
+        final var body = content.substring(bodyStart);
+        final var crlfContent = content.substring(0, bodyStart).replace("\n", "\r\n")
+                + (PLYTestFileBuilder.ASCII.equals(format) ? body.replace("\n", "\r\n") : body);
+        final var crlfFile = PLYTestFileBuilder.writeBytes(dir, "crlf.ply",
+                crlfContent.getBytes(StandardCharsets.ISO_8859_1));
+
+        // the first limit keeps the file in memory (mapped reader), the second one streams it
+        for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
+            assertSameFirstChunk(lfFile, crlfFile, limit);
+        }
+    }
+
+    /**
+     * Checks that binary data starting with a line feed byte right after a header using LF is not skipped.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if an error occurs.
+     */
+    @Test
+    void load_whenBinaryDataStartsWithLineFeedByte_keepsIt(@TempDir final Path dir) throws Exception {
+        final var header = "ply\nformat binary_big_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
+                + "property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n";
+        final var first = Float.intBitsToFloat(0x0a0a0a0a);
+        final var buffer = ByteBuffer.allocate(header.length() + 9 * Float.BYTES + 1 + 3 * Integer.BYTES);
+        buffer.put(header.getBytes(StandardCharsets.US_ASCII));
+        for (final var value : new float[]{first, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f}) {
+            buffer.putFloat(value);
+        }
+        buffer.put((byte) 3).putInt(0).putInt(1).putInt(2);
+        final var file = PLYTestFileBuilder.writeBytes(dir, "linefeed.ply", buffer.array());
+
+        for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
+            assertEquals(first, readFirstChunk(file, limit).getVerticesCoordinatesData()[0], 0.0f);
+        }
+    }
+
+    /**
+     * Asserts that the first chunks of two files contain the same vertices and indices.
+     *
+     * @param expected file containing expected data.
+     * @param actual   file to be checked.
+     * @param limit    limit of bytes to keep a file in memory.
+     * @throws Exception if an error occurs.
+     */
+    private static void assertSameFirstChunk(final File expected, final File actual, final long limit)
+            throws Exception {
+        final var expectedChunk = readFirstChunk(expected, limit);
+        final var chunk = readFirstChunk(actual, limit);
+
+        assertArrayEquals(expectedChunk.getVerticesCoordinatesData(), chunk.getVerticesCoordinatesData());
+        assertArrayEquals(expectedChunk.getIndicesData(), chunk.getIndicesData());
+    }
+
+    /**
+     * Reads the first chunk of a file.
+     *
+     * @param file  file to be read.
+     * @param limit limit of bytes to keep a file in memory.
+     * @return first chunk.
+     * @throws Exception if an error occurs.
+     */
+    private static DataChunk readFirstChunk(final File file, final long limit) throws Exception {
+        try (final var loader = new LoaderPLY()) {
+            loader.setFileSizeLimitToKeepInMemory(limit);
+            loader.setFile(file);
+            return loader.load().next();
         }
     }
 }

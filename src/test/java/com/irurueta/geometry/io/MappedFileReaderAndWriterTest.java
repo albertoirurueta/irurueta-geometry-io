@@ -1092,6 +1092,32 @@ class MappedFileReaderAndWriterTest {
     }
 
     /**
+     * Checks that lines ending in LF, CRLF or a lone CR are split in the same way by both readers, without keeping
+     * terminators, and that the position is right after the whole terminator.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readLine_whenMixedLineTerminators_returnsLinesWithoutTerminators() throws IOException {
+        final var f = tempDir.resolve("terminators.txt").toFile();
+        Files.write(f.toPath(), "a\r\nb\n\r\nc\rd\r".getBytes(StandardCharsets.US_ASCII));
+
+        try (final var readerWriter = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("a", readerWriter.readLine());
+            assertEquals(3, readerWriter.getPosition());
+            assertEquals("b", readerWriter.readLine());
+            assertEquals(5, readerWriter.getPosition());
+            assertEquals("", readerWriter.readLine());
+            assertEquals(7, readerWriter.getPosition());
+            assertEquals("c", readerWriter.readLine());
+            assertEquals(9, readerWriter.getPosition());
+            assertEquals("d", readerWriter.readLine());
+            assertEquals(11, readerWriter.getPosition());
+            assertNull(readerWriter.readLine());
+        }
+    }
+
+    /**
      * Checks that words containing multi-byte UTF-8 characters are decoded correctly and that reading
      * continues at the right place.
      *

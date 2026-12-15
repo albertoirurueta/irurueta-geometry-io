@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so non-ASCII
   text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.
+- PLY files with Windows (CRLF) line endings load correctly. Before, files under the in-memory size limit failed with
+  `LoaderException`, and binary data after a CRLF header was read one byte off in larger ones.
 
 ## [1.7.1] - 2026-11-25
 

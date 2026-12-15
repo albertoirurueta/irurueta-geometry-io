@@ -27,11 +27,11 @@ public class Chunk3DS {
      */
     public static final int M3DMAGIC = 0x4D4D;
     /**
-     * Identifier of the MLI (material library) file header chunk.
+     * Magic number 0x2D2D, one of the identifiers a 3D Studio file can start with.
      */
     public static final int SMAGIC = 0x2D2D;
     /**
-     * Identifier of the legacy 3D Studio mesh file header chunk.
+     * Magic number 0x2D3D, one of the identifiers a 3D Studio file can start with.
      */
     public static final int LMAGIC = 0x2D3D;
     /**
@@ -39,7 +39,7 @@ public class Chunk3DS {
      */
     public static final int MLIBMAGIC = 0x3DAA;
     /**
-     * Identifier of a legacy material file.
+     * Magic number 0x3DFF, one of the identifiers a 3D Studio file can start with.
      */
     public static final int MATMAGIC = 0x3DFF;
     /**

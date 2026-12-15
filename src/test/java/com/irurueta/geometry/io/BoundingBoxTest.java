@@ -19,10 +19,27 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/**
+ * Tests for {@link BoundingBox}.
+ */
 class BoundingBoxTest {
 
+    /**
+     * Maximum allowed error: limits are copied, so they must be exact.
+     */
     private static final float ABSOLUTE_ERROR = 0.0f;
 
+    /**
+     * Creates a chunk having provided limits.
+     *
+     * @param minX minimum x.
+     * @param minY minimum y.
+     * @param minZ minimum z.
+     * @param maxX maximum x.
+     * @param maxY maximum y.
+     * @param maxZ maximum z.
+     * @return a new chunk.
+     */
     private static DataChunk chunk(final float minX, final float minY, final float minZ,
                                    final float maxX, final float maxY, final float maxZ) {
         final var chunk = new DataChunk();
@@ -35,6 +52,9 @@ class BoundingBoxTest {
         return chunk;
     }
 
+    /**
+     * Checks that an empty box has inverted limits.
+     */
     @Test
     void testNoChunks() {
         final var box = new BoundingBox();
@@ -47,6 +67,9 @@ class BoundingBoxTest {
         assertEquals(-Float.MAX_VALUE, box.getMaxZ(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks that a box takes the limits of its only chunk.
+     */
     @Test
     void testOneChunk() {
         final var box = new BoundingBox();
@@ -60,6 +83,9 @@ class BoundingBoxTest {
         assertEquals(6.0f, box.getMaxZ(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks that limits only grow when a chunk exceeds them.
+     */
     @Test
     void testSeveralChunks() {
         final var box = new BoundingBox();
@@ -77,6 +103,9 @@ class BoundingBoxTest {
         assertEquals(7.0f, box.getMaxZ(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks that limits are correct when all coordinates are negative.
+     */
     @Test
     void testNegativeValues() {
         final var box = new BoundingBox();

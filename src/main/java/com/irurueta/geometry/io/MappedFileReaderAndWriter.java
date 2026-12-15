@@ -592,11 +592,27 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public String readLine() {
         read = true;
-        if (buffer.hasRemaining()) {
-            return readUntilAnyOfTheseCharactersIsFound("\n");
-        } else {
+        if (!buffer.hasRemaining()) {
             return null;
         }
+
+        final var bytes = new ByteArrayOutputStream();
+        while (buffer.hasRemaining()) {
+            final var value = buffer.get();
+            if (value == '\n') {
+                break;
+            }
+            if (value == '\r') {
+                // a line feed right after a carriage return belongs to the same terminator
+                if (buffer.hasRemaining() && buffer.get(buffer.position()) == '\n') {
+                    buffer.get();
+                }
+                break;
+            }
+            bytes.write(value);
+        }
+
+        return bytes.toString(StandardCharsets.UTF_8);
     }
 
     /**
