@@ -45,6 +45,56 @@ Keep them at 0. Tests: 1526, line coverage 98.0%, branch coverage 88.9%.
   `spotbugs-exclude.xml`.
 - Duplication that must stay is wrapped in `// CPD-OFF` / `// CPD-ON` with a one-line rationale.
 
+## irurueta dependencies
+
+This library belongs to the `com.irurueta` family and depends on other irurueta libraries. Before implementing an
+algorithm, geometric type or utility, read the sources of those dependencies for an existing implementation.
+
+- **Reuse before writing**: when an irurueta class covers the need (points, triangles, boxes, transformations and
+  triangulation in geometry; matrices and decompositions in algebra; polynomials, roots, optimisation and interpolation
+  in numerical; sorting; randomisers and distributions in statistics), call it or extend it instead of reimplementing
+  it.
+- **A local implementation needs a reason**: write one only when the dependency lacks the feature, its behaviour
+  does not fit, or it is measurably slower in a hot path (e.g. the loaders stream primitive `float` data). State the
+  reason in its Javadoc. Example: the package-private `BoundingBox` is kept instead of `Box3D` because it accumulates
+  the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners; its Javadoc does
+  not state this yet, so add the reason when that class is next touched.
+- **Report missing features**: when something had to be written here or worked around, tell the user which change
+  belongs in which irurueta library, so an issue can be filed there.
+- **Scopes**: `irurueta-statistics` is test scope: use its classes only in `src/test`, never in `src/main` (the
+  `com.irurueta.statistics` classes shipped in `irurueta-algebra` follow the algebra rule). `src/main` may use
+  `irurueta-geometry` directly; using numerical, algebra or sorting directly from `src/main` requires declaring them in
+  `pom.xml`, which is a decision to raise with the user. Never add or rescope a dependency silently
+  (consistent with "No new runtime dependency" in `.claude/skills/iru-java-code-one-task/reference/code-style.md`).
+- **Public API**: do not expose dependency types in new public API without a deliberate decision (consistent with the
+  `javap -protected` rule in `## Conventions`).
+
+Sources are published with each binary as `-sources.jar` on Maven Central. SNAPSHOT versions (`irurueta-geometry`,
+`irurueta-numerical`) come from the Central Portal snapshots repository declared in `pom.xml`, as timestamped builds
+that can change. They are cached under `~/.m2/repository/com/irurueta/<artifactId>/<version>/`:
+
+```bash
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+mvn dependency:sources -P '!extras'    # sources of the exact versions in pom.xml, transitive ones included
+unzip -l <sources.jar>                  # list the classes
+unzip -p <sources.jar> com/irurueta/geometry/Box3D.java    # print one class
+```
+
+Alternatively extract a jar into the scratchpad. A sibling checkout (e.g. `../irurueta-geometry`) may be read, but the
+version in `pom.xml` is authoritative.
+
+Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta -P '!extras'`):
+
+| Artifact | Arrives | Scope | Packages | Used today |
+|---|---|---|---|---|
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorException` (`LoaderOBJ`); test: `Point3D` |
+| `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
+| `irurueta-algebra` | via geometry | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | not used directly |
+| `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
+| `irurueta-statistics` | direct | test (overrides the compile scope it gets through geometry) | `com.irurueta.statistics` | test only: `UniformRandomizer` |
+
+Update this table when an irurueta dependency is added, removed or rescoped.
+
 ## Code conventions
 
 Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandatory-rules.md`, `code-style.md`,
