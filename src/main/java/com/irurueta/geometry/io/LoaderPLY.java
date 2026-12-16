@@ -19,6 +19,7 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Triangulator3D;
 import com.irurueta.geometry.TriangulatorException;
+import com.irurueta.geometry.TriangulatorMethod;
 import java.io.File;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -91,6 +92,28 @@ public class LoaderPLY extends Loader {
      * Constant defining minimum allowed value for maximum stream positions.
      */
     public static final int MIN_STREAM_POSITIONS = 1;
+
+    /**
+     * Constant defining whether faces having more than 3 vertices are
+     * triangulated by default. When triangulation is disabled, such faces are
+     * skipped and counted (see {@link #getSkippedFaces()}). By default, it is
+     * enabled.
+     */
+    public static final boolean DEFAULT_TRIANGULATION_ENABLED = true;
+
+    /**
+     * Constant defining the default method used to triangulate faces having
+     * more than 3 vertices.
+     */
+    public static final TriangulatorMethod DEFAULT_TRIANGULATOR_METHOD = Triangulator3D.DEFAULT_TRIANGULATOR_METHOD;
+
+    /**
+     * Constant defining whether loading continues by default when the
+     * triangulation of a face fails (for instance because the face is
+     * degenerate). If so, the face is skipped and counted (see
+     * {@link #getSkippedFaces()}). By default, loading continues.
+     */
+    public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
 
     /**
      * Constant defining when progress change should be notified. When progress
@@ -182,6 +205,30 @@ public class LoaderPLY extends Loader {
      * setting is ignored.
      */
     private long maxStreamPositions;
+
+    /**
+     * Indicates whether faces having more than 3 vertices are triangulated.
+     * When disabled, such faces are skipped and counted in
+     * {@link #skippedFaces}.
+     */
+    private boolean triangulationEnabled = DEFAULT_TRIANGULATION_ENABLED;
+
+    /**
+     * Method used to triangulate faces having more than 3 vertices.
+     */
+    private TriangulatorMethod triangulatorMethod = DEFAULT_TRIANGULATOR_METHOD;
+
+    /**
+     * Indicates whether loading continues when the triangulation of a face
+     * fails. If false, a {@link LoaderException} is raised instead.
+     */
+    private boolean continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;
+
+    /**
+     * Number of faces skipped during the last load because they were not
+     * triangulated (triangulation disabled or failed).
+     */
+    private long skippedFaces;
 
     /**
      * Constructor.
@@ -632,6 +679,122 @@ public class LoaderPLY extends Loader {
     }
 
     /**
+     * Determines whether faces having more than 3 vertices are triangulated.
+     * When disabled, such faces are skipped and counted (see
+     * {@link #getSkippedFaces()}), and loading fails with a
+     * {@link LoaderException} if {@link #isContinueIfTriangulationError()} is
+     * false. By default, it is enabled.
+     *
+     * @return true if faces are triangulated, false if they are skipped.
+     */
+    public boolean isTriangulationEnabled() {
+        return triangulationEnabled;
+    }
+
+    /**
+     * Sets whether faces having more than 3 vertices are triangulated.
+     * When disabled, such faces are skipped and counted (see
+     * {@link #getSkippedFaces()}), and loading fails with a
+     * {@link LoaderException} if {@link #isContinueIfTriangulationError()} is
+     * false.
+     *
+     * @param triangulationEnabled true to triangulate faces, false to skip them.
+     * @throws LockedException Raised if this instance is locked because loading
+     *                         is in progress.
+     */
+    public void setTriangulationEnabled(final boolean triangulationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.triangulationEnabled = triangulationEnabled;
+    }
+
+    /**
+     * Gets the method used to triangulate faces having more than 3 vertices.
+     * By default, it is {@link #DEFAULT_TRIANGULATOR_METHOD}.
+     *
+     * @return triangulator method.
+     */
+    public TriangulatorMethod getTriangulatorMethod() {
+        return triangulatorMethod;
+    }
+
+    /**
+     * Sets the method used to triangulate faces having more than 3 vertices.
+     * <p>
+     * Available methods are {@link TriangulatorMethod#VAN_GOGH_TRIANGULATOR},
+     * {@link TriangulatorMethod#DELAUNAY_TRIANGULATOR},
+     * {@link TriangulatorMethod#CONSTRAINED_DELAUNAY_TRIANGULATOR},
+     * {@link TriangulatorMethod#CONVEX_HULL_TRIANGULATOR},
+     * {@link TriangulatorMethod#ALPHA_SHAPE_TRIANGULATOR},
+     * {@link TriangulatorMethod#COCONE_TRIANGULATOR} and
+     * {@link TriangulatorMethod#AUTOMATIC_TRIANGULATOR}. Faces are polygons whose
+     * boundary must be preserved, hence the point cloud methods
+     * ({@code CONVEX_HULL_TRIANGULATOR}, {@code ALPHA_SHAPE_TRIANGULATOR} and
+     * {@code COCONE_TRIANGULATOR}) behave like
+     * {@code CONSTRAINED_DELAUNAY_TRIANGULATOR} for faces.
+     *
+     * @param triangulatorMethod triangulator method.
+     * @throws IllegalArgumentException Raised if provided method is null.
+     * @throws LockedException          Raised if this instance is locked because loading
+     *                                  is in progress.
+     */
+    public void setTriangulatorMethod(final TriangulatorMethod triangulatorMethod) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (triangulatorMethod == null) {
+            throw new IllegalArgumentException();
+        }
+        this.triangulatorMethod = triangulatorMethod;
+    }
+
+    /**
+     * Determines whether loading continues when a face cannot be triangulated
+     * (for instance because it is degenerate) or when it is skipped because
+     * triangulation is disabled. If true, the face is skipped and counted (see
+     * {@link #getSkippedFaces()}). If false, loading fails with a
+     * {@link LoaderException}. By default, it is true.
+     *
+     * @return true if loading continues, false if loading fails.
+     */
+    public boolean isContinueIfTriangulationError() {
+        return continueIfTriangulationError;
+    }
+
+    /**
+     * Sets whether loading continues when a face cannot be triangulated
+     * (for instance because it is degenerate) or when it is skipped because
+     * triangulation is disabled. If true, the face is skipped and counted (see
+     * {@link #getSkippedFaces()}). If false, loading fails with a
+     * {@link LoaderException}.
+     *
+     * @param continueIfTriangulationError true to continue loading, false to
+     *                                     fail.
+     * @throws LockedException Raised if this instance is locked because loading
+     *                         is in progress.
+     */
+    public void setContinueIfTriangulationError(final boolean continueIfTriangulationError)
+            throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.continueIfTriangulationError = continueIfTriangulationError;
+    }
+
+    /**
+     * Gets the number of faces skipped during the last load because they have
+     * more than 3 vertices and triangulation is disabled, or because their
+     * triangulation failed and {@link #isContinueIfTriangulationError()} is
+     * true. The counter is reset each time {@link #load()} is called.
+     *
+     * @return number of skipped faces.
+     */
+    public long getSkippedFaces() {
+        return skippedFaces;
+    }
+
+    /**
      * Indicates it this loader has enough parameters to start the loading
      * process.
      *
@@ -772,6 +935,7 @@ public class LoaderPLY extends Loader {
         }
 
         setLocked(true);
+        skippedFaces = 0;
         if (listener != null) {
             listener.onLoadStart(this);
         }
@@ -1180,6 +1344,12 @@ public class LoaderPLY extends Loader {
         private final LoaderPLY loader;
 
         /**
+         * Triangulator of faces having more than 3 vertices. It is null when
+         * triangulation is disabled.
+         */
+        private final FaceTriangulator faceTriangulator;
+
+        /**
          * Number of elements in a list property.
          */
         private int listElems;
@@ -1468,6 +1638,7 @@ public class LoaderPLY extends Loader {
          */
         LoaderIteratorPLY(final LoaderPLY loader) throws LoaderException, IOException {
             this.loader = loader;
+            faceTriangulator = loader.triangulationEnabled ? new FaceTriangulator(loader.triangulatorMethod) : null;
             listElems = 1;
             nX = nY = nZ = 1.0f;
             alpha = OPAQUE_ALPHA;
@@ -1618,19 +1789,49 @@ public class LoaderPLY extends Loader {
 
                     var needsTriangulation = false;
                     if (listElems > TRIANGLE_VERTICES) {
+                        if (faceTriangulator == null) {
+                            // triangulation is disabled: discard face data so
+                            // the stream moves past the face, and skip it
+                            readValueFromStreamListener = property.getReadValueFromStreamListener();
+                            for (var u = 0; u < listElems; u++) {
+                                // a face declaring more values than the file
+                                // holds fails here: past the end of the file
+                                // the ASCII reader cannot parse the empty word
+                                // it gets and the binary reader throws
+                                readValueFromStreamListener.readFromStream(buffer);
+
+                                if (reader.isEndOfStream() && (currentFace < (nElems - 1))) {
+                                    throw new LoaderException();
+                                }
+                            }
+                            currentStreamPosition = reader.getPosition();
+
+                            if (!loader.continueIfTriangulationError) {
+                                throw new LoaderException();
+                            }
+                            loader.skippedFaces++;
+                            continue;
+                        }
                         needsTriangulation = true;
                     } else if (listElems < TRIANGLE_VERTICES) {
                         // list does not form a triangle or polygon
                         throw new LoaderException();
                     }
 
-                    if (listElems > loader.maxVerticesInChunk) {
+                    // number of vertices that the face might add to the chunk.
+                    // When duplicates are allowed, each index of the
+                    // triangulated face adds a vertex. It is computed as a long
+                    // so that a huge declared list cannot overflow it
+                    final var required = (needsTriangulation && loader.allowDuplicateVerticesInChunk)
+                            ? TRIANGLE_VERTICES * (listElems - 2L) : listElems;
+
+                    if (required > loader.maxVerticesInChunk) {
                         // this list will never fit in a chunk with current
                         // maxVerticesInChunk setting
                         throw new LoaderException();
                     }
 
-                    if ((verticesInChunk + listElems) > loader.maxVerticesInChunk) {
+                    if ((verticesInChunk + required) > loader.maxVerticesInChunk) {
                         // no more vertices can be added to chunk so we reset stream
                         // to start on current face
                         reader.seek(faceStreamPos);
@@ -1705,6 +1906,10 @@ public class LoaderPLY extends Loader {
                         } catch (final TriangulatorException e) {
                             // reset face stream position
                             reader.seek(currentStreamPosition);
+                            if (!loader.continueIfTriangulationError) {
+                                throw new LoaderException(e);
+                            }
+                            loader.skippedFaces++;
                             continue;
                         }
                     }
@@ -1842,11 +2047,9 @@ public class LoaderPLY extends Loader {
         private long[] buildTriangulatedIndices(final List<Point3D> polygonVertices, final long[] plyIndices)
                 throws TriangulatorException {
 
-            final var indices = new ArrayList<int[]>();
-            final var triangulator = Triangulator3D.create();
-            final var triangles = triangulator.triangulate(polygonVertices, indices);
+            final var indices = faceTriangulator.triangulate(polygonVertices);
 
-            final var result = new long[triangles.size() * TRIANGLE_VERTICES];
+            final var result = new long[indices.size() * TRIANGLE_VERTICES];
             var pos = 0;
             long plyIndex;
             for (final var triangleIndices : indices) {

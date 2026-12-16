@@ -33,7 +33,7 @@ commit it.
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 1526, line coverage 98.0%, branch coverage 88.9%.
+Keep them at 0. Tests: 1659, line coverage 98.1%, branch coverage 89.2%.
 
 ## Relaxed rules
 
@@ -87,7 +87,7 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorException` (`LoaderOBJ`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `LoaderOBJ`, `LoaderPLY`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
 | `irurueta-algebra` | via geometry | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | not used directly |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |

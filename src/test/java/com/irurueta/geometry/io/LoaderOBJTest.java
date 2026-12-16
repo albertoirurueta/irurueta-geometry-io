@@ -21,8 +21,11 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import com.irurueta.geometry.TriangulatorMethod;
 
 import java.io.File;
 import java.io.IOException;
@@ -233,6 +236,36 @@ class LoaderOBJTest {
      * Expected texture coordinate of a vertex without homogeneous coordinate.
      */
     private static final float NO_W_TEXTURE_U = 0.5f;
+
+    /**
+     * Expected indices of a quad and a pentagon once triangulated.
+     */
+    private static final int[] EXPECTED_QUAD_AND_PENTAGON_INDICES = {0, 1, 2, 2, 3, 0, 4, 1, 2, 4, 2, 3, 3, 0, 4};
+
+    /**
+     * Number of triangles of a triangulated L-shaped face.
+     */
+    private static final int L_SHAPE_TRIANGLES = 4;
+
+    /**
+     * Area of the L-shaped face.
+     */
+    private static final double L_SHAPE_AREA = 3.0;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int COORDS_PER_VERTEX = 3;
+
+    /**
+     * Number of polygons skipped when triangulation is disabled in a file with a quad and a pentagon.
+     */
+    private static final long TWO_SKIPPED_FACES = 2L;
+
+    /**
+     * Number of indices of a triangle, a triangulated quad and a triangulated concave hexagon.
+     */
+    private static final int TRIANGLE_QUAD_AND_HEXAGON_INDICES = 21;
 
     /**
      * Temporary folder where generated files are stored.
@@ -655,16 +688,94 @@ class LoaderOBJTest {
     /**
      * Checks that continuing on triangulation errors is enabled by default and can be disabled.
      *
-     * @throws IOException if an I/O error occurs.
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
      */
     @Test
-    void setContinueIfTriangulationError_whenFalse_storesValue() throws IOException {
+    void setContinueIfTriangulationError_whenFalse_storesValue() throws LockedException, IOException {
         try (final var loader = new LoaderOBJ()) {
             assertTrue(loader.isContinueIfTriangulationError());
 
             loader.setContinueIfTriangulationError(false);
 
             assertFalse(loader.isContinueIfTriangulationError());
+        }
+    }
+
+    /**
+     * Checks the default triangulation options.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenDefault_usesDefaultTriangulationOptions() throws IOException {
+        try (final var loader = new LoaderOBJ()) {
+            assertTrue(loader.isTriangulationEnabled());
+            assertEquals(TriangulatorMethod.VAN_GOGH_TRIANGULATOR, loader.getTriangulatorMethod());
+            assertEquals(0L, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that triangulation can be disabled.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Test
+    void setTriangulationEnabled_whenFalse_storesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setTriangulationEnabled(false);
+
+            assertFalse(loader.isTriangulationEnabled());
+        }
+    }
+
+    /**
+     * Checks that the triangulator method is stored.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Test
+    void setTriangulatorMethod_whenValidMethod_storesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setTriangulatorMethod(TriangulatorMethod.CONSTRAINED_DELAUNAY_TRIANGULATOR);
+
+            assertEquals(TriangulatorMethod.CONSTRAINED_DELAUNAY_TRIANGULATOR, loader.getTriangulatorMethod());
+        }
+    }
+
+    /**
+     * Checks that a null triangulator method is rejected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void setTriangulatorMethod_whenNull_throwsIllegalArgumentException() throws IOException {
+        try (final var loader = new LoaderOBJ()) {
+            assertThrows(IllegalArgumentException.class, () -> loader.setTriangulatorMethod(null));
+            assertEquals(TriangulatorMethod.VAN_GOGH_TRIANGULATOR, loader.getTriangulatorMethod());
+        }
+    }
+
+    /**
+     * Checks that triangulation options cannot be changed while loading.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setTriangulationOptions_whenLocked_throwLockedException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.load();
+            assertTrue(loader.isLocked());
+
+            assertThrows(LockedException.class, () -> loader.setTriangulationEnabled(false));
+            assertThrows(LockedException.class,
+                    () -> loader.setTriangulatorMethod(TriangulatorMethod.CONSTRAINED_DELAUNAY_TRIANGULATOR));
+            assertThrows(LockedException.class, () -> loader.setContinueIfTriangulationError(false));
         }
     }
 
@@ -1104,6 +1215,133 @@ class LoaderOBJTest {
             final var iterator = loader.load();
 
             assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that an L-shaped face is triangulated with every method, using only its vertices and covering its
+     * area.
+     *
+     * @param method triangulation method.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(TriangulatorMethod.class)
+    void next_whenLShapedFace_triangulatesWithEveryMethod(final TriangulatorMethod method) throws Exception {
+        final var file = writeObj("v 0 0 0", "v 2 0 0", "v 2 1 0", "v 1 1 0", "v 1 2 0", "v 0 2 0",
+                "f 1 2 3 4 5 6");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES, false)) {
+            loader.setTriangulatorMethod(method);
+            final var iterator = loader.load();
+            final var chunk = iterator.next();
+            final var indices = chunk.getIndicesData();
+            final var coords = chunk.getVerticesCoordinatesData();
+
+            assertEquals(L_SHAPE_TRIANGLES * TRIANGLE_INDICES, indices.length);
+            var area = 0.0;
+            for (var i = 0; i < indices.length; i += TRIANGLE_INDICES) {
+                final var a = indices[i] * COORDS_PER_VERTEX;
+                final var b = indices[i + 1] * COORDS_PER_VERTEX;
+                final var c = indices[i + 2] * COORDS_PER_VERTEX;
+                area += Math.abs((coords[b] - coords[a]) * (coords[c + 1] - coords[a + 1])
+                        - (coords[c] - coords[a]) * (coords[b + 1] - coords[a + 1])) / 2.0;
+            }
+            assertEquals(L_SHAPE_AREA, area, ERROR);
+            assertEquals(0L, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a quad and a pentagon are loaded with a stable index order.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenQuadAndPentagon_indexOrderIsStable() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "v -1 0.5 0", "f 1 2 3 4",
+                "f 1 2 3 4 5");
+
+        final var first = loadChunks(file, MAX_VERTICES, false).getFirst().getIndicesData();
+        final var second = loadChunks(file, MAX_VERTICES, false).getFirst().getIndicesData();
+
+        assertArrayEquals(second, first);
+        assertArrayEquals(EXPECTED_QUAD_AND_PENTAGON_INDICES, first);
+    }
+
+    /**
+     * Checks that polygons are skipped and counted when triangulation is disabled.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTriangulationDisabled_skipsPolygonsAndCountsThem() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "v -1 0.5 0", "f 1 2 3", "f 1 2 3 4",
+                "f 1 2 3 4 5", "f 1 3 4");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES, true)) {
+            loader.setTriangulationEnabled(false);
+            final var iterator = loader.load();
+            final var chunk = iterator.next();
+
+            assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5}, chunk.getIndicesData());
+            assertFalse(iterator.hasNext());
+            assertEquals(TWO_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a polygon makes loading fail when triangulation is disabled and errors are not tolerated.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTriangulationDisabledAndNotContinue_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "f 1 2 3 4");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.setTriangulationEnabled(false);
+            loader.setContinueIfTriangulationError(false);
+            final var iterator = loader.load();
+
+            assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that a skipped degenerate polygon is counted.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDegeneratePolygonSkipped_incrementsSkippedFaces() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "v 3 0 0", "v 0 1 0", "f 1 2 3 4", "f 1 2 5");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            final var iterator = loader.load();
+            iterator.next();
+
+            assertEquals(1L, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that the automatic triangulator loads a triangle, a quad and a concave hexagon.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenAutomaticTriangulatorAndMixedFaces_loadsAllFaces() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "v 3 0 0", "v 5 0 0", "v 5 2 0",
+                "v 4 2 0", "v 4 1 0", "v 3 2 0", "f 1 2 3", "f 1 2 3 4", "f 5 6 7 8 9 10");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES, true)) {
+            loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+            final var iterator = loader.load();
+            final var chunk = iterator.next();
+
+            assertEquals(TRIANGLE_QUAD_AND_HEXAGON_INDICES, chunk.getIndicesData().length);
+            assertEquals(0L, loader.getSkippedFaces());
         }
     }
 
@@ -1940,6 +2178,10 @@ class LoaderOBJTest {
         assertThrows(LockedException.class, () -> loader.setMaxVerticesInChunk(1));
         assertThrows(LockedException.class, () -> loader.setAllowDuplicateVerticesInChunk(true));
         assertThrows(LockedException.class, () -> loader.setMaxStreamPositions(1));
+        assertThrows(LockedException.class, () -> loader.setTriangulationEnabled(false));
+        assertThrows(LockedException.class,
+                () -> loader.setTriangulatorMethod(TriangulatorMethod.CONSTRAINED_DELAUNAY_TRIANGULATOR));
+        assertThrows(LockedException.class, () -> loader.setContinueIfTriangulationError(false));
     }
 
     /**

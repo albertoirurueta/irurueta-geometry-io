@@ -15,8 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.TriangulatorMethod;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -26,7 +28,10 @@ import org.mockito.ArgumentCaptor;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -111,6 +116,58 @@ class LoaderIteratorPLYTest {
     private static final int MAX_VERTICES = 100;
 
     /**
+     * Number of skipped faces when only the last face is a polygon and triangulation is disabled.
+     */
+    private static final long LAST_FACE_SKIPPED_FACES = 1;
+
+    /**
+     * Seconds after which a test on a corrupt file fails instead of hanging.
+     */
+    private static final long CORRUPT_FILE_TIMEOUT_SECONDS = 10;
+
+    /**
+     * ASCII PLY whose only face declares 800000000 indices, enough to overflow
+     * {@code 3 * (n - 2)} in {@code int} arithmetic, while holding only 4.
+     */
+    private static final String HUGE_FACE_OVERFLOW_PLY = """
+            ply
+            format ascii 1.0
+            element vertex 4
+            property float x
+            property float y
+            property float z
+            element face 1
+            property list int int vertex_indices
+            end_header
+            0 0 0
+            1 0 0
+            1 1 0
+            0 1 0
+            800000000 0 1 2 3
+            """;
+
+    /**
+     * ASCII PLY whose last face declares 2000000000 indices while holding only 4.
+     */
+    private static final String HUGE_LAST_FACE_PLY = """
+            ply
+            format ascii 1.0
+            element vertex 4
+            property float x
+            property float y
+            property float z
+            element face 2
+            property list int int vertex_indices
+            end_header
+            0 0 0
+            1 0 0
+            1 1 0
+            0 1 0
+            3 0 1 2
+            2000000000 0 1 2 3
+            """;
+
+    /**
      * Maximum number of vertices in a chunk used with random files.
      */
     private static final int RANDOM_MAX_VERTICES = 9;
@@ -179,6 +236,62 @@ class LoaderIteratorPLYTest {
      * Number of indices of the two triangles a quad is split into.
      */
     private static final int QUAD_INDICES = 6;
+
+    /**
+     * Vertices of an L-shaped polygon lying on the XY plane.
+     */
+    private static final double[][] L_SHAPE_VERTICES = {{0, 0, 0}, {2, 0, 0}, {2, 1, 0}, {1, 1, 0}, {1, 2, 0},
+            {0, 2, 0}};
+
+    /**
+     * Single face containing every vertex of {@link #L_SHAPE_VERTICES}.
+     */
+    private static final int[][] L_SHAPE_FACE = {{0, 1, 2, 3, 4, 5}};
+
+    /**
+     * Area of the L-shaped polygon.
+     */
+    private static final double L_SHAPE_AREA = 3.0;
+
+    /**
+     * Number of triangles an L-shaped polygon is split into.
+     */
+    private static final int L_SHAPE_TRIANGLES = 4;
+
+    /**
+     * Vertices of a convex pentagon lying on the XY plane.
+     */
+    private static final double[][] PENTAGON_VERTICES = {{0, 0, 0}, {2, 0, 0}, {3, 1, 0}, {1, 2, 0}, {-1, 1, 0}};
+
+    /**
+     * Vertices of a degenerate (colinear) quad followed by a point out of its line.
+     */
+    private static final double[][] DEGENERATE_VERTICES = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 0, 0}, {0, 1, 0}};
+
+    /**
+     * A degenerate quad followed by a valid triangle.
+     */
+    private static final int[][] DEGENERATE_FACES = {{0, 1, 2, 3}, {0, 1, 4}};
+
+    /**
+     * Maximum number of vertices in a chunk that fits a pentagon of 5 vertices but not its 9 triangulated indices.
+     */
+    private static final int PENTAGON_NOT_TRIANGULATED_MAX_VERTICES = 6;
+
+    /**
+     * Maximum number of vertices in a chunk that fits the 9 triangulated indices of a pentagon.
+     */
+    private static final int PENTAGON_TRIANGULATED_MAX_VERTICES = 9;
+
+    /**
+     * Number of indices of the three triangles a pentagon is split into.
+     */
+    private static final int PENTAGON_INDICES = 9;
+
+    /**
+     * Number of faces skipped in the file mixing triangles and polygons.
+     */
+    private static final long MIXED_SKIPPED_FACES = 2L;
 
     /**
      * Number of bytes of a value of 32 bits.
@@ -1135,6 +1248,245 @@ class LoaderIteratorPLYTest {
     }
 
     /**
+     * Checks that an L-shaped face keeps its boundary with every triangulator method.
+     *
+     * @param format storage format name.
+     * @param method triangulator method.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndMethods")
+    void next_whenFaceIsLShaped_keepsFaceBoundary(final String format, final TriangulatorMethod method,
+                                                  @TempDir final Path dir) throws Exception {
+        final var file = writeFile(format, dir, "l.ply", L_SHAPE_VERTICES, L_SHAPE_FACE);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulatorMethod(method);
+            final var it = loader.load();
+            final var chunk = it.next();
+
+            final var indices = chunk.getIndicesData();
+            final var coords = chunk.getVerticesCoordinatesData();
+            assertEquals(L_SHAPE_TRIANGLES * TRIANGLE_INDICES, indices.length);
+            var area = 0.0;
+            for (var i = 0; i < indices.length; i += TRIANGLE_INDICES) {
+                area += triangleArea(coords, indices[i], indices[i + 1], indices[i + 2]);
+            }
+            assertEquals(L_SHAPE_AREA, area, ERROR);
+            assertEquals(0L, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that polygons are skipped and counted when triangulation is disabled, and that the stream moves past
+     * them so following faces are properly read.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulationIsDisabled_skipsPolygons(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .faces(new int[][]{{0, 1, 2}, {0, 1, 2, 3}, {0, 1, 2, 3, 4}, {0, 2, 3}})
+                .write(dir, "mixed.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var it = loader.load();
+            final var chunk = it.next();
+
+            assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
+            assertEquals(MIXED_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a valid polygon that is the last face of the file is skipped without error when triangulation
+     * is disabled, so reaching the end of the file after its last index is accepted.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulationIsDisabledAndLastFaceIsPolygon_skipsIt(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2}, {0, 1, 2, 3}})
+                .write(dir, "last-polygon.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var it = loader.load();
+            final var chunk = it.next();
+
+            assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+            assertEquals(LAST_FACE_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a last face declaring more indices than the file holds fails fast instead of reading past the
+     * end of the file when triangulation is disabled (the ASCII reader cannot parse the empty word it returns at
+     * the end of the file).
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
+    void next_whenTriangulationIsDisabledAndLastFaceIsTruncated_throwsLoaderException(@TempDir final Path dir)
+            throws Exception {
+        final var file = dir.resolve("huge-last-face.ply").toFile();
+        Files.writeString(file.toPath(), HUGE_LAST_FACE_PLY, StandardCharsets.US_ASCII);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a face whose triangulated size overflows {@code int} is rejected as never fitting in a chunk
+     * when duplicate vertices are allowed.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
+    void next_whenTriangulatedSizeOverflowsWithDuplicates_throwsLoaderException(@TempDir final Path dir)
+            throws Exception {
+        final var file = dir.resolve("huge-face.ply").toFile();
+        Files.writeString(file.toPath(), HUGE_FACE_OVERFLOW_PLY, StandardCharsets.US_ASCII);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, true)) {
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that loading fails on a polygon when triangulation is disabled and loading must not continue.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulationIsDisabledAndNotContinuing_throwsLoaderException(final String format,
+                                                                               @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2}, {0, 1, 2, 3}})
+                .write(dir, "disabled.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            loader.setContinueIfTriangulationError(false);
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a degenerate polygon is skipped and counted when loading continues after triangulation errors.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPolygonIsDegenerateAndContinuing_skipsPolygon(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeFile(format, dir, "degenerate.ply", DEGENERATE_VERTICES, DEGENERATE_FACES);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            final var it = loader.load();
+            final var chunk = it.next();
+
+            assertEquals(TRIANGLE_INDICES, chunk.getIndicesData().length);
+            assertEquals(1L, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a degenerate polygon makes loading fail when loading must not continue after triangulation errors.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPolygonIsDegenerateAndNotContinuing_throwsLoaderException(final String format,
+                                                                           @TempDir final Path dir)
+            throws Exception {
+        final var file = writeFile(format, dir, "degenerate.ply", DEGENERATE_VERTICES, DEGENERATE_FACES);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setContinueIfTriangulationError(false);
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a polygon whose triangulated indices do not fit in a chunk, even though its vertices do, is
+     * rejected when duplicate vertices are allowed.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulatedPolygonNeverFitsWithDuplicates_throwsLoaderException(final String format,
+                                                                                  @TempDir final Path dir)
+            throws Exception {
+        final var file = writeFile(format, dir, "never.ply", PENTAGON_VERTICES, new int[][]{{0, 1, 2, 3, 4}});
+
+        try (final var loader = new LoaderPLY(file, PENTAGON_NOT_TRIANGULATED_MAX_VERTICES, true)) {
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a polygon that does not fit in the remaining room of a chunk starts a new chunk when duplicate
+     * vertices are allowed.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulatedPolygonDoesNotFitInChunkWithDuplicates_startsNewChunk(final String format,
+                                                                                   @TempDir final Path dir)
+            throws Exception {
+        final var file = writeFile(format, dir, "new-chunk.ply", PENTAGON_VERTICES,
+                new int[][]{{0, 1, 2}, {0, 1, 2, 3, 4}});
+
+        final var chunks = loadAll(file, PENTAGON_TRIANGULATED_MAX_VERTICES, true);
+
+        assertEquals(2, chunks.size());
+        assertEquals(TRIANGLE_INDICES, chunks.get(0).getIndicesData().length);
+        assertEquals(PENTAGON_INDICES, chunks.get(1).getIndicesData().length);
+    }
+
+    /**
      * Checks that a face with fewer than three indices is rejected.
      *
      * @param format storage format name.
@@ -1356,6 +1708,92 @@ class LoaderIteratorPLYTest {
     private static Stream<Arguments> formatsAndTypes() {
         return formats().flatMap(format -> PLYTestFileBuilder.TYPES.stream()
                 .map(type -> Arguments.of(format, type)));
+    }
+
+    /**
+     * Provides all combinations of storage format and triangulator method.
+     *
+     * @return arguments.
+     */
+    private static Stream<Arguments> formatsAndMethods() {
+        return formats().flatMap(format -> Stream.of(TriangulatorMethod.values())
+                .map(method -> Arguments.of(format, method)));
+    }
+
+    /**
+     * Writes a PLY file having provided vertices (as float coordinates) and faces (as uchar counts and int
+     * indices).
+     *
+     * @param format   storage format name.
+     * @param dir      temporary directory.
+     * @param name     file name.
+     * @param vertices vertices of the file.
+     * @param faces    faces of the file.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File writeFile(final String format, final Path dir, final String name,
+                                  final double[][] vertices, final int[][] faces) throws IOException {
+        final var ascii = PLYTestFileBuilder.ASCII.equals(format);
+        final var header = "ply\nformat " + format + " 1.0\nelement vertex " + vertices.length
+                + "\nproperty float x\nproperty float y\nproperty float z\nelement face " + faces.length
+                + "\nproperty list uchar int vertex_indices\nend_header\n";
+
+        if (ascii) {
+            final var text = new StringBuilder(header);
+            for (final var vertex : vertices) {
+                text.append(vertex[0]).append(' ').append(vertex[1]).append(' ').append(vertex[2]).append('\n');
+            }
+            for (final var face : faces) {
+                text.append(face.length);
+                for (final var index : face) {
+                    text.append(' ').append(index);
+                }
+                text.append('\n');
+            }
+            return PLYTestFileBuilder.writeText(dir, name, text.toString());
+        }
+
+        final var order = PLYTestFileBuilder.BIG.equals(format) ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        final var headerBytes = header.getBytes(StandardCharsets.US_ASCII);
+        final var buffer = ByteBuffer.allocate(headerBytes.length + vertices.length * COORDINATES_PER_VERTEX
+                * VALUE_BYTES + Arrays.stream(faces).mapToInt(face -> 1 + face.length * VALUE_BYTES).sum())
+                .order(order);
+        buffer.put(headerBytes);
+        for (final var vertex : vertices) {
+            for (var i = 0; i < COORDINATES_PER_VERTEX; i++) {
+                buffer.putFloat((float) vertex[i]);
+            }
+        }
+        for (final var face : faces) {
+            buffer.put((byte) face.length);
+            for (final var index : face) {
+                buffer.putInt(index);
+            }
+        }
+        return PLYTestFileBuilder.writeBytes(dir, name, buffer.array());
+    }
+
+    /**
+     * Computes the area of a triangle of a chunk.
+     *
+     * @param coords coordinates of the vertices of the chunk.
+     * @param a      index of the first vertex.
+     * @param b      index of the second vertex.
+     * @param c      index of the third vertex.
+     * @return area of the triangle.
+     */
+    private static double triangleArea(final float[] coords, final int a, final int b, final int c) {
+        final var abx = coords[b * COORDINATES_PER_VERTEX] - coords[a * COORDINATES_PER_VERTEX];
+        final var aby = coords[b * COORDINATES_PER_VERTEX + 1] - coords[a * COORDINATES_PER_VERTEX + 1];
+        final var abz = coords[b * COORDINATES_PER_VERTEX + 2] - coords[a * COORDINATES_PER_VERTEX + 2];
+        final var acx = coords[c * COORDINATES_PER_VERTEX] - coords[a * COORDINATES_PER_VERTEX];
+        final var acy = coords[c * COORDINATES_PER_VERTEX + 1] - coords[a * COORDINATES_PER_VERTEX + 1];
+        final var acz = coords[c * COORDINATES_PER_VERTEX + 2] - coords[a * COORDINATES_PER_VERTEX + 2];
+        final var x = aby * acz - abz * acy;
+        final var y = abz * acx - abx * acz;
+        final var z = abx * acy - aby * acx;
+        return Math.sqrt((double) x * x + (double) y * y + (double) z * z) / 2.0;
     }
 
     /**

@@ -7,7 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `LoaderOBJ` and `LoaderPLY` can choose the `TriangulatorMethod` used to split polygon faces
+  (`setTriangulatorMethod`, default `VAN_GOGH_TRIANGULATOR`), including `AUTOMATIC_TRIANGULATOR`, which picks a method
+  per face.
+- Triangulation can be turned off (`setTriangulationEnabled(false)`): polygon faces are then skipped, or the load fails
+  when `continueIfTriangulationError` is `false`.
+- `getSkippedFaces()` on `LoaderOBJ` and `LoaderPLY` reports the polygon faces skipped by the last load.
+- `LoaderPLY` has `continueIfTriangulationError`, with the same semantics as `LoaderOBJ`.
+
 ### Changed
+
+- `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` while loading (source-incompatible, like
+  the other setters).
+- The OBJ triangle order for polygon faces is now deterministic.
 
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
@@ -19,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
 - `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
   instead.
 - Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so non-ASCII

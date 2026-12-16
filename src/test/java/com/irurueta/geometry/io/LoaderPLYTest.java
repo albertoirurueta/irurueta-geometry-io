@@ -15,11 +15,14 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.Triangulator3D;
+import com.irurueta.geometry.TriangulatorMethod;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -508,6 +511,113 @@ class LoaderPLYTest {
     void setMaxStreamPositions_whenZero_throwsIllegalArgumentException() throws IOException {
         try (final var loader = new LoaderPLY()) {
             assertThrows(IllegalArgumentException.class, () -> loader.setMaxStreamPositions(0));
+        }
+    }
+
+    /**
+     * Checks that triangulation constants have the expected values.
+     */
+    @Test
+    void constants_whenAccessed_haveExpectedTriangulationValues() {
+        assertAll(
+                () -> assertTrue(LoaderPLY.DEFAULT_TRIANGULATION_ENABLED),
+                () -> assertEquals(Triangulator3D.DEFAULT_TRIANGULATOR_METHOD, LoaderPLY.DEFAULT_TRIANGULATOR_METHOD),
+                () -> assertTrue(LoaderPLY.DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR));
+    }
+
+    /**
+     * Checks that a new loader uses the default triangulation options and has no skipped faces.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void constructor_whenCreated_usesDefaultTriangulationOptions() throws IOException {
+        try (final var loader = new LoaderPLY()) {
+            assertAll(
+                    () -> assertEquals(LoaderPLY.DEFAULT_TRIANGULATION_ENABLED, loader.isTriangulationEnabled()),
+                    () -> assertEquals(LoaderPLY.DEFAULT_TRIANGULATOR_METHOD, loader.getTriangulatorMethod()),
+                    () -> assertEquals(LoaderPLY.DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR,
+                            loader.isContinueIfTriangulationError()),
+                    () -> assertEquals(0L, loader.getSkippedFaces()));
+        }
+    }
+
+    /**
+     * Checks that disabling triangulation is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void setTriangulationEnabled_whenFalse_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setTriangulationEnabled(false);
+
+            assertFalse(loader.isTriangulationEnabled());
+        }
+    }
+
+    /**
+     * Checks that every triangulator method is stored.
+     *
+     * @param method triangulator method.
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(TriangulatorMethod.class)
+    void setTriangulatorMethod_whenValid_updatesValue(final TriangulatorMethod method)
+            throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setTriangulatorMethod(method);
+
+            assertEquals(method, loader.getTriangulatorMethod());
+        }
+    }
+
+    /**
+     * Checks that a null triangulator method is rejected.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void setTriangulatorMethod_whenNull_throwsIllegalArgumentException() throws IOException {
+        try (final var loader = new LoaderPLY()) {
+            assertThrows(IllegalArgumentException.class, () -> loader.setTriangulatorMethod(null));
+        }
+    }
+
+    /**
+     * Checks that disabling continuing after a triangulation error is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void setContinueIfTriangulationError_whenFalse_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setContinueIfTriangulationError(false);
+
+            assertFalse(loader.isContinueIfTriangulationError());
+        }
+    }
+
+    /**
+     * Checks that triangulation options cannot be changed while loading.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setTriangulationOptions_whenLoading_throwLockedException() throws Exception {
+        try (final var loader = new LoaderPLY(BOOKS_BINARY)) {
+            loader.load();
+
+            assertTrue(loader.isLocked());
+            assertAll(
+                    () -> assertThrows(LockedException.class, () -> loader.setTriangulationEnabled(false)),
+                    () -> assertThrows(LockedException.class,
+                            () -> loader.setTriangulatorMethod(TriangulatorMethod.DELAUNAY_TRIANGULATOR)),
+                    () -> assertThrows(LockedException.class, () -> loader.setContinueIfTriangulationError(false)));
         }
     }
 
