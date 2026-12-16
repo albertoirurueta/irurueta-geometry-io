@@ -17,53 +17,54 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+/**
+ * Tests for {@link BuildInfo}.
+ */
 class BuildInfoTest {
 
+    /**
+     * Checks that the singleton instance is always the same.
+     */
     @Test
-    void testGetInstance() {
+    void getInstance_whenCalledTwice_returnsSameInstance() {
         final var info1 = BuildInfo.getInstance();
         final var info2 = BuildInfo.getInstance();
 
         assertSame(info1, info2);
     }
 
+    /**
+     * Checks that the build timestamp is available.
+     */
     @Test
-    void testGetters() {
-        final var info = BuildInfo.getInstance();
+    void getBuildTimestamp_whenInstanceObtained_returnsNotNull() {
+        assertNotNull(BuildInfo.getInstance().getBuildTimestamp());
+    }
 
-        final var buildNumber = info.getBuildNumber();
-        final var commit = info.getCommit();
-        final var branch = info.getBranch();
+    /**
+     * Checks that the group id is available.
+     */
+    @Test
+    void getGroupId_whenInstanceObtained_returnsNotNull() {
+        assertNotNull(BuildInfo.getInstance().getGroupId());
+    }
 
-        if (buildNumber != null) {
-            Logger.getGlobal().log(Level.INFO, "Build number: {0}", buildNumber);
-        }
-        if (commit != null) {
-            Logger.getGlobal().log(Level.INFO, "Commit: {0}", commit);
-        }
-        if (branch != null) {
-            Logger.getGlobal().log(Level.INFO, "Branch: {0}", branch);
-        }
+    /**
+     * Checks that the artifact id is available.
+     */
+    @Test
+    void getArtifactId_whenInstanceObtained_returnsNotNull() {
+        assertNotNull(BuildInfo.getInstance().getArtifactId());
+    }
 
-        final var buildTimestamp = info.getBuildTimestamp();
-        final var groupId = info.getGroupId();
-        final var artifactId = info.getArtifactId();
-        final var version = info.getVersion();
-
-        assertNotNull(buildTimestamp);
-        assertNotNull(groupId);
-        assertNotNull(artifactId);
-        assertNotNull(version);
-
-        Logger.getGlobal().log(Level.INFO, "Build timestamp: {0}", buildTimestamp);
-        Logger.getGlobal().log(Level.INFO, "Group ID: {0}", groupId);
-        Logger.getGlobal().log(Level.INFO, "Artifact ID: {0}", artifactId);
-        Logger.getGlobal().log(Level.INFO, "Version: {0}", version);
+    /**
+     * Checks that the version is available.
+     */
+    @Test
+    void getVersion_whenInstanceObtained_returnsNotNull() {
+        assertNotNull(BuildInfo.getInstance().getVersion());
     }
 }

@@ -218,7 +218,7 @@ public class LoaderBinary extends Loader {
             }
 
             // notify that texture data is available
-            if (listener instanceof LoaderListenerBinary loaderListener) {
+            if (listener instanceof final LoaderListenerBinary loaderListener) {
 
                 // request file where texture will be stored
                 final var texFile = loaderListener.onTextureReceived(this, texId, texWidth, texHeight);

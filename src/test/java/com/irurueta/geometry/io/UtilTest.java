@@ -16,7 +16,6 @@
 
 package com.irurueta.geometry.io;
 
-
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -24,219 +23,473 @@ import java.nio.ByteOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/**
+ * Tests for {@link Util}.
+ */
 class UtilTest {
 
+    /**
+     * short value used by the tests.
+     */
+    private static final short SHORT_VALUE = 5436;
+
+    /**
+     * int value used by the tests.
+     */
+    private static final int INT_VALUE = 231452564;
+
+    /**
+     * long value used by the tests.
+     */
+    private static final long LONG_VALUE = 542364326L;
+
+    /**
+     * float value used by the tests.
+     */
+    private static final float FLOAT_VALUE = 413632.3245f;
+
+    /**
+     * double value used by the tests.
+     */
+    private static final double DOUBLE_VALUE = 5324623.23636645;
+
+    /**
+     * Checks that toBigEndian converts to big endian as a big endian byte buffer for a short value.
+     */
     @Test
-    void testToBigEndian() {
-        final var buffer = ByteBuffer.allocate(8);
+    void toBigEndian_whenShort_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putShort(0, SHORT_VALUE);
         buffer.order(ByteOrder.BIG_ENDIAN);
 
-        final short shortValue = 5436;
-        buffer.putShort(0, shortValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getShort(0), Util.toBigEndian(shortValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var intValue = 231452564;
-        buffer.putInt(0, intValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getInt(0), Util.toBigEndian(intValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var longValue = 542364326L;
-        buffer.putLong(0, longValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getLong(0), Util.toBigEndian(longValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var floatValue = 413632.3245f;
-        buffer.putFloat(0, floatValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getFloat(0), Util.toBigEndian(floatValue), 0.0);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var doubleValue = 5324623.23636645;
-        buffer.putDouble(0, doubleValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getDouble(0), Util.toBigEndian(doubleValue), 0.0);
+        assertEquals(buffer.getShort(0), Util.toBigEndian(SHORT_VALUE));
     }
 
+    /**
+     * Checks that toBigEndian converts to big endian as a big endian byte buffer for a int value.
+     */
     @Test
-    void testToLittleEndian() {
-        final var buffer = ByteBuffer.allocate(8);
+    void toBigEndian_whenInt_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putInt(0, INT_VALUE);
         buffer.order(ByteOrder.BIG_ENDIAN);
 
-        final short shortValue = 5436;
-        buffer.putShort(0, shortValue);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        assertEquals(buffer.getShort(0), Util.toLittleEndian(shortValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var intValue = 231452564;
-        buffer.putInt(0, intValue);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        assertEquals(buffer.getInt(0), Util.toLittleEndian(intValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var longValue = 542364326L;
-        buffer.putLong(0, longValue);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        assertEquals(buffer.getLong(0), Util.toLittleEndian(longValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var floatValue = 413632.3245f;
-        buffer.putFloat(0, floatValue);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        assertEquals(buffer.getFloat(0), Util.toLittleEndian(floatValue), 0.0);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var doubleValue = 5324623.23636645;
-        buffer.putDouble(0, doubleValue);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        assertEquals(buffer.getDouble(0), Util.toLittleEndian(doubleValue), 0.0);
+        assertEquals(buffer.getInt(0), Util.toBigEndian(INT_VALUE));
     }
 
+    /**
+     * Checks that toBigEndian converts to big endian as a big endian byte buffer for a long value.
+     */
     @Test
-    void testFromBigEndian() {
-        final var buffer = ByteBuffer.allocate(8);
+    void toBigEndian_whenLong_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putLong(0, LONG_VALUE);
         buffer.order(ByteOrder.BIG_ENDIAN);
 
-        final short shortValue = 5436;
-        buffer.putShort(0, shortValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getShort(0), Util.fromBigEndian(shortValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var intValue = 231452564;
-        buffer.putInt(0, intValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getInt(0), Util.fromBigEndian(intValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var longValue = 542364326L;
-        buffer.putLong(0, longValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getLong(0), Util.fromBigEndian(longValue));
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var floatValue = 413632.3245f;
-        buffer.putFloat(0, floatValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getFloat(0), Util.fromBigEndian(floatValue), 0.0);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        final var doubleValue = 5324623.23636645;
-        buffer.putDouble(0, doubleValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getDouble(0), Util.fromBigEndian(doubleValue), 0.0);
+        assertEquals(buffer.getLong(0), Util.toBigEndian(LONG_VALUE));
     }
 
+    /**
+     * Checks that toBigEndian converts to big endian as a big endian byte buffer for a float value.
+     */
     @Test
-    void testFromLittleEndian() {
-        final var buffer = ByteBuffer.allocate(8);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        final short shortValue = 5436;
-        buffer.putShort(0, shortValue);
+    void toBigEndian_whenFloat_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putFloat(0, FLOAT_VALUE);
         buffer.order(ByteOrder.BIG_ENDIAN);
 
-        assertEquals(buffer.getShort(0), Util.fromLittleEndian(shortValue));
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        final var intValue = 231452564;
-        buffer.putInt(0, intValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getInt(0), Util.fromLittleEndian(intValue));
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        final var longValue = 542364326L;
-        buffer.putLong(0, longValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getLong(0), Util.fromLittleEndian(longValue));
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        final var floatValue = 413632.3245f;
-        buffer.putFloat(0, floatValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getFloat(0), Util.fromLittleEndian(floatValue), 0.0);
-        buffer.order(ByteOrder.LITTLE_ENDIAN);
-
-        final var doubleValue = 5324623.23636645;
-        buffer.putDouble(0, doubleValue);
-        buffer.order(ByteOrder.BIG_ENDIAN);
-
-        assertEquals(buffer.getDouble(0), Util.fromLittleEndian(doubleValue), 0.0);
+        assertEquals(buffer.getFloat(0), Util.toBigEndian(FLOAT_VALUE), 0.0);
     }
 
+    /**
+     * Checks that toBigEndian converts to big endian as a big endian byte buffer for a double value.
+     */
     @Test
-    void testToEndianType() {
-        final short shortValue = 5436;
-        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, shortValue), Util.toBigEndian(shortValue));
-        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, shortValue), Util.toLittleEndian(shortValue));
+    void toBigEndian_whenDouble_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putDouble(0, DOUBLE_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
 
-        final var intValue = 231452564;
-        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, intValue), Util.toBigEndian(intValue));
-        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, intValue), Util.toLittleEndian(intValue));
-
-        final var longValue = 542364326L;
-        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, longValue), Util.toBigEndian(longValue));
-        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, longValue), Util.toLittleEndian(longValue));
-
-        final var floatValue = 413632.3245f;
-        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, floatValue), Util.toBigEndian(floatValue),
-                0.0);
-        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, floatValue), Util.toLittleEndian(floatValue),
-                0.0);
-
-        final var doubleValue = 5324623.23636645;
-        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, doubleValue), Util.toBigEndian(doubleValue),
-                0.0);
-        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, doubleValue), Util.toLittleEndian(doubleValue),
-                0.0);
+        assertEquals(buffer.getDouble(0), Util.toBigEndian(DOUBLE_VALUE), 0.0);
     }
 
+    /**
+     * Checks that toLittleEndian converts to little endian as a byte buffer does for a short value.
+     */
     @Test
-    void testFromEndianType() {
-        final short shortValue = 5436;
-        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, shortValue), Util.fromBigEndian(shortValue));
-        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, shortValue), Util.fromLittleEndian(shortValue));
+    void toLittleEndian_whenShort_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putShort(0, SHORT_VALUE);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
 
-        final var intValue = 231452564;
-        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, intValue), Util.fromBigEndian(intValue));
-        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, intValue), Util.fromLittleEndian(intValue));
+        assertEquals(buffer.getShort(0), Util.toLittleEndian(SHORT_VALUE));
+    }
 
-        final var longValue = 542364326L;
-        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, longValue), Util.fromBigEndian(longValue));
-        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, longValue), Util.fromLittleEndian(longValue));
+    /**
+     * Checks that toLittleEndian converts to little endian as a byte buffer does for a int value.
+     */
+    @Test
+    void toLittleEndian_whenInt_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putInt(0, INT_VALUE);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
 
-        final var floatValue = 413632.3245f;
-        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, floatValue), Util.fromBigEndian(floatValue),
-                0.0);
-        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, floatValue), Util.fromLittleEndian(floatValue),
-                0.0);
+        assertEquals(buffer.getInt(0), Util.toLittleEndian(INT_VALUE));
+    }
 
-        final var doubleValue = 5324623.23636645;
-        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, doubleValue), Util.fromBigEndian(doubleValue),
-                0.0);
-        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, doubleValue),
-                Util.fromLittleEndian(doubleValue), 0.0);
+    /**
+     * Checks that toLittleEndian converts to little endian as a byte buffer does for a long value.
+     */
+    @Test
+    void toLittleEndian_whenLong_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putLong(0, LONG_VALUE);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+
+        assertEquals(buffer.getLong(0), Util.toLittleEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that toLittleEndian converts to little endian as a byte buffer does for a float value.
+     */
+    @Test
+    void toLittleEndian_whenFloat_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putFloat(0, FLOAT_VALUE);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+
+        assertEquals(buffer.getFloat(0), Util.toLittleEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that toLittleEndian converts to little endian as a byte buffer does for a double value.
+     */
+    @Test
+    void toLittleEndian_whenDouble_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putDouble(0, DOUBLE_VALUE);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+
+        assertEquals(buffer.getDouble(0), Util.toLittleEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromBigEndian converts from big endian as a big endian byte buffer for a short value.
+     */
+    @Test
+    void fromBigEndian_whenShort_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putShort(0, SHORT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getShort(0), Util.fromBigEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that fromBigEndian converts from big endian as a big endian byte buffer for a int value.
+     */
+    @Test
+    void fromBigEndian_whenInt_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putInt(0, INT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getInt(0), Util.fromBigEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that fromBigEndian converts from big endian as a big endian byte buffer for a long value.
+     */
+    @Test
+    void fromBigEndian_whenLong_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putLong(0, LONG_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getLong(0), Util.fromBigEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that fromBigEndian converts from big endian as a big endian byte buffer for a float value.
+     */
+    @Test
+    void fromBigEndian_whenFloat_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putFloat(0, FLOAT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getFloat(0), Util.fromBigEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromBigEndian converts from big endian as a big endian byte buffer for a double value.
+     */
+    @Test
+    void fromBigEndian_whenDouble_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+        buffer.putDouble(0, DOUBLE_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getDouble(0), Util.fromBigEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromLittleEndian converts from little endian as a byte buffer does for a short value.
+     */
+    @Test
+    void fromLittleEndian_whenShort_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putShort(0, SHORT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getShort(0), Util.fromLittleEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that fromLittleEndian converts from little endian as a byte buffer does for a int value.
+     */
+    @Test
+    void fromLittleEndian_whenInt_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putInt(0, INT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getInt(0), Util.fromLittleEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that fromLittleEndian converts from little endian as a byte buffer does for a long value.
+     */
+    @Test
+    void fromLittleEndian_whenLong_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putLong(0, LONG_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getLong(0), Util.fromLittleEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that fromLittleEndian converts from little endian as a byte buffer does for a float value.
+     */
+    @Test
+    void fromLittleEndian_whenFloat_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putFloat(0, FLOAT_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getFloat(0), Util.fromLittleEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromLittleEndian converts from little endian as a byte buffer does for a double value.
+     */
+    @Test
+    void fromLittleEndian_whenDouble_matchesByteBuffer() {
+        final var buffer = ByteBuffer.allocate(Long.BYTES);
+        buffer.order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putDouble(0, DOUBLE_VALUE);
+        buffer.order(ByteOrder.BIG_ENDIAN);
+
+        assertEquals(buffer.getDouble(0), Util.fromLittleEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that toEndianType delegates to toBigEndian for a short value.
+     */
+    @Test
+    void toEndianType_whenBigEndianShort_matchesToBigEndian() {
+        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, SHORT_VALUE),
+                Util.toBigEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toBigEndian for a int value.
+     */
+    @Test
+    void toEndianType_whenBigEndianInt_matchesToBigEndian() {
+        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, INT_VALUE),
+                Util.toBigEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toBigEndian for a long value.
+     */
+    @Test
+    void toEndianType_whenBigEndianLong_matchesToBigEndian() {
+        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, LONG_VALUE),
+                Util.toBigEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toBigEndian for a float value.
+     */
+    @Test
+    void toEndianType_whenBigEndianFloat_matchesToBigEndian() {
+        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, FLOAT_VALUE),
+                Util.toBigEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that toEndianType delegates to toBigEndian for a double value.
+     */
+    @Test
+    void toEndianType_whenBigEndianDouble_matchesToBigEndian() {
+        assertEquals(Util.toEndianType(EndianType.BIG_ENDIAN_TYPE, DOUBLE_VALUE),
+                Util.toBigEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that toEndianType delegates to toLittleEndian for a short value.
+     */
+    @Test
+    void toEndianType_whenLittleEndianShort_matchesToLittleEndian() {
+        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, SHORT_VALUE),
+                Util.toLittleEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toLittleEndian for a int value.
+     */
+    @Test
+    void toEndianType_whenLittleEndianInt_matchesToLittleEndian() {
+        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, INT_VALUE),
+                Util.toLittleEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toLittleEndian for a long value.
+     */
+    @Test
+    void toEndianType_whenLittleEndianLong_matchesToLittleEndian() {
+        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, LONG_VALUE),
+                Util.toLittleEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that toEndianType delegates to toLittleEndian for a float value.
+     */
+    @Test
+    void toEndianType_whenLittleEndianFloat_matchesToLittleEndian() {
+        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, FLOAT_VALUE),
+                Util.toLittleEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that toEndianType delegates to toLittleEndian for a double value.
+     */
+    @Test
+    void toEndianType_whenLittleEndianDouble_matchesToLittleEndian() {
+        assertEquals(Util.toEndianType(EndianType.LITTLE_ENDIAN_TYPE, DOUBLE_VALUE),
+                Util.toLittleEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromBigEndian for a short value.
+     */
+    @Test
+    void fromEndianType_whenBigEndianShort_matchesFromBigEndian() {
+        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, SHORT_VALUE),
+                Util.fromBigEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromBigEndian for a int value.
+     */
+    @Test
+    void fromEndianType_whenBigEndianInt_matchesFromBigEndian() {
+        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, INT_VALUE),
+                Util.fromBigEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromBigEndian for a long value.
+     */
+    @Test
+    void fromEndianType_whenBigEndianLong_matchesFromBigEndian() {
+        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, LONG_VALUE),
+                Util.fromBigEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromBigEndian for a float value.
+     */
+    @Test
+    void fromEndianType_whenBigEndianFloat_matchesFromBigEndian() {
+        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, FLOAT_VALUE),
+                Util.fromBigEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromBigEndian for a double value.
+     */
+    @Test
+    void fromEndianType_whenBigEndianDouble_matchesFromBigEndian() {
+        assertEquals(Util.fromEndianType(EndianType.BIG_ENDIAN_TYPE, DOUBLE_VALUE),
+                Util.fromBigEndian(DOUBLE_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromLittleEndian for a short value.
+     */
+    @Test
+    void fromEndianType_whenLittleEndianShort_matchesFromLittleEndian() {
+        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, SHORT_VALUE),
+                Util.fromLittleEndian(SHORT_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromLittleEndian for a int value.
+     */
+    @Test
+    void fromEndianType_whenLittleEndianInt_matchesFromLittleEndian() {
+        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, INT_VALUE),
+                Util.fromLittleEndian(INT_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromLittleEndian for a long value.
+     */
+    @Test
+    void fromEndianType_whenLittleEndianLong_matchesFromLittleEndian() {
+        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, LONG_VALUE),
+                Util.fromLittleEndian(LONG_VALUE));
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromLittleEndian for a float value.
+     */
+    @Test
+    void fromEndianType_whenLittleEndianFloat_matchesFromLittleEndian() {
+        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, FLOAT_VALUE),
+                Util.fromLittleEndian(FLOAT_VALUE), 0.0);
+    }
+
+    /**
+     * Checks that fromEndianType delegates to fromLittleEndian for a double value.
+     */
+    @Test
+    void fromEndianType_whenLittleEndianDouble_matchesFromLittleEndian() {
+        assertEquals(Util.fromEndianType(EndianType.LITTLE_ENDIAN_TYPE, DOUBLE_VALUE),
+                Util.fromLittleEndian(DOUBLE_VALUE), 0.0);
     }
 }

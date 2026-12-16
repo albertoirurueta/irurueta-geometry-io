@@ -66,6 +66,8 @@
 		<module name="PackageDeclaration"/>
 		<module name="DeclarationOrder"/>
 		<module name="ParameterAssignment"/>
+		<module name="FinalParameters"/>
+		<module name="OverloadMethodsDeclarationOrder"/>
 		<module name="ExplicitInitialization"/>
 		<module name="DefaultComesLast"/>
 		<module name="FallThrough"/>
@@ -80,7 +82,14 @@
     	
     	<!-- Javadoc -->
     	<module name="JavadocType"/>
+    	<module name="MissingJavadocType">
+    		<property name="scope" value="private"/>
+    	</module>
     	<module name="JavadocMethod"/>
+    	<module name="MissingJavadocMethod">
+    		<property name="scope" value="private"/>
+    		<property name="allowMissingPropertyJavadoc" value="false"/>
+    	</module>
 		<module name="JavadocVariable"/>
 		<module name="JavadocStyle"/>    	
 

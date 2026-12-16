@@ -15,12 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.invocation.InvocationOnMock;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -31,21 +30,98 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.UUID;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
-class MeshWriterJsonTest implements MeshWriterJsonListener {
+/**
+ * Unit tests for {@link MeshWriterJson}.
+ */
+class MeshWriterJsonTest {
 
+    /**
+     * Folder containing the input files used by tests.
+     */
     private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    private static final String TMP_FOLDER = "./src/test/java/com/irurueta/geometry/io/tmp/";
 
     /**
      * Name of the texture image used by generated materials.
      */
     private static final String TEXTURE_NAME = "texture.jpg";
+
+    /**
+     * Name of the PLY file used when the mesh content is irrelevant.
+     */
+    private static final String PLY_FILE = "booksBinary.ply";
+
+    /**
+     * Name of the image copied as the texture of generated materials.
+     */
+    private static final String SOURCE_TEXTURE_NAME = "hierronegro.jpg";
+
+    /**
+     * Name of the listener method notified when a texture is validated.
+     */
+    private static final String ON_VALIDATE_TEXTURE = "onValidateTexture";
+
+    /**
+     * Name of the listener method notified when a texture has been validated.
+     */
+    private static final String ON_DID_VALIDATE_TEXTURE = "onDidValidateTexture";
+
+    /**
+     * Name of the listener method notified when a texture is received.
+     */
+    private static final String ON_TEXTURE_RECEIVED = "onTextureReceived";
+
+    /**
+     * Name of the listener method notified when texture data is available.
+     */
+    private static final String ON_TEXTURE_DATA_AVAILABLE = "onTextureDataAvailable";
+
+    /**
+     * Name of the listener method notified when texture data has been processed.
+     */
+    private static final String ON_TEXTURE_DATA_PROCESSED = "onTextureDataProcessed";
+
+    /**
+     * Prefix of the remote urls provided by listeners.
+     */
+    private static final String REMOTE_URL_PREFIX = "https://www.irurueta.com/image?id=";
+
+    /**
+     * Lines of a mesh whose vertices, normals and texture coordinates are not finite numbers.
+     */
+    private static final String[] NON_FINITE_OBJ_LINES = {"mtllib mesh.mtl", "g default", "v NaN 0 0", "v 1 0 0",
+            "v 0 1 0", "vt NaN 0", "vt 1 0", "vt 0 1", "vn NaN 0 1", "usemtl m1", "f 1/1/1 2/2/1 3/3/1"};
+
+    /**
+     * Minimum value of the progress notifications.
+     */
+    private static final float MIN_PROGRESS = 0.0f;
+
+    /**
+     * Maximum value of the progress notifications.
+     */
+    private static final float MAX_PROGRESS = 1.0f;
 
     /**
      * Lines of a small mesh with a triangle using a material.
@@ -67,422 +143,254 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
             "map_d texture.jpg", "bump texture.jpg"};
 
     /**
-     * Lines of a mesh whose vertices, normals and texture coordinates are not finite numbers.
-     */
-    private static final String[] NON_FINITE_OBJ_LINES = {"mtllib mesh.mtl", "g default", "v NaN 0 0", "v 1 0 0",
-            "v 0 1 0", "vt NaN 0", "vt 1 0", "vt 0 1", "vn NaN 0 1", "usemtl m1", "f 1/1/1 2/2/1 3/3/1"};
-
-    /**
      * Temporary folder where generated files are stored.
      */
     @TempDir
     Path tempDir;
 
-    private boolean startValid = true;
-    private boolean endValid = true;
-    private boolean progressValid = true;
-    private boolean lockedValid = true;
+    /**
+     * Checks that a writer built without listener has the expected initial state.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenLoaderAndStream_hasExpectedState() throws IOException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-    private int startCounter = 0;
-    private int endCounter = 0;
-    private float previousProgress = 0.0f;
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
 
-    @BeforeAll
-    static void setUpClass() {
-        // create folder for generated files
-        final var folder = new File(TMP_FOLDER);
-
-        //noinspection ResultOfMethodCallIgnored
-        folder.mkdirs();
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        // remove any remaining files in thumbnails folder
-        final var folder = new File(TMP_FOLDER);
-        final var files = folder.listFiles();
-        if (files == null) {
-            return;
+            assertNull(writer.getCharset());
+            assertTrue(writer.isDefaultCharsetBeingUsed());
+            assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            assertTrue(writer.isReady());
+            assertFalse(writer.isLocked());
+            assertEquals(outStream, writer.getStream());
+            assertNull(writer.getListener());
         }
 
-        for (final var f : files) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
+        assertTrue(outF.exists());
+        assertTrue(outF.delete());
+    }
+
+    /**
+     * Checks that a writer built with a listener has the expected initial state.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenLoaderStreamAndListener_hasExpectedState() throws IOException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
+        final var listener = mock(MeshWriterJsonListener.class);
+
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream, listener);
+
+            assertNull(writer.getCharset());
+            assertTrue(writer.isDefaultCharsetBeingUsed());
+            assertTrue(writer.isReady());
+            assertFalse(writer.isLocked());
+            assertEquals(outStream, writer.getStream());
+            assertEquals(listener, writer.getListener());
         }
 
-        // delete created folder
-        //noinspection ResultOfMethodCallIgnored
-        folder.delete();
+        assertTrue(outF.exists());
+        assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that the charset can be set and retrieved.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
     @Test
-    void testConstructors() throws IOException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File("./src/test/java/com/irurueta/geometry/io/booksBinary.ply");
+    void setCharset_whenNotLocked_setsCharset() throws IOException, LockedException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            assertNull(writer.getCharset());
+            assertTrue(writer.isDefaultCharsetBeingUsed());
 
-        // test constructor with output stream and loader
-        var writer = new MeshWriterJson(loader, outStream);
-        assertNull(writer.getCharset());
-        assertTrue(writer.isDefaultCharsetBeingUsed());
-        assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
-        assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
-        assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
-        assertTrue(writer.isReady());
-        assertFalse(writer.isLocked());
-        assertEquals(outStream, writer.getStream());
-        assertNull(writer.getListener());
+            writer.setCharset(StandardCharsets.ISO_8859_1);
 
-        final var listener = new MeshWriterListener() {
-
-            @Override
-            public void onWriteStart(final MeshWriter writer) {
-                // no action needed
-            }
-
-            @Override
-            public void onWriteEnd(final MeshWriter writer) {
-                // no action needed
-            }
-
-            @Override
-            public void onWriteProgressChange(final MeshWriter writer, final float progress) {
-                // no action needed
-            }
-
-            @Override
-            public File onMaterialFileRequested(final MeshWriter writer, final String path) {
-                return null;
-            }
-
-            @Override
-            public File onValidateTexture(final MeshWriter writer, final Texture texture) {
-                return null;
-            }
-
-            @Override
-            public void onDidValidateTexture(final MeshWriter writer, final File f) {
-                // no action needed
-            }
-
-            @Override
-            public File onTextureReceived(final MeshWriter writer, final int textureWidth, final int textureHeight) {
-                return null;
-            }
-
-            @Override
-            public File onTextureDataAvailable(
-                    final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-                return null;
-            }
-
-            @Override
-            public void onTextureDataProcessed(
-                    final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-                // no action needed
-            }
-
-            @Override
-            public void onChunkAvailable(final MeshWriter writer, final DataChunk chunk) {
-                // no action needed
-            }
-        };
-
-        writer = new MeshWriterJson(loader, outStream, listener);
-        assertNull(writer.getCharset());
-        assertTrue(writer.isDefaultCharsetBeingUsed());
-        assertTrue(writer.isReady());
-        assertFalse(writer.isLocked());
-        assertEquals(outStream, writer.getStream());
-        assertEquals(listener, writer.getListener());
+            assertEquals(StandardCharsets.ISO_8859_1, writer.getCharset());
+            assertFalse(writer.isDefaultCharsetBeingUsed());
+        }
 
         assertTrue(outF.exists());
         assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that texture embedding can be enabled and disabled.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
     @Test
-    void testGetSetCharset() throws IOException, LockedException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File(INPUT_FOLDER, "booksBinary.ply");
+    void setEmbedTexturedEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
 
-        final var writer = new MeshWriterJson(loader, outStream);
-        assertNull(writer.getCharset());
-        assertTrue(writer.isDefaultCharsetBeingUsed());
+            writer.setEmbedTexturedEnabled(!MeshWriterJson.DEFAULT_EMBED_TEXTURES);
 
-        // set new charset
-        final var charset = StandardCharsets.ISO_8859_1;
-        writer.setCharset(charset);
-        assertEquals(charset, writer.getCharset());
-        assertFalse(writer.isDefaultCharsetBeingUsed());
+            assertEquals(!MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+        }
 
         assertTrue(outF.exists());
         assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that remote texture urls can be enabled and disabled.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
     @Test
-    void testGetSetEmbedTexturesEnabled() throws IOException, LockedException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File(INPUT_FOLDER, "booksBinary.ply");
+    void setRemoteTextureUrlEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
 
-        final var writer = new MeshWriterJson(loader, outStream);
-        assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            writer.setRemoteTextureUrlEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL);
 
-        // set new value
-        writer.setEmbedTexturedEnabled(!MeshWriterJson.DEFAULT_EMBED_TEXTURES);
-        assertEquals(!MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+        }
 
         assertTrue(outF.exists());
         assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that remote texture ids can be enabled and disabled.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
     @Test
-    void testGetSetRemoteTextureUrlEnabled() throws IOException, LockedException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File(INPUT_FOLDER, "booksBinary.ply");
+    void setRemoteTextureIdEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
 
-        final var writer = new MeshWriterJson(loader, outStream);
-        assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            writer.setRemoteTextureIdEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID);
 
-        // set new value
-        writer.setRemoteTextureUrlEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL);
-        assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+        }
 
         assertTrue(outF.exists());
         assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that the listener can be set and retrieved.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
     @Test
-    void testGetSetRemoteTextureIdEnabled() throws IOException, LockedException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File(INPUT_FOLDER, "booksBinary.ply");
+    void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
+        final var outF = tempDir.resolve("booksBinary.json").toFile();
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
+        final var listener = mock(MeshWriterJsonListener.class);
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            assertNull(writer.getListener());
 
-        final var writer = new MeshWriterJson(loader, outStream);
-        assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            writer.setListener(listener);
 
-        // set new value
-        writer.setRemoteTextureIdEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID);
-        assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            assertEquals(listener, writer.getListener());
+        }
 
         assertTrue(outF.exists());
         assertTrue(outF.delete());
     }
 
+    /**
+     * Checks that supported mesh files are written notifying the listener while the writer is locked, and that
+     * notifications are consistent.
+     *
+     * @param inputFile name of the mesh file to be written.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the writer is locked.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     */
+    @ParameterizedTest(name = "{index} - inputFile = {0}")
+    @ValueSource(strings = {"randomAscii.ply", "randomLittle.ply", "randomBig.ply", "booksBinary.ply",
+            "booksAscii.ply", "pilarAscii.ply", "pilarLittleEndian.ply", "pilarBigEndian.ply", "books.obj",
+            "pitcher.obj", "potro.obj", "M1112.obj", "newObject.obj", "booksBinary.stl", "booksAscii.stl"})
+    void write_whenMeshFileIsSupported_notifiesListenerWhileLocked(final String inputFile) throws IOException,
+            LockedException, LoaderException, NotReadyException {
+        final var outF = tempDir.resolve(inputFile + ".json").toFile();
+        final var loader = createLoader(new File(INPUT_FOLDER, inputFile));
+        final var listener = createListener(Path.of(INPUT_FOLDER));
+        final var lockFailures = new ArrayList<AssertionError>();
+        final var progresses = new ArrayList<Float>();
+        observeNotifications(listener, lockFailures, progresses);
+
+        try (final var outStream = new FileOutputStream(outF)) {
+            final var writer = new MeshWriterJson(loader, outStream);
+            writer.setListener(listener);
+            writer.setEmbedTexturedEnabled(true);
+            writer.setRemoteTextureUrlEnabled(true);
+            writer.setRemoteTextureIdEnabled(true);
+            assertTrue(writer.isReady());
+
+            writer.write();
+
+            verify(listener).onWriteStart(writer);
+            verify(listener).onWriteEnd(writer);
+            assertFalse(writer.isLocked());
+        }
+
+        assertTrue(lockFailures.isEmpty(), () -> "Writer was not locked during notifications: " + lockFailures);
+        assertProgressIsValid(progresses);
+        assertTrue(outF.exists());
+        assertTrue(outF.delete());
+    }
+
+    /**
+     * Checks that a writer without output stream is not ready and cannot write.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Test
-    void testGetSetListener() throws IOException, LockedException {
-        final var outF = new File(TMP_FOLDER, "booksBinary.json");
-        final var inF = new File(INPUT_FOLDER, "booksBinary.ply");
+    void write_whenStreamIsNull_throwsNotReadyException() throws IOException {
+        final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
+        final var writer = new MeshWriterJson(loader, null);
 
-        final var writer = new MeshWriterJson(loader, outStream);
-        assertNull(writer.getListener());
-
-        // set new listener
-        final var listener = new MeshWriterListener() {
-
-            @Override
-            public void onWriteStart(final MeshWriter writer) {
-                // no action needed
-            }
-
-            @Override
-            public void onWriteEnd(final MeshWriter writer) {
-                // no action needed
-            }
-
-            @Override
-            public void onWriteProgressChange(final MeshWriter writer, final float progress) {
-                // no action needed
-            }
-
-            @Override
-            public File onMaterialFileRequested(final MeshWriter writer, final String path) {
-                return null;
-            }
-
-            @Override
-            public File onValidateTexture(final MeshWriter writer, final Texture texture) {
-                return null;
-            }
-
-            @Override
-            public void onDidValidateTexture(final MeshWriter writer, final File f) {
-                // no action needed
-            }
-
-            @Override
-            public File onTextureReceived(final MeshWriter writer, final int textureWidth, final int textureHeight) {
-                return null;
-            }
-
-            @Override
-            public File onTextureDataAvailable(
-                    final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-                return null;
-            }
-
-            @Override
-            public void onTextureDataProcessed(
-                    final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-                // no action needed
-            }
-
-            @Override
-            public void onChunkAvailable(final MeshWriter writer, final DataChunk chunk) {
-                // no action needed
-            }
-        };
-
-        writer.setListener(listener);
-        assertEquals(listener, writer.getListener());
-
-        assertTrue(outF.exists());
-        assertTrue(outF.delete());
-    }
-
-    @ParameterizedTest(name = "{index} - inputFile = {0}, outputFile = {1}")
-    @CsvSource({"randomAscii.ply,randomAscii.json",
-            "randomLittle.ply,randomLittle.json",
-            "randomBig.ply,randomBig.json",
-            "booksBinary.ply,booksBinary.json",
-            "booksAscii.ply,booksAscii.json",
-            "pilarAscii.ply,pilarAscii.json",
-            "pilarLittleEndian.ply,pilarLittleEndian.json",
-            "pilarBigEndian.ply,pilarBigEndian.json"})
-    void testWriteAndIsReadyPly(final String inputFile, final String outputFile) throws IOException, LockedException,
-            LoaderException, NotReadyException {
-        final var outF = new File(TMP_FOLDER, outputFile);
-        final var inF = new File(INPUT_FOLDER, inputFile);
-
-        final var loader = new LoaderPLY(inF);
-        final var outStream = new FileOutputStream(outF);
-
-        var writer = new MeshWriterJson(loader, outStream);
-        writer.setListener(this);
-        // enable texture embed, remote url and remote id
-        writer.setEmbedTexturedEnabled(true);
-        writer.setRemoteTextureUrlEnabled(true);
-        writer.setRemoteTextureIdEnabled(true);
-        assertTrue(writer.isReady());
-
-        // write into json
-        writer.write();
-        outStream.close();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        assertTrue(outF.exists());
-        assertTrue(outF.delete());
-
-        // Force NotReadyException
-        writer = new MeshWriterJson(loader, null);
-        assertFalse(writer.isReady());
-        assertThrows(NotReadyException.class, writer::write);
-        writer = new MeshWriterJson(null, outStream);
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
     }
 
-    @ParameterizedTest(name = "{index} - inputFile = {0}, outputFile = {1}")
-    @CsvSource({"books.obj,booksObj.json",
-            "pitcher.obj,pitcherObj.json",
-            "potro.obj,potroObj.json",
-            "M1112.obj,M1112.json",
-            "newObject.obj,newObject.json"})
-    void testWriteAndIsReadyObj(final String inputFile, final String outputFile) throws IOException, LockedException,
-            LoaderException, NotReadyException {
-        final var outF = new File(TMP_FOLDER, outputFile);
-        final var inF = new File(INPUT_FOLDER, inputFile);
+    /**
+     * Checks that a writer without loader is not ready and cannot write.
+     */
+    @Test
+    void write_whenLoaderIsNull_throwsNotReadyException() {
+        final var writer = new MeshWriterJson(null, new ByteArrayOutputStream());
 
-        final var loader = new LoaderOBJ(inF);
-        final var outStream = new FileOutputStream(outF);
-
-        var writer = new MeshWriterJson(loader, outStream);
-        writer.setListener(this);
-        // enable texture embed, remote url and remote id
-        writer.setEmbedTexturedEnabled(true);
-        writer.setRemoteTextureUrlEnabled(true);
-        writer.setRemoteTextureIdEnabled(true);
-        assertTrue(writer.isReady());
-
-        // write into json
-        writer.write();
-        outStream.close();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        assertTrue(outF.exists());
-        assertTrue(outF.delete());
-
-        // Force NotReadyException
-        writer = new MeshWriterJson(loader, null);
-        assertFalse(writer.isReady());
-        assertThrows(NotReadyException.class, writer::write);
-        writer = new MeshWriterJson(null, outStream);
-        assertFalse(writer.isReady());
-        assertThrows(NotReadyException.class, writer::write);
-    }
-
-    @ParameterizedTest(name = "{index} - inputFile = {0}, outputFile = {1}")
-    @CsvSource({"booksBinary.stl,booksBinaryStl.json",
-            "booksAscii.stl,booksAsciiStl.json"})
-    void testWriteAndIsReadyStl(final String inputFile, final String outputFile) throws IOException, LockedException,
-            LoaderException, NotReadyException {
-        final var outF = new File(TMP_FOLDER, outputFile);
-        final var inF = new File(INPUT_FOLDER, inputFile);
-
-        final var loader = new LoaderSTL(inF);
-        final var outStream = new FileOutputStream(outF);
-
-        var writer = new MeshWriterJson(loader, outStream);
-        writer.setListener(this);
-        // enable texture embed, remote url and remote id
-        writer.setEmbedTexturedEnabled(true);
-        writer.setRemoteTextureUrlEnabled(true);
-        writer.setRemoteTextureIdEnabled(true);
-        assertTrue(writer.isReady());
-
-        // write into json
-        writer.write();
-        outStream.close();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        assertTrue(outF.exists());
-        assertTrue(outF.delete());
-
-        // Force NotReadyException
-        writer = new MeshWriterJson(loader, null);
-        assertFalse(writer.isReady());
-        assertThrows(NotReadyException.class, writer::write);
-        writer = new MeshWriterJson(null, outStream);
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
     }
@@ -499,18 +407,18 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     void write_whenAllTextureMapsAvailable_validatesEveryTexture() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var listener = new ConfigurableListener(tempDir.toFile());
+        final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
         writer.write();
 
         assertTrue(out.size() > 0);
-        assertEquals(1, listener.startCount);
-        assertEquals(1, listener.endCount);
-        assertTrue(listener.progressCount > 0);
-        assertTrue(listener.validateTextureCount > 0);
-        assertEquals(listener.validateTextureCount, listener.didValidateTextureCount);
+        verify(listener).onWriteStart(writer);
+        verify(listener).onWriteEnd(writer);
+        verify(listener, atLeastOnce()).onWriteProgressChange(any(), anyFloat());
+        assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
+        assertEquals(count(listener, ON_VALIDATE_TEXTURE), count(listener, ON_DID_VALIDATE_TEXTURE));
         assertFalse(writer.isLocked());
     }
 
@@ -535,7 +443,7 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     }
 
     /**
-     * Checks that a listener returning no material file or a missing one results in the material being ignored.
+     * Checks that a listener returning no material file results in the material being ignored.
      *
      * @throws IOException       if an I/O error occurs.
      * @throws LoaderException   if the mesh cannot be loaded.
@@ -543,57 +451,91 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
      * @throws LockedException   if the writer is locked.
      */
     @Test
-    void write_whenMaterialFileMissing_ignoresMaterials() throws IOException, LoaderException, NotReadyException,
-            LockedException {
-        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-
-        // listener does not provide a material file
-        final var listener1 = new ConfigurableListener(null);
-        final var out1 = new ByteArrayOutputStream();
-        new MeshWriterJson(new LoaderOBJ(objFile), out1, listener1).write();
-        assertTrue(out1.size() > 0);
-        assertEquals(0, listener1.validateTextureCount);
-
-        // listener provides a file that does not exist
-        final var listener2 = new ConfigurableListener(tempDir.toFile());
-        listener2.materialFile = new File(tempDir.toFile(), "missing.mtl");
-        final var out2 = new ByteArrayOutputStream();
-        new MeshWriterJson(new LoaderOBJ(objFile), out2, listener2).write();
-        assertTrue(out2.size() > 0);
-        assertEquals(0, listener2.validateTextureCount);
-    }
-
-    /**
-     * Checks that an invalid texture makes the writer fail, and that a listener providing no texture file is accepted.
-     *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
-     */
-    @Test
-    void write_whenTextureInvalidOrWithoutFile_failsOrSkipsTexture() throws IOException, LoaderException,
+    void write_whenListenerProvidesNoMaterialFile_ignoresMaterials() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doReturn(null).when(listener).onMaterialFileRequested(any(), anyString());
+        final var out = new ByteArrayOutputStream();
 
-        final var listener1 = new ConfigurableListener(tempDir.toFile());
-        listener1.textureValid = false;
-        final var writer1 = new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener1);
-        // an invalid texture makes the material loader, and hence the writer, fail
-        assertThrows(LoaderException.class, writer1::write);
-        assertTrue(listener1.validateTextureCount > 0);
-        assertEquals(0, listener1.didValidateTextureCount);
+        new MeshWriterJson(new LoaderOBJ(objFile), out, listener).write();
 
-        final var listener2 = new ConfigurableListener(tempDir.toFile());
-        listener2.noTextureFile = true;
-        new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener2).write();
-        assertTrue(listener2.validateTextureCount > 0);
-        assertEquals(0, listener2.didValidateTextureCount);
+        assertTrue(out.size() > 0);
+        assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
     }
 
     /**
-     * Checks that texture data coming from a binary file is dispatched to the listener, and that a listener returning
-     * a converted file, no file at all, or no listener, are all handled.
+     * Checks that a listener returning a material file that does not exist results in the material being ignored.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenMaterialFileDoesNotExist_ignoresMaterials() throws IOException, LoaderException,
+            NotReadyException, LockedException {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doReturn(tempDir.resolve("missing.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
+        final var out = new ByteArrayOutputStream();
+
+        new MeshWriterJson(new LoaderOBJ(objFile), out, listener).write();
+
+        assertTrue(out.size() > 0);
+        assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
+    }
+
+    /**
+     * Checks that an invalid texture makes the material loader, and hence the writer, fail.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the writer is locked.
+     */
+    @Test
+    void write_whenTextureIsInvalid_throwsLoaderException() throws IOException, LockedException {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doAnswer(invocation -> {
+            final Texture texture = invocation.getArgument(1);
+            texture.setValid(false);
+            return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
+        }).when(listener).onValidateTexture(any(), any());
+        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
+        assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
+    }
+
+    /**
+     * Checks that a listener providing no texture file is accepted and the texture is skipped.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenListenerProvidesNoTextureFile_skipsTexture() throws IOException, LoaderException,
+            NotReadyException, LockedException {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doAnswer(invocation -> {
+            final Texture texture = invocation.getArgument(1);
+            texture.setValid(true);
+            return null;
+        }).when(listener).onValidateTexture(any(), any());
+
+        new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener).write();
+
+        assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
+        assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
+    }
+
+    /**
+     * Checks that texture data coming from a binary file is dispatched to the listener.
      *
      * @throws IOException       if an I/O error occurs.
      * @throws LoaderException   if the mesh cannot be loaded.
@@ -604,42 +546,99 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     void write_whenSourceIsBinaryWithTextures_notifiesTextureCallbacks() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
+        final var listener = createListener(tempDir);
+        final var out = new ByteArrayOutputStream();
 
-        // listener providing files for received textures
-        final var listener1 = new ConfigurableListener(tempDir.toFile());
-        final var out1 = new ByteArrayOutputStream();
-        new MeshWriterJson(new LoaderBinary(binaryFile), out1, listener1).write();
-        assertTrue(out1.size() > 0);
-        assertTrue(listener1.textureReceivedCount > 0);
-        assertEquals(listener1.textureReceivedCount, listener1.textureDataAvailableCount);
-        assertEquals(listener1.textureReceivedCount, listener1.textureDataProcessedCount);
+        new MeshWriterJson(new LoaderBinary(binaryFile), out, listener).write();
 
-        // listener that does not provide files for received textures
-        final var listener2 = new ConfigurableListener(tempDir.toFile());
-        listener2.noReceivedFile = true;
-        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener2).write();
-        assertTrue(listener2.textureReceivedCount > 0);
-        assertEquals(0, listener2.textureDataAvailableCount);
+        assertTrue(out.size() > 0);
+        assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
+        assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_AVAILABLE));
+        assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_PROCESSED));
+    }
 
-        // listener returning no converted file
-        final var listener3 = new ConfigurableListener(tempDir.toFile());
-        listener3.noConvertedFile = true;
-        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener3).write();
-        assertTrue(listener3.textureDataAvailableCount > 0);
-        assertEquals(0, listener3.textureDataProcessedCount);
+    /**
+     * Checks that a listener that does not provide files for received textures is not asked for texture data.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenNoFileIsProvidedForReceivedTexture_doesNotRequestTextureData() throws IOException,
+            LoaderException, NotReadyException, LockedException {
+        final var binaryFile = createBinaryWithTextures();
+        final var listener = createListener(tempDir);
+        doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
 
-        // listener returning a converted file that does not exist
-        final var listener4 = new ConfigurableListener(tempDir.toFile());
-        listener4.convertedFile = new File(tempDir.toFile(), "missing.jpg");
-        final var writer4 = new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener4);
-        // embedded texture cannot be read, which is reported as a loader failure
-        assertThrows(LoaderException.class, writer4::write);
-        assertTrue(listener4.textureDataAvailableCount > 0);
+        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
 
-        // no listener
-        final var out5 = new ByteArrayOutputStream();
-        new MeshWriterJson(new LoaderBinary(binaryFile), out5).write();
-        assertTrue(out5.size() > 0);
+        assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
+        verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+    }
+
+    /**
+     * Checks that texture data is not processed when the listener returns no converted file.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenNoConvertedFileIsReturned_doesNotNotifyTextureDataProcessed() throws IOException,
+            LoaderException, NotReadyException, LockedException {
+        final var binaryFile = createBinaryWithTextures();
+        final var listener = createListener(tempDir);
+        doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+
+        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
+
+        assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
+        verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
+    }
+
+    /**
+     * Checks that a converted file that does not exist makes the embedded texture unreadable, which is reported as a
+     * loader failure.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenConvertedFileDoesNotExist_throwsLoaderException() throws IOException, LoaderException,
+            NotReadyException, LockedException {
+        final var binaryFile = createBinaryWithTextures();
+        final var listener = createListener(tempDir);
+        doReturn(tempDir.resolve("missing.jpg").toFile()).when(listener)
+                .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        final var writer = new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
+    }
+
+    /**
+     * Checks that a binary mesh with textures is written when no listener is set.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException if the writer is not ready.
+     * @throws LockedException   if the writer is locked.
+     */
+    @Test
+    void write_whenSourceIsBinaryWithTexturesAndNoListener_writesStream() throws IOException, LoaderException,
+            NotReadyException, LockedException {
+        final var binaryFile = createBinaryWithTextures();
+        final var out = new ByteArrayOutputStream();
+
+        new MeshWriterJson(new LoaderBinary(binaryFile), out).write();
+
+        assertTrue(out.size() > 0);
     }
 
     /**
@@ -650,14 +649,12 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     @Test
     void write_whenStreamFails_throwsIOException() throws IOException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var stream = new OutputStream() {
-            @Override
-            public void write(final int b) throws IOException {
-                throw new IOException();
-            }
-        };
+        final var stream = mock(OutputStream.class);
+        doThrow(new IOException()).when(stream).write(anyInt());
+        doThrow(new IOException()).when(stream).write(any(byte[].class), anyInt(), anyInt());
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), stream);
+
         assertThrows(IOException.class, writer::write);
     }
 
@@ -671,12 +668,12 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
         final var objFile = createObjWithAllTextureMaps(MALFORMED_OBJ_LINES);
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream());
+
         assertThrows(Exception.class, writer::write);
     }
 
     /**
-     * Checks that non finite values and a custom charset are written, and remote ids and urls and embedded textures
-     * are supported.
+     * Checks that non finite values are replaced by the maximum float value when a custom charset is used.
      *
      * @throws IOException       if an I/O error occurs.
      * @throws LoaderException   if the mesh cannot be loaded.
@@ -710,7 +707,7 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     void write_whenRemoteTextureAndEmbedEnabled_writesTextureProperties() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var listener = new ConfigurableListener(tempDir.toFile());
+        final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
@@ -739,8 +736,9 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     void write_whenRemoteValuesAreNull_omitsRemoteProperties() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var listener = new ConfigurableListener(tempDir.toFile());
-        listener.noRemoteValues = true;
+        final var listener = createListener(tempDir);
+        doReturn(null).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        doReturn(null).when(listener).onRemoteTextureIdRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
@@ -765,206 +763,131 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     void write_whenEmbeddedTextureFileMissing_throwsLoaderException() throws IOException, LoaderException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var listener = new ConfigurableListener(tempDir.toFile());
+        final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
         Files.delete(tempDir.resolve(TEXTURE_NAME));
 
         final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
         writer.setEmbedTexturedEnabled(true);
+
         // texture cannot be read and the material loader reports it as invalid
         assertThrows(LoaderException.class, writer::write);
-        assertTrue(listener.validateTextureCount > 0);
+        assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
     }
 
-    @Override
-    public void onWriteStart(final MeshWriter writer) {
-        if (startCounter != 0) {
-            startValid = false;
+    /**
+     * Creates the loader matching the extension of a mesh file.
+     *
+     * @param file mesh file.
+     * @return created loader.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static Loader createLoader(final File file) throws IOException {
+        final var name = file.getName();
+        if (name.endsWith(".ply")) {
+            return new LoaderPLY(file);
+        } else if (name.endsWith(".obj")) {
+            return new LoaderOBJ(file);
+        } else {
+            return new LoaderSTL(file);
         }
-        startCounter++;
-
-        testLocked((MeshWriterJson) writer);
     }
 
-    @Override
-    public void onWriteEnd(final MeshWriter writer) {
-        if (endCounter != 0) {
-            endValid = false;
-        }
-        endCounter++;
-
-        testLocked((MeshWriterJson) writer);
+    /**
+     * Creates a listener mock providing material and texture files found in a folder, and generated texture files
+     * in the temporary folder.
+     *
+     * @param folder folder containing material and texture files.
+     * @return created listener.
+     */
+    private MeshWriterJsonListener createListener(final Path folder) {
+        final var listener = mock(MeshWriterJsonListener.class);
+        doAnswer(invocation -> new File(folder.toFile(), new File(invocation.<String>getArgument(1)).getName()))
+                .when(listener).onMaterialFileRequested(any(), anyString());
+        doAnswer(invocation -> {
+            final Texture texture = invocation.getArgument(1);
+            texture.setValid(true);
+            return new File(folder.toFile(), new File(texture.getFileName()).getName());
+        }).when(listener).onValidateTexture(any(), any());
+        doAnswer(invocation -> Files.createTempFile(tempDir, "tex", ".jpg").toFile())
+                .when(listener).onTextureReceived(any(), anyInt(), anyInt());
+        doAnswer(invocation -> invocation.<File>getArgument(1))
+                .when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        doAnswer(invocation -> REMOTE_URL_PREFIX + invocation.<Texture>getArgument(1).getId())
+                .when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        doAnswer(invocation -> Integer.toString(invocation.<Texture>getArgument(1).getId()))
+                .when(listener).onRemoteTextureIdRequested(any(), any(), any());
+        return listener;
     }
 
-    @Override
-    public void onWriteProgressChange(final MeshWriter writer, final float progress) {
-        if ((progress < 0.0) || (progress > 1.0)) {
-            progressValid = false;
-        }
-        if (progress < previousProgress) {
-            progressValid = false;
-        }
-        previousProgress = progress;
-
-        testLocked((MeshWriterJson) writer);
+    /**
+     * Makes a listener record the progress notifications and check that the writer is locked on every notification.
+     *
+     * @param listener     listener to be configured.
+     * @param lockFailures list where failures of the locking checks are collected.
+     * @param progresses   list where received progress values are collected.
+     */
+    private static void observeNotifications(
+            final MeshWriterJsonListener listener, final List<AssertionError> lockFailures,
+            final List<Float> progresses) {
+        doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteStart(any());
+        doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteEnd(any());
+        doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onChunkAvailable(any(), any());
+        doAnswer(invocation -> {
+            progresses.add(invocation.getArgument(1));
+            return checkLocked(invocation, lockFailures);
+        }).when(listener).onWriteProgressChange(any(), anyFloat());
     }
 
-    @Override
-    public void onChunkAvailable(final MeshWriter writer, final DataChunk chunk) {
-        testLocked((MeshWriterJson) writer);
-    }
-
-
-    // FOR OBJ LOADER
-    @Override
-    public File onMaterialFileRequested(final MeshWriter writer, final String path) {
-        final var origF = new File(path);
-        return new File(INPUT_FOLDER, origF.getName());
-    }
-
-    @Override
-    public File onValidateTexture(final MeshWriter writer, final Texture texture) {
-        final var origF = new File(texture.getFileName());
-        final var inputTextureFile = new File(INPUT_FOLDER, origF.getName());
-        // image needs to be in jpg format, if it isn't here we have a chance
-        // to convert it
-        texture.setValid(true);
-        return inputTextureFile;
-    }
-
-    @Override
-    public void onDidValidateTexture(final MeshWriter writer, final File f) {
-        // normally converted textures files need to be deleted, however because
-        // we are using an input file as is (because it is already in jpg format)
-        // we will not delete it
-    }
-
-    @Override
-    public File onTextureReceived(final MeshWriter writer, final int textureWidth, final int textureHeight) {
-        // generate a temporal file in TMP_FOLDER where texture data will be
-        // stored
+    /**
+     * Checks that the writer notifying an invocation is locked and rejects modifications and writes.
+     *
+     * @param invocation  notification received by the listener.
+     * @param lockFailures list where a failure of the checks is collected.
+     * @return always null.
+     */
+    private static Object checkLocked(final InvocationOnMock invocation, final List<AssertionError> lockFailures) {
+        final MeshWriterJson writer = invocation.getArgument(0);
         try {
-            // FOR BINARY LOADER
-            return File.createTempFile("tex", ".jpg", new File(TMP_FOLDER));
-        } catch (final IOException ignore) {
-            return null;
+            assertTrue(writer.isLocked());
+            assertThrows(LockedException.class, () -> writer.setListener(null));
+            assertThrows(LockedException.class, writer::write);
+            assertThrows(LockedException.class, () -> writer.setCharset(null));
+            assertThrows(LockedException.class, () -> writer.setEmbedTexturedEnabled(true));
+            assertThrows(LockedException.class, () -> writer.setRemoteTextureUrlEnabled(true));
+            assertThrows(LockedException.class, () -> writer.setRemoteTextureIdEnabled(true));
+        } catch (final AssertionError e) {
+            lockFailures.add(e);
+        }
+        return null;
+    }
+
+    /**
+     * Checks that progress values are within range and never decrease.
+     *
+     * @param progresses progress values in the order they were received.
+     */
+    private static void assertProgressIsValid(final List<Float> progresses) {
+        var previous = MIN_PROGRESS;
+        for (final var progress : progresses) {
+            assertTrue(progress >= MIN_PROGRESS);
+            assertTrue(progress <= MAX_PROGRESS);
+            assertTrue(progress >= previous);
+            previous = progress;
         }
     }
 
-    @Override
-    public File onTextureDataAvailable(
-            final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-        // texture file needs to be rewritten into JPG format, since the data
-        // contained in that file will be used by the MeshWriter.
-        // Because textures are already in JPG format in this test, there is no
-        // need to make the conversion
-        return textureFile;
-    }
-
-    @Override
-    public void onTextureDataProcessed(
-            final MeshWriter writer, final File textureFile, final int textureWidth, final int textureHeight) {
-        // this method is called to give an opportunity to delete any generated
-        // texture files
-
-        //noinspection ResultOfMethodCallIgnored
-        textureFile.delete();
-    }
-
-    @Override
-    public String onRemoteTextureUrlRequested(
-            final MeshWriterJson writer, final Texture texture, final File textureFile) {
-        final var uuid = UUID.randomUUID();
-        return "https://www.irurueta.com/image?uuid=" + uuid + "&id=" + texture.getId();
-    }
-
-    @Override
-    public String onRemoteTextureIdRequested(
-            final MeshWriterJson writer, final Texture texture, final File textureFile) {
-        return UUID.randomUUID().toString();
-    }
-
-
-    private void testLocked(final MeshWriterJson writer) {
-        if (!writer.isLocked()) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.setListener(null);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.write();
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.setCharset(null);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.setEmbedTexturedEnabled(true);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.setRemoteTextureUrlEnabled(true);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            writer.setRemoteTextureIdEnabled(true);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-    }
-
-    private void resetListener() {
-        startValid = endValid = progressValid = lockedValid = true;
-        startCounter = endCounter = 0;
-        previousProgress = 0.0f;
-    }
-
-    private boolean isStartValid() {
-        return startValid;
-    }
-
-    private boolean isEndValid() {
-        return endValid;
-    }
-
-    private boolean isProgressValid() {
-        return progressValid;
-    }
-
-    private boolean isLockedValid() {
-        return lockedValid;
+    /**
+     * Counts the invocations of a method of a mock.
+     *
+     * @param mock       mock to be inspected.
+     * @param methodName name of the method.
+     * @return number of invocations.
+     */
+    private static long count(final Object mock, final String methodName) {
+        return mockingDetails(mock).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals(methodName))
+                .count();
     }
 
     /**
@@ -979,7 +902,7 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
     private File createBinaryWithTextures() throws IOException, LoaderException, NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
-        final var listener = new ConfigurableListener(tempDir.toFile());
+        final var listener = createListener(tempDir);
         try (final var stream = new FileOutputStream(binaryFile)) {
             new MeshWriterBinary(new LoaderOBJ(objFile), stream, listener).write();
         }
@@ -997,154 +920,8 @@ class MeshWriterJsonTest implements MeshWriterJsonListener {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(lines));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, "hierronegro.jpg"), tempDir.resolve(TEXTURE_NAME),
+        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME),
                 StandardCopyOption.REPLACE_EXISTING);
         return objFile.toFile();
-    }
-
-    /**
-     * Configurable listener recording received notifications.
-     */
-    private static final class ConfigurableListener implements MeshWriterJsonListener {
-
-        /**
-         * Folder containing material and texture files, or null if none must be provided.
-         */
-        private final File folder;
-
-        /**
-         * Material file to be returned, overriding the one found in the folder.
-         */
-        private File materialFile;
-
-        /**
-         * Converted file to be returned, overriding the received one.
-         */
-        private File convertedFile;
-
-        /**
-         * Indicates that texture is flagged as valid.
-         */
-        private boolean textureValid = true;
-
-        /**
-         * Indicates that no texture file is provided on texture validation.
-         */
-        private boolean noTextureFile;
-
-        /**
-         * Indicates that no file is provided for received textures.
-         */
-        private boolean noReceivedFile;
-
-        /**
-         * Indicates that no converted file is returned.
-         */
-        private boolean noConvertedFile;
-
-        /**
-         * Indicates that no remote url or id is provided.
-         */
-        private boolean noRemoteValues;
-
-        private int startCount;
-        private int endCount;
-        private int chunkCount;
-        private int progressCount;
-        private int validateTextureCount;
-        private int didValidateTextureCount;
-        private int textureReceivedCount;
-        private int textureDataAvailableCount;
-        private int textureDataProcessedCount;
-
-        /**
-         * Constructor.
-         *
-         * @param folder folder containing material and texture files, or null.
-         */
-        ConfigurableListener(final File folder) {
-            this.folder = folder;
-        }
-
-        @Override
-        public void onWriteStart(final MeshWriter writer) {
-            startCount++;
-        }
-
-        @Override
-        public void onWriteEnd(final MeshWriter writer) {
-            endCount++;
-        }
-
-        @Override
-        public void onWriteProgressChange(final MeshWriter writer, final float progress) {
-            progressCount++;
-        }
-
-        @Override
-        public void onChunkAvailable(final MeshWriter writer, final DataChunk chunk) {
-            chunkCount++;
-        }
-
-        @Override
-        public File onMaterialFileRequested(final MeshWriter writer, final String path) {
-            if (materialFile != null) {
-                return materialFile;
-            }
-            return folder != null ? new File(folder, new File(path).getName()) : null;
-        }
-
-        @Override
-        public File onValidateTexture(final MeshWriter writer, final Texture texture) {
-            validateTextureCount++;
-            texture.setValid(textureValid);
-            return noTextureFile ? null : new File(folder, new File(texture.getFileName()).getName());
-        }
-
-        @Override
-        public void onDidValidateTexture(final MeshWriter writer, final File f) {
-            didValidateTextureCount++;
-        }
-
-        @Override
-        public File onTextureReceived(final MeshWriter writer, final int textureWidth, final int textureHeight) {
-            textureReceivedCount++;
-            if (noReceivedFile) {
-                return null;
-            }
-            try {
-                return Files.createTempFile(folder.toPath(), "tex", ".jpg").toFile();
-            } catch (final IOException e) {
-                return null;
-            }
-        }
-
-        @Override
-        public File onTextureDataAvailable(final MeshWriter writer, final File textureFile, final int textureWidth,
-                                           final int textureHeight) {
-            textureDataAvailableCount++;
-            if (noConvertedFile) {
-                return null;
-            }
-            return convertedFile != null ? convertedFile : textureFile;
-        }
-
-        @Override
-        public void onTextureDataProcessed(final MeshWriter writer, final File textureFile, final int textureWidth,
-                                           final int textureHeight) {
-            textureDataProcessedCount++;
-        }
-
-        @Override
-        public String onRemoteTextureUrlRequested(final MeshWriterJson writer, final Texture texture,
-                                                  final File textureFile) {
-            return noRemoteValues ? null : "https://www.irurueta.com/image?id=" + texture.getId();
-        }
-
-        @Override
-        public String onRemoteTextureIdRequested(final MeshWriterJson writer, final Texture texture,
-                                                 final File textureFile) {
-            return noRemoteValues ? null : Integer.toString(texture.getId());
-        }
     }
 }

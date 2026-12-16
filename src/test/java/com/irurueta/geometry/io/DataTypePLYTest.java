@@ -1,51 +1,108 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+/**
+ * Unit tests for {@link DataTypePLY}.
+ */
 class DataTypePLYTest {
 
-    @Test
-    void testValues() {
-        assertEquals("int8", DataTypePLY.PLY_INT8.getValue());
-        assertEquals("uint8", DataTypePLY.PLY_UINT8.getValue());
-        assertEquals("int16", DataTypePLY.PLY_INT16.getValue());
-        assertEquals("uint16", DataTypePLY.PLY_UINT16.getValue());
-        assertEquals("int32", DataTypePLY.PLY_INT32.getValue());
-        assertEquals("uint32", DataTypePLY.PLY_UINT32.getValue());
-        assertEquals("float32", DataTypePLY.PLY_FLOAT32.getValue());
-        assertEquals("float64", DataTypePLY.PLY_FLOAT64.getValue());
-        assertEquals("char", DataTypePLY.PLY_CHAR.getValue());
-        assertEquals("uchar", DataTypePLY.PLY_UCHAR.getValue());
-        assertEquals("short", DataTypePLY.PLY_SHORT.getValue());
-        assertEquals("ushort", DataTypePLY.PLY_USHORT.getValue());
-        assertEquals("int", DataTypePLY.PLY_INT.getValue());
-        assertEquals("uint", DataTypePLY.PLY_UINT.getValue());
-        assertEquals("float", DataTypePLY.PLY_FLOAT.getValue());
-        assertEquals("double", DataTypePLY.PLY_DOUBLE.getValue());
+    /**
+     * Checks that every data type provides the name used in PLY headers.
+     *
+     * @param dataType data type.
+     * @param name     expected name.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "PLY_INT8,int8",
+            "PLY_UINT8,uint8",
+            "PLY_INT16,int16",
+            "PLY_UINT16,uint16",
+            "PLY_INT32,int32",
+            "PLY_UINT32,uint32",
+            "PLY_FLOAT32,float32",
+            "PLY_FLOAT64,float64",
+            "PLY_CHAR,char",
+            "PLY_UCHAR,uchar",
+            "PLY_SHORT,short",
+            "PLY_USHORT,ushort",
+            "PLY_INT,int",
+            "PLY_UINT,uint",
+            "PLY_FLOAT,float",
+            "PLY_DOUBLE,double"})
+    void getValue_whenDataType_returnsHeaderName(final DataTypePLY dataType, final String name) {
+        assertEquals(name, dataType.getValue());
     }
 
-    @Test
-    void testForValue() {
-        assertNull(DataTypePLY.forValue(null));
-        assertNull(DataTypePLY.forValue("invalid"));
+    /**
+     * Checks that every known name is converted into its data type.
+     *
+     * @param dataType expected data type.
+     * @param name     name used in PLY headers.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "PLY_INT8,int8",
+            "PLY_UINT8,uint8",
+            "PLY_INT16,int16",
+            "PLY_UINT16,uint16",
+            "PLY_INT32,int32",
+            "PLY_UINT32,uint32",
+            "PLY_FLOAT32,float32",
+            "PLY_FLOAT64,float64",
+            "PLY_CHAR,char",
+            "PLY_UCHAR,uchar",
+            "PLY_SHORT,short",
+            "PLY_USHORT,ushort",
+            "PLY_INT,int",
+            "PLY_UINT,uint",
+            "PLY_FLOAT,float",
+            "PLY_DOUBLE,double"})
+    void forValue_whenKnownName_returnsDataType(final DataTypePLY dataType, final String name) {
+        assertEquals(dataType, DataTypePLY.forValue(name));
+    }
 
-        assertEquals(DataTypePLY.PLY_INT8, DataTypePLY.forValue("int8"));
-        assertEquals(DataTypePLY.PLY_UINT8, DataTypePLY.forValue("uint8"));
-        assertEquals(DataTypePLY.PLY_INT16, DataTypePLY.forValue("int16"));
-        assertEquals(DataTypePLY.PLY_UINT16, DataTypePLY.forValue("uint16"));
-        assertEquals(DataTypePLY.PLY_INT32, DataTypePLY.forValue("int32"));
-        assertEquals(DataTypePLY.PLY_UINT32, DataTypePLY.forValue("uint32"));
-        assertEquals(DataTypePLY.PLY_FLOAT32, DataTypePLY.forValue("float32"));
-        assertEquals(DataTypePLY.PLY_FLOAT64, DataTypePLY.forValue("float64"));
-        assertEquals(DataTypePLY.PLY_CHAR, DataTypePLY.forValue("char"));
-        assertEquals(DataTypePLY.PLY_UCHAR, DataTypePLY.forValue("uchar"));
-        assertEquals(DataTypePLY.PLY_SHORT, DataTypePLY.forValue("short"));
-        assertEquals(DataTypePLY.PLY_USHORT, DataTypePLY.forValue("ushort"));
-        assertEquals(DataTypePLY.PLY_INT, DataTypePLY.forValue("int"));
-        assertEquals(DataTypePLY.PLY_UINT, DataTypePLY.forValue("uint"));
-        assertEquals(DataTypePLY.PLY_FLOAT, DataTypePLY.forValue("float"));
-        assertEquals(DataTypePLY.PLY_DOUBLE, DataTypePLY.forValue("double"));
+    /**
+     * Checks that a missing name does not match any data type.
+     *
+     * @param name null name.
+     */
+    @ParameterizedTest
+    @NullSource
+    void forValue_whenNameIsNull_returnsNull(final String name) {
+        assertNull(DataTypePLY.forValue(name));
+    }
+
+    /**
+     * Checks that an unknown name does not match any data type.
+     *
+     * @param name unknown name.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid"})
+    void forValue_whenNameIsUnknown_returnsNull(final String name) {
+        assertNull(DataTypePLY.forValue(name));
     }
 }

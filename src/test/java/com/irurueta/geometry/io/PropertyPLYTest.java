@@ -16,17 +16,41 @@
 package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+
+/**
+ * Unit tests for {@link PropertyPLY}.
+ */
 class PropertyPLYTest {
 
-    @Test
-    void testConstructors() throws NotAvailableException {
-        final var name = "property name";
+    /**
+     * Name of the properties used in tests.
+     */
+    private static final String NAME = "property name";
 
-        // set property without name
-        var property = new PropertyPLY(null, DataTypePLY.PLY_CHAR);
+    /**
+     * Name of the coordinate property used in listener tests.
+     */
+    private static final String COORDINATE_NAME = "x";
+
+    /**
+     * Checks that a property created without name is not valid and has no name.
+     *
+     * @throws NotAvailableException if value type is not available.
+     */
+    @Test
+    void constructor_whenNameIsNull_createsInvalidScalarPropertyWithoutName() throws NotAvailableException {
+        final var property = new PropertyPLY(null, DataTypePLY.PLY_CHAR);
+
         assertThrows(NotAvailableException.class, property::getName);
         assertFalse(property.isNameAvailable());
         assertEquals(PropertyTypePLY.PROPERTY_PLY_SCALAR, property.getPropertyType());
@@ -35,19 +59,18 @@ class PropertyPLYTest {
         assertEquals(DataTypePLY.PLY_CHAR, property.getValueType());
         assertTrue(property.isValueTypeAvailable());
         assertFalse(property.isValidProperty());
+    }
 
-        assertThrows(NotAvailableException.class, property::getReadValueFromBufferListener);
-        assertFalse(property.isReadValueFromBufferListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadValueFromStreamListener);
-        assertFalse(property.isReadValueFromStreamListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadLengthValueFromBufferListener);
-        assertFalse(property.isReadLengthValueFromBufferListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadLengthValueFromStreamListener);
-        assertFalse(property.isReadLengthValueFromStreamListenerAvailable());
+    /**
+     * Checks that a property created with name and value type is a valid scalar property.
+     *
+     * @throws NotAvailableException if name or value type are not available.
+     */
+    @Test
+    void constructor_whenNameAndValueType_createsValidScalarProperty() throws NotAvailableException {
+        final var property = new PropertyPLY(NAME, DataTypePLY.PLY_FLOAT32);
 
-        // set property with name and value type
-        property = new PropertyPLY(name, DataTypePLY.PLY_FLOAT32);
-        assertEquals(name, property.getName());
+        assertEquals(NAME, property.getName());
         assertTrue(property.isNameAvailable());
         assertEquals(PropertyTypePLY.PROPERTY_PLY_SCALAR, property.getPropertyType());
         assertThrows(NotAvailableException.class, property::getLengthType);
@@ -55,19 +78,18 @@ class PropertyPLYTest {
         assertEquals(DataTypePLY.PLY_FLOAT32, property.getValueType());
         assertTrue(property.isValueTypeAvailable());
         assertTrue(property.isValidProperty());
+    }
 
-        assertThrows(NotAvailableException.class, property::getReadValueFromBufferListener);
-        assertFalse(property.isReadValueFromBufferListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadValueFromStreamListener);
-        assertFalse(property.isReadValueFromStreamListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadLengthValueFromBufferListener);
-        assertFalse(property.isReadLengthValueFromBufferListenerAvailable());
-        assertThrows(NotAvailableException.class, property::getReadLengthValueFromStreamListener);
-        assertFalse(property.isReadLengthValueFromStreamListenerAvailable());
+    /**
+     * Checks that a property created with name, length type and value type is a valid list property.
+     *
+     * @throws NotAvailableException if name, length type or value type are not available.
+     */
+    @Test
+    void constructor_whenNameLengthTypeAndValueType_createsValidListProperty() throws NotAvailableException {
+        final var property = new PropertyPLY(NAME, DataTypePLY.PLY_UCHAR, DataTypePLY.PLY_UINT);
 
-        // property with name, length type and value type
-        property = new PropertyPLY(name, DataTypePLY.PLY_UCHAR, DataTypePLY.PLY_UINT);
-        assertEquals(name, property.getName());
+        assertEquals(NAME, property.getName());
         assertTrue(property.isNameAvailable());
         assertEquals(PropertyTypePLY.PROPERTY_PLY_LIST, property.getPropertyType());
         assertEquals(DataTypePLY.PLY_UCHAR, property.getLengthType());
@@ -75,7 +97,16 @@ class PropertyPLYTest {
         assertEquals(DataTypePLY.PLY_UINT, property.getValueType());
         assertTrue(property.isValueTypeAvailable());
         assertTrue(property.isValidProperty());
+    }
 
+    /**
+     * Checks that newly created properties do not have any listener.
+     *
+     * @param property newly created property.
+     */
+    @ParameterizedTest
+    @MethodSource("newProperties")
+    void constructor_whenCreated_hasNoListeners(final PropertyPLY property) {
         assertThrows(NotAvailableException.class, property::getReadValueFromBufferListener);
         assertFalse(property.isReadValueFromBufferListenerAvailable());
         assertThrows(NotAvailableException.class, property::getReadValueFromStreamListener);
@@ -86,94 +117,166 @@ class PropertyPLYTest {
         assertFalse(property.isReadLengthValueFromStreamListenerAvailable());
     }
 
+    /**
+     * Checks that a list property is serialized including its length type.
+     */
     @Test
-    void testToString() {
-        var name = "something";
-        var property = new PropertyPLY(name, DataTypePLY.PLY_UCHAR, DataTypePLY.PLY_UINT);
+    void toString_whenListProperty_includesLengthType() {
+        final var property = new PropertyPLY("something", DataTypePLY.PLY_UCHAR, DataTypePLY.PLY_UINT);
+
         assertEquals("property list uchar uint something\n", property.toString());
-
-        name = "x";
-        property = new PropertyPLY(name, DataTypePLY.PLY_FLOAT32);
-        assertEquals("property float32 x\n", property.toString());
-
     }
 
+    /**
+     * Checks that a scalar property is serialized without length type.
+     */
     @Test
-    void testGetSetReadValueFromBufferListener() throws NotAvailableException {
+    void toString_whenScalarProperty_omitsLengthType() {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
 
-        final var property = new PropertyPLY("x", DataTypePLY.PLY_FLOAT32);
+        assertEquals("property float32 x\n", property.toString());
+    }
+
+    /**
+     * Checks that the buffer listener to read values is not available until it is set.
+     */
+    @Test
+    void getReadValueFromBufferListener_whenNotSet_throwsNotAvailableException() {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
 
         assertThrows(NotAvailableException.class, property::getReadValueFromBufferListener);
         assertFalse(property.isReadValueFromBufferListenerAvailable());
+    }
 
-        // set listener
-        final PLYReadValueFromBufferListener listener = buffer -> {};
+    /**
+     * Checks that the buffer listener to read values is returned once it is set.
+     *
+     * @throws NotAvailableException if the listener is not available.
+     */
+    @Test
+    void getReadValueFromBufferListener_whenSet_returnsListener() throws NotAvailableException {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
+        final var listener = mock(PLYReadValueFromBufferListener.class);
 
         property.setReadValueFromBufferListener(listener);
+
         assertEquals(listener, property.getReadValueFromBufferListener());
         assertTrue(property.isReadValueFromBufferListenerAvailable());
     }
 
+    /**
+     * Checks that the stream listener to read values is not available until it is set.
+     */
     @Test
-    void testGetSetReadValueFromStreamListener() throws NotAvailableException {
-
-        final var property = new PropertyPLY("x", DataTypePLY.PLY_FLOAT32);
+    void getReadValueFromStreamListener_whenNotSet_throwsNotAvailableException() {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
 
         assertThrows(NotAvailableException.class, property::getReadValueFromStreamListener);
         assertFalse(property.isReadValueFromStreamListenerAvailable());
+    }
 
-        // set listener
-        final PLYReadValueFromStreamListener listener = buffer -> {};
+    /**
+     * Checks that the stream listener to read values is returned once it is set.
+     *
+     * @throws NotAvailableException if the listener is not available.
+     */
+    @Test
+    void getReadValueFromStreamListener_whenSet_returnsListener() throws NotAvailableException {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
+        final var listener = mock(PLYReadValueFromStreamListener.class);
 
         property.setReadValueFromStreamListener(listener);
+
         assertEquals(listener, property.getReadValueFromStreamListener());
         assertTrue(property.isReadValueFromStreamListenerAvailable());
     }
 
+    /**
+     * Checks that the buffer listener to read lengths is not available until it is set.
+     */
     @Test
-    void testGetSetReadLengthValueFromBufferListener() throws NotAvailableException {
-
-        final var property = new PropertyPLY("x", DataTypePLY.PLY_FLOAT32);
+    void getReadLengthValueFromBufferListener_whenNotSet_throwsNotAvailableException() {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
 
         assertThrows(NotAvailableException.class, property::getReadLengthValueFromBufferListener);
         assertFalse(property.isReadLengthValueFromBufferListenerAvailable());
+    }
 
-        // set listener
-        final PLYReadValueFromBufferListener listener = buffer -> {};
+    /**
+     * Checks that the buffer listener to read lengths is returned once it is set.
+     *
+     * @throws NotAvailableException if the listener is not available.
+     */
+    @Test
+    void getReadLengthValueFromBufferListener_whenSet_returnsListener() throws NotAvailableException {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
+        final var listener = mock(PLYReadValueFromBufferListener.class);
 
         property.setReadLengthValueFromBufferListener(listener);
+
         assertEquals(listener, property.getReadLengthValueFromBufferListener());
         assertTrue(property.isReadLengthValueFromBufferListenerAvailable());
     }
 
+    /**
+     * Checks that the stream listener to read lengths is not available until it is set.
+     */
     @Test
-    void testGetSetReadLengthValueFromStreamListener() throws NotAvailableException {
-
-        final var property = new PropertyPLY("x", DataTypePLY.PLY_FLOAT32);
+    void getReadLengthValueFromStreamListener_whenNotSet_throwsNotAvailableException() {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
 
         assertThrows(NotAvailableException.class, property::getReadLengthValueFromStreamListener);
         assertFalse(property.isReadLengthValueFromStreamListenerAvailable());
+    }
 
-        // set listener
-        final PLYReadValueFromStreamListener listener = buffer -> {};
+    /**
+     * Checks that the stream listener to read lengths is returned once it is set.
+     *
+     * @throws NotAvailableException if the listener is not available.
+     */
+    @Test
+    void getReadLengthValueFromStreamListener_whenSet_returnsListener() throws NotAvailableException {
+        final var property = new PropertyPLY(COORDINATE_NAME, DataTypePLY.PLY_FLOAT32);
+        final var listener = mock(PLYReadValueFromStreamListener.class);
 
         property.setReadLengthValueFromStreamListener(listener);
+
         assertEquals(listener, property.getReadLengthValueFromStreamListener());
         assertTrue(property.isReadLengthValueFromStreamListenerAvailable());
     }
 
+    /**
+     * Checks that the value type is returned when available.
+     *
+     * @throws NotAvailableException if the value type is not available.
+     */
     @Test
-    void testGetValueType() throws NotAvailableException {
-        // test when value type available
-        var property = new PropertyPLY("name", DataTypePLY.PLY_FLOAT);
+    void getValueType_whenAvailable_returnsValueType() throws NotAvailableException {
+        final var property = new PropertyPLY(NAME, DataTypePLY.PLY_FLOAT);
 
         assertTrue(property.isValueTypeAvailable());
         assertEquals(DataTypePLY.PLY_FLOAT, property.getValueType());
+    }
 
-        // test when value type not available
-        property = new PropertyPLY("name", null);
+    /**
+     * Checks that requesting the value type fails when it is not available.
+     */
+    @Test
+    void getValueType_whenNotAvailable_throwsNotAvailableException() {
+        final var property = new PropertyPLY(NAME, null);
 
         assertFalse(property.isValueTypeAvailable());
         assertThrows(NotAvailableException.class, property::getValueType);
+    }
+
+    /**
+     * Provides newly created properties of every kind.
+     *
+     * @return properties without name, scalar properties and list properties.
+     */
+    private static Stream<PropertyPLY> newProperties() {
+        return Stream.of(new PropertyPLY(null, DataTypePLY.PLY_CHAR),
+                new PropertyPLY(NAME, DataTypePLY.PLY_FLOAT32),
+                new PropertyPLY(NAME, DataTypePLY.PLY_UCHAR, DataTypePLY.PLY_UINT));
     }
 }

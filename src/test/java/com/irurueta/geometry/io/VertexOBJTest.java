@@ -19,99 +19,119 @@ import com.irurueta.geometry.Point3D;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Unit tests for {@link VertexOBJ}.
+ */
 class VertexOBJTest {
 
+    /**
+     * Minimum random index.
+     */
     private static final int MIN_INDEX = 0;
+
+    /**
+     * Maximum random index.
+     */
     private static final int MAX_INDEX = 1000;
 
+    /**
+     * Seed for random generators, so that tests are reproducible.
+     */
+    private static final long SEED = 123456L;
+
+    /**
+     * Value of indices when they are not available.
+     */
+    private static final int UNAVAILABLE = -1;
+
+    /**
+     * Verifies that a new vertex has no data.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenDefault_hasNoData() {
         final var vertex = new VertexOBJ();
 
-        // test default values
         assertNull(vertex.getVertex());
         assertFalse(vertex.isVertexAvailable());
-        assertEquals(-1, vertex.getVertexIndex());
+        assertEquals(UNAVAILABLE, vertex.getVertexIndex());
         assertFalse(vertex.isVertexIndexAvailable());
-        assertEquals(-1, vertex.getNormalIndex());
+        assertEquals(UNAVAILABLE, vertex.getNormalIndex());
         assertFalse(vertex.isNormalIndexAvailable());
-        assertEquals(-1, vertex.getTextureIndex());
+        assertEquals(UNAVAILABLE, vertex.getTextureIndex());
         assertFalse(vertex.isTextureIndexAvailable());
     }
 
+    /**
+     * Verifies that a vertex point is stored and becomes available.
+     */
     @Test
-    void testGetSetVertex() {
+    void setVertex_whenPoint_storesPointAndMakesItAvailable() {
         final var vertex = new VertexOBJ();
-
         final var point = Point3D.create();
 
-        // check default value
-        assertNull(vertex.getVertex());
-        assertFalse(vertex.isVertexAvailable());
-
-        // set vertex
         vertex.setVertex(point);
-        // check correctness
+
         assertSame(point, vertex.getVertex());
         assertTrue(vertex.isVertexAvailable());
     }
 
+    /**
+     * Verifies that a vertex index is stored and becomes available.
+     */
     @Test
-    void testGetSetVertexIndex() {
+    void setVertexIndex_whenValue_storesIndexAndMakesItAvailable() {
         final var vertex = new VertexOBJ();
+        final var vertexIndex = randomIndex();
 
-        // check default value
-        assertEquals(-1, vertex.getVertexIndex());
-        assertFalse(vertex.isVertexIndexAvailable());
-
-        // set new value
-        final var randomizer = new UniformRandomizer();
-        final var vertexIndex = randomizer.nextInt(MIN_INDEX, MAX_INDEX);
-
-        // set value
         vertex.setVertexIndex(vertexIndex);
-        // check correctness
+
         assertEquals(vertexIndex, vertex.getVertexIndex());
         assertTrue(vertex.isVertexIndexAvailable());
     }
 
+    /**
+     * Verifies that a normal index is stored and becomes available.
+     */
     @Test
-    void testGetSetNormalIndex() {
+    void setNormalIndex_whenValue_storesIndexAndMakesItAvailable() {
         final var vertex = new VertexOBJ();
+        final var normalIndex = randomIndex();
 
-        // check default value
-        assertEquals(-1, vertex.getNormalIndex());
-        assertFalse(vertex.isNormalIndexAvailable());
-
-        // set new value
-        final var randomizer = new UniformRandomizer();
-        final var normalIndex = randomizer.nextInt(MIN_INDEX, MAX_INDEX);
-
-        // set value
         vertex.setNormalIndex(normalIndex);
-        // check correctness
+
         assertEquals(normalIndex, vertex.getNormalIndex());
         assertTrue(vertex.isNormalIndexAvailable());
     }
 
+    /**
+     * Verifies that a texture index is stored and becomes available.
+     */
     @Test
-    void testGetSetTextureIndex() {
+    void setTextureIndex_whenValue_storesIndexAndMakesItAvailable() {
         final var vertex = new VertexOBJ();
+        final var textureIndex = randomIndex();
 
-        // check default value
-        assertEquals(-1, vertex.getNormalIndex());
-        assertFalse(vertex.isTextureIndexAvailable());
-
-        // set new value
-        final var randomizer = new UniformRandomizer();
-        final var textureIndex = randomizer.nextInt(MIN_INDEX, MAX_INDEX);
-
-        // set value
         vertex.setTextureIndex(textureIndex);
-        // check correctness
+
         assertEquals(textureIndex, vertex.getTextureIndex());
         assertTrue(vertex.isTextureIndexAvailable());
+    }
+
+    /**
+     * Generates a random index.
+     *
+     * @return random index.
+     */
+    private static int randomIndex() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        return randomizer.nextInt(MIN_INDEX, MAX_INDEX);
     }
 }

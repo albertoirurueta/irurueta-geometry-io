@@ -8,8 +8,10 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 * ♻️ Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 * 🐛 Text is now read as UTF-8 by both file readers, so non-ASCII text (for example material names in OBJ and MTL files) is no longer corrupted. Other encodings are not supported. See xref:format-obj.adoc[], xref:format-ply.adoc[] and xref:format-stl.adoc[].
+* 🐛 `MeshWriterListener.onTextureDataProcessed` now receives the texture width instead of the texture identifier.
 * 🐛 PLY files with Windows (CRLF) line endings now load correctly. See xref:format-ply.adoc[].
 * ♻️ Internal clean-up: static analysis (Checkstyle, PMD, CPD and SpotBugs) reports no findings and duplicated loader and writer code was removed. There is no public API change.
+* ♻️ Internal clean-up: code and test conventions were unified, and Checkstyle now checks most of them (report-only). There is no public API change.
 
 == 1.7.1
 

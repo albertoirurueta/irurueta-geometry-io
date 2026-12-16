@@ -719,7 +719,7 @@ public class LoaderPLY extends Loader {
             throw new IllegalArgumentException();
         }
 
-        this.maxVerticesInChunk = newMaxVerticesInChunk;
+        maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -753,7 +753,7 @@ public class LoaderPLY extends Loader {
             throw new IllegalArgumentException();
         }
 
-        this.maxStreamPositions = newMaxStreamPositions;
+        maxStreamPositions = newMaxStreamPositions;
     }
 
     /**
@@ -845,7 +845,7 @@ public class LoaderPLY extends Loader {
             throw new LoaderException();
         }
 
-        final PLYStorageMode storageMode = switch (str) {
+        final var storageMode = switch (str) {
             case "ascii" ->
                 // ASCII storage mode
                     PLYStorageMode.PLY_ASCII;
@@ -1599,9 +1599,9 @@ public class LoaderPLY extends Loader {
                     listElems = 1;
 
                     // set listeners to read property length value
-                    PLYReadValueFromStreamListener readValueFromStreamListener =
+                    var readValueFromStreamListener =
                             property.getReadLengthValueFromStreamListener();
-                    PLYReadValueFromBufferListener readValueFromBufferListener =
+                    var readValueFromBufferListener =
                             property.getReadLengthValueFromBufferListener();
 
                     if (property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST) {
@@ -2107,723 +2107,243 @@ public class LoaderPLY extends Loader {
 
                             // set listener to read data stored in buffer
                             switch (property.getName()) {
-                                case "x":
+                                case "x" -> {
                                     verticesAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new Xfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new XcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new XucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new XshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new XushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new XintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new XuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new XfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new XdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "y":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new Xint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new Xuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new Xint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new Xuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new Xint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new Xuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new Xfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new Xfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new XcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new XucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new XshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new XushortReadValueFromBufferListener();
+                                        case PLY_INT -> new XintReadValueFromBufferListener();
+                                        case PLY_UINT -> new XuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new XfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new XdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "y" -> {
                                     verticesAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new Yfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new YcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new YucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new YshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new YushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new YintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new YuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new YfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new YdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "z":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new Yint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new Yuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new Yint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new Yuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new Yint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new Yuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new Yfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new Yfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new YcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new YucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new YshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new YushortReadValueFromBufferListener();
+                                        case PLY_INT -> new YintReadValueFromBufferListener();
+                                        case PLY_UINT -> new YuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new YfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new YdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "z" -> {
                                     verticesAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new Zfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new ZdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "nx":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new Zint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new Zuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new Zint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new Zuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new Zint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new Zuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new Zfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new Zfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new ZcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new ZucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new ZshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new ZushortReadValueFromBufferListener();
+                                        case PLY_INT -> new ZintReadValueFromBufferListener();
+                                        case PLY_UINT -> new ZuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new ZfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new ZdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "nx" -> {
                                     normalsAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new NXdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "ny":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new NXint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new NXuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new NXint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new NXuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new NXint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new NXuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new NXfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new NXfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new NXcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new NXucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new NXshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new NXushortReadValueFromBufferListener();
+                                        case PLY_INT -> new NXintReadValueFromBufferListener();
+                                        case PLY_UINT -> new NXuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new NXfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new NXdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "ny" -> {
                                     normalsAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new NYdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "nz":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new NYint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new NYuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new NYint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new NYuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new NYint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new NYuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new NYfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new NYfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new NYcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new NYucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new NYshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new NYushortReadValueFromBufferListener();
+                                        case PLY_INT -> new NYintReadValueFromBufferListener();
+                                        case PLY_UINT -> new NYuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new NYfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new NYdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "nz" -> {
                                     normalsAvailable = true;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZuint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZuint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZuint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZfloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZfloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZucharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZushortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZuintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZfloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new NZdoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "red":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new NZint8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new NZuint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new NZint16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new NZuint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new NZint32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new NZuint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new NZfloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new NZfloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new NZcharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new NZucharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new NZshortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new NZushortReadValueFromBufferListener();
+                                        case PLY_INT -> new NZintReadValueFromBufferListener();
+                                        case PLY_UINT -> new NZuintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new NZfloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new NZdoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "red" -> {
                                     colorsAvailable = true;
                                     colorComponents++;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedInt8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedInt16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedInt32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedFloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedFloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedCharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedShortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedIntReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedUintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedFloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new RedDoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "green":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new RedInt8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new RedUint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new RedInt16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new RedUint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new RedInt32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new RedUint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new RedFloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new RedFloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new RedCharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new RedUcharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new RedShortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new RedUshortReadValueFromBufferListener();
+                                        case PLY_INT -> new RedIntReadValueFromBufferListener();
+                                        case PLY_UINT -> new RedUintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new RedFloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new RedDoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "green" -> {
                                     colorsAvailable = true;
                                     colorComponents++;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenInt8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenInt16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenInt32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenFloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenFloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenCharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenShortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenIntReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenUintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenFloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new GreenDoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "blue":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new GreenInt8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new GreenUint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new GreenInt16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new GreenUint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new GreenInt32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new GreenUint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new GreenFloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new GreenFloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new GreenCharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new GreenUcharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new GreenShortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new GreenUshortReadValueFromBufferListener();
+                                        case PLY_INT -> new GreenIntReadValueFromBufferListener();
+                                        case PLY_UINT -> new GreenUintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new GreenFloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new GreenDoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "blue" -> {
                                     colorsAvailable = true;
                                     colorComponents++;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueInt8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueInt16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueInt32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueFloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueFloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueCharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueShortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueIntReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueUintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueFloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new BlueDoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                case "alpha":
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new BlueInt8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new BlueUint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new BlueInt16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new BlueUint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new BlueInt32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new BlueUint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new BlueFloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new BlueFloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new BlueCharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new BlueUcharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new BlueShortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new BlueUshortReadValueFromBufferListener();
+                                        case PLY_INT -> new BlueIntReadValueFromBufferListener();
+                                        case PLY_UINT -> new BlueUintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new BlueFloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new BlueDoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                case "alpha" -> {
                                     colorsAvailable = true;
                                     colorComponents++;
-                                    switch (property.getValueType()) {
-                                        case PLY_INT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaInt8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT8:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUint8ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaInt16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT16:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUint16ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaInt32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUint32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT32:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaFloat32ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT64:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaFloat64ReadValueFromBufferListener());
-                                            break;
-                                        case PLY_CHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaCharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UCHAR:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUcharReadValueFromBufferListener());
-                                            break;
-                                        case PLY_SHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaShortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_USHORT:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUshortReadValueFromBufferListener());
-                                            break;
-                                        case PLY_INT:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaIntReadValueFromBufferListener());
-                                            break;
-                                        case PLY_UINT:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaUintReadValueFromBufferListener());
-                                            break;
-                                        case PLY_FLOAT:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaFloatReadValueFromBufferListener());
-                                            break;
-                                        case PLY_DOUBLE:
-                                            property.setReadValueFromBufferListener(
-                                                    new AlphaDoubleReadValueFromBufferListener());
-                                            break;
-                                        default:
-                                            throw new LoaderException();
-                                    }
-                                    break;
-                                default:
+                                    final var bufferListener = switch (property.getValueType()) {
+                                        case PLY_INT8 -> new AlphaInt8ReadValueFromBufferListener();
+                                        case PLY_UINT8 -> new AlphaUint8ReadValueFromBufferListener();
+                                        case PLY_INT16 -> new AlphaInt16ReadValueFromBufferListener();
+                                        case PLY_UINT16 -> new AlphaUint16ReadValueFromBufferListener();
+                                        case PLY_INT32 -> new AlphaInt32ReadValueFromBufferListener();
+                                        case PLY_UINT32 -> new AlphaUint32ReadValueFromBufferListener();
+                                        case PLY_FLOAT32 -> new AlphaFloat32ReadValueFromBufferListener();
+                                        case PLY_FLOAT64 -> new AlphaFloat64ReadValueFromBufferListener();
+                                        case PLY_CHAR -> new AlphaCharReadValueFromBufferListener();
+                                        case PLY_UCHAR -> new AlphaUcharReadValueFromBufferListener();
+                                        case PLY_SHORT -> new AlphaShortReadValueFromBufferListener();
+                                        case PLY_USHORT -> new AlphaUshortReadValueFromBufferListener();
+                                        case PLY_INT -> new AlphaIntReadValueFromBufferListener();
+                                        case PLY_UINT -> new AlphaUintReadValueFromBufferListener();
+                                        case PLY_FLOAT -> new AlphaFloatReadValueFromBufferListener();
+                                        case PLY_DOUBLE -> new AlphaDoubleReadValueFromBufferListener();
+                                        default -> throw new LoaderException();
+                                    };
+                                    property.setReadValueFromBufferListener(bufferListener);
+                                }
+                                default -> {
                                     // not recognized properties are ignored
-                                    break;
+                                }
                             }
 
                             // update vertex data size
@@ -2860,74 +2380,26 @@ public class LoaderPLY extends Loader {
                                 setReadLengthValueFromStreamListener(property, loader.header.getStorageMode());
                             }
 
-                            switch (property.getValueType()) {
-                                case PLY_INT8:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceInt8ReadValueFromBufferListener());
-                                    break;
-                                case PLY_UINT8:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUint8ReadValueFromBufferListener());
-                                    break;
-                                case PLY_INT16:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceInt16ReadValueFromBufferListener());
-                                    break;
-                                case PLY_UINT16:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUint16ReadValueFromBufferListener());
-                                    break;
-                                case PLY_INT32:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceInt32ReadValueFromBufferListener());
-                                    break;
-                                case PLY_UINT32:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUint32ReadValueFromBufferListener());
-                                    break;
-                                case PLY_FLOAT32:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceFloat32ReadValueFromBufferListener());
-                                    break;
-                                case PLY_FLOAT64:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceFloat64ReadValueFromBufferListener());
-                                    break;
-                                case PLY_CHAR:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceCharReadValueFromBufferListener());
-                                    break;
-                                case PLY_UCHAR:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUcharReadValueFromBufferListener());
-                                    break;
-                                case PLY_SHORT:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceShortReadValueFromBufferListener());
-                                    break;
-                                case PLY_USHORT:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUshortReadValueFromBufferListener());
-                                    break;
-                                case PLY_INT:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceIntReadValueFromBufferListener());
-                                    break;
-                                case PLY_UINT:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceUintReadValueFromBufferListener());
-                                    break;
-                                case PLY_FLOAT:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceFloatReadValueFromBufferListener());
-                                    break;
-                                case PLY_DOUBLE:
-                                    property.setReadValueFromBufferListener(
-                                            new FaceDoubleReadValueFromBufferListener());
-                                    break;
-                                default:
-                                    throw new LoaderException();
-                            }
+                            final var bufferListener = switch (property.getValueType()) {
+                                case PLY_INT8 -> new FaceInt8ReadValueFromBufferListener();
+                                case PLY_UINT8 -> new FaceUint8ReadValueFromBufferListener();
+                                case PLY_INT16 -> new FaceInt16ReadValueFromBufferListener();
+                                case PLY_UINT16 -> new FaceUint16ReadValueFromBufferListener();
+                                case PLY_INT32 -> new FaceInt32ReadValueFromBufferListener();
+                                case PLY_UINT32 -> new FaceUint32ReadValueFromBufferListener();
+                                case PLY_FLOAT32 -> new FaceFloat32ReadValueFromBufferListener();
+                                case PLY_FLOAT64 -> new FaceFloat64ReadValueFromBufferListener();
+                                case PLY_CHAR -> new FaceCharReadValueFromBufferListener();
+                                case PLY_UCHAR -> new FaceUcharReadValueFromBufferListener();
+                                case PLY_SHORT -> new FaceShortReadValueFromBufferListener();
+                                case PLY_USHORT -> new FaceUshortReadValueFromBufferListener();
+                                case PLY_INT -> new FaceIntReadValueFromBufferListener();
+                                case PLY_UINT -> new FaceUintReadValueFromBufferListener();
+                                case PLY_FLOAT -> new FaceFloatReadValueFromBufferListener();
+                                case PLY_DOUBLE -> new FaceDoubleReadValueFromBufferListener();
+                                default -> throw new LoaderException();
+                            };
+                            property.setReadValueFromBufferListener(bufferListener);
                         }
 
                         if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII) {
@@ -3206,58 +2678,26 @@ public class LoaderPLY extends Loader {
          *                               for given property because its data type is not supported.
          */
         private void setReadLengthValueFromBufferListener(final PropertyPLY property) throws NotAvailableException {
-            switch (property.getLengthType()) {
-                case PLY_INT8:
-                    property.setReadLengthValueFromBufferListener(new FaceInt8ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT8:
-                    property.setReadLengthValueFromBufferListener(new FaceUint8ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT16:
-                    property.setReadLengthValueFromBufferListener(new FaceInt16ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT16:
-                    property.setReadLengthValueFromBufferListener(new FaceUint16ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT32:
-                    property.setReadLengthValueFromBufferListener(new FaceInt32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT32:
-                    property.setReadLengthValueFromBufferListener(new FaceUint32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT32:
-                    property.setReadLengthValueFromBufferListener(new FaceFloat32ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT64:
-                    property.setReadLengthValueFromBufferListener(new FaceFloat64ReadLengthValueFromBufferListener());
-                    break;
-                case PLY_CHAR:
-                    property.setReadLengthValueFromBufferListener(new FaceCharReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UCHAR:
-                    property.setReadLengthValueFromBufferListener(new FaceUcharReadLengthValueFromBufferListener());
-                    break;
-                case PLY_SHORT:
-                    property.setReadLengthValueFromBufferListener(new FaceShortReadLengthValueFromBufferListener());
-                    break;
-                case PLY_USHORT:
-                    property.setReadLengthValueFromBufferListener(new FaceUshortReadLengthValueFromBufferListener());
-                    break;
-                case PLY_INT:
-                    property.setReadLengthValueFromBufferListener(new FaceIntReadLengthValueFromBufferListener());
-                    break;
-                case PLY_UINT:
-                    property.setReadLengthValueFromBufferListener(new FaceUintReadLengthValueFromBufferListener());
-                    break;
-                case PLY_FLOAT:
-                    property.setReadLengthValueFromBufferListener(new FaceFloatReadLengthValueFromBufferListener());
-                    break;
-                case PLY_DOUBLE:
-                    property.setReadLengthValueFromBufferListener(new FaceDoubleReadLengthValueFromBufferListener());
-                    break;
-                default:
-                    throw new NotAvailableException();
-            }
+            final var lengthListener = switch (property.getLengthType()) {
+                case PLY_INT8 -> new FaceInt8ReadLengthValueFromBufferListener();
+                case PLY_UINT8 -> new FaceUint8ReadLengthValueFromBufferListener();
+                case PLY_INT16 -> new FaceInt16ReadLengthValueFromBufferListener();
+                case PLY_UINT16 -> new FaceUint16ReadLengthValueFromBufferListener();
+                case PLY_INT32 -> new FaceInt32ReadLengthValueFromBufferListener();
+                case PLY_UINT32 -> new FaceUint32ReadLengthValueFromBufferListener();
+                case PLY_FLOAT32 -> new FaceFloat32ReadLengthValueFromBufferListener();
+                case PLY_FLOAT64 -> new FaceFloat64ReadLengthValueFromBufferListener();
+                case PLY_CHAR -> new FaceCharReadLengthValueFromBufferListener();
+                case PLY_UCHAR -> new FaceUcharReadLengthValueFromBufferListener();
+                case PLY_SHORT -> new FaceShortReadLengthValueFromBufferListener();
+                case PLY_USHORT -> new FaceUshortReadLengthValueFromBufferListener();
+                case PLY_INT -> new FaceIntReadLengthValueFromBufferListener();
+                case PLY_UINT -> new FaceUintReadLengthValueFromBufferListener();
+                case PLY_FLOAT -> new FaceFloatReadLengthValueFromBufferListener();
+                case PLY_DOUBLE -> new FaceDoubleReadLengthValueFromBufferListener();
+                default -> throw new NotAvailableException();
+            };
+            property.setReadLengthValueFromBufferListener(lengthListener);
         }
 
         /**

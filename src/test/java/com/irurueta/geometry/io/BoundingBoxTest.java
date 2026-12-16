@@ -30,7 +30,118 @@ class BoundingBoxTest {
     private static final float ABSOLUTE_ERROR = 0.0f;
 
     /**
+     * Limits of the first chunk added to boxes.
+     */
+    private static final Limits FIRST = new Limits(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f);
+
+    /**
+     * Limits of a chunk that expands every limit of {@link #FIRST}.
+     */
+    private static final Limits EXPANDING = new Limits(0.0f, 1.0f, 2.0f, 5.0f, 6.0f, 7.0f);
+
+    /**
+     * Limits of a chunk contained in the box resulting from adding {@link #FIRST} and {@link #EXPANDING}.
+     */
+    private static final Limits CONTAINED = new Limits(0.5f, 1.5f, 2.5f, 4.5f, 5.5f, 6.5f);
+
+    /**
+     * Limits of the first chunk having only negative coordinates.
+     */
+    private static final Limits NEGATIVE_FIRST = new Limits(-4.0f, -5.0f, -6.0f, -1.0f, -2.0f, -3.0f);
+
+    /**
+     * Limits of the second chunk having only negative coordinates.
+     */
+    private static final Limits NEGATIVE_SECOND = new Limits(-3.0f, -7.0f, -5.0f, -0.5f, -1.0f, -4.0f);
+
+    /**
+     * Limits of the box resulting from adding both negative chunks.
+     */
+    private static final Limits NEGATIVE_RESULT = new Limits(-4.0f, -7.0f, -6.0f, -0.5f, -1.0f, -3.0f);
+
+    /**
+     * Checks that an empty box has inverted limits.
+     */
+    @Test
+    void constructor_whenNoChunksAdded_hasInvertedLimits() {
+        final var box = new BoundingBox();
+
+        assertLimits(new Limits(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE,
+                -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE), box);
+    }
+
+    /**
+     * Checks that a box takes the limits of its only chunk.
+     */
+    @Test
+    void add_whenOneChunk_takesLimitsOfChunk() {
+        final var box = new BoundingBox();
+        box.add(chunk(FIRST));
+
+        assertLimits(FIRST, box);
+    }
+
+    /**
+     * Checks that limits only grow when a chunk exceeds them.
+     */
+    @Test
+    void add_whenSeveralChunks_limitsOnlyGrow() {
+        final var box = new BoundingBox();
+        box.add(chunk(FIRST));
+        // expands every limit
+        box.add(chunk(EXPANDING));
+        // contained in the current box: nothing changes
+        box.add(chunk(CONTAINED));
+
+        assertLimits(EXPANDING, box);
+    }
+
+    /**
+     * Checks that limits are correct when all coordinates are negative.
+     */
+    @Test
+    void add_whenNegativeCoordinates_limitsAreCorrect() {
+        final var box = new BoundingBox();
+        box.add(chunk(NEGATIVE_FIRST));
+        box.add(chunk(NEGATIVE_SECOND));
+
+        assertLimits(NEGATIVE_RESULT, box);
+    }
+
+    /**
      * Creates a chunk having provided limits.
+     *
+     * @param limits limits of the chunk.
+     * @return a new chunk.
+     */
+    private static DataChunk chunk(final Limits limits) {
+        final var chunk = new DataChunk();
+        chunk.setMinX(limits.minX());
+        chunk.setMinY(limits.minY());
+        chunk.setMinZ(limits.minZ());
+        chunk.setMaxX(limits.maxX());
+        chunk.setMaxY(limits.maxY());
+        chunk.setMaxZ(limits.maxZ());
+        return chunk;
+    }
+
+    /**
+     * Asserts that a box has the expected limits.
+     *
+     * @param expected expected limits.
+     * @param box      box to be checked.
+     */
+    private static void assertLimits(final Limits expected, final BoundingBox box) {
+        assertEquals(expected.minX(), box.getMinX(), ABSOLUTE_ERROR);
+        assertEquals(expected.minY(), box.getMinY(), ABSOLUTE_ERROR);
+        assertEquals(expected.minZ(), box.getMinZ(), ABSOLUTE_ERROR);
+        assertEquals(expected.maxX(), box.getMaxX(), ABSOLUTE_ERROR);
+        assertEquals(expected.maxY(), box.getMaxY(), ABSOLUTE_ERROR);
+        assertEquals(expected.maxZ(), box.getMaxZ(), ABSOLUTE_ERROR);
+    }
+
+    /**
+     * Limits of a box or chunk.
      *
      * @param minX minimum x.
      * @param minY minimum y.
@@ -38,85 +149,7 @@ class BoundingBoxTest {
      * @param maxX maximum x.
      * @param maxY maximum y.
      * @param maxZ maximum z.
-     * @return a new chunk.
      */
-    private static DataChunk chunk(final float minX, final float minY, final float minZ,
-                                   final float maxX, final float maxY, final float maxZ) {
-        final var chunk = new DataChunk();
-        chunk.setMinX(minX);
-        chunk.setMinY(minY);
-        chunk.setMinZ(minZ);
-        chunk.setMaxX(maxX);
-        chunk.setMaxY(maxY);
-        chunk.setMaxZ(maxZ);
-        return chunk;
-    }
-
-    /**
-     * Checks that an empty box has inverted limits.
-     */
-    @Test
-    void testNoChunks() {
-        final var box = new BoundingBox();
-
-        assertEquals(Float.MAX_VALUE, box.getMinX(), ABSOLUTE_ERROR);
-        assertEquals(Float.MAX_VALUE, box.getMinY(), ABSOLUTE_ERROR);
-        assertEquals(Float.MAX_VALUE, box.getMinZ(), ABSOLUTE_ERROR);
-        assertEquals(-Float.MAX_VALUE, box.getMaxX(), ABSOLUTE_ERROR);
-        assertEquals(-Float.MAX_VALUE, box.getMaxY(), ABSOLUTE_ERROR);
-        assertEquals(-Float.MAX_VALUE, box.getMaxZ(), ABSOLUTE_ERROR);
-    }
-
-    /**
-     * Checks that a box takes the limits of its only chunk.
-     */
-    @Test
-    void testOneChunk() {
-        final var box = new BoundingBox();
-        box.add(chunk(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f));
-
-        assertEquals(1.0f, box.getMinX(), ABSOLUTE_ERROR);
-        assertEquals(2.0f, box.getMinY(), ABSOLUTE_ERROR);
-        assertEquals(3.0f, box.getMinZ(), ABSOLUTE_ERROR);
-        assertEquals(4.0f, box.getMaxX(), ABSOLUTE_ERROR);
-        assertEquals(5.0f, box.getMaxY(), ABSOLUTE_ERROR);
-        assertEquals(6.0f, box.getMaxZ(), ABSOLUTE_ERROR);
-    }
-
-    /**
-     * Checks that limits only grow when a chunk exceeds them.
-     */
-    @Test
-    void testSeveralChunks() {
-        final var box = new BoundingBox();
-        box.add(chunk(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f));
-        // expands every limit
-        box.add(chunk(0.0f, 1.0f, 2.0f, 5.0f, 6.0f, 7.0f));
-        // contained in the current box: nothing changes
-        box.add(chunk(0.5f, 1.5f, 2.5f, 4.5f, 5.5f, 6.5f));
-
-        assertEquals(0.0f, box.getMinX(), ABSOLUTE_ERROR);
-        assertEquals(1.0f, box.getMinY(), ABSOLUTE_ERROR);
-        assertEquals(2.0f, box.getMinZ(), ABSOLUTE_ERROR);
-        assertEquals(5.0f, box.getMaxX(), ABSOLUTE_ERROR);
-        assertEquals(6.0f, box.getMaxY(), ABSOLUTE_ERROR);
-        assertEquals(7.0f, box.getMaxZ(), ABSOLUTE_ERROR);
-    }
-
-    /**
-     * Checks that limits are correct when all coordinates are negative.
-     */
-    @Test
-    void testNegativeValues() {
-        final var box = new BoundingBox();
-        box.add(chunk(-4.0f, -5.0f, -6.0f, -1.0f, -2.0f, -3.0f));
-        box.add(chunk(-3.0f, -7.0f, -5.0f, -0.5f, -1.0f, -4.0f));
-
-        assertEquals(-4.0f, box.getMinX(), ABSOLUTE_ERROR);
-        assertEquals(-7.0f, box.getMinY(), ABSOLUTE_ERROR);
-        assertEquals(-6.0f, box.getMinZ(), ABSOLUTE_ERROR);
-        assertEquals(-0.5f, box.getMaxX(), ABSOLUTE_ERROR);
-        assertEquals(-1.0f, box.getMaxY(), ABSOLUTE_ERROR);
-        assertEquals(-3.0f, box.getMaxZ(), ABSOLUTE_ERROR);
+    private record Limits(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
     }
 }

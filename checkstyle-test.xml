@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE module PUBLIC
+    "-//Puppy Crawl//DTD Check Configuration 1.3//EN"
+     "http://www.puppycrawl.com/dtds/configuration_1_3.dtd">
+<!-- Checkstyle rules for src/test/java (report-only): mvn checkstyle:checkstyle@checkstyle-test -->
+<module name="Checker">
+	<property name="charset" value="UTF-8"/>
+	<property name="fileExtensions" value="java"/>
+
+	<module name="NewlineAtEndOfFile">
+		<property name="lineSeparator" value="lf"/>
+	</module>
+	<module name="FileTabCharacter"/>
+	<module name="LineLength">
+		<property name="max" value="120"/>
+		<property name="ignorePattern" value="^( *\* *[^ ]+)|(import)$"/>
+	</module>
+
+	<module name="TreeWalker">
+		<!-- member ordering -->
+		<module name="DeclarationOrder"/>
+		<module name="OverloadMethodsDeclarationOrder"/>
+		<module name="InnerTypeLast"/>
+		<module name="FinalParameters"/>
+
+		<!-- Javadoc on every test type, method and field, including private ones -->
+		<module name="MissingJavadocType">
+			<property name="scope" value="private"/>
+		</module>
+		<module name="MissingJavadocMethod">
+			<property name="scope" value="private"/>
+			<property name="allowMissingPropertyJavadoc" value="false"/>
+		</module>
+		<module name="JavadocVariable">
+			<property name="scope" value="private"/>
+		</module>
+		<module name="JavadocMethod"/>
+
+		<!-- AssertJ is not used, JUnit assertions only -->
+		<module name="IllegalImport">
+			<property name="illegalPkgs" value="org.assertj"/>
+		</module>
+
+		<!-- no console output, no platform dependent line separators -->
+		<module name="RegexpSinglelineJava">
+			<property name="format" value="System\.(out|err)"/>
+			<property name="message" value="Do not write to the console in tests."/>
+			<property name="ignoreComments" value="true"/>
+		</module>
+		<module name="RegexpSinglelineJava">
+			<property name="format" value="System\.lineSeparator"/>
+			<property name="message" value="Do not use platform dependent line separators."/>
+			<property name="ignoreComments" value="true"/>
+		</module>
+		<module name="RegexpSinglelineJava">
+			<property name="format" value="%n"/>
+			<property name="message" value="Do not use platform dependent line separators."/>
+			<property name="ignoreComments" value="true"/>
+		</module>
+
+		<!-- test method naming -->
+		<module name="MatchXpath">
+			<property name="query" value="//METHOD_DEF[./MODIFIERS/ANNOTATION/IDENT[@text='Test' or @text='ParameterizedTest' or @text='RepeatedTest']]/IDENT[not(matches(@text, '^[a-z][a-zA-Z0-9]*_when[A-Z][a-zA-Z0-9]*_[a-z][a-zA-Z0-9]*$'))]"/>
+			<message key="matchxpath.match" value="Test method name must follow methodBeingTested_whenCondition_expectedResult."/>
+		</module>
+		<!-- Sizes, counts, tolerances and other expected values in tests are named constants (issue #35).
+		     Mesh data stays literal: numbers inside array initializers, constructor arguments,
+		     array subscripts and arithmetic formulas are suppressed below. -->
+		<module name="MagicNumber">
+			<property name="ignoreNumbers" value="-1, 0, 1, 2"/>
+			<property name="ignoreHashCodeMethod" value="true"/>
+		</module>
+		<module name="SuppressionXpathSingleFilter">
+			<property name="checks" value="MagicNumberCheck"/>
+			<property name="query" value="//*[self::NUM_DOUBLE or self::NUM_FLOAT or self::NUM_INT or self::NUM_LONG or self::UNARY_MINUS][ancestor::ARRAY_INIT or ancestor::ELIST[parent::LITERAL_NEW] or parent::EXPR[parent::INDEX_OP] or parent::STAR or parent::DIV or parent::PLUS or parent::MINUS or (parent::UNARY_MINUS and (../parent::STAR or ../parent::DIV or ../parent::PLUS or ../parent::MINUS))]"/>
+		</module>
+	</module>
+</module>

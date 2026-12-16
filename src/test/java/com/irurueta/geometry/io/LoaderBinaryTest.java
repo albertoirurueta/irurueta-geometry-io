@@ -15,8 +15,6 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,90 +25,384 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, MaterialLoaderListener, MeshWriterListener {
+/**
+ * Unit tests for {@link LoaderBinary}.
+ */
+class LoaderBinaryTest {
 
+    /**
+     * Size of the buffers used to compare texture data.
+     */
     private static final int BUFFER_SIZE = 1024;
 
+    /**
+     * Folder containing the input meshes used by the tests.
+     */
     private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
-    private static final String TMP_FOLDER = "./src/test/java/com/irurueta/geometry/io/tmp/";
+    /**
+     * Name of the PLY file converted to binary format by several tests.
+     */
+    private static final String RANDOM_BIG_PLY = "randomBig.ply";
 
+    /**
+     * Name of the binary file generated from {@link #RANDOM_BIG_PLY}.
+     */
+    private static final String RANDOM_BIG_BIN = "randomBig.bin";
+
+    /**
+     * Binary format version supported by the loader.
+     */
     private static final byte SUPPORTED_VERSION = 2;
 
+    /**
+     * Identifier of the textures declared in crafted files.
+     */
     private static final int TEXTURE_ID = 5;
 
+    /**
+     * Width and height of the textures declared in crafted files.
+     */
+    private static final int TEXTURE_SIZE = 4;
+
+    /**
+     * Maximum value of the progress notified by the loader.
+     */
+    private static final float MAX_PROGRESS = 1.0f;
+
+    /**
+     * Maximum X coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MAX_X = 4.0f;
+
+    /**
+     * Minimum X coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MIN_X = -1.0f;
+
+    /**
+     * Minimum Y coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MIN_Y = -2.0f;
+
+    /**
+     * Minimum Z coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MIN_Z = -3.0f;
+
+    /**
+     * Maximum Y coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MAX_Y = 5.0f;
+
+    /**
+     * Maximum Z coordinate of the bounding box built by {@link #bbox()}.
+     */
+    private static final float BBOX_MAX_Z = 6.0f;
+
+    /**
+     * Number of chunks written by the test that reads several chunks.
+     */
+    private static final int CHUNK_COUNT = 3;
+
+    /**
+     * Identifier of the material that has no optional data.
+     */
+    private static final int EMPTY_MATERIAL_ID = 3;
+
+    /**
+     * Number of bytes used by the vertices coordinates of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int COORDS_BYTES = 12;
+
+    /**
+     * Third vertex coordinate of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final float COORD_Z = 3.0f;
+
+    /**
+     * Number of color components of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int COLOR_COMPONENTS = 3;
+
+    /**
+     * Red component of the color of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int COLOR_RED = 255;
+
+    /**
+     * Green component of the color of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int COLOR_GREEN = 128;
+
+    /**
+     * Number of bytes used by the indices of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int INDICES_BYTES = 4;
+
+    /**
+     * Second index of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int SECOND_INDEX = 258;
+
+    /**
+     * Number of bytes used by the texture coordinates of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int TEXTURE_COORDS_BYTES = 8;
+
+    /**
+     * First texture coordinate of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final float TEXTURE_COORD_U = 0.5f;
+
+    /**
+     * Second texture coordinate of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final float TEXTURE_COORD_V = 0.25f;
+
+    /**
+     * Number of bytes used by the normals of the chunk built by {@link #fullPayload(boolean)}.
+     */
+    private static final int NORMALS_BYTES = 12;
+
+    /**
+     * Identifier of the material built by {@link #fullPayload(boolean)}.
+     */
+    private static final int MATERIAL_ID = 7;
+
+    /**
+     * Ambient red color of the material.
+     */
+    private static final int AMBIENT_RED = 200;
+
+    /**
+     * Ambient green color of the material.
+     */
+    private static final int AMBIENT_GREEN = 100;
+
+    /**
+     * Ambient blue color of the material.
+     */
+    private static final int AMBIENT_BLUE = 50;
+
+    /**
+     * Diffuse red color of the material.
+     */
+    private static final int DIFFUSE_RED = 201;
+
+    /**
+     * Diffuse green color of the material.
+     */
+    private static final int DIFFUSE_GREEN = 101;
+
+    /**
+     * Diffuse blue color of the material.
+     */
+    private static final int DIFFUSE_BLUE = 51;
+
+    /**
+     * Specular red color of the material.
+     */
+    private static final int SPECULAR_RED = 202;
+
+    /**
+     * Specular green color of the material.
+     */
+    private static final int SPECULAR_GREEN = 102;
+
+    /**
+     * Specular blue color of the material.
+     */
+    private static final int SPECULAR_BLUE = 52;
+
+    /**
+     * Specular coefficient of the material.
+     */
+    private static final float SPECULAR_COEFFICIENT = 0.75f;
+
+    /**
+     * Identifier of the ambient texture map of the material.
+     */
+    private static final int AMBIENT_MAP_ID = 10;
+
+    /**
+     * Identifier of the diffuse texture map of the material.
+     */
+    private static final int DIFFUSE_MAP_ID = 11;
+
+    /**
+     * Identifier of the specular texture map of the material.
+     */
+    private static final int SPECULAR_MAP_ID = 12;
+
+    /**
+     * Identifier of the alpha texture map of the material.
+     */
+    private static final int ALPHA_MAP_ID = 13;
+
+    /**
+     * Identifier of the bump texture map of the material.
+     */
+    private static final int BUMP_MAP_ID = 14;
+
+    /**
+     * Width of the bump texture map of the material.
+     */
+    private static final int BUMP_MAP_WIDTH = 640;
+
+    /**
+     * Height of the bump texture map of the material.
+     */
+    private static final int BUMP_MAP_HEIGHT = 480;
+
+    /**
+     * Width of the texture maps that are not checked.
+     */
+    private static final int MAP_WIDTH = 3;
+
+    /**
+     * Height of the texture maps that are not checked.
+     */
+    private static final int MAP_HEIGHT = 4;
+
+    /**
+     * Transparency of the material.
+     */
+    private static final int TRANSPARENCY = 220;
+
+    /**
+     * Declared length of a texture that is longer than the file.
+     */
+    private static final long HUGE_TEXTURE_LENGTH = 1000L;
+
+    /**
+     * Declared size of a chunk that is longer than the file.
+     */
+    private static final int HUGE_CHUNK_SIZE = 1000;
+
+    /**
+     * Declared size of a negative chunk.
+     */
+    private static final int NEGATIVE_CHUNK_SIZE = -5;
+
+    /**
+     * Number of filler bytes used to build crafted payloads.
+     */
+    private static final int FILLER_LENGTH = 8;
+
+    /**
+     * Declared negative size of floating point data.
+     */
+    private static final int NEGATIVE_FLOAT_SIZE = -4;
+
+    /**
+     * Declared negative size of indices data.
+     */
+    private static final int NEGATIVE_INDICES_SIZE = -2;
+
+    /**
+     * Declared size that is not a multiple of the element size.
+     */
+    private static final int ODD_SIZE = 3;
+
+    /**
+     * Declared size of floating point data that exceeds the chunk.
+     */
+    private static final int EXCEEDING_FLOAT_SIZE = 400;
+
+    /**
+     * Declared size of colors or indices data that exceeds the chunk.
+     */
+    private static final int EXCEEDING_SIZE = 100;
+
+    /**
+     * Folder where generated files are stored. It is removed once each test finishes.
+     */
     @TempDir
     private Path tempDir;
 
-    private boolean returnNullTextureFile = false;
-    private boolean textureDataValid = true;
-
+    /**
+     * True while all start notifications received so far are valid.
+     */
     private boolean startValid = true;
+
+    /**
+     * True while all end notifications received so far are valid.
+     */
     private boolean endValid = true;
+
+    /**
+     * True while all progress notifications received so far are valid.
+     */
     private boolean progressValid = true;
+
+    /**
+     * True while the loader was locked in all notifications received so far.
+     */
     private boolean lockedValid = true;
 
+    /**
+     * Number of start notifications received.
+     */
     private int startCounter = 0;
+
+    /**
+     * Number of end notifications received.
+     */
     private int endCounter = 0;
+
+    /**
+     * Last progress notified.
+     */
     private float previousProgress = 0.0f;
 
-    private boolean saveChunks = false;
-    private final List<DataChunk> chunks = new LinkedList<>();
-
-    // OBJ Material loader
+    /**
+     * Textures generated by the OBJ loader, indexed by identifier.
+     */
     private final Map<Integer, File> objTextures = new HashMap<>();
 
-    // Binary loader
+    /**
+     * Textures generated by the binary loader, indexed by identifier.
+     */
     private final Map<Integer, File> binTextures = new HashMap<>();
 
-    @BeforeAll
-    static void setUpClass() {
-        // create folder for generated files
-        final var folder = new File(TMP_FOLDER);
-        //noinspection ResultOfMethodCallIgnored
-        folder.mkdirs();
-    }
-
-    @AfterAll
-    static void tearDownClass() {
-        //remove any remaining files in thumbnails folder
-        final var folder = new File(TMP_FOLDER);
-
-        final var files = folder.listFiles();
-        if (files == null) {
-            return;
-        }
-
-        for (final var f : files) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
-        }
-
-        // delete created folder
-        //noinspection ResultOfMethodCallIgnored
-        folder.delete();
-    }
-
+    /**
+     * Checks that the empty constructor creates a loader that is not ready.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testConstructors() throws LockedException, IOException, LoaderException, NotReadyException {
-
-        final var inputFile = new File(INPUT_FOLDER, "randomBig.ply");
-        final var outputFile = new File(TMP_FOLDER, "randomBig.bin");
-
-        // test empty constructor
+    void constructor_whenNoArguments_createsLoaderNotReady() throws Exception {
         try (final var loader = new LoaderBinary()) {
             assertFalse(loader.isReady());
             assertEquals(MeshFormat.MESH_FORMAT_BINARY2, loader.getMeshFormat());
@@ -118,46 +410,45 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             assertNull(loader.getListener());
             assertThrows(IOException.class, loader::isValidFile);
             assertThrows(NotReadyException.class, loader::load);
-
-            // convert first randomBig.ply into randomBig.bin
-            convertToBin(inputFile, outputFile, MeshFormat.MESH_FORMAT_PLY);
-
-
-            // constructor with file
-            assertTrue(outputFile.exists()); //check that file exists
-            assertTrue(outputFile.isFile());
         }
+    }
 
-        final var badF = new File("./non-existing");
+    /**
+     * Checks that the constructor with a file creates a ready loader.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void constructor_whenFile_createsLoaderReady() throws Exception {
+        final var outputFile = convertRandomBigToBin();
+
         try (final var loader = new LoaderBinary(outputFile)) {
             assertTrue(loader.isReady());
             assertEquals(MeshFormat.MESH_FORMAT_BINARY2, loader.getMeshFormat());
             assertFalse(loader.isLocked());
             assertNull(loader.getListener());
-
-            // Force IOException
-            assertFalse(badF.exists());
-            //noinspection resource
-            assertThrows(IOException.class, () -> new LoaderBinary(badF));
         }
+    }
 
-        // Test constructor with loader listener
-        final var listener = new LoaderListener() {
-            @Override
-            public void onLoadStart(final Loader loader) {
-                // no action needed
-            }
+    /**
+     * Checks that the constructor with a file that does not exist fails.
+     */
+    @Test
+    void constructor_whenFileDoesNotExist_throwsIOException() {
+        final var badFile = new File("./non-existing");
+        assertFalse(badFile.exists());
 
-            @Override
-            public void onLoadEnd(final Loader loader) {
-                // no action needed
-            }
+        assertThrows(IOException.class, () -> new LoaderBinary(badFile));
+    }
 
-            @Override
-            public void onLoadProgressChange(final Loader loader, final float progress) {
-                // no action needed
-            }
-        };
+    /**
+     * Checks that the constructor with a listener creates a loader that is not ready.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void constructor_whenListener_createsLoaderNotReadyWithListener() throws Exception {
+        final var listener = mock(LoaderListener.class);
 
         try (final var loader = new LoaderBinary(listener)) {
             assertFalse(loader.isReady());
@@ -167,392 +458,235 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             assertThrows(IOException.class, loader::isValidFile);
             assertThrows(NotReadyException.class, loader::load);
         }
+    }
 
-        // test constructor with file and listener
+    /**
+     * Checks that the constructor with a file and a listener creates a ready loader.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void constructor_whenFileAndListener_createsLoaderReadyWithListener() throws Exception {
+        final var outputFile = convertRandomBigToBin();
+        final var listener = mock(LoaderListener.class);
+
         try (final var loader = new LoaderBinary(outputFile, listener)) {
             assertTrue(loader.isReady());
             assertEquals(MeshFormat.MESH_FORMAT_BINARY2, loader.getMeshFormat());
             assertFalse(loader.isLocked());
             assertEquals(listener, loader.getListener());
-
-            // Force IOException
-            //noinspection resource
-            assertThrows(IOException.class, () -> new LoaderBinary(badF, listener));
-
-            // delete generated outputFile
-            //noinspection all
-            outputFile.delete();
         }
     }
 
+    /**
+     * Checks that the constructor with a file that does not exist and a listener fails.
+     */
     @Test
-    void testHasSetFileAndIsReady() throws LockedException, IOException, LoaderException, NotReadyException {
+    void constructor_whenFileDoesNotExistAndListener_throwsIOException() {
+        final var badFile = new File("./non-existing");
+        final var listener = mock(LoaderListener.class);
+        assertFalse(badFile.exists());
 
-        // convert first randomBig.ply into randomBig.bin
-        final var inputFile = new File(INPUT_FOLDER, "randomBig.ply");
-        final var outputFile = new File(TMP_FOLDER, "randomBig.bin");
-        convertToBin(inputFile, outputFile, MeshFormat.MESH_FORMAT_PLY);
+        assertThrows(IOException.class, () -> new LoaderBinary(badFile, listener));
+    }
 
-        assertTrue(outputFile.exists()); //check that file exists
-        assertTrue(outputFile.isFile());
+    /**
+     * Checks that setting a file makes the loader ready.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setFile_whenFileProvided_loaderHasFileAndIsReady() throws Exception {
+        final var outputFile = convertRandomBigToBin();
 
         try (final var loader = new LoaderBinary()) {
             assertFalse(loader.hasFile());
             assertFalse(loader.isReady());
 
-            // set file
             loader.setFile(outputFile);
+
             assertTrue(loader.hasFile());
             assertTrue(loader.isReady());
-
-            // delete generated file
-
-            //noinspection all
-            outputFile.delete();
         }
     }
 
+    /**
+     * Checks that a listener can be set and retrieved.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testGetSetListener() throws LockedException, IOException {
+    void setListener_whenListenerProvided_getListenerReturnsListener() throws Exception {
         try (final var loader = new LoaderBinary()) {
             assertNull(loader.getListener());
 
-            final var listener = new LoaderListener() {
-                @Override
-                public void onLoadStart(final Loader loader) {
-                    // no action needed
-                }
-
-                @Override
-                public void onLoadEnd(final Loader loader) {
-                    // no action needed
-                }
-
-                @Override
-                public void onLoadProgressChange(final Loader loader, final float progress) {
-                    // no action needed
-                }
-            };
-
+            final var listener = mock(LoaderListener.class);
             loader.setListener(listener);
+
             assertEquals(listener, loader.getListener());
         }
     }
 
+    /**
+     * Checks that a file generated by the binary mesh writer is valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testIsValidFile() throws IOException, LockedException, LoaderException, NotReadyException {
-        // convert first randomBig.ply into randomBig.bin
-        final var inputFile = new File(INPUT_FOLDER, "randomBig.ply");
-        final var outputFile = new File(TMP_FOLDER, "randomBig.bin");
-        convertToBin(inputFile, outputFile, MeshFormat.MESH_FORMAT_PLY);
+    void isValidFile_whenFileIsGeneratedBinary_returnsTrue() throws Exception {
+        final var outputFile = convertRandomBigToBin();
 
-        // check that file exists
-        assertTrue(outputFile.exists());
-        assertTrue(outputFile.isFile());
-
-        final var loader = new LoaderBinary();
-        // to free file resources
-        loader.close();
-
-        // delete generated file
-
-        //noinspection all
-        outputFile.delete();
+        try (final var loader = new LoaderBinary(outputFile)) {
+            assertTrue(loader.isValidFile());
+        }
     }
 
+    /**
+     * Checks that loading notifies the listener while the loader is locked.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testLoad() throws IOException, LockedException, NotReadyException, LoaderException {
+    void load_whenListenerSet_notifiesListenerOnceWhileLocked() throws Exception {
+        final var outputFile = convertRandomBigToBin();
+        final var listener = createObservingListener();
 
-        // convert first randomBig.ply into randomBig.bin
-        final var inputFile = new File(INPUT_FOLDER, "randomBig.ply");
-        final var outputFile = new File(TMP_FOLDER, "randomBig.bin");
-        convertToBin(inputFile, outputFile, MeshFormat.MESH_FORMAT_PLY);
+        try (final var loader = new LoaderBinary(outputFile)) {
+            loader.setListener(listener);
+            final var it = loader.load();
+            while (it.hasNext()) {
+                it.next();
+            }
+        }
 
-        // check that file exists
-        assertTrue(outputFile.exists());
-        assertTrue(outputFile.isFile());
-
-        final var loader = new LoaderBinary(outputFile);
-        loader.setListener(this);
-
+        verify(listener).onLoadStart(any());
+        verify(listener).onLoadEnd(any());
         assertTrue(isEndValid());
         assertTrue(isLockedValid());
         assertTrue(isStartValid());
-        resetListener();
-
-        // to free file resources
-        loader.close();
-
-        // delete generated file
-
-        //noinspection all
-        outputFile.delete();
     }
 
+    /**
+     * Checks that a binary file generated from a PLY file contains the same chunks as the PLY file.
+     *
+     * @param inputFile name of the PLY file.
+     * @param binFile   name of the generated binary file.
+     * @throws Exception if any unexpected error occurs.
+     */
     @ParameterizedTest(name = "{index} => inputFile={0}, binFile={1}")
-    @CsvSource({"randomBig.ply,randomBig.bin",
+    @CsvSource({RANDOM_BIG_PLY + "," + RANDOM_BIG_BIN,
             "pilarBigEndian.ply,pilarBigEndian.bin",
             "booksBinary.ply,booksBinary.bin"})
-    void testLoadAndIterate(final String inputFile, final String binFile) throws IOException, LockedException,
-            NotReadyException, LoaderException, NotAvailableException {
-
-        // convert first randomBig.ply into randomBig.bin
+    void next_whenConvertedFromPly_returnsSameChunksAsPlyLoader(final String inputFile, final String binFile)
+            throws Exception {
         final var filePly = new File(INPUT_FOLDER, inputFile);
-        final var fileBin = new File(TMP_FOLDER, binFile);
+        final var fileBin = tempDir.resolve(binFile).toFile();
         convertToBin(filePly, fileBin, MeshFormat.MESH_FORMAT_PLY);
+        final var listener = createObservingListener();
 
-        final var loaderBin = new LoaderBinary(fileBin);
-        loaderBin.setListener(this);
+        try (final var loaderBin = new LoaderBinary(fileBin);
+             final var loaderPly = new LoaderPLY(filePly)) {
+            loaderBin.setListener(listener);
 
-        final var loaderPly = new LoaderPLY(filePly);
+            final var binIt = loaderBin.load();
+            final var plyIt = loaderPly.load();
 
-        final var binIt = loaderBin.load();
-        final var plyIt = loaderPly.load();
+            while (binIt.hasNext() && plyIt.hasNext()) {
+                checkChunkEqualness(binIt.next(), plyIt.next());
+            }
 
-        // check correctness of chunks
-        while (binIt.hasNext() && plyIt.hasNext()) {
-            final var binChunk = binIt.next();
-            final var plyChunk = plyIt.next();
-
-            checkChunkEqualness(binChunk, plyChunk);
+            assertTrue(isEndValid());
+            assertTrue(isLockedValid());
+            assertTrue(isProgressValid());
+            assertTrue(isStartValid());
+            assertFalse(binIt.hasNext(), "Wrong number of chunks for binary loader");
+            assertFalse(plyIt.hasNext(), "Wrong number of chunks for ply loader");
         }
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        if (binIt.hasNext()) {
-            fail("Wrong number of chunks for binary loader");
-        }
-        if (plyIt.hasNext()) {
-            fail("Wrong number of chunks for ply loader");
-        }
-
-        loaderBin.close();
-        loaderPly.close();
-
-        // delete generated bin file
-
-        //noinspection all
-        fileBin.delete();
     }
 
+    /**
+     * Checks that a binary file generated from an OBJ file with normals contains the same chunks as the OBJ file.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testLoadAndIterateRealFileWithNormals2() throws IOException, LockedException, NotReadyException,
-            LoaderException, NotAvailableException {
-
-        // convert first pitcher.obj into pitcherObj.bin
+    void next_whenConvertedFromObjWithNormals_returnsSameChunksAsObjLoader() throws Exception {
         final var fileObj = new File(INPUT_FOLDER, "pitcher.obj");
-        final var fileBin = new File(TMP_FOLDER, "pitcherObj.bin");
+        final var fileBin = tempDir.resolve("pitcherObj.bin").toFile();
         convertToBin(fileObj, fileBin, MeshFormat.MESH_FORMAT_OBJ);
+        final var listener = createObservingListener();
 
-        final var loaderBin = new LoaderBinary(fileBin);
-        loaderBin.setListener(this);
+        try (final var loaderBin = new LoaderBinary(fileBin);
+             final var loaderObj = new LoaderOBJ(fileObj)) {
+            loaderBin.setListener(listener);
+            loaderObj.setListener(createObjListener());
 
-        final var loaderObj = new LoaderOBJ(fileObj);
-        loaderObj.setListener(this);
+            final var binIt = loaderBin.load();
+            final var objIt = loaderObj.load();
 
-        final var binIt = loaderBin.load();
-        final var objIt = loaderObj.load();
+            while (binIt.hasNext() && objIt.hasNext()) {
+                checkChunkEqualness(binIt.next(), objIt.next());
+            }
 
-        // check correctness of chunks
-        while (binIt.hasNext() && objIt.hasNext()) {
-            final var binChunk = binIt.next();
-            final var objChunk = objIt.next();
-
-            checkChunkEqualness(binChunk, objChunk);
+            assertTrue(isEndValid());
+            assertTrue(isLockedValid());
+            assertTrue(isProgressValid());
+            assertTrue(isStartValid());
+            assertFalse(binIt.hasNext(), "Wrong number of chunks for binary loader");
+            assertFalse(objIt.hasNext(), "Wrong number of chunks for obj loader");
         }
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        if (binIt.hasNext()) {
-            fail("Wrong number of chunks for binary loader");
-        }
-        if (objIt.hasNext()) {
-            fail("Wrong number of chunks for ply loader");
-        }
-
-        loaderBin.close();
-        loaderObj.close();
-
-        // delete generated bin file
-
-        //noinspection all
-        fileBin.delete();
     }
 
+    /**
+     * Checks that a binary file generated from an OBJ file with textures contains the same chunks and textures as the
+     * chunks that were written when converting the OBJ file.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testLoadAndIterateRealFileWithTextures() throws IOException, LockedException, NotReadyException,
-            LoaderException, NotAvailableException {
-
-        // convert first "potro.obj" into "potroObj.bin"
-        saveChunks = true;
-        // obj loader might return different results after consecutive executions
-        // in this file, mostly because of the triangulation algorithm, for that
-        // reason we store the original chunks loaded when doing the conversion
-        // to binary
+    void next_whenConvertedFromObjWithTextures_returnsSameChunksAndTextures() throws Exception {
+        // obj loader might return different results after consecutive executions in this file, mostly because of the
+        // triangulation algorithm, for that reason the original chunks loaded when doing the conversion to binary are
+        // stored
+        final var savedChunks = new ArrayList<DataChunk>();
         final var fileObj = new File(INPUT_FOLDER, "potro.obj");
-        final var fileBin = new File(TMP_FOLDER, "potroObj.bin");
-        convertToBin(fileObj, fileBin, MeshFormat.MESH_FORMAT_OBJ);
-        saveChunks = false;
+        final var fileBin = tempDir.resolve("potroObj.bin").toFile();
+        convertToBin(fileObj, fileBin, MeshFormat.MESH_FORMAT_OBJ, savedChunks);
+        final var listener = createObservingListener();
+        stubTextureStorage(listener);
+        doReturn(true).when(listener).onTextureDataAvailable(any(), any(File.class), anyInt(),
+                anyInt(), anyInt());
 
-        final var loaderBin = new LoaderBinary(fileBin);
-        loaderBin.setListener(this);
+        try (final var loaderBin = new LoaderBinary(fileBin);
+             final var loaderObj = new LoaderOBJ(fileObj)) {
+            loaderBin.setListener(listener);
+            loaderObj.setListener(createObjListener());
 
-        final var loaderObj = new LoaderOBJ(fileObj);
-        loaderObj.setListener(this);
+            final var binIt = loaderBin.load();
+            final var objIt = loaderObj.load();
 
-        final var binIt = loaderBin.load();
-        final var objIt = loaderObj.load();
-
-        // check correctness of chunks
-        var counter = 0;
-        while (binIt.hasNext() && objIt.hasNext()) {
-            final var binChunk = binIt.next();
-            objIt.next();
-            final var objChunk2 = chunks.get(counter);
-            counter++;
-
-            checkChunkEqualness(binChunk, objChunk2);
-        }
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-        chunks.clear();
-
-        if (binIt.hasNext()) {
-            fail("Wrong number of chunks for binary loader");
-        }
-        if (objIt.hasNext()) {
-            fail("Wrong number of chunks for obj loader");
-        }
-
-        loaderBin.close();
-        loaderObj.close();
-
-        final var keys = binTextures.keySet();
-
-        // compare texture files between the original obj file and the converted
-        // binary file and then delete generated textures for binary file
-        for (final var key : keys) {
-            final var objTexFile = objTextures.get(key);
-            final var binTexFile = binTextures.get(key);
-
-            assertTrue(areEqual(objTexFile, binTexFile));
-
-            //noinspection all
-            binTexFile.delete();
-        }
-
-        // delete generated bin file
-
-        //noinspection all
-        fileBin.delete();
-    }
-
-    private void checkChunkEqualness(DataChunk chunk, DataChunk otherChunk) {
-        assertTrue((chunk.getVerticesCoordinatesData() != null
-                && otherChunk.getVerticesCoordinatesData() != null) || (chunk.getVerticesCoordinatesData() == null
-                && otherChunk.getVerticesCoordinatesData() == null));
-        if (chunk.getVerticesCoordinatesData() != null) {
-            // vertices coordinates available
-            var coords = chunk.getVerticesCoordinatesData();
-            var otherCoords = otherChunk.getVerticesCoordinatesData();
-            assertEquals(coords.length, otherCoords.length);
-            assertArrayEquals(coords, otherCoords, 0.0f);
-        }
-
-        assertTrue((chunk.getColorData() != null && otherChunk.getColorData() != null)
-                || (chunk.getColorData() == null && otherChunk.getColorData() == null));
-        if (chunk.getColorData() != null) {
-            // color available
-            assertEquals(chunk.getColorData().length, otherChunk.getColorData().length);
-            for (var i = 0; i < chunk.getColorData().length; i++) {
-                assertEquals(chunk.getColorData()[i], otherChunk.getColorData()[i]);
+            var counter = 0;
+            while (binIt.hasNext() && objIt.hasNext()) {
+                final var binChunk = binIt.next();
+                objIt.next();
+                checkChunkEqualness(binChunk, savedChunks.get(counter));
+                counter++;
             }
-            assertEquals(chunk.getColorComponents(), otherChunk.getColorComponents());
+
+            assertTrue(isEndValid());
+            assertTrue(isLockedValid());
+            assertTrue(isProgressValid());
+            assertTrue(isStartValid());
+            assertFalse(binIt.hasNext(), "Wrong number of chunks for binary loader");
+            assertFalse(objIt.hasNext(), "Wrong number of chunks for obj loader");
         }
 
-        assertTrue((chunk.getIndicesData() != null && otherChunk.getIndicesData() != null)
-                || (chunk.getIndicesData() == null && otherChunk.getIndicesData() == null));
-        if (chunk.getIndicesData() != null) {
-            // indices available
-            assertEquals(chunk.getIndicesData().length, otherChunk.getIndicesData().length);
-            for (var i = 0; i < chunk.getIndicesData().length; i++) {
-                assertEquals(chunk.getIndicesData()[i], otherChunk.getIndicesData()[i]);
-            }
+        // compare texture files between the original obj file and the converted binary file
+        assertFalse(binTextures.isEmpty());
+        assertEquals(objTextures.keySet(), binTextures.keySet());
+        for (final var key : binTextures.keySet()) {
+            assertEquals(-1L, Files.mismatch(objTextures.get(key).toPath(), binTextures.get(key).toPath()));
         }
-
-        assertTrue((chunk.getNormalsData() != null && otherChunk.getNormalsData() != null)
-                || (chunk.getNormalsData() == null && otherChunk.getNormalsData() == null));
-        if (chunk.getNormalsData() != null) {
-            // normals available
-            final var normals = chunk.getNormalsData();
-            final var otherNormals = chunk.getNormalsData();
-            assertEquals(normals.length, otherNormals.length);
-            assertArrayEquals(normals, otherNormals, 0.0f);
-        }
-
-        assertTrue((chunk.getTextureCoordinatesData() != null
-                && otherChunk.getTextureCoordinatesData() != null) || (chunk.getTextureCoordinatesData() == null
-                && otherChunk.getTextureCoordinatesData() == null));
-        if (chunk.getTextureCoordinatesData() != null) {
-            // texture coordinates available
-            final var texCoords = chunk.getTextureCoordinatesData();
-            final var otherTexCoords = chunk.getTextureCoordinatesData();
-            assertEquals(texCoords.length, otherTexCoords.length);
-            assertArrayEquals(texCoords, otherTexCoords, 0.0f);
-        }
-
-        // check chunk boundaries
-        assertEquals(chunk.getMinX(), otherChunk.getMinX(), 0.0);
-        assertEquals(chunk.getMinY(), otherChunk.getMinY(), 0.0);
-        assertEquals(chunk.getMinZ(), otherChunk.getMinZ(), 0.0);
-        assertEquals(chunk.getMaxX(), otherChunk.getMaxX(), 0.0);
-        assertEquals(chunk.getMaxY(), otherChunk.getMaxY(), 0.0);
-        assertEquals(chunk.getMaxZ(), otherChunk.getMaxZ(), 0.0);
-    }
-
-    //OBJ loader
-    @Override
-    public MaterialLoaderOBJ onMaterialLoaderRequested(final LoaderOBJ loader, final String path) {
-        final var materialFile = new File(INPUT_FOLDER, path);
-        if (!materialFile.exists() || !materialFile.isFile()) {
-            return null;
-        }
-        try {
-            return new MaterialLoaderOBJ(materialFile, this);
-        } catch (final IOException ex) {
-            // if file does not exist
-            return null;
-        }
-    }
-
-    @Override
-    public void onLoadStart(final MaterialLoader loader) {
-        // no action needed
-    }
-
-    @Override
-    public void onLoadEnd(final MaterialLoader loader) {
-        // no action needed
-    }
-
-    @Override
-    public boolean onValidateTexture(final MaterialLoader loader, final Texture texture) {
-        // save texture files in a list to check correctness
-        final var texFile = new File(INPUT_FOLDER, texture.getFileName());
-        objTextures.put(texture.getId(), texFile);
-        return true;
     }
 
     /**
@@ -564,8 +698,10 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     void next_whenChunkContainsAllData_returnsAllData() throws Exception {
         final var f = writeFile(fullPayload(false));
 
+        final var listener = createObservingListener();
+
         try (var loader = new LoaderBinary(f)) {
-            loader.setListener(this);
+            loader.setListener(listener);
             final var it = loader.load();
             assertTrue(it.hasNext());
             final var chunk = it.next();
@@ -575,16 +711,16 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             assertNull(chunk.getMaterial());
             assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f}, chunk.getVerticesCoordinatesData());
             assertArrayEquals(new short[]{255, 128, 0}, chunk.getColorData());
-            assertEquals(3, chunk.getColorComponents());
+            assertEquals(COLOR_COMPONENTS, chunk.getColorComponents());
             assertArrayEquals(new int[]{1, 258}, chunk.getIndicesData());
             assertArrayEquals(new float[]{0.5f, 0.25f}, chunk.getTextureCoordinatesData());
             assertArrayEquals(new float[]{0.0f, 1.0f, 0.0f}, chunk.getNormalsData());
-            assertEquals(-1.0f, chunk.getMinX());
-            assertEquals(-2.0f, chunk.getMinY());
-            assertEquals(-3.0f, chunk.getMinZ());
-            assertEquals(4.0f, chunk.getMaxX());
-            assertEquals(5.0f, chunk.getMaxY());
-            assertEquals(6.0f, chunk.getMaxZ());
+            assertEquals(BBOX_MIN_X, chunk.getMinX());
+            assertEquals(BBOX_MIN_Y, chunk.getMinY());
+            assertEquals(BBOX_MIN_Z, chunk.getMinZ());
+            assertEquals(BBOX_MAX_X, chunk.getMaxX());
+            assertEquals(BBOX_MAX_Y, chunk.getMaxY());
+            assertEquals(BBOX_MAX_Z, chunk.getMaxZ());
             assertTrue(isEndValid());
             assertTrue(isStartValid());
             assertTrue(isProgressValid());
@@ -605,27 +741,27 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             final var chunk = loader.load().next();
             final var material = chunk.getMaterial();
             assertNotNull(material);
-            assertEquals(7, material.getId());
-            assertEquals(200, material.getAmbientRedColor());
-            assertEquals(100, material.getAmbientGreenColor());
-            assertEquals(50, material.getAmbientBlueColor());
-            assertEquals(201, material.getDiffuseRedColor());
-            assertEquals(101, material.getDiffuseGreenColor());
-            assertEquals(51, material.getDiffuseBlueColor());
-            assertEquals(202, material.getSpecularRedColor());
-            assertEquals(102, material.getSpecularGreenColor());
-            assertEquals(52, material.getSpecularBlueColor());
-            assertEquals(0.75f, material.getSpecularCoefficient());
-            assertEquals(10, material.getAmbientTextureMap().getId());
-            assertEquals(11, material.getDiffuseTextureMap().getId());
-            assertEquals(12, material.getSpecularTextureMap().getId());
-            assertEquals(13, material.getAlphaTextureMap().getId());
-            assertEquals(14, material.getBumpTextureMap().getId());
-            assertEquals(640, material.getBumpTextureMap().getWidth());
-            assertEquals(480, material.getBumpTextureMap().getHeight());
-            assertEquals(220, material.getTransparency());
+            assertEquals(MATERIAL_ID, material.getId());
+            assertEquals(AMBIENT_RED, material.getAmbientRedColor());
+            assertEquals(AMBIENT_GREEN, material.getAmbientGreenColor());
+            assertEquals(AMBIENT_BLUE, material.getAmbientBlueColor());
+            assertEquals(DIFFUSE_RED, material.getDiffuseRedColor());
+            assertEquals(DIFFUSE_GREEN, material.getDiffuseGreenColor());
+            assertEquals(DIFFUSE_BLUE, material.getDiffuseBlueColor());
+            assertEquals(SPECULAR_RED, material.getSpecularRedColor());
+            assertEquals(SPECULAR_GREEN, material.getSpecularGreenColor());
+            assertEquals(SPECULAR_BLUE, material.getSpecularBlueColor());
+            assertEquals(SPECULAR_COEFFICIENT, material.getSpecularCoefficient());
+            assertEquals(AMBIENT_MAP_ID, material.getAmbientTextureMap().getId());
+            assertEquals(DIFFUSE_MAP_ID, material.getDiffuseTextureMap().getId());
+            assertEquals(SPECULAR_MAP_ID, material.getSpecularTextureMap().getId());
+            assertEquals(ALPHA_MAP_ID, material.getAlphaTextureMap().getId());
+            assertEquals(BUMP_MAP_ID, material.getBumpTextureMap().getId());
+            assertEquals(BUMP_MAP_WIDTH, material.getBumpTextureMap().getWidth());
+            assertEquals(BUMP_MAP_HEIGHT, material.getBumpTextureMap().getHeight());
+            assertEquals(TRANSPARENCY, material.getTransparency());
             assertEquals(Illumination.HIGHLIGHT_ON, material.getIllumination());
-            assertEquals(4.0f, chunk.getMaxX());
+            assertEquals(BBOX_MAX_X, chunk.getMaxX());
         }
     }
 
@@ -636,12 +772,12 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
      */
     @Test
     void next_whenMaterialHasNoOptionalData_returnsMaterialWithOnlyId() throws Exception {
-        final var f = writeFile(bytes(true, 3, false, false, false, false, false, false, false, false, false,
-                false, false, 0, 0, 0, 0, 0, bbox()));
+        final var f = writeFile(bytes(true, EMPTY_MATERIAL_ID, false, false, false, false, false, false, false, false,
+                false, false, false, 0, 0, 0, 0, 0, bbox()));
 
         try (var loader = new LoaderBinary(f)) {
             final var chunk = loader.load().next();
-            assertEquals(3, chunk.getMaterial().getId());
+            assertEquals(EMPTY_MATERIAL_ID, chunk.getMaterial().getId());
             assertNull(chunk.getVerticesCoordinatesData());
             assertNull(chunk.getColorData());
             assertNull(chunk.getIndicesData());
@@ -667,7 +803,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
                 it.next();
                 count++;
             }
-            assertEquals(3, count);
+            assertEquals(CHUNK_COUNT, count);
             assertFalse(loader.isLocked());
         }
     }
@@ -718,7 +854,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
         try (var loader = new LoaderBinary(f)) {
             final var it = loader.load();
             assertTrue(it.hasNext());
-            assertEquals(4.0f, it.next().getMaxX());
+            assertEquals(BBOX_MAX_X, it.next().getMaxX());
         }
     }
 
@@ -734,9 +870,12 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             data[i] = (byte) i;
         }
         final var f = writeFileWithTexture(data, bytes(false, 0, 0, 0, 0, 0, bbox()));
+        final var listener = mock(LoaderListenerBinary.class);
+        stubTextureStorage(listener);
+        doReturn(true).when(listener).onTextureDataAvailable(any(), any(File.class), anyInt(), anyInt(), anyInt());
 
         try (var loader = new LoaderBinary(f)) {
-            loader.setListener(this);
+            loader.setListener(listener);
             final var it = loader.load();
             it.next();
             final var texFile = binTextures.get(TEXTURE_ID);
@@ -753,13 +892,15 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @Test
     void load_whenTextureAndListenerProvidesNoFile_skipsTexture() throws Exception {
         final var f = writeFileWithTexture(new byte[]{1, 2, 3}, bytes(false, 0, 0, 0, 0, 0, bbox()));
-        returnNullTextureFile = true;
+        final var listener = mock(LoaderListenerBinary.class);
 
         try (var loader = new LoaderBinary(f)) {
-            loader.setListener(this);
+            loader.setListener(listener);
             final var it = loader.load();
-            assertEquals(4.0f, it.next().getMaxX());
+            assertEquals(BBOX_MAX_X, it.next().getMaxX());
             assertTrue(binTextures.isEmpty());
+            verify(listener).onTextureReceived(any(), eq(TEXTURE_ID), anyInt(), anyInt());
+            verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
         }
     }
 
@@ -771,10 +912,11 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @Test
     void load_whenTextureIsRejectedByListener_throwsLoaderException() throws Exception {
         final var f = writeFileWithTexture(new byte[]{1, 2, 3}, bytes(false, 0, 0, 0, 0, 0, bbox()));
-        textureDataValid = false;
+        final var listener = mock(LoaderListenerBinary.class);
+        stubTextureStorage(listener);
 
         try (var loader = new LoaderBinary(f)) {
-            loader.setListener(this);
+            loader.setListener(listener);
             assertThrows(LoaderException.class, loader::load);
         }
     }
@@ -787,7 +929,8 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @Test
     void load_whenTextureLengthExceedsFile_throwsLoaderException() throws Exception {
         final var f = tempDir.resolve("textrunc.bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, 4, 4, 1000L, new byte[]{1, 2}));
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
+                HUGE_TEXTURE_LENGTH, new byte[]{1, 2}));
 
         try (var loader = new LoaderBinary(f)) {
             assertThrows(LoaderException.class, loader::load);
@@ -802,7 +945,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @Test
     void next_whenChunkSizeIsNegative_throwsLoaderException() throws Exception {
         final var f = tempDir.resolve("negchunk.bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, -5, new byte[8]));
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, NEGATIVE_CHUNK_SIZE, new byte[FILLER_LENGTH]));
 
         try (var loader = new LoaderBinary(f)) {
             final var it = loader.load();
@@ -818,7 +961,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @Test
     void next_whenChunkSizeExceedsFile_throwsLoaderException() throws Exception {
         final var f = tempDir.resolve("bigchunk.bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, 1000, new byte[8]));
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, HUGE_CHUNK_SIZE, new byte[FILLER_LENGTH]));
 
         try (var loader = new LoaderBinary(f)) {
             final var it = loader.load();
@@ -853,7 +996,8 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @ValueSource(longs = {Long.MAX_VALUE, Long.MAX_VALUE - 1, Long.MIN_VALUE, -1L, Integer.MAX_VALUE})
     void load_whenTextureLengthIsHostile_throwsLoaderException(final long length) throws Exception {
         final var f = tempDir.resolve("hostiletex" + length + ".bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, 4, 4, length, new byte[]{1, 2}));
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
+                length, new byte[]{1, 2}));
 
         try (var loader = new LoaderBinary(f)) {
             assertThrows(LoaderException.class, loader::load);
@@ -870,7 +1014,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     @ValueSource(ints = {Integer.MAX_VALUE, Integer.MAX_VALUE - 1, Integer.MAX_VALUE - 3, Integer.MIN_VALUE})
     void next_whenChunkSizeIsNearIntegerLimit_throwsLoaderException(final int size) throws Exception {
         final var f = tempDir.resolve("hugechunk" + size + ".bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, size, new byte[8]));
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, size, new byte[FILLER_LENGTH]));
 
         try (var loader = new LoaderBinary(f)) {
             final var it = loader.load();
@@ -893,34 +1037,6 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             final var it = loader.load();
             assertThrows(LoaderException.class, it::next);
         }
-    }
-
-    /**
-     * Gets payloads declaring huge data sizes.
-     *
-     * @return stream of payloads.
-     */
-    private static Stream<byte[]> hostileSizePayloads() {
-        final var max = Integer.MAX_VALUE;
-        final var maxMultipleOf4 = Integer.MAX_VALUE - 3;
-        final var maxMultipleOf2 = Integer.MAX_VALUE - 1;
-        return Stream.of(
-                // coords
-                bytes(false, max, new byte[8]),
-                bytes(false, maxMultipleOf4, new byte[8]),
-                bytes(false, Integer.MIN_VALUE),
-                // colors
-                bytes(false, 0, max, new byte[8]),
-                bytes(false, 0, Integer.MIN_VALUE),
-                // indices
-                bytes(false, 0, 0, max, new byte[8]),
-                bytes(false, 0, 0, maxMultipleOf2, new byte[8]),
-                // texture coords
-                bytes(false, 0, 0, 0, max, new byte[8]),
-                bytes(false, 0, 0, 0, maxMultipleOf4, new byte[8]),
-                // normals
-                bytes(false, 0, 0, 0, 0, max, new byte[8]),
-                bytes(false, 0, 0, 0, 0, maxMultipleOf4, new byte[8]));
     }
 
     /**
@@ -962,6 +1078,354 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     }
 
     /**
+     * Checks that the loader is unlocked when a texture declares more bytes
+     * than the file contains, so that it can be reused.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenTextureLengthExceedsFile_throwsLoaderExceptionAndUnlocks() throws Exception {
+        final var f = tempDir.resolve("bigtexture.bin").toFile();
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
+                HUGE_TEXTURE_LENGTH, new byte[TEXTURE_SIZE]));
+
+        try (var loader = new LoaderBinary(f)) {
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+
+            // loader can be reused after the failure
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that the loader is unlocked when a chunk cannot be read while
+     * iterating, so that it can be reused.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenChunkIsCorrupted_throwsLoaderExceptionAndUnlocks() throws Exception {
+        final var f = tempDir.resolve("corruptedchunk.bin").toFile();
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, 0));
+
+        try (var loader = new LoaderBinary(f)) {
+            final var it = loader.load();
+            assertTrue(loader.isLocked());
+            assertThrows(LoaderException.class, it::next);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Converts the random big PLY file into a binary file and checks that it has been created.
+     *
+     * @return generated binary file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private File convertRandomBigToBin() throws Exception {
+        final var inputFile = new File(INPUT_FOLDER, RANDOM_BIG_PLY);
+        final var outputFile = tempDir.resolve(RANDOM_BIG_BIN).toFile();
+        convertToBin(inputFile, outputFile, MeshFormat.MESH_FORMAT_PLY);
+
+        assertTrue(outputFile.exists());
+        assertTrue(outputFile.isFile());
+        return outputFile;
+    }
+
+    /**
+     * Converts a mesh file into a binary file.
+     *
+     * @param inputFile   file to be converted.
+     * @param outputFile  file where binary data is written.
+     * @param inputFormat format of the input file.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is locked.
+     * @throws LoaderException   if the input file cannot be loaded.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    private void convertToBin(
+            final File inputFile, final File outputFile, final MeshFormat inputFormat) throws IOException,
+            LockedException, LoaderException, NotReadyException {
+        convertToBin(inputFile, outputFile, inputFormat, new ArrayList<>());
+    }
+
+    /**
+     * Converts a mesh file into a binary file, keeping the chunks that have been written.
+     *
+     * @param inputFile   file to be converted.
+     * @param outputFile  file where binary data is written.
+     * @param inputFormat format of the input file.
+     * @param savedChunks list where written chunks are added.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is locked.
+     * @throws LoaderException   if the input file cannot be loaded.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    private void convertToBin(
+            final File inputFile, final File outputFile, final MeshFormat inputFormat,
+            final List<DataChunk> savedChunks) throws IOException, LockedException, LoaderException,
+            NotReadyException {
+
+        final Loader loader = switch (inputFormat) {
+            case MESH_FORMAT_PLY -> new LoaderPLY(inputFile);
+            case MESH_FORMAT_STL -> new LoaderSTL(inputFile);
+            case MESH_FORMAT_OBJ -> new LoaderOBJ(inputFile);
+            default -> throw new IOException();
+        };
+
+        try (final var outStream = Files.newOutputStream(outputFile.toPath())) {
+            final var writer = new MeshWriterBinary(loader, outStream);
+            writer.setListener(createWriterListener(savedChunks));
+            writer.write();
+        }
+    }
+
+    /**
+     * Creates a mesh writer listener that provides materials and textures from the input folder.
+     *
+     * @param savedChunks list where chunks notified by the writer are added.
+     * @return mocked listener.
+     * @throws IOException if an I/O error occurs.
+     */
+    private MeshWriterListener createWriterListener(final List<DataChunk> savedChunks) throws IOException {
+        final var listener = mock(MeshWriterListener.class);
+
+        doAnswer(invocation -> savedChunks.add(invocation.getArgument(1, DataChunk.class)))
+                .when(listener).onChunkAvailable(any(), any());
+        when(listener.onMaterialFileRequested(any(), anyString())).thenAnswer(invocation -> {
+            final var materialFile = new File(INPUT_FOLDER, invocation.getArgument(1, String.class));
+            return materialFile.isFile() ? materialFile : null;
+        });
+        when(listener.onValidateTexture(any(), any())).thenAnswer(invocation -> {
+            final var texture = invocation.getArgument(1, Texture.class);
+            final var inputTextureFile = new File(INPUT_FOLDER, new File(texture.getFileName()).getName());
+            // images must be in jpg format, otherwise this would be the place to convert them
+            texture.setValid(true);
+            return inputTextureFile.isFile() ? inputTextureFile : null;
+        });
+        when(listener.onTextureReceived(any(), anyInt(), anyInt())).thenAnswer(
+                invocation -> Files.createTempFile(tempDir, "tex", ".jpg").toFile());
+        // textures are already in jpg format, so no conversion is needed
+        when(listener.onTextureDataAvailable(any(), any(), anyInt(), anyInt())).thenAnswer(
+                invocation -> invocation.getArgument(1, File.class));
+        doAnswer(invocation -> Files.deleteIfExists(invocation.getArgument(1, File.class).toPath()))
+                .when(listener).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
+        return listener;
+    }
+
+    /**
+     * Creates a binary loader listener that records whether notifications are received correctly and while the
+     * loader is locked.
+     *
+     * @return mocked listener.
+     */
+    private LoaderListenerBinary createObservingListener() {
+        final var listener = mock(LoaderListenerBinary.class);
+
+        doAnswer(invocation -> {
+            if (startCounter != 0) {
+                startValid = false;
+            }
+            startCounter++;
+
+            checkLocked(invocation.getArgument(0, LoaderBinary.class));
+            return null;
+        }).when(listener).onLoadStart(any());
+        doAnswer(invocation -> {
+            if (endCounter != 0) {
+                endValid = false;
+            }
+            endCounter++;
+
+            checkLocked(invocation.getArgument(0, LoaderBinary.class));
+            return null;
+        }).when(listener).onLoadEnd(any());
+        doAnswer(invocation -> {
+            final float progress = invocation.getArgument(1);
+            if (progress < 0.0f || progress > MAX_PROGRESS || progress < previousProgress) {
+                progressValid = false;
+            }
+            previousProgress = progress;
+
+            checkLocked(invocation.getArgument(0, LoaderBinary.class));
+            return null;
+        }).when(listener).onLoadProgressChange(any(), anyFloat());
+        return listener;
+    }
+
+    /**
+     * Creates an OBJ loader listener that loads materials from the input folder and records the textures they
+     * declare.
+     *
+     * @return mocked listener.
+     */
+    private LoaderListenerOBJ createObjListener() {
+        final var listener = mock(LoaderListenerOBJ.class);
+        final var materialListener = mock(MaterialLoaderListener.class);
+
+        doAnswer(invocation -> {
+            final var texture = invocation.getArgument(1, Texture.class);
+            objTextures.put(texture.getId(), new File(INPUT_FOLDER, texture.getFileName()));
+            return true;
+        }).when(materialListener).onValidateTexture(any(), any());
+        when(listener.onMaterialLoaderRequested(any(), anyString())).thenAnswer(invocation -> {
+            final var materialFile = new File(INPUT_FOLDER, invocation.getArgument(1, String.class));
+            if (!materialFile.isFile()) {
+                return null;
+            }
+            try {
+                return new MaterialLoaderOBJ(materialFile, materialListener);
+            } catch (final IOException ex) {
+                // if file does not exist
+                return null;
+            }
+        });
+        return listener;
+    }
+
+    /**
+     * Makes a binary loader listener store received textures in temporary files, which are recorded in
+     * {@link #binTextures}.
+     *
+     * @param listener listener to be stubbed.
+     */
+    private void stubTextureStorage(final LoaderListenerBinary listener) {
+        when(listener.onTextureReceived(any(), anyInt(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            final var textureId = invocation.getArgument(1, Integer.class);
+            final var file = Files.createTempFile(tempDir, "id" + textureId + "-", ".jpg").toFile();
+            binTextures.put(textureId, file);
+            return file;
+        });
+    }
+
+    /**
+     * Checks that a loader is locked and rejects changes while it is notifying its listener.
+     *
+     * @param loader loader to be checked.
+     */
+    private void checkLocked(final LoaderBinary loader) {
+        if (!loader.isLocked()) {
+            lockedValid = false;
+        }
+
+        assertThrows(LockedException.class, () -> loader.setListener(null));
+        assertThrows(LockedException.class, loader::load);
+    }
+
+    /**
+     * Checks that two chunks contain the same data.
+     *
+     * @param chunk      chunk to be checked.
+     * @param otherChunk expected chunk.
+     */
+    private static void checkChunkEqualness(final DataChunk chunk, final DataChunk otherChunk) {
+        assertEquals(chunk.getVerticesCoordinatesData() == null, otherChunk.getVerticesCoordinatesData() == null);
+        if (chunk.getVerticesCoordinatesData() != null) {
+            // vertices coordinates available
+            assertArrayEquals(chunk.getVerticesCoordinatesData(), otherChunk.getVerticesCoordinatesData(), 0.0f);
+        }
+
+        assertEquals(chunk.getColorData() == null, otherChunk.getColorData() == null);
+        if (chunk.getColorData() != null) {
+            // color available
+            assertArrayEquals(chunk.getColorData(), otherChunk.getColorData());
+            assertEquals(chunk.getColorComponents(), otherChunk.getColorComponents());
+        }
+
+        assertEquals(chunk.getIndicesData() == null, otherChunk.getIndicesData() == null);
+        if (chunk.getIndicesData() != null) {
+            // indices available
+            assertArrayEquals(chunk.getIndicesData(), otherChunk.getIndicesData());
+        }
+
+        assertEquals(chunk.getNormalsData() == null, otherChunk.getNormalsData() == null);
+        if (chunk.getNormalsData() != null) {
+            // normals available
+            assertArrayEquals(chunk.getNormalsData(), otherChunk.getNormalsData(), 0.0f);
+        }
+
+        assertEquals(chunk.getTextureCoordinatesData() == null, otherChunk.getTextureCoordinatesData() == null);
+        if (chunk.getTextureCoordinatesData() != null) {
+            // texture coordinates available
+            assertArrayEquals(chunk.getTextureCoordinatesData(), otherChunk.getTextureCoordinatesData(), 0.0f);
+        }
+
+        // check chunk boundaries
+        assertEquals(chunk.getMinX(), otherChunk.getMinX(), 0.0);
+        assertEquals(chunk.getMinY(), otherChunk.getMinY(), 0.0);
+        assertEquals(chunk.getMinZ(), otherChunk.getMinZ(), 0.0);
+        assertEquals(chunk.getMaxX(), otherChunk.getMaxX(), 0.0);
+        assertEquals(chunk.getMaxY(), otherChunk.getMaxY(), 0.0);
+        assertEquals(chunk.getMaxZ(), otherChunk.getMaxZ(), 0.0);
+    }
+
+    /**
+     * Indicates whether all start notifications were valid.
+     *
+     * @return true if valid.
+     */
+    private boolean isStartValid() {
+        return startValid;
+    }
+
+    /**
+     * Indicates whether all end notifications were valid.
+     *
+     * @return true if valid.
+     */
+    private boolean isEndValid() {
+        return endValid;
+    }
+
+    /**
+     * Indicates whether all progress notifications were valid.
+     *
+     * @return true if valid.
+     */
+    private boolean isProgressValid() {
+        return progressValid;
+    }
+
+    /**
+     * Indicates whether the loader was locked in all notifications.
+     *
+     * @return true if locked.
+     */
+    private boolean isLockedValid() {
+        return lockedValid;
+    }
+
+    /**
+     * Gets payloads declaring huge data sizes.
+     *
+     * @return stream of payloads.
+     */
+    private static Stream<byte[]> hostileSizePayloads() {
+        final var max = Integer.MAX_VALUE;
+        final var maxMultipleOf4 = Integer.MAX_VALUE - 3;
+        final var maxMultipleOf2 = Integer.MAX_VALUE - 1;
+        return Stream.of(
+                // coords
+                bytes(false, max, new byte[FILLER_LENGTH]),
+                bytes(false, maxMultipleOf4, new byte[FILLER_LENGTH]),
+                bytes(false, Integer.MIN_VALUE),
+                // colors
+                bytes(false, 0, max, new byte[FILLER_LENGTH]),
+                bytes(false, 0, Integer.MIN_VALUE),
+                // indices
+                bytes(false, 0, 0, max, new byte[FILLER_LENGTH]),
+                bytes(false, 0, 0, maxMultipleOf2, new byte[FILLER_LENGTH]),
+                // texture coords
+                bytes(false, 0, 0, 0, max, new byte[FILLER_LENGTH]),
+                bytes(false, 0, 0, 0, maxMultipleOf4, new byte[FILLER_LENGTH]),
+                // normals
+                bytes(false, 0, 0, 0, 0, max, new byte[FILLER_LENGTH]),
+                bytes(false, 0, 0, 0, 0, maxMultipleOf4, new byte[FILLER_LENGTH]));
+    }
+
+    /**
      * Gets corrupted chunk payloads.
      *
      * @return stream of payloads.
@@ -969,24 +1433,24 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
     private static Stream<byte[]> corruptedPayloads() {
         return Stream.of(
                 // coords: negative, not multiple of float size, exceeding chunk
-                bytes(false, -4),
-                bytes(false, 3, new byte[3]),
-                bytes(false, 400, new byte[8]),
+                bytes(false, NEGATIVE_FLOAT_SIZE),
+                bytes(false, ODD_SIZE, new byte[ODD_SIZE]),
+                bytes(false, EXCEEDING_FLOAT_SIZE, new byte[FILLER_LENGTH]),
                 // colors: negative, exceeding chunk
                 bytes(false, 0, -1),
-                bytes(false, 0, 100, new byte[8]),
+                bytes(false, 0, EXCEEDING_SIZE, new byte[FILLER_LENGTH]),
                 // indices: negative, odd, exceeding chunk
-                bytes(false, 0, 0, -2),
-                bytes(false, 0, 0, 3, new byte[3]),
-                bytes(false, 0, 0, 100, new byte[8]),
+                bytes(false, 0, 0, NEGATIVE_INDICES_SIZE),
+                bytes(false, 0, 0, ODD_SIZE, new byte[ODD_SIZE]),
+                bytes(false, 0, 0, EXCEEDING_SIZE, new byte[FILLER_LENGTH]),
                 // texture coords: negative, odd, exceeding chunk
-                bytes(false, 0, 0, 0, -4),
-                bytes(false, 0, 0, 0, 3, new byte[3]),
-                bytes(false, 0, 0, 0, 400, new byte[8]),
+                bytes(false, 0, 0, 0, NEGATIVE_FLOAT_SIZE),
+                bytes(false, 0, 0, 0, ODD_SIZE, new byte[ODD_SIZE]),
+                bytes(false, 0, 0, 0, EXCEEDING_FLOAT_SIZE, new byte[FILLER_LENGTH]),
                 // normals: negative, odd, exceeding chunk
-                bytes(false, 0, 0, 0, 0, -4),
-                bytes(false, 0, 0, 0, 0, 3, new byte[3]),
-                bytes(false, 0, 0, 0, 0, 400, new byte[8]),
+                bytes(false, 0, 0, 0, 0, NEGATIVE_FLOAT_SIZE),
+                bytes(false, 0, 0, 0, 0, ODD_SIZE, new byte[ODD_SIZE]),
+                bytes(false, 0, 0, 0, 0, EXCEEDING_FLOAT_SIZE, new byte[FILLER_LENGTH]),
                 // bounding box does not fit in chunk
                 bytes(false, 0, 0, 0, 0, 0, 1.0f, 2.0f));
     }
@@ -999,25 +1463,25 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
      */
     private static byte[] fullPayload(final boolean withMaterial) {
         final var material = withMaterial
-                ? bytes(true, 7,
-                true, (byte) 200, (byte) 100, (byte) 50,
-                true, (byte) 201, (byte) 101, (byte) 51,
-                true, (byte) 202, (byte) 102, (byte) 52,
-                true, 0.75f,
-                true, 10, 1, 2,
-                true, 11, 3, 4,
-                true, 12, 5, 6,
-                true, 13, 7, 8,
-                true, 14, 640, 480,
-                true, (byte) 220,
+                ? bytes(true, MATERIAL_ID,
+                true, (byte) AMBIENT_RED, (byte) AMBIENT_GREEN, (byte) AMBIENT_BLUE,
+                true, (byte) DIFFUSE_RED, (byte) DIFFUSE_GREEN, (byte) DIFFUSE_BLUE,
+                true, (byte) SPECULAR_RED, (byte) SPECULAR_GREEN, (byte) SPECULAR_BLUE,
+                true, SPECULAR_COEFFICIENT,
+                true, AMBIENT_MAP_ID, 1, 2,
+                true, DIFFUSE_MAP_ID, MAP_WIDTH, MAP_HEIGHT,
+                true, SPECULAR_MAP_ID, MAP_WIDTH, MAP_HEIGHT,
+                true, ALPHA_MAP_ID, MAP_WIDTH, MAP_HEIGHT,
+                true, BUMP_MAP_ID, BUMP_MAP_WIDTH, BUMP_MAP_HEIGHT,
+                true, (byte) TRANSPARENCY,
                 true, 2)
                 : bytes(false);
         return bytes(material,
-                12, 1.0f, 2.0f, 3.0f,
-                3, (byte) 255, (byte) 128, (byte) 0, 3,
-                4, (short) 1, (short) 258,
-                8, 0.5f, 0.25f,
-                12, 0.0f, 1.0f, 0.0f,
+                COORDS_BYTES, 1.0f, 2.0f, COORD_Z,
+                COLOR_COMPONENTS, (byte) COLOR_RED, (byte) COLOR_GREEN, (byte) 0, COLOR_COMPONENTS,
+                INDICES_BYTES, (short) 1, (short) SECOND_INDEX,
+                TEXTURE_COORDS_BYTES, TEXTURE_COORD_U, TEXTURE_COORD_V,
+                NORMALS_BYTES, 0.0f, 1.0f, 0.0f,
                 bbox());
     }
 
@@ -1027,7 +1491,7 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
      * @return bounding box bytes.
      */
     private static byte[] bbox() {
-        return bytes(-1.0f, -2.0f, -3.0f, 4.0f, 5.0f, 6.0f);
+        return bytes(BBOX_MIN_X, BBOX_MIN_Y, BBOX_MIN_Z, BBOX_MAX_X, BBOX_MAX_Y, BBOX_MAX_Z);
     }
 
     /**
@@ -1058,7 +1522,8 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
      */
     private File writeFileWithTexture(final byte[] texture, final byte[] payload) throws IOException {
         final var f = Files.createTempFile(tempDir, "texture", ".bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, 4, 4, (long) texture.length, texture,
+        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
+                (long) texture.length, texture,
                 false, payload.length, payload));
         return f;
     }
@@ -1089,300 +1554,6 @@ class LoaderBinaryTest implements LoaderListenerBinary, LoaderListenerOBJ, Mater
             return out.toByteArray();
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
-        }
-    }
-
-    @Override
-    public File onTextureReceived(final LoaderBinary loader, final int textureId, final int textureImageWidth,
-                                  final int textureImageHeight) {
-        if (returnNullTextureFile) {
-            return null;
-        }
-        try {
-            final var fileToStoreTexture = File.createTempFile("id" + textureId + "-", ".jpg",
-                    new File(TMP_FOLDER));
-            binTextures.put(textureId, fileToStoreTexture);
-            return fileToStoreTexture;
-        } catch (final IOException e) {
-            return null;
-        }
-    }
-
-    @Override
-    public boolean onTextureDataAvailable(
-            final LoaderBinary loader, final File textureFile, final int textureId, final int textureImageWidth,
-            final int textureImageHeight) {
-        return textureDataValid;
-    }
-
-    // Loader
-    @Override
-    public void onLoadStart(final Loader loader) {
-        if (loader instanceof LoaderBinary) {
-            if (startCounter != 0) {
-                startValid = false;
-            }
-            startCounter++;
-
-            testLocked((LoaderBinary) loader);
-        }
-    }
-
-    @Override
-    public void onLoadEnd(final Loader loader) {
-        if (loader instanceof LoaderBinary) {
-            if (endCounter != 0) {
-                endValid = false;
-            }
-            endCounter++;
-
-            testLocked((LoaderBinary) loader);
-        }
-    }
-
-    @Override
-    public void onLoadProgressChange(final Loader loader, final float progress) {
-        if (loader instanceof LoaderBinary) {
-            if ((progress < 0.0) || (progress > 1.0)) {
-                progressValid = false;
-            }
-            if (progress < previousProgress) {
-                progressValid = false;
-            }
-            previousProgress = progress;
-
-            testLocked((LoaderBinary) loader);
-        }
-    }
-
-    // Mesh writer listener
-    @Override
-    public void onWriteStart(final MeshWriter writer) {
-        // no action needed
-    }
-
-    @Override
-    public void onWriteEnd(final MeshWriter writer) {
-        // no action needed
-    }
-
-    @Override
-    public void onWriteProgressChange(final MeshWriter writer, final float progress) {
-        // no action needed
-    }
-
-    @Override
-    public void onChunkAvailable(final MeshWriter writer, final DataChunk chunk) {
-        if (saveChunks) {
-            chunks.add(chunk);
-        }
-    }
-
-    @Override
-    public File onMaterialFileRequested(final MeshWriter writer, final String path) {
-        final var materialFile = new File(INPUT_FOLDER, path);
-        if (materialFile.exists() && materialFile.isFile()) {
-            return materialFile;
-        } else {
-            return null;
-        }
-    }
-
-    @Override
-    public File onValidateTexture(final MeshWriter writer, final Texture texture) {
-        final var origF = new File(texture.getFileName());
-        final var inputTextureFile = new File(INPUT_FOLDER, origF.getName());
-        // image needs to be in jpg format, if it isn't here we have a chance
-        // to convert it
-        texture.setValid(true);
-        if (inputTextureFile.exists() && inputTextureFile.isFile()) {
-            return inputTextureFile;
-        } else {
-            return null;
-        }
-    }
-
-    @Override
-    public void onDidValidateTexture(final MeshWriter writer, final File f) {
-        // no action needed
-    }
-
-    @Override
-    public File onTextureReceived(final MeshWriter writer, final int textureWidth, final int textureHeight) {
-        // generate a temporal file in TMP_FOLDER where texture data will be stored
-        try {
-            // for binary loader within mesh writer
-            return File.createTempFile("tex", ".jpg", new File(TMP_FOLDER));
-        } catch (IOException e) {
-            return null;
-        }
-    }
-
-    @Override
-    public File onTextureDataAvailable(final MeshWriter writer, final File textureFile, final int textureWidth,
-                                       final int textureHeight) {
-        // texture file needs to be rewritten into JPG format, since the data
-        // contained in that file will be used by the MeshWriter.
-        // Because textures are already in JPG format in this test, there is no
-        // need to make the conversion
-        return textureFile;
-    }
-
-    @Override
-    public void onTextureDataProcessed(final MeshWriter writer, final File textureFile, final int textureWidth,
-                                       final int textureHeight) {
-        //this method is called to give an opportunity to delete any generated
-        //texture files
-        //noinspection all
-        textureFile.delete();
-    }
-
-    private void testLocked(final LoaderBinary loader) {
-        if (!loader.isLocked()) {
-            lockedValid = false;
-        }
-
-        try {
-            loader.setListener(null);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            loader.load();
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-    }
-
-    private void resetListener() {
-        startValid = endValid = progressValid = lockedValid = true;
-        startCounter = endCounter = 0;
-        previousProgress = 0.0f;
-    }
-
-    private boolean isStartValid() {
-        return startValid;
-    }
-
-    private boolean isEndValid() {
-        return endValid;
-    }
-
-    private boolean isProgressValid() {
-        return progressValid;
-    }
-
-    private boolean isLockedValid() {
-        return lockedValid;
-    }
-
-    private boolean areEqual(final File f1, final File f2) throws IOException {
-        if (f1.length() != f2.length()) {
-            return false;
-        }
-
-        final var stream1 = Files.newInputStream(f1.toPath());
-        final var stream2 = Files.newInputStream(f2.toPath());
-
-        final var buffer1 = new byte[BUFFER_SIZE];
-        final var buffer2 = new byte[BUFFER_SIZE];
-        int n1;
-        boolean valid = true;
-        do {
-            n1 = stream1.read(buffer1);
-            final var n2 = stream2.read(buffer2);
-            // check number of bytes is equal
-            if (n1 != n2) {
-                valid = false;
-            }
-            // check buffers are equal
-            if (valid) {
-                for (var i = 0; i < n1; i++) {
-                    if (buffer1[i] != buffer2[i]) {
-                        valid = false;
-                        break;
-                    }
-                }
-            }
-
-            if (!valid) {
-                stream1.close();
-                stream2.close();
-                return false;
-            }
-        } while (n1 > 0);
-        stream1.close();
-        stream2.close();
-        return true;
-    }
-
-    private void convertToBin(
-            final File inputFile, final File outputFile, final MeshFormat inputFormat) throws IOException,
-            LockedException, LoaderException, NotReadyException {
-
-        final Loader loader;
-        if (inputFormat == MeshFormat.MESH_FORMAT_PLY) {
-            loader = new LoaderPLY(inputFile);
-        } else if (inputFormat == MeshFormat.MESH_FORMAT_STL) {
-            loader = new LoaderSTL(inputFile);
-        } else if (inputFormat == MeshFormat.MESH_FORMAT_OBJ) {
-            loader = new LoaderOBJ(inputFile);
-        } else {
-            throw new IOException();
-        }
-
-        final var outStream = new FileOutputStream(outputFile);
-        final var writer = new MeshWriterBinary(loader, outStream);
-        writer.setListener(this);
-
-        writer.write();
-        outStream.close();
-    }
-
-    /**
-     * Checks that the loader is unlocked when a texture declares more bytes
-     * than the file contains, so that it can be reused.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void load_whenTextureLengthExceedsFile_throwsLoaderExceptionAndUnlocks() throws Exception {
-        final var f = tempDir.resolve("bigtexture.bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, 4, 4, 1000L, new byte[4]));
-
-        try (var loader = new LoaderBinary(f)) {
-            assertThrows(LoaderException.class, loader::load);
-            assertFalse(loader.isLocked());
-
-            // loader can be reused after the failure
-            assertThrows(LoaderException.class, loader::load);
-            assertFalse(loader.isLocked());
-        }
-    }
-
-    /**
-     * Checks that the loader is unlocked when a chunk cannot be read while
-     * iterating, so that it can be reused.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void next_whenChunkIsCorrupted_throwsLoaderExceptionAndUnlocks() throws Exception {
-        final var f = tempDir.resolve("corruptedchunk.bin").toFile();
-        Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, 0));
-
-        try (var loader = new LoaderBinary(f)) {
-            final var it = loader.load();
-            assertTrue(loader.isLocked());
-            assertThrows(LoaderException.class, it::next);
-            assertFalse(loader.isLocked());
         }
     }
 }

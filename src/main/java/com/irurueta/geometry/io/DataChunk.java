@@ -151,7 +151,7 @@ public class DataChunk {
      * @param newCoords Array containing 3D coordinates for all points in a chunk.
      */
     public void setVerticesCoordinatesData(final float[] newCoords) {
-        this.coords = newCoords;
+        coords = newCoords;
     }
 
     /**
@@ -185,7 +185,7 @@ public class DataChunk {
      * @see #getColorComponents()
      */
     public void setColorData(final short[] newColors) {
-        this.colors = newColors;
+        colors = newColors;
     }
 
     /**
@@ -222,7 +222,7 @@ public class DataChunk {
      * @param newIndices indices of vertices to build triangles.
      */
     public void setIndicesData(final int[] newIndices) {
-        this.indices = newIndices;
+        indices = newIndices;
     }
 
     /**
@@ -262,7 +262,7 @@ public class DataChunk {
      *                      image.
      */
     public void setTextureCoordinatesData(final float[] newTextureCoords) {
-        this.textureCoords = newTextureCoords;
+        textureCoords = newTextureCoords;
     }
 
     /**
@@ -298,7 +298,7 @@ public class DataChunk {
      * @param newNormals Array containing normal coordinates for each vertex.
      */
     public void setNormalsData(final float[] newNormals) {
-        this.normals = newNormals;
+        normals = newNormals;
     }
 
     /**

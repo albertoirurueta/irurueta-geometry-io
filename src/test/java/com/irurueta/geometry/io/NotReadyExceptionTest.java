@@ -18,21 +18,65 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
+/**
+ * Unit tests for {@link NotReadyException}.
+ */
 class NotReadyExceptionTest {
 
+    /**
+     * Message used to build exceptions.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Verifies that the default constructor creates an exception without message nor cause.
+     */
     @Test
-    void testConstructor() {
-        var ex = new NotReadyException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsExceptionWithoutMessageNorCause() {
+        final var ex = new NotReadyException();
 
-        ex = new NotReadyException("message");
         assertNotNull(ex);
+        assertNull(ex.getMessage());
+        assertNull(ex.getCause());
+    }
 
-        ex = new NotReadyException(new Exception());
-        assertNotNull(ex);
+    /**
+     * Verifies that the constructor with a message keeps the message.
+     */
+    @Test
+    void constructor_whenMessage_createsExceptionWithMessage() {
+        final var ex = new NotReadyException(MESSAGE);
 
-        ex = new NotReadyException("message", new Exception());
         assertNotNull(ex);
+        assertSame(MESSAGE, ex.getMessage());
+        assertNull(ex.getCause());
+    }
+
+    /**
+     * Verifies that the constructor with a cause keeps the cause.
+     */
+    @Test
+    void constructor_whenCause_createsExceptionWithCause() {
+        final var cause = new Exception();
+        final var ex = new NotReadyException(cause);
+
+        assertNotNull(ex);
+        assertSame(cause, ex.getCause());
+    }
+
+    /**
+     * Verifies that the constructor with message and cause keeps both.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsExceptionWithMessageAndCause() {
+        final var cause = new Exception();
+        final var ex = new NotReadyException(MESSAGE, cause);
+
+        assertNotNull(ex);
+        assertSame(MESSAGE, ex.getMessage());
+        assertSame(cause, ex.getCause());
     }
 }

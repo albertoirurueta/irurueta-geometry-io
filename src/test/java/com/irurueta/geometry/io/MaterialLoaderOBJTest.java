@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -26,280 +27,464 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Random;
+import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
-class MaterialLoaderOBJTest implements MaterialLoaderListener {
+/**
+ * Tests {@link MaterialLoaderOBJ}.
+ */
+class MaterialLoaderOBJTest {
 
+    /**
+     * Seed of the random generator used to create binary garbage.
+     */
+    private static final long SEED = 4321L;
+
+    /**
+     * Path of an existing material file.
+     */
+    private static final String POTRO_MTL = "./src/test/java/com/irurueta/geometry/io/potro.mtl";
+
+    /**
+     * Path of a non-existing material file.
+     */
+    private static final String FAKE_MTL = "fake.mtl";
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Color component value corresponding to 0.5.
+     */
+    private static final int HALF_COLOR = 127;
+
+    /**
+     * Expected specular coefficient set by the "Ns" directive.
+     */
+    private static final float SPECULAR_COEFFICIENT = 10.5f;
+
+    /**
+     * Expected specular coefficient set by the "Ni" directive.
+     */
+    private static final float ALIAS_SPECULAR_COEFFICIENT = 3.0f;
+
+    /**
+     * Illumination value that does not match any model.
+     */
+    private static final int INVALID_ILLUMINATION = 99;
+
+    /**
+     * Number of random binary files to be loaded.
+     */
+    private static final int GARBAGE_FILES = 20;
+
+    /**
+     * Minimum size in bytes of a random binary file.
+     */
+    private static final int GARBAGE_MIN_SIZE = 512;
+
+    /**
+     * Increment in size in bytes between consecutive random binary files.
+     */
+    private static final int GARBAGE_SIZE_STEP = 50;
+
+    /**
+     * Temporary folder where generated files are stored.
+     */
     @TempDir
     private Path tempDir;
 
+    /**
+     * Counter used to generate unique names for generated files.
+     */
     private int counter;
 
-    private boolean forceLoaderException;
-
+    /**
+     * Checks that the default constructor creates a loader that is not ready.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Test
-    void testConstructor() throws IOException {
-        // Test default constructor
-        var loader = new MaterialLoaderOBJ();
-
-        // check correctness
-        assertFalse(loader.isReady());
-        assertFalse(loader.areMaterialsAvailable());
-        assertNotNull(loader.getMaterials());
-        assertEquals(0, loader.getMaterials().size());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
-                loader.getFileSizeLimitToKeepInMemory());
-        assertFalse(loader.hasFile());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
-        assertFalse(loader.isLocked());
-        assertNull(loader.getListener());
-
-        // Test constructor with file
-        final var f1 = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        loader = new MaterialLoaderOBJ(f1);
-
-        // check correctness
-        assertTrue(loader.isReady());
-        assertFalse(loader.areMaterialsAvailable());
-        assertNotNull(loader.getMaterials());
-        assertEquals(0, loader.getMaterials().size());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
-                loader.getFileSizeLimitToKeepInMemory());
-        assertTrue(loader.hasFile());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
-        assertFalse(loader.isLocked());
-        assertNull(loader.getListener());
-        // release file resources
-        loader.close();
-
-        // Force IOException
-        final var f2 = new File("fake.mtl");
-        //noinspection resource
-        assertThrows(IOException.class, () -> new MaterialLoaderOBJ(f2));
-
-
-        // Test constructor with listener
-        loader = new MaterialLoaderOBJ(this);
-
-        // check correctness
-        assertFalse(loader.isReady());
-        assertFalse(loader.areMaterialsAvailable());
-        assertNotNull(loader.getMaterials());
-        assertEquals(0, loader.getMaterials().size());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
-                loader.getFileSizeLimitToKeepInMemory());
-        assertFalse(loader.hasFile());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
-        assertFalse(loader.isLocked());
-        assertSame(this, loader.getListener());
-
-        // Test constructor with file and listener
-        final var f3 = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        loader = new MaterialLoaderOBJ(f3, this);
-
-        // check correctness
-        assertTrue(loader.isReady());
-        assertFalse(loader.areMaterialsAvailable());
-        assertNotNull(loader.getMaterials());
-        assertEquals(0, loader.getMaterials().size());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
-                loader.getFileSizeLimitToKeepInMemory());
-        assertTrue(loader.hasFile());
-        assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
-        assertFalse(loader.isLocked());
-        assertSame(this, loader.getListener());
-        // release file resources
-        loader.close();
-
-        // Force IOException
-        final var f4 = new File("fake.mtl");
-        //noinspection resource
-        assertThrows(IOException.class, () -> new MaterialLoaderOBJ(f4, this));
-    }
-
-    @Test
-    void testLoad() throws IOException, LockedException, NotReadyException, LoaderException {
-
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        var loader = new MaterialLoaderOBJ(f, this);
-
-        assertFalse(loader.areMaterialsAvailable());
-        assertTrue(loader.getMaterials().isEmpty());
-
-        forceLoaderException = false;
-        final var materials = loader.load();
-        loader.close();
-
-        assertFalse(materials.isEmpty());
-        assertTrue(loader.areMaterialsAvailable());
-        assertSame(materials, loader.getMaterials());
-
-        for (final var material : materials) {
-            assertTrue(material.getId() >= 0 && material.getId() < materials.size());
-        }
-
-        // Force LoaderException
-        loader = new MaterialLoaderOBJ(f, this);
-        forceLoaderException = true;
-        assertThrows(LoaderException.class, loader::load);
-        loader.close();
-
-        // Force NotReadyException
-        loader = new MaterialLoaderOBJ(this);
-        assertThrows(NotReadyException.class, loader::load);
-    }
-
-    @Test
-    void testGetMaterialByName() throws IOException, LockedException, NotReadyException, LoaderException {
-
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        final var loader = new MaterialLoaderOBJ(f, this);
-
-        assertFalse(loader.areMaterialsAvailable());
-        assertTrue(loader.getMaterials().isEmpty());
-
-        forceLoaderException = false;
-        final var materials = loader.load();
-        loader.close();
-
-        for (final var material : materials) {
-            final var material2 = (MaterialOBJ) material;
-            final var material3 = loader.getMaterialByName(material2.getMaterialName());
-            assertSame(material2, material3);
-            assertTrue(loader.containsMaterial(material2.getMaterialName()));
-        }
-
-        // test for non-existing material
-        assertNull(loader.getMaterialByName(""));
-        assertFalse(loader.containsMaterial(""));
-    }
-
-    @Test
-    void testGetMaterialByTextureMapName() throws IOException, LockedException, NotReadyException, LoaderException {
-
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        final var loader = new MaterialLoaderOBJ(f, this);
-
-        assertFalse(loader.areMaterialsAvailable());
-        assertTrue(loader.getMaterials().isEmpty());
-
-        forceLoaderException = false;
-        final var materials = loader.load();
-        loader.close();
-
-        for (final var material : materials) {
-            final var tex1 = material.getAlphaTextureMap();
-            final var tex2 = material.getAmbientTextureMap();
-            final var tex3 = material.getBumpTextureMap();
-            final var tex4 = material.getDiffuseTextureMap();
-            final var tex5 = material.getSpecularTextureMap();
-
-            if (tex1 != null) {
-                final var material2 = loader.getMaterialByTextureMapName(tex1.getFileName());
-                assertSame(material, material2);
-            }
-
-            if (tex2 != null) {
-                final var material2 = loader.getMaterialByTextureMapName(tex2.getFileName());
-                assertSame(material, material2);
-            }
-
-            if (tex3 != null) {
-                final var material2 = loader.getMaterialByTextureMapName(tex3.getFileName());
-                assertSame(material, material2);
-            }
-
-            if (tex4 != null) {
-                final var material2 = loader.getMaterialByTextureMapName(tex4.getFileName());
-                assertSame(material, material2);
-            }
-
-            if (tex5 != null) {
-                final var material2 = loader.getMaterialByTextureMapName(tex5.getFileName());
-                assertSame(material, material2);
-            }
-        }
-
-        // test for non-existing texture name
-        assertNull(loader.getMaterialByTextureMapName(""));
-    }
-
-    @Test
-    void testIsSetTextureValidationEnabled() throws IOException {
+    void constructor_whenDefault_createsLoaderNotReady() throws IOException {
         try (final var loader = new MaterialLoaderOBJ()) {
+            assertFalse(loader.isReady());
+            assertFalse(loader.areMaterialsAvailable());
+            assertNotNull(loader.getMaterials());
+            assertEquals(0, loader.getMaterials().size());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
+                    loader.getFileSizeLimitToKeepInMemory());
+            assertFalse(loader.hasFile());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
+            assertFalse(loader.isLocked());
+            assertNull(loader.getListener());
+        }
+    }
 
-            // check default value
+    /**
+     * Checks that the constructor with a file creates a ready loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenFile_createsReadyLoader() throws IOException {
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL))) {
+            assertTrue(loader.isReady());
+            assertFalse(loader.areMaterialsAvailable());
+            assertNotNull(loader.getMaterials());
+            assertEquals(0, loader.getMaterials().size());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
+                    loader.getFileSizeLimitToKeepInMemory());
+            assertTrue(loader.hasFile());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
+            assertFalse(loader.isLocked());
+            assertNull(loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that the constructor with a missing file throws an IOException.
+     */
+    @Test
+    void constructor_whenFileMissing_throwsIOException() {
+        final var file = new File(FAKE_MTL);
+
+        //noinspection resource
+        assertThrows(IOException.class, () -> new MaterialLoaderOBJ(file));
+    }
+
+    /**
+     * Checks that the constructor with a listener creates a loader that is not ready.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenListener_createsLoaderNotReady() throws IOException {
+        final var listener = mock(MaterialLoaderListener.class);
+
+        try (final var loader = new MaterialLoaderOBJ(listener)) {
+            assertFalse(loader.isReady());
+            assertFalse(loader.areMaterialsAvailable());
+            assertNotNull(loader.getMaterials());
+            assertEquals(0, loader.getMaterials().size());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
+                    loader.getFileSizeLimitToKeepInMemory());
+            assertFalse(loader.hasFile());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
+            assertFalse(loader.isLocked());
+            assertSame(listener, loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that the constructor with a file and a listener creates a ready loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenFileAndListener_createsReadyLoader() throws IOException {
+        final var listener = mock(MaterialLoaderListener.class);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            assertTrue(loader.isReady());
+            assertFalse(loader.areMaterialsAvailable());
+            assertNotNull(loader.getMaterials());
+            assertEquals(0, loader.getMaterials().size());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
+                    loader.getFileSizeLimitToKeepInMemory());
+            assertTrue(loader.hasFile());
+            assertEquals(MaterialLoaderOBJ.DEFAULT_TEXTURE_VALIDATION_ENABLED, loader.isTextureValidationEnabled());
+            assertFalse(loader.isLocked());
+            assertSame(listener, loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that the constructor with a missing file and a listener throws an IOException.
+     */
+    @Test
+    void constructor_whenFileMissingAndListener_throwsIOException() {
+        final var file = new File(FAKE_MTL);
+        final var listener = mock(MaterialLoaderListener.class);
+
+        //noinspection resource
+        assertThrows(IOException.class, () -> new MaterialLoaderOBJ(file, listener));
+    }
+
+    /**
+     * Checks that loading a valid file returns its materials and notifies the listener while the loader is locked.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenValidFile_returnsMaterials() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            assertFalse(loader.areMaterialsAvailable());
+            assertTrue(loader.getMaterials().isEmpty());
+
+            final var materials = loader.load();
+
+            assertFalse(materials.isEmpty());
+            assertTrue(loader.areMaterialsAvailable());
+            assertSame(materials, loader.getMaterials());
+            for (final var material : materials) {
+                assertTrue(material.getId() >= 0 && material.getId() < materials.size());
+            }
+            verify(listener).onLoadStart(loader);
+            verify(listener).onLoadEnd(loader);
+        }
+    }
+
+    /**
+     * Checks that loading a file whose textures are not valid throws a LoaderException.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void load_whenTexturesAreInvalid_throwsLoaderException() throws IOException {
+        final var listener = createListener(false);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            assertThrows(LoaderException.class, loader::load);
+        }
+    }
+
+    /**
+     * Checks that loading with a loader that has no file throws a NotReadyException even when a listener is set.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void load_whenNoFileAndListener_throwsNotReadyException() throws IOException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(listener)) {
+            assertThrows(NotReadyException.class, loader::load);
+        }
+    }
+
+    /**
+     * Checks that materials can be found by name after loading.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void getMaterialByName_whenLoaded_returnsMaterial() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            assertFalse(loader.areMaterialsAvailable());
+            assertTrue(loader.getMaterials().isEmpty());
+
+            final var materials = loader.load();
+            loader.close();
+
+            for (final var material : materials) {
+                final var material2 = (MaterialOBJ) material;
+                final var material3 = loader.getMaterialByName(material2.getMaterialName());
+                assertSame(material2, material3);
+                assertTrue(loader.containsMaterial(material2.getMaterialName()));
+            }
+        }
+    }
+
+    /**
+     * Checks that a non-existing material name is not found.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void getMaterialByName_whenNonExistingName_returnsNull() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            loader.load();
+
+            assertNull(loader.getMaterialByName(""));
+            assertFalse(loader.containsMaterial(""));
+        }
+    }
+
+    /**
+     * Checks that materials can be found by the name of any of their texture maps after loading.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void getMaterialByTextureMapName_whenLoaded_returnsMaterial() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            assertFalse(loader.areMaterialsAvailable());
+            assertTrue(loader.getMaterials().isEmpty());
+
+            final var materials = loader.load();
+
+            for (final var material : materials) {
+                final var textures = new Texture[]{material.getAlphaTextureMap(), material.getAmbientTextureMap(),
+                        material.getBumpTextureMap(), material.getDiffuseTextureMap(),
+                        material.getSpecularTextureMap()};
+
+                for (final var texture : textures) {
+                    if (texture != null) {
+                        final var material2 = loader.getMaterialByTextureMapName(texture.getFileName());
+                        assertSame(material, material2);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that a non-existing texture name is not found.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void getMaterialByTextureMapName_whenNonExistingName_returnsNull() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var listener = createListener(true);
+
+        try (final var loader = new MaterialLoaderOBJ(new File(POTRO_MTL), listener)) {
+            loader.load();
+
+            assertNull(loader.getMaterialByTextureMapName(""));
+        }
+    }
+
+    /**
+     * Checks that texture validation is enabled by default and can be disabled.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void setTextureValidationEnabled_whenDisabled_storesValue() throws IOException {
+        try (final var loader = new MaterialLoaderOBJ()) {
             assertTrue(loader.isTextureValidationEnabled());
 
-            // set new value
             loader.setTextureValidationEnabled(false);
 
-            // check
             assertFalse(loader.isTextureValidationEnabled());
         }
     }
 
+    /**
+     * Checks that the file size limit has a default value and can be changed.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
     @Test
-    void testGetFileSizeLimitToKeepInMemory() throws LockedException, IOException {
+    void setFileSizeLimitToKeepInMemory_whenNewValue_storesValue() throws LockedException, IOException {
         try (final var loader = new MaterialLoaderOBJ()) {
-
-            // check default value
             assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
                     loader.getFileSizeLimitToKeepInMemory());
 
-            // set new value
             loader.setFileSizeLimitToKeepInMemory(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY / 2);
 
-            // check
             assertEquals(MaterialLoaderOBJ.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY / 2,
                     loader.getFileSizeLimitToKeepInMemory());
         }
     }
 
+    /**
+     * Checks that the listener is null by default and can be changed.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
     @Test
-    void testGetSetListener() throws LockedException, IOException {
-        try (final var loader = new MaterialLoaderOBJ()) {
+    void setListener_whenNewListener_storesListener() throws LockedException, IOException {
+        final var listener = mock(MaterialLoaderListener.class);
 
-            // check default value
+        try (final var loader = new MaterialLoaderOBJ()) {
             assertNull(loader.getListener());
 
-            // set new value
-            loader.setListener(this);
+            loader.setListener(listener);
 
-            // check
-            assertSame(this, loader.getListener());
+            assertSame(listener, loader.getListener());
         }
     }
 
+    /**
+     * Checks that a file can be set more than once.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
     @Test
-    void testSetFile() throws LockedException, IOException {
+    void setFile_whenCalledTwice_hasFile() throws LockedException, IOException {
+        final var file = new File(POTRO_MTL);
+
+        try (final var loader = new MaterialLoaderOBJ()) {
+            assertFalse(loader.hasFile());
+
+            loader.setFile(file);
+            assertTrue(loader.hasFile());
+
+            loader.setFile(file);
+            assertTrue(loader.hasFile());
+        }
+    }
+
+    /**
+     * Checks that closing a loader releases its file.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Test
+    void close_whenFileIsSet_releasesFile() throws LockedException, IOException {
         final var loader = new MaterialLoaderOBJ();
-
-        // check
-        assertFalse(loader.hasFile());
-
-        // set file
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/potro.mtl");
-        loader.setFile(f);
-
-        // check
+        loader.setFile(new File(POTRO_MTL));
         assertTrue(loader.hasFile());
 
-        // set file again
-        loader.setFile(f);
-
-        assertTrue(loader.hasFile());
-
-        // release file resources
         loader.close();
 
         assertFalse(loader.hasFile());
-
     }
 
     /**
      * Checks that every color, coefficient, transparency and illumination directive is parsed.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
     void load_whenAllScalarDirectives_parsesEveryValue() throws IOException, LockedException, NotReadyException,
@@ -307,8 +492,7 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
         final var file = writeMtl("# comment", "", "   ", "\t", "newmtl first", "Ka 1.0 0.5 0.0", "Kd 0.0 1.0 0.5",
                 "Ks 0.5 0.0 1.0", "Ns 10.5", "d 0.5", "illum 2");
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             final var materials = loader.load();
 
             assertEquals(1, materials.size());
@@ -317,23 +501,28 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
             assertNotNull(material);
             assertEquals("first", material.getMaterialName());
             assertEquals(0, material.getId());
-            assertEquals(255, material.getAmbientRedColor());
-            assertEquals(127, material.getAmbientGreenColor());
+            assertEquals(MAX_COLOR, material.getAmbientRedColor());
+            assertEquals(HALF_COLOR, material.getAmbientGreenColor());
             assertEquals(0, material.getAmbientBlueColor());
             assertEquals(0, material.getDiffuseRedColor());
-            assertEquals(255, material.getDiffuseGreenColor());
-            assertEquals(127, material.getDiffuseBlueColor());
-            assertEquals(127, material.getSpecularRedColor());
+            assertEquals(MAX_COLOR, material.getDiffuseGreenColor());
+            assertEquals(HALF_COLOR, material.getDiffuseBlueColor());
+            assertEquals(HALF_COLOR, material.getSpecularRedColor());
             assertEquals(0, material.getSpecularGreenColor());
-            assertEquals(255, material.getSpecularBlueColor());
-            assertEquals(10.5f, material.getSpecularCoefficient(), 0.0f);
-            assertEquals(127, material.getTransparency());
+            assertEquals(MAX_COLOR, material.getSpecularBlueColor());
+            assertEquals(SPECULAR_COEFFICIENT, material.getSpecularCoefficient(), 0.0f);
+            assertEquals(HALF_COLOR, material.getTransparency());
             assertEquals(Illumination.HIGHLIGHT_ON, material.getIllumination());
         }
     }
 
     /**
      * Checks alias directives (Ni, Tr), mixed case commands and several materials.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
     void load_whenAliasesAndMixedCase_parsesAllMaterials() throws IOException, LockedException, NotReadyException,
@@ -341,15 +530,14 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
         final var file = writeMtl("NEWMTL one", "NI 3.0", "tr 1.0", "ILLUM 1", "unknown directive", "newmtl two words",
                 "KA 0.0 0.0 0.0");
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             final var materials = loader.load();
 
             assertEquals(2, materials.size());
             final var one = loader.getMaterialByName("one");
             assertNotNull(one);
-            assertEquals(3.0f, one.getSpecularCoefficient(), 0.0f);
-            assertEquals(255, one.getTransparency());
+            assertEquals(ALIAS_SPECULAR_COEFFICIENT, one.getSpecularCoefficient(), 0.0f);
+            assertEquals(MAX_COLOR, one.getTransparency());
             assertEquals(Illumination.COLOR_AND_AMBIENT_ON, one.getIllumination());
             assertTrue(loader.containsMaterial("two words"));
             assertFalse(loader.containsMaterial("three"));
@@ -360,6 +548,11 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
 
     /**
      * Checks that every texture map directive is parsed when texture validation succeeds.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
     void load_whenTextureDirectives_parsesAllTextureMaps() throws IOException, LockedException, NotReadyException,
@@ -367,8 +560,7 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
         final var file = writeMtl("newmtl tex", "map_Kd diffuse.png", "map_Ka ambient.png", "map_Ks specular.png",
                 "map_d alpha.png", "map_bump bump.png");
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             loader.load();
 
             final var material = loader.getMaterialByName("tex");
@@ -386,35 +578,43 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
     }
 
     /**
-     * Checks that non-ASCII material and texture names are read identically by the mapped reader and the
-     * streaming reader.
+     * Checks that non-ASCII material and texture names are read identically by the mapped reader (limit large
+     * enough to keep the file in memory) and the streaming reader (limit of zero).
+     *
+     * @param limit file size limit to keep files in memory.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
-    @Test
-    void load_whenNonAsciiNames_decodesThemWithBothReaders() throws IOException, LockedException,
+    @ParameterizedTest
+    @ValueSource(longs = {Long.MAX_VALUE, 0L})
+    void load_whenNonAsciiNames_decodesThemWithBothReaders(final long limit) throws IOException, LockedException,
             NotReadyException, LoaderException {
         final var path = tempDir.resolve("unicode.mtl");
         Files.writeString(path, "newmtl caf\u00e9 \u65e5\u672c\nmap_Kd texturas/ma\u00f1ana\ud83d\ude00.png\n",
                 StandardCharsets.UTF_8);
         final var file = path.toFile();
 
-        forceLoaderException = false;
-        // the first limit keeps the file in memory (mapped reader), the second one streams it
-        for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
-            try (final var loader = new MaterialLoaderOBJ()) {
-                loader.setFileSizeLimitToKeepInMemory(limit);
-                loader.setFile(file);
-                loader.load();
+        try (final var loader = new MaterialLoaderOBJ()) {
+            loader.setFileSizeLimitToKeepInMemory(limit);
+            loader.setFile(file);
+            loader.load();
 
-                final var material = loader.getMaterialByName("caf\u00e9 \u65e5\u672c");
-                assertNotNull(material);
-                assertEquals("texturas/ma\u00f1ana\ud83d\ude00.png", material.getDiffuseTextureMap().getFileName());
-                assertSame(material, loader.getMaterialByTextureMapName("texturas/ma\u00f1ana\ud83d\ude00.png"));
-            }
+            final var material = loader.getMaterialByName("caf\u00e9 \u65e5\u672c");
+            assertNotNull(material);
+            assertEquals("texturas/ma\u00f1ana\ud83d\ude00.png", material.getDiffuseTextureMap().getFileName());
+            assertSame(material, loader.getMaterialByTextureMapName("texturas/ma\u00f1ana\ud83d\ude00.png"));
         }
     }
 
     /**
      * Checks the bump alias directive without any listener (no validation possible).
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
     void load_whenBumpAliasWithoutListener_parsesBumpTexture() throws IOException, LockedException,
@@ -432,39 +632,46 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
 
     /**
      * Checks that texture validation failures raise a LoaderException for every texture directive.
+     *
+     * @param directive texture directive.
+     * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(strings = {"map_Kd", "map_Ka", "map_Ks", "map_d", "map_bump"})
     void load_whenTextureValidationFails_throwsLoaderException(final String directive) throws IOException {
         final var file = writeMtl("newmtl tex", directive + " texture.png");
 
-        forceLoaderException = true;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(false))) {
             assertThrows(LoaderException.class, loader::load);
         }
     }
 
     /**
      * Checks that invalid textures are accepted when texture validation is disabled.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
     void load_whenValidationDisabledAndTextureInvalid_loadsMaterial() throws IOException, LockedException,
             NotReadyException, LoaderException {
         final var file = writeMtl("newmtl tex", "map_Kd texture.png");
 
-        forceLoaderException = true;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(false))) {
             loader.setTextureValidationEnabled(false);
             loader.load();
 
             assertTrue(loader.containsMaterial("tex"));
-        } finally {
-            forceLoaderException = false;
         }
     }
 
     /**
      * Checks that malformed directives raise a LoaderException.
+     *
+     * @param line malformed directive.
+     * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(strings = {"Ka 1.0 0.5", "Ka a b c", "Kd 1.0", "Kd x y z", "Ks", "Ks 1 2 q", "Ns", "Ns abc", "d",
@@ -472,14 +679,16 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
     void load_whenMalformedDirective_throwsLoaderException(final String line) throws IOException {
         final var file = writeMtl("newmtl broken", line);
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             assertThrows(LoaderException.class, loader::load);
         }
     }
 
     /**
      * Checks that properties given before any material is declared raise a LoaderException.
+     *
+     * @param line property directive.
+     * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(strings = {"Ka 1 1 1", "Kd 1 1 1", "Ks 1 1 1", "Ns 1", "Ni 1", "d 1", "Tr 1", "illum 1",
@@ -487,8 +696,7 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
     void load_whenPropertyBeforeMaterial_throwsLoaderException(final String line) throws IOException {
         final var file = writeMtl(line, "newmtl late");
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             assertThrows(LoaderException.class, loader::load);
         }
     }
@@ -497,15 +705,18 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
      * Checks that files without any material definition produce an empty set instead of failing unexpectedly.
      *
      * @param lines file contents.
-     * @throws Exception if any unexpected error occurs.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @ParameterizedTest
     @MethodSource("filesWithoutMaterials")
-    void load_whenNoMaterialIsDefined_returnsEmptySet(final String[] lines) throws Exception {
+    void load_whenNoMaterialIsDefined_returnsEmptySet(final String[] lines) throws IOException, LockedException,
+            NotReadyException, LoaderException {
         final var file = writeMtl(lines);
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             final var materials = loader.load();
             assertTrue(materials.isEmpty());
             assertFalse(loader.isLocked());
@@ -519,14 +730,17 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
      * Checks that a loader is unlocked after failing to load a hostile file, and that materials from a previous
      * load are not leaked into a later one.
      *
-     * @throws Exception if any unexpected error occurs.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
-    void load_whenFileIsCorrupted_unlocksLoader() throws Exception {
+    void load_whenFileIsCorrupted_unlocksLoader() throws IOException, LockedException, NotReadyException,
+            LoaderException {
         final var file = writeMtl("newmtl a", "Ka x y z");
 
-        forceLoaderException = false;
-        try (final var loader = new MaterialLoaderOBJ(file, this)) {
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
             assertThrows(LoaderException.class, loader::load);
             assertFalse(loader.isLocked());
 
@@ -538,19 +752,21 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
     /**
      * Checks that binary garbage only produces checked exceptions.
      *
-     * @throws Exception if any unexpected error occurs.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
      */
     @Test
-    void load_whenFileIsBinaryGarbage_onlyCheckedExceptionsAreThrown() throws Exception {
-        final var random = new java.util.Random(4321L);
-        forceLoaderException = false;
-        for (var i = 0; i < 20; i++) {
-            final var bytes = new byte[512 + i * 50];
+    void load_whenFileIsBinaryGarbage_onlyCheckedExceptionsAreThrown() throws IOException, LockedException,
+            NotReadyException {
+        final var random = new Random(SEED);
+        for (var i = 0; i < GARBAGE_FILES; i++) {
+            final var bytes = new byte[GARBAGE_MIN_SIZE + i * GARBAGE_SIZE_STEP];
             random.nextBytes(bytes);
             final var path = tempDir.resolve("garbage" + i + ".mtl");
             Files.write(path, bytes);
 
-            try (final var loader = new MaterialLoaderOBJ(path.toFile(), this)) {
+            try (final var loader = new MaterialLoaderOBJ(path.toFile(), createListener(true))) {
                 try {
                     loader.load();
                 } catch (final LoaderException ignore) {
@@ -561,25 +777,17 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
     }
 
     /**
-     * Provides files without material definitions.
-     *
-     * @return stream of file contents.
-     */
-    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> filesWithoutMaterials() {
-        return java.util.stream.Stream.of(
-                org.junit.jupiter.params.provider.Arguments.of((Object) new String[]{}),
-                org.junit.jupiter.params.provider.Arguments.of((Object) new String[]{"# comment only"}),
-                org.junit.jupiter.params.provider.Arguments.of((Object) new String[]{"", "   ", "\t"}),
-                org.junit.jupiter.params.provider.Arguments.of((Object) new String[]{"unknown directive 1 2 3"}));
-    }
-
-    /**
      * Checks that an out of range illumination value yields a null illumination.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
      */
     @Test
-    void load_whenIllumOutOfRange_setsNullIllumination() throws IOException,
-            LockedException, NotReadyException, LoaderException {
-        final var file = writeMtl("newmtl outOfRange", "illum 99");
+    void load_whenIllumOutOfRange_setsNullIllumination() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var file = writeMtl("newmtl outOfRange", "illum " + INVALID_ILLUMINATION);
 
         try (final var loader = new MaterialLoaderOBJ(file)) {
             loader.load();
@@ -592,6 +800,8 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
 
     /**
      * Checks that a missing file raises an IOException when setting it.
+     *
+     * @throws IOException if an I/O error occurs.
      */
     @Test
     void setFile_whenFileMissing_throwsIOException() throws IOException {
@@ -605,12 +815,66 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
 
     /**
      * Checks that a loader without file is not ready to load.
+     *
+     * @throws IOException if an I/O error occurs.
      */
     @Test
     void load_whenNoFile_throwsNotReadyException() throws IOException {
         try (final var loader = new MaterialLoaderOBJ()) {
             assertThrows(NotReadyException.class, loader::load);
         }
+    }
+
+    /**
+     * Provides files without material definitions.
+     *
+     * @return stream of file contents.
+     */
+    private static Stream<Arguments> filesWithoutMaterials() {
+        return Stream.of(
+                Arguments.of((Object) new String[]{}),
+                Arguments.of((Object) new String[]{"# comment only"}),
+                Arguments.of((Object) new String[]{"", "   ", "\t"}),
+                Arguments.of((Object) new String[]{"unknown directive 1 2 3"}));
+    }
+
+    /**
+     * Creates a mock listener that checks that the loader is locked while it notifies and that sets the validity
+     * of textures. Assertions run inside the callbacks propagate as errors, so a failure fails the test being run.
+     *
+     * @param validTextures true if textures must be considered valid, false otherwise.
+     * @return mock listener.
+     */
+    private static MaterialLoaderListener createListener(final boolean validTextures) {
+        final var listener = mock(MaterialLoaderListener.class);
+
+        doAnswer(invocation -> {
+            final var loader = invocation.<MaterialLoader>getArgument(0);
+            // loader is locked because it is loading
+            assertThrows(LockedException.class, loader::load);
+            return null;
+        }).when(listener).onLoadStart(any());
+
+        doAnswer(invocation -> {
+            final var loader = invocation.<MaterialLoader>getArgument(0);
+            // loader is locked because it is loading
+            assertThrows(LockedException.class, loader::load);
+            return null;
+        }).when(listener).onLoadEnd(any());
+
+        doAnswer(invocation -> {
+            final var loader = invocation.<MaterialLoader>getArgument(0);
+            final var texture = invocation.<Texture>getArgument(1);
+            // loader is locked because it is loading
+            assertThrows(LockedException.class, loader::load);
+
+            if (texture != null) {
+                texture.setValid(validTextures);
+            }
+            return validTextures;
+        }).when(listener).onValidateTexture(any(), any());
+
+        return listener;
     }
 
     /**
@@ -624,29 +888,5 @@ class MaterialLoaderOBJTest implements MaterialLoaderListener {
         final var path = tempDir.resolve("fixture" + (counter++) + ".mtl");
         Files.writeString(path, String.join("\n", lines) + "\n");
         return path.toFile();
-    }
-
-    @Override
-    public void onLoadStart(final MaterialLoader loader) {
-        // test locked exception because loader is loading
-        assertThrows(LockedException.class, loader::load);
-    }
-
-    @Override
-    public void onLoadEnd(final MaterialLoader loader) {
-        // test locked exception because loader is loading
-        assertThrows(LockedException.class, loader::load);
-    }
-
-    @Override
-    public boolean onValidateTexture(final MaterialLoader loader, final Texture texture) {
-        // test locked exception because loader is loading
-        assertThrows(LockedException.class, loader::load);
-
-        if (texture != null) {
-            texture.setValid(!forceLoaderException);
-        }
-
-        return !forceLoaderException;
     }
 }

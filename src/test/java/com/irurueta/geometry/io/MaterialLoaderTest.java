@@ -83,21 +83,48 @@ class MaterialLoaderTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLargeFileAndListener_usesFileReader() throws IOException {
+    void constructor_whenLargeFileAndNullListener_usesFileReader() throws IOException {
         final var f = createLargeFile("large.txt");
-        final var small = createSmallFile("small.txt");
 
         try (final var loader = new MaterialLoaderOBJ(f, (MaterialLoaderListener) null)) {
             assertInstanceOf(FileReaderAndWriter.class, loader.reader);
             assertNull(loader.getListener());
         }
+    }
+
+    /**
+     * Checks that a file and listener constructor uses a memory mapped reader for small files.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenSmallFileAndNullListener_usesMappedReader() throws IOException {
+        final var small = createSmallFile("small.txt");
+
         try (final var loader = new MaterialLoaderOBJ(small, (MaterialLoaderListener) null)) {
             assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
         }
     }
 
     /**
-     * Checks that changing the file size limit while unlocked is stored and that it is rejected while locked.
+     * Checks that changing the file size limit while unlocked is stored.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the loader is unexpectedly locked.
+     */
+    @Test
+    void setFileSizeLimitToKeepInMemory_whenUnlocked_storesValue() throws IOException, LockedException {
+        try (final var loader = new MaterialLoaderOBJ()) {
+            assertEquals(LARGE_FILE_SIZE, loader.getFileSizeLimitToKeepInMemory());
+
+            loader.setFileSizeLimitToKeepInMemory(1L);
+
+            assertEquals(1L, loader.getFileSizeLimitToKeepInMemory());
+        }
+    }
+
+    /**
+     * Checks that changing the file size limit while locked is rejected.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LockedException if the loader is unexpectedly locked.
@@ -105,13 +132,10 @@ class MaterialLoaderTest {
     @Test
     void setFileSizeLimitToKeepInMemory_whenLocked_throwsLockedException() throws IOException, LockedException {
         try (final var loader = new MaterialLoaderOBJ()) {
-            assertEquals(LARGE_FILE_SIZE, loader.getFileSizeLimitToKeepInMemory());
-
             loader.setFileSizeLimitToKeepInMemory(1L);
-            assertEquals(1L, loader.getFileSizeLimitToKeepInMemory());
-
             loader.setLocked(true);
             assertTrue(loader.isLocked());
+
             assertThrows(LockedException.class, () -> loader.setFileSizeLimitToKeepInMemory(2L));
             assertEquals(1L, loader.getFileSizeLimitToKeepInMemory());
         }
@@ -142,7 +166,7 @@ class MaterialLoaderTest {
     }
 
     /**
-     * Checks that setting a file or a listener while locked throws.
+     * Checks that setting a file while locked throws.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -154,8 +178,21 @@ class MaterialLoaderTest {
             loader.setLocked(true);
 
             assertThrows(LockedException.class, () -> loader.setFile(f));
-            assertThrows(LockedException.class, () -> loader.setListener(null));
             assertFalse(loader.hasFile());
+        }
+    }
+
+    /**
+     * Checks that setting a listener while locked throws.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void setListener_whenLocked_throwsLockedException() throws IOException {
+        try (final var loader = new MaterialLoaderOBJ()) {
+            loader.setLocked(true);
+
+            assertThrows(LockedException.class, () -> loader.setListener(null));
         }
     }
 

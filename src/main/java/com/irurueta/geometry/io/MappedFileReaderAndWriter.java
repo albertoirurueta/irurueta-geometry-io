@@ -57,9 +57,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     public MappedFileReaderAndWriter(final File f, final FileChannel.MapMode mode) throws IOException {
         if (mode == FileChannel.MapMode.READ_ONLY) {
-            this.randomAccessFile = new RandomAccessFile(f, "r");
+            randomAccessFile = new RandomAccessFile(f, "r");
         } else {
-            this.randomAccessFile = new RandomAccessFile(f, "rw");
+            randomAccessFile = new RandomAccessFile(f, "rw");
         }
         final var length = randomAccessFile.length();
         if (length > Integer.MAX_VALUE) {
@@ -71,8 +71,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
                     + "instead");
         }
         try {
-            this.buffer = randomAccessFile.getChannel().map(mode, 0, length);
-            this.buffer.load();
+            buffer = randomAccessFile.getChannel().map(mode, 0, length);
+            buffer.load();
         } catch (final IOException | RuntimeException e) {
             // do not leak file descriptor if file cannot be mapped
             randomAccessFile.close();

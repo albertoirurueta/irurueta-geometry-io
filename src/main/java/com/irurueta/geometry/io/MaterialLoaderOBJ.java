@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.StringTokenizer;
 
@@ -157,164 +158,6 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     }
 
     /**
-     * Parses a line in an MTL file.
-     *
-     * @param line line being parsed.
-     * @throws LoaderException if line cannot be interpreted.
-     */
-    @SuppressWarnings({"DuplicateExpressions", "DuplicatedCode"})
-    private void parseLine(final String line) throws LoaderException {
-        if (line == null || line.isEmpty()) {
-            return;
-        }
-
-        try {
-            final var tokenizer = new StringTokenizer(line);
-            if (!tokenizer.hasMoreTokens()) {
-                // empty line or simply
-                // containing separators (tabs, line feeds, etc)
-                return;
-            }
-
-            final var command = tokenizer.nextToken();
-
-            // search for command position
-            final var commandPos = line.indexOf(command);
-
-            if ("newmtl".equalsIgnoreCase(command)) {
-                if (currentMaterial != null) {
-                    currentMaterial.setId(materials.size());
-                    materials.add(currentMaterial);
-                }
-                final var name = line.substring(commandPos + command.length()).trim();
-                currentMaterial = new MaterialOBJ(name);
-
-            } else if ("ka".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setAmbientColor(
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-
-            } else if ("kd".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setDiffuseColor(
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-
-            } else if ("Ks".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setSpecularColor(
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-
-            } else if ("Ns".equalsIgnoreCase(command) || "Ni".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setSpecularCoefficient(Float.parseFloat(tokenizer.nextToken()));
-
-            } else if ("d".equalsIgnoreCase(command) || "Tr".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setTransparency((short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-
-            } else if ("illum".equalsIgnoreCase(command)) {
-                if (currentMaterial == null) {
-                    throw new LoaderException();
-                }
-                currentMaterial.setIllumination(Illumination.forValue(Integer.parseInt(tokenizer.nextToken())));
-
-            } else if ("map_Kd".equalsIgnoreCase(command)) {
-                final var textureName = line.substring(commandPos + command.length()).trim();
-                final var tex = new Texture(textureName, textureCounter);
-                textureCounter++;
-
-                var valid = true;
-                if (textureValidationEnabled && listener != null) {
-                    valid = listener.onValidateTexture(this, tex);
-                }
-                if (!valid) {
-                    throw new InvalidTextureException();
-                }
-
-                currentMaterial.setDiffuseTextureMap(tex);
-
-            } else if ("map_Ka".equalsIgnoreCase(command)) {
-                final var textureName = line.substring(commandPos + command.length()).trim();
-                final var tex = new Texture(textureName, textureCounter);
-                textureCounter++;
-
-                var valid = true;
-                if (textureValidationEnabled && listener != null) {
-                    valid = listener.onValidateTexture(this, tex);
-                }
-                if (!valid) {
-                    throw new InvalidTextureException();
-                }
-
-                currentMaterial.setAmbientTextureMap(tex);
-
-            } else if ("map_Ks".equalsIgnoreCase(command)) {
-                final var textureName = line.substring(commandPos + command.length()).trim();
-                final var tex = new Texture(textureName, textureCounter);
-                textureCounter++;
-
-                var valid = true;
-                if (textureValidationEnabled && listener != null) {
-                    valid = listener.onValidateTexture(this, tex);
-                }
-                if (!valid) {
-                    throw new InvalidTextureException();
-                }
-
-                currentMaterial.setSpecularTextureMap(tex);
-
-            } else if ("map_d".equalsIgnoreCase(command)) {
-                final var textureName = line.substring(commandPos + command.length()).trim();
-                final var tex = new Texture(textureName, textureCounter);
-                textureCounter++;
-
-                var valid = true;
-                if (textureValidationEnabled && listener != null) {
-                    valid = listener.onValidateTexture(this, tex);
-                }
-                if (!valid) {
-                    throw new InvalidTextureException();
-                }
-
-                currentMaterial.setAlphaTextureMap(tex);
-
-            } else if ("map_bump".equalsIgnoreCase(command) || "bump".equalsIgnoreCase(command)) {
-                final var textureName = line.substring(commandPos + command.length()).trim();
-                final var tex = new Texture(textureName, textureCounter);
-                textureCounter++;
-
-                var valid = true;
-                if (textureValidationEnabled && listener != null) {
-                    valid = listener.onValidateTexture(this, tex);
-                }
-                if (!valid) {
-                    throw new InvalidTextureException();
-                }
-
-                currentMaterial.setBumpTextureMap(tex);
-            }
-        } catch (final LoaderException | RuntimeException t) {
-            throw new LoaderException(t);
-        }
-    }
-
-    /**
      * Indicates if any material has been loaded already.
      *
      * @return true if materials have been loaded, false otherwise.
@@ -343,19 +186,12 @@ public class MaterialLoaderOBJ extends MaterialLoader {
             return null;
         }
 
-        for (final var m : this.materials) {
-            if (m instanceof MaterialOBJ m2) {
-
-                if (m2.getMaterialName() == null) {
-                    continue;
-                }
-
-                if (m2.getMaterialName().equals(name)) {
-                    return m2;
-                }
-            }
-        }
-        return null;
+        return materials.stream()
+                .filter(MaterialOBJ.class::isInstance)
+                .map(MaterialOBJ.class::cast)
+                .filter(m -> name.equals(m.getMaterialName()))
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -379,27 +215,147 @@ public class MaterialLoaderOBJ extends MaterialLoader {
             return null;
         }
 
-        for (final Material m : this.materials) {
-            if (m.getAlphaTextureMap() != null && m.getAlphaTextureMap().getFileName() != null
-                    && m.getAlphaTextureMap().getFileName().equals(name)) {
-                return m;
-            }
+        return materials.stream()
+                .filter(m -> hasFileName(m.getAlphaTextureMap(), name)
+                        || hasFileName(m.getAmbientTextureMap(), name)
+                        || hasFileName(m.getDiffuseTextureMap(), name)
+                        || hasFileName(m.getSpecularTextureMap(), name))
+                .findFirst()
+                .orElse(null);
+    }
 
-            if (m.getAmbientTextureMap() != null && m.getAmbientTextureMap().getFileName() != null
-                    && m.getAmbientTextureMap().getFileName().equals(name)) {
-                return m;
-            }
-
-            if (m.getDiffuseTextureMap() != null && m.getDiffuseTextureMap().getFileName() != null
-                    && m.getDiffuseTextureMap().getFileName().equals(name)) {
-                return m;
-            }
-
-            if (m.getSpecularTextureMap() != null && m.getSpecularTextureMap().getFileName() != null
-                    && m.getSpecularTextureMap().getFileName().equals(name)) {
-                return m;
-            }
+    /**
+     * Parses a line in an MTL file.
+     *
+     * @param line line being parsed.
+     * @throws LoaderException if line cannot be interpreted.
+     */
+    private void parseLine(final String line) throws LoaderException {
+        if (line == null || line.isEmpty()) {
+            return;
         }
-        return null;
+
+        try {
+            final var tokenizer = new StringTokenizer(line);
+            if (!tokenizer.hasMoreTokens()) {
+                // empty line or simply
+                // containing separators (tabs, line feeds, etc)
+                return;
+            }
+
+            final var command = tokenizer.nextToken();
+
+            // search for command position
+            final var commandPos = line.indexOf(command);
+
+            switch (command.toLowerCase(Locale.ROOT)) {
+                case "newmtl" -> {
+                    if (currentMaterial != null) {
+                        currentMaterial.setId(materials.size());
+                        materials.add(currentMaterial);
+                    }
+                    final var name = line.substring(commandPos + command.length()).trim();
+                    currentMaterial = new MaterialOBJ(name);
+                }
+                case "ka" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setAmbientColor(
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                }
+                case "kd" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setDiffuseColor(
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                }
+                case "ks" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setSpecularColor(
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                }
+                case "ns", "ni" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setSpecularCoefficient(Float.parseFloat(tokenizer.nextToken()));
+                }
+                case "d", "tr" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setTransparency(
+                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                }
+                case "illum" -> {
+                    if (currentMaterial == null) {
+                        throw new LoaderException();
+                    }
+                    currentMaterial.setIllumination(Illumination.forValue(Integer.parseInt(tokenizer.nextToken())));
+                }
+                case "map_kd" ->
+                    currentMaterial.setDiffuseTextureMap(parseTexture(line, commandPos, command));
+                case "map_ka" ->
+                    currentMaterial.setAmbientTextureMap(parseTexture(line, commandPos, command));
+                case "map_ks" ->
+                    currentMaterial.setSpecularTextureMap(parseTexture(line, commandPos, command));
+                case "map_d" ->
+                    currentMaterial.setAlphaTextureMap(parseTexture(line, commandPos, command));
+                case "map_bump", "bump" ->
+                    currentMaterial.setBumpTextureMap(parseTexture(line, commandPos, command));
+                default -> {
+                    // unknown commands are ignored
+                }
+            }
+        } catch (final LoaderException | RuntimeException t) {
+            throw new LoaderException(t);
+        }
+    }
+
+    /**
+     * Indicates whether provided texture has the given file name.
+     *
+     * @param texture texture to be checked, may be null.
+     * @param name    file name to compare with.
+     * @return true if texture is not null and its file name equals provided name, false otherwise.
+     */
+    private static boolean hasFileName(final Texture texture, final String name) {
+        return texture != null && name.equals(texture.getFileName());
+    }
+
+    /**
+     * Creates a texture from the text following the command in provided line, validating it
+     * if validation is enabled.
+     *
+     * @param line       line being parsed.
+     * @param commandPos position of the command within the line.
+     * @param command    command found in the line.
+     * @return created texture.
+     * @throws InvalidTextureException if texture is not valid.
+     */
+    private Texture parseTexture(final String line, final int commandPos, final String command)
+            throws InvalidTextureException {
+        final var textureName = line.substring(commandPos + command.length()).trim();
+        final var tex = new Texture(textureName, textureCounter);
+        textureCounter++;
+
+        var valid = true;
+        if (textureValidationEnabled && listener != null) {
+            valid = listener.onValidateTexture(this, tex);
+        }
+        if (!valid) {
+            throw new InvalidTextureException();
+        }
+        return tex;
     }
 }
