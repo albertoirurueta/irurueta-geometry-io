@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
-import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -227,12 +227,15 @@ class LoaderIteratorPLYTest {
 
     /**
      * Chunks loaded from the files containing the same data using every storage mode, by name of the set of files.
+     * They are shared between tests on purpose, because loading the big files again in every test is slow. Tests must
+     * only read them.
      */
     private static final Map<String, LoadedStorageModes> LOADED = new HashMap<>();
 
     /**
      * Loaders and listeners used to load once the big files that are not iterated again with a listener in other
-     * tests, by file.
+     * tests, by file. They are shared between tests on purpose, for the same reason as {@link #LOADED}. Tests must only
+     * verify the notifications that were already received.
      */
     private static final Map<File, ListenedLoad> LISTENED = new HashMap<>();
 
@@ -688,7 +691,7 @@ class LoaderIteratorPLYTest {
             }
 
             final var captor = ArgumentCaptor.forClass(Float.class);
-            verify(listener, atLeast(0)).onLoadProgressChange(any(), captor.capture());
+            verify(listener, atLeastOnce()).onLoadProgressChange(any(), captor.capture());
 
             var previous = 0.0f;
             for (final var progress : captor.getAllValues()) {
@@ -725,7 +728,7 @@ class LoaderIteratorPLYTest {
     @MethodSource("listenedPilarFiles")
     void next_whenRealFileIsListened_notifiesValidProgress(final File file) {
         final var captor = ArgumentCaptor.forClass(Float.class);
-        verify(LISTENED.get(file).listener(), atLeast(0)).onLoadProgressChange(any(), captor.capture());
+        verify(LISTENED.get(file).listener(), atLeastOnce()).onLoadProgressChange(any(), captor.capture());
 
         var previous = 0.0f;
         for (final var progress : captor.getAllValues()) {

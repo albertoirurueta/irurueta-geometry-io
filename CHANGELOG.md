@@ -14,11 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
   public API change.
 - Internal code and test conventions were unified (member order, `final var`, `switch` expressions, Javadoc, Mockito and
-  named constants in tests, test naming) and Checkstyle now enforces them on main and test sources. There is no public
-  API change.
+  named constants in tests, test naming). Checkstyle now checks most of them on main and test sources (report-only).
+  There is no public API change.
 
 ### Fixed
 
+- `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
+  instead.
 - Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so non-ASCII
   text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.
 - PLY files with Windows (CRLF) line endings load correctly. Before, files under the in-memory size limit failed with

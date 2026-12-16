@@ -701,7 +701,9 @@ class LoaderSTLTest {
     @Test
     void load_whenAsciiSingleSolid_notifiesStartAndEndOnce() throws Exception {
         final var f = writeSingleSolid();
-        final var listener = mock(LoaderListener.class);
+        final var failures = new ArrayList<AssertionError>();
+        final var progresses = new ArrayList<Float>();
+        final var listener = createCheckingListener(failures, progresses);
 
         try (final var loader = new LoaderSTL(f)) {
             loader.setListener(listener);
@@ -712,6 +714,8 @@ class LoaderSTLTest {
 
             verify(listener, times(1)).onLoadStart(loader);
             verify(listener, times(1)).onLoadEnd(loader);
+            assertTrue(failures.isEmpty());
+            assertProgressValid(progresses);
         }
     }
 
@@ -880,7 +884,9 @@ class LoaderSTLTest {
     @Test
     void load_whenBinary_exposesNumberOfVerticesAndNotifiesEnd() throws Exception {
         final var f = writeBinary("bin.stl", N_BINARY_TRIANGLES, N_BINARY_TRIANGLES);
-        final var listener = mock(LoaderListener.class);
+        final var failures = new ArrayList<AssertionError>();
+        final var progresses = new ArrayList<Float>();
+        final var listener = createCheckingListener(failures, progresses);
 
         try (final var loader = new LoaderSTL(f)) {
             loader.setListener(listener);
@@ -892,6 +898,8 @@ class LoaderSTLTest {
             it.next();
             assertFalse(it.hasNext());
             verify(listener, times(1)).onLoadEnd(loader);
+            assertTrue(failures.isEmpty());
+            assertProgressValid(progresses);
         }
     }
 

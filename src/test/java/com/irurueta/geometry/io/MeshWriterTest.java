@@ -329,7 +329,7 @@ class MeshWriterTest {
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer).processTextureFile(any(Texture.class), eq(converted));
-        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_ID, TEXTURE_HEIGHT);
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
     }
 
     /**
@@ -366,7 +366,7 @@ class MeshWriterTest {
 
         assertFalse(binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
-        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_ID, TEXTURE_HEIGHT);
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
     }
 
     /**

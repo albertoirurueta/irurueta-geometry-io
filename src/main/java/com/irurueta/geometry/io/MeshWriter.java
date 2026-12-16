@@ -341,7 +341,8 @@ public abstract class MeshWriter {
                     }
 
                     if (listener != null) {
-                        listener.onTextureDataProcessed(writer, textureFile, textureId, textureImageHeight);
+                        listener.onTextureDataProcessed(writer, textureFile, textureImageWidth,
+                                textureImageHeight);
                     }
                 }
             }
