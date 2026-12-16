@@ -23,6 +23,10 @@ public interface LoaderListenerOBJ extends LoaderListener {
 
     /**
      * Returns a material loader if one is found, or null otherwise.
+     * When no listener of this kind is set, the loader resolves relative paths
+     * against the folder containing the OBJ file; a listener receives the path
+     * exactly as written in the {@code mtllib} statement and is responsible for
+     * resolving it.
      *
      * @param loader loader requesting the material loader.
      * @param path   path of the material file.

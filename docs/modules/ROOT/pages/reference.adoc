@@ -74,7 +74,7 @@ A second load does not keep materials from the previous one.
 * Binary STL, PLY and binary v2 loaders use `MappedFileReaderAndWriter`, which cannot map files larger than `Integer.MAX_VALUE` bytes (2 GB). Larger files are rejected with an `IOException` that suggests using `FileReaderAndWriter`, which streams files beyond 2 GB.
 * `skip` operations in both `FileReaderAndWriter` and `MappedFileReaderAndWriter` support counts above 2 GB.
 * OBJ reads text line by line. `readLine()` is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens load fine).
-* Negative (relative) OBJ indices are not supported.
+* PLY elements other than `vertex` and `face` placed before them, and several file names in one OBJ `mtllib` line, are not supported.
 
 === Known limitations
 

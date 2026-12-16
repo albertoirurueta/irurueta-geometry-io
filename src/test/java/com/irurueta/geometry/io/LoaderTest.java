@@ -21,10 +21,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Tests the shared behaviour of {@link Loader} using {@link LoaderOBJ} as the concrete implementation.
@@ -40,6 +42,26 @@ class LoaderTest {
      * Content written into small temporary files.
      */
     private static final String CONTENT = "# empty\n";
+
+    /**
+     * Folder containing the fixture files.
+     */
+    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
+
+    /**
+     * Content of a minimal OBJ file.
+     */
+    private static final String OBJ_CONTENT = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+
+    /**
+     * Size in bytes of a binary STL file without facets (80-byte header and facet count).
+     */
+    private static final int EMPTY_BINARY_STL_SIZE = 84;
+
+    /**
+     * Version byte of the binary format.
+     */
+    private static final byte BINARY_VERSION = 2;
 
     /**
      * Temporary folder where generated files are stored.
@@ -214,6 +236,208 @@ class LoaderTest {
         // closing again does nothing
         loader.close();
         assertFalse(loader.hasFile());
+    }
+
+    /**
+     * Checks that a PLY file is loaded by a PLY loader, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @Test
+    void create_whenPlyContent_returnsPlyLoaderThatLoadsFile()
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = copyFixture("pilarAscii.ply", "mesh.dat");
+
+        try (final var loader = Loader.create(f)) {
+            assertInstanceOf(LoaderPLY.class, loader);
+            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
+            assertTrue(loader.isReady());
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
+     * Checks that an ASCII STL file is loaded by an STL loader, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @Test
+    void create_whenAsciiStlContent_returnsStlLoaderThatLoadsFile()
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = copyFixture("pitcher-ascii.stl", "mesh.obj");
+
+        try (final var loader = Loader.create(f)) {
+            assertInstanceOf(LoaderSTL.class, loader);
+            assertEquals(MeshFormat.MESH_FORMAT_STL, loader.getMeshFormat());
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
+     * Checks that a binary STL file is loaded by an STL loader, even without extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @Test
+    void create_whenBinaryStlContentWithoutExtension_returnsStlLoaderThatLoadsFile()
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = copyFixture("pitcher-bin.stl", "mesh");
+
+        try (final var loader = Loader.create(f)) {
+            assertInstanceOf(LoaderSTL.class, loader);
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
+     * Checks that a binary STL file with a {@code solid} header is loaded by an STL loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenBinaryStlWithSolidHeader_returnsStlLoader() throws IOException, LoaderException {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE];
+        final var header = "solid tool".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(header, 0, content, 0, header.length);
+        final var f = tempDir.resolve("solid.bin");
+        Files.write(f, content);
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderSTL.class, loader);
+        }
+    }
+
+    /**
+     * Checks that an OBJ file is loaded by an OBJ loader, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @Test
+    void create_whenObjContent_returnsObjLoaderThatLoadsFile()
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = tempDir.resolve("mesh.ply");
+        Files.writeString(f, OBJ_CONTENT);
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderOBJ.class, loader);
+            assertEquals(MeshFormat.MESH_FORMAT_OBJ, loader.getMeshFormat());
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
+     * Checks that a binary file is read by a binary loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     * @throws LockedException if the loader is locked.
+     */
+    @Test
+    void create_whenBinaryContent_returnsBinaryLoader() throws IOException, LoaderException, LockedException {
+        final var f = tempDir.resolve("mesh.stl");
+        Files.write(f, new byte[]{BINARY_VERSION, 1, 2, 3});
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderBinary.class, loader);
+            assertEquals(MeshFormat.MESH_FORMAT_BINARY2, loader.getMeshFormat());
+            assertTrue(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that the extension is used, ignoring case, when content is not recognised.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenUnrecognisedContentAndMixedCaseExtension_usesExtension() throws IOException, LoaderException {
+        final var f = tempDir.resolve("mesh.PlY");
+        Files.writeString(f, "not a mesh\n");
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderPLY.class, loader);
+        }
+    }
+
+    /**
+     * Checks that the provided listener is set on the created loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenListener_setsListener() throws IOException, LoaderException {
+        final var f = createSmallFile("mesh.obj");
+        final var listener = mock(LoaderListener.class);
+
+        try (final var loader = Loader.create(f, listener)) {
+            assertSame(listener, loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that no listener is set when none is provided.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenNoListener_leavesListenerUnset() throws IOException, LoaderException {
+        final var f = createSmallFile("mesh.obj");
+
+        try (final var loader = Loader.create(f)) {
+            assertNull(loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that a file of unknown format raises a loader exception.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void create_whenUnknownFormat_throwsLoaderException() throws IOException {
+        final var f = createSmallFile("mesh.txt");
+
+        assertThrows(LoaderException.class, () -> Loader.create(f));
+    }
+
+    /**
+     * Checks that a missing file raises an I/O exception.
+     */
+    @Test
+    void create_whenMissingFile_throwsIOException() {
+        final var f = tempDir.resolve("missing.obj").toFile();
+
+        assertThrows(IOException.class, () -> Loader.create(f));
+    }
+
+    /**
+     * Copies a fixture file into the temporary folder.
+     *
+     * @param fixture name of the fixture.
+     * @param name    name of the copy.
+     * @return copied file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File copyFixture(final String fixture, final String name) throws IOException {
+        final var target = tempDir.resolve(name);
+        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
+        return target.toFile();
     }
 
     /**

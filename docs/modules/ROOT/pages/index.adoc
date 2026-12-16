@@ -32,6 +32,23 @@ different format — `MeshWriterBinary` for the library's own binary format, `Me
 lifecycle are reported through `MeshWriterListener` / `LoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
+Instead of choosing the loader class yourself, `Loader.create(File)` and `Loader.create(File, LoaderListener)` return
+the right one for a file. The format is taken from the file content (PLY, then STL, then binary v2, then OBJ) and, when
+the content is not recognised, from the file extension (`.ply`, `.stl` or `.obj`, ignoring case). They throw
+`IOException` when the file does not exist and `LoaderException` when neither the content nor the extension identify the
+format. Close the returned loader when it is no longer needed.
+
+[source,java]
+----
+try (final var loader = Loader.create(new File("model.stl"))) {
+    final var it = loader.load();
+    while (it.hasNext()) {
+        final var chunk = it.next();
+        // process the chunk's geometry here
+    }
+}
+----
+
 The format a `Loader` or `MeshWriter` targets is identified by the `MeshFormat` enum
 (`MESH_FORMAT_OBJ`, `MESH_FORMAT_STL`, `MESH_FORMAT_PLY`, `MESH_FORMAT_BINARY2`).
 

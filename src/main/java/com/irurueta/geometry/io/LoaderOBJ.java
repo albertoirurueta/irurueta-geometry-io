@@ -23,7 +23,9 @@ import com.irurueta.geometry.TriangulatorMethod;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -31,8 +33,15 @@ import java.util.TreeMap;
 
 /**
  * Loads an OBJ file.
- * If a LoaderListenerOBJ is provided, this class might also attempt to load the
- * associated material file if available.
+ * Statements can be separated by any run of blanks or tabs, can start with
+ * blanks and can be continued on the next line with a trailing backslash.
+ * Indices of faces can be negative, in which case they are relative to the
+ * vertices, texture coordinates or normals declared before the face (-1 is the
+ * last one declared).
+ * If a LoaderListenerOBJ is provided, it is asked for the loader of the
+ * material library declared by {@code mtllib}. Otherwise, the library is loaded
+ * from its path: absolute paths are used as they are, and relative paths are
+ * resolved against the folder containing the OBJ file.
  */
 public class LoaderOBJ extends Loader {
 
@@ -90,7 +99,7 @@ public class LoaderOBJ extends Loader {
     /**
      * Identifies materials.
      */
-    private static final String USEMTL = "usemtl ";
+    private static final String USEMTL = "usemtl";
 
     /**
      * Number of vertices of a triangle.
@@ -116,22 +125,22 @@ public class LoaderOBJ extends Loader {
     /**
      * Identifies faces.
      */
-    private static final String FACE_PREFIX = "f ";
+    private static final String FACE_PREFIX = "f";
 
     /**
      * Identifies vertices.
      */
-    private static final String VERTEX_PREFIX = "v ";
+    private static final String VERTEX_PREFIX = "v";
 
     /**
      * Identifies texture coordinates.
      */
-    private static final String TEXTURE_PREFIX = "vt ";
+    private static final String TEXTURE_PREFIX = "vt";
 
     /**
      * Identifies normals.
      */
-    private static final String NORMAL_PREFIX = "vn ";
+    private static final String NORMAL_PREFIX = "vn";
 
     /**
      * Identifies comments.
@@ -141,17 +150,45 @@ public class LoaderOBJ extends Loader {
     /**
      * Identifies material libraries.
      */
-    private static final String MTLLIB = "mtllib ";
-
-    /**
-     * Separator of words in a line.
-     */
-    private static final String SPACE = " ";
+    private static final String MTLLIB = "mtllib";
 
     /**
      * Separator of vertex, texture and normal indices of a face element.
      */
     private static final String INDEX_SEPARATOR = "/";
+
+    /**
+     * Number of values of a vertex line ({@code x y z r g b}) that includes a color.
+     */
+    private static final int COLORED_VERTEX_SIZE = 6;
+
+    /**
+     * Index of the red value on a vertex line with color.
+     */
+    private static final int COLOR_INDEX = 3;
+
+    /**
+     * Number of color components stored for each vertex (RGB).
+     */
+    private static final int COLOR_COMPONENTS = 3;
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final short MAX_COLOR = 255;
+
+    /**
+     * Character that never appears in a text file.
+     */
+    private static final char NUL = '\0';
+
+    /**
+     * Statements that can start a line of an OBJ file.
+     */
+    private static final Set<String> KNOWN_STATEMENTS = Set.of(VERTEX_PREFIX, TEXTURE_PREFIX, NORMAL_PREFIX, "vp",
+            FACE_PREFIX, "p", "l", "g", "o", "s", "mg", MTLLIB, USEMTL, "usemap", "maplib", "shadow_obj",
+            "trace_obj", "cstype", "deg", "bmat", "step", "curv", "curv2", "surf", "parm", "trim", "hole", "scrv",
+            "sp", "end", "con", "bevel", "c_interp", "d_interp", "lod", "ctech", "stech");
 
     /**
      * Iterator to load OBJ file data in small chunks.
@@ -829,7 +866,11 @@ public class LoaderOBJ extends Loader {
     @Override
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
-        return true;
+        try {
+            return startsWithKnownStatements();
+        } finally {
+            reader.seek(0);
+        }
     }
 
     /**
@@ -853,6 +894,52 @@ public class LoaderOBJ extends Loader {
                 () -> new LoaderIteratorOBJ(this));
         loaderIterator.setListener(createRestartingIteratorListener());
         return loaderIterator;
+    }
+
+    /**
+     * Reads the file from its beginning until the first vertex with at least 3
+     * numeric values is found. Blank lines and comments are skipped.
+     *
+     * @return true if a valid vertex is found before any unknown statement or
+     * NUL character, false otherwise (including the end of the file).
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithKnownStatements() throws IOException {
+        reader.seek(0);
+        String line;
+        while ((line = TextLines.readLogicalLine(reader)) != null) {
+            if (line.indexOf(NUL) >= 0) {
+                return false;
+            }
+            final var words = TextLines.split(line);
+            if (words.length == 0 || words[0].startsWith(COMMENT_PREFIX)) {
+                continue;
+            }
+            if (!KNOWN_STATEMENTS.contains(words[0])) {
+                return false;
+            }
+            if (VERTEX_PREFIX.equals(words[0])) {
+                return words.length > TRIPLET_SIZE && areNumbers(words);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks that the three words following the statement are numbers.
+     *
+     * @param words words of a vertex line, the first one being the statement.
+     * @return true if the coordinates are numeric, false otherwise.
+     */
+    private static boolean areNumbers(final String[] words) {
+        try {
+            for (var i = 1; i <= TRIPLET_SIZE; i++) {
+                Double.parseDouble(words[i]);
+            }
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
     }
 
     /**
@@ -887,6 +974,49 @@ public class LoaderOBJ extends Loader {
         }
 
         maxStreamPositions = newMaxStreamPositions;
+    }
+
+    /**
+     * Resolves the index of a vertex, texture coordinates or normal as found in
+     * a face of the file. Positive indices start at 1 and may refer to data
+     * declared after the face, while negative indices are relative to the
+     * declared data, so that -1 is the last one declared before the face.
+     *
+     * @param value         index as found in the file.
+     * @param declaredCount number of items of the same kind declared before the
+     *                      face.
+     * @return zero-based index.
+     * @throws LoaderException if the index is zero, cannot be parsed or refers
+     *                         to data that was not declared yet.
+     */
+    private static int resolveIndex(final String value, final long declaredCount) throws LoaderException {
+        final long index;
+        try {
+            index = Long.parseLong(value);
+        } catch (final NumberFormatException e) {
+            throw new LoaderException(e);
+        }
+        final var resolved = index > 0 ? index - 1 : declaredCount + index;
+        if (index == 0 || resolved < 0 || resolved > Integer.MAX_VALUE) {
+            throw new LoaderException();
+        }
+        return (int) resolved;
+    }
+
+    /**
+     * Resolves the path of a material library found in the file. Absolute paths
+     * are used as they are, while relative ones are resolved against the folder
+     * containing the OBJ file.
+     *
+     * @param path path of the material library as found in the file.
+     * @return file of the material library.
+     */
+    private File resolveMaterialLibrary(final String path) {
+        final var library = new File(path);
+        if (library.isAbsolute()) {
+            return library;
+        }
+        return new File(file.getAbsoluteFile().getParentFile(), path);
     }
 
     /**
@@ -950,6 +1080,17 @@ public class LoaderOBJ extends Loader {
          * Z coordinate of the latest point normal that has been read.
          */
         private float nZ;
+
+        /**
+         * Red, green and blue components (0-255) of the vertex being loaded.
+         */
+        private final short[] vertexColor = {MAX_COLOR, MAX_COLOR, MAX_COLOR};
+
+        /**
+         * Indicates whether any vertex of the file has a color, so all chunks
+         * contain colors.
+         */
+        private boolean colorsAvailable;
 
         /**
          * Vertex index in the file of the latest point that has been read.
@@ -1146,6 +1287,12 @@ public class LoaderOBJ extends Loader {
         private float[] normalsInChunkArray;
 
         /**
+         * Array containing vertex colors (RGB, 0-255) to be added to current chunk
+         * of data.
+         */
+        private short[] colorsInChunkArray;
+
+        /**
          * Array containing indices to be added to current chunk of data. Notice
          * that these indices are not the original indices appearing in the file.
          * Instead, they are indices referring to data in current chunk,
@@ -1155,42 +1302,29 @@ public class LoaderOBJ extends Loader {
         private int[] indicesInChunkArray;
 
         /**
-         * Array containing vertex indices as they appear in the OBJ file.
-         * These indices are only used to fetch data, they will never appear in
-         * resulting chunk of data.
+         * Map to relate the vertex, texture and normal indices of a vertex in a
+         * file (all three must match) respect to the position of such vertex in
+         * the chunk. It is only used when duplicate vertices are not allowed.
          */
-        private long[] originalVertexIndicesInChunkArray;
+        private final HashMap<VertexKey, Integer> vertexKeysInChunk;
 
         /**
-         * Array containing texture indices as they appear in the OBJ file.
-         * These indices are only used to fetch data, they will never appear in
-         * resulting chunk of data.
+         * Number of vertex lines passed so far, used to resolve negative
+         * (relative) vertex indices.
          */
-        private long[] originalTextureIndicesInChunkArray;
+        private long declaredVertices;
 
         /**
-         * Array containing normal indices as they appear in the OBJ file.
-         * These indices are only used to fetch data, they will never appear in
-         * resulting chunk of data.
+         * Number of texture coordinate lines passed so far, used to resolve
+         * negative (relative) texture indices.
          */
-        private long[] originalNormalIndicesInChunkArray;
+        private long declaredTextureCoords;
 
         /**
-         * Map to relate vertex indices in a file respect to chunk indices.
+         * Number of normal lines passed so far, used to resolve negative
+         * (relative) normal indices.
          */
-        private final TreeMap<Long, Integer> vertexIndicesMap;
-
-        /**
-         * Map to relate texture coordinates indices in a file respect to chunk
-         * indices.
-         */
-        private final TreeMap<Long, Integer> textureCoordsIndicesMap;
-
-        /**
-         * Map to relate normals coordinates indices in a file respect to chunk
-         * indices.
-         */
-        private final TreeMap<Long, Integer> normalsIndicesMap;
+        private long declaredNormals;
 
         /**
          * Map to cache vertex positions in a file.
@@ -1221,21 +1355,6 @@ public class LoaderOBJ extends Loader {
          * Size of indices stored in chunk.
          */
         private int indicesInChunkSize;
-
-        /**
-         * Vertex position in file.
-         */
-        private long vertexStreamPosition;
-
-        /**
-         * Texture coordinate position in file.
-         */
-        private long textureCoordStreamPosition;
-
-        /**
-         * Normal coordinate position in file.
-         */
-        private long normalStreamPosition;
 
         /**
          * Name of current material of data being loaded.
@@ -1289,15 +1408,11 @@ public class LoaderOBJ extends Loader {
             coordsInChunkArray = null;
             textureCoordsInChunkArray = null;
             normalsInChunkArray = null;
+            colorsInChunkArray = null;
             indicesInChunkArray = null;
 
-            originalVertexIndicesInChunkArray = null;
-            originalTextureIndicesInChunkArray = null;
-            originalNormalIndicesInChunkArray = null;
-
-            vertexIndicesMap = new TreeMap<>();
-            textureCoordsIndicesMap = new TreeMap<>();
-            normalsIndicesMap = new TreeMap<>();
+            vertexKeysInChunk = new HashMap<>();
+            declaredVertices = declaredTextureCoords = declaredNormals = 0;
 
             verticesStreamPositionMap = new TreeMap<>();
             textureCoordsStreamPositionMap = new TreeMap<>();
@@ -1305,10 +1420,6 @@ public class LoaderOBJ extends Loader {
 
             verticesInChunk = indicesInChunk = 0;
             indicesInChunkSize = 0;
-
-            vertexStreamPosition = 0;
-            textureCoordStreamPosition = 0;
-            normalStreamPosition = 0;
 
             minX = minY = minZ = Float.MAX_VALUE;
             maxX = maxY = maxZ = -Float.MAX_VALUE;
@@ -1425,20 +1536,22 @@ public class LoaderOBJ extends Loader {
                 while (currentFace < numberOfFaces) {
 
                     final var faceStreamPos = reader.getPosition();
-                    var str = reader.readLine();
-                    if ((str == null) && (currentFace < (numberOfFaces - 1))) {
+                    final var line = TextLines.readLogicalLine(reader);
+                    if ((line == null) && (currentFace < (numberOfFaces - 1))) {
                         // unexpected end of file
                         throw new LoaderException();
-                    } else if (str == null) {
+                    } else if (line == null) {
                         break;
                     }
 
                     // check if line corresponds to face or material, otherwise,
-                    // ignore
-                    if (str.startsWith(USEMTL)) {
+                    // count declared vertices, textures and normals and ignore
+                    final var materialName = TextLines.argumentsOf(line, USEMTL);
+                    final var faceArguments = TextLines.argumentsOf(line, FACE_PREFIX);
+                    if (materialName != null) {
 
                         if (currentChunkMaterialName.isEmpty()) {
-                            currentChunkMaterialName = str.substring(USEMTL.length()).trim();
+                            currentChunkMaterialName = materialName;
                             // search current material on material library
                             currentMaterial = null;
                             if (materialLoader != null) {
@@ -1452,12 +1565,10 @@ public class LoaderOBJ extends Loader {
                             break;
                         }
 
-                    } else if (str.startsWith(FACE_PREFIX)) {
+                    } else if (faceArguments != null) {
 
-                        // line is a face, so we keep data after "f"
-                        str = str.substring(FACE_PREFIX.length()).trim();
                         // retrieve words in data
-                        final var valuesTemp = str.split(SPACE);
+                        final var valuesTemp = TextLines.split(faceArguments);
                         final var valuesSet = new ArrayList<String[]>();
 
                         // check that each face contains three elements to define a
@@ -1519,257 +1630,15 @@ public class LoaderOBJ extends Loader {
                         currentStreamPosition = reader.getPosition();
 
                         for (final var values : valuesSet) {
-
-                            // otherwise values can be added into chunk, so we read
-                            // vertex index, texture index and normal index
                             for (final var value : values) {
-                                // value can be of the form v/vt/vn, where v stands
-                                // for vertex index, vt for texture index and vn for
-                                // normal index, and where vt and vn are optional
-                                final var indices = value.split(INDEX_SEPARATOR);
-                                var addExistingVertexCoords = false;
-                                var addExistingTextureCoords = false;
-                                var addExistingNormal = false;
-                                var vertexCoordsChunkIndex = -1;
-                                var textureCoordsChunkIndex = -1;
-                                var normalChunkIndex = -1;
-
-                                boolean addExisting;
-                                var chunkIndex = 0;
-
-                                // first check if vertex has to be added as new or
-                                // not
-                                if (indices.length >= 1 && (!indices[0].isEmpty())) {
-                                    indicesAvailable = true;
-                                    // indices start at 1 in OBJ
-                                    vertexIndex = Integer.parseInt(indices[0]) - 1;
-
-                                    if (vertexIndex < 0) {
-                                        // invalid index (<= 0 or overflow)
-                                        throw new LoaderException();
-                                    }
-
-                                    // determine if vertex coordinates have to be
-                                    // added as new, or they can be reused from an
-                                    // existing vertex
-                                    addExistingVertexCoords = !loader.allowDuplicateVerticesInChunk
-                                            && (vertexCoordsChunkIndex = searchVertexIndexInChunk(vertexIndex)) >= 0;
-                                }
-                                if (indices.length >= 2 && (!indices[1].isEmpty())) {
-                                    textureAvailable = true;
-                                    // indices start at 1 in OBJ
-                                    textureIndex = Integer.parseInt(indices[1]) - 1;
-
-                                    if (textureIndex < 0) {
-                                        // invalid index (<= 0 or overflow)
-                                        throw new LoaderException();
-                                    }
-
-                                    // determine if texture coordinates have to be
-                                    // added as new, or they can be reused from an
-                                    // existing vertex
-                                    if (!loader.allowDuplicateVerticesInChunk) {
-                                        textureCoordsChunkIndex = searchTextureCoordIndexInChunk(textureIndex);
-                                        addExistingTextureCoords = textureCoordsChunkIndex >= 0;
-                                    }
-                                }
-                                if (indices.length >= TRIPLET_SIZE && !indices[2].isEmpty()) {
-                                    normalsAvailable = true;
-                                    // indices start at 1 in OBJ
-                                    normalIndex = Integer.parseInt(indices[2]) - 1;
-
-                                    if (normalIndex < 0) {
-                                        // invalid index (<= 0 or overflow)
-                                        throw new LoaderException();
-                                    }
-
-                                    // determine if normal coordinates have to be
-                                    // added as new, or they can be reused from an
-                                    // existing vertex
-                                    addExistingNormal = !loader.allowDuplicateVerticesInChunk
-                                            && (normalChunkIndex = searchNormalIndexInChunk(normalIndex)) >= 0;
-                                }
-
-                                // if either vertex coordinates, texture coordinates
-                                // or normal indicate that a new vertex needs to be
-                                // added, then do so, only if all three use an
-                                // existing vertex into chunk use that existing
-                                // vertex. Also, in case that existing vertex is
-                                // added, if chunk indices of existing vertex,
-                                // texture and normal are not the same add as a new
-                                // vertex into chunk
-
-                                // if some chunk index is found, set add existing to
-                                // true
-                                addExisting = (vertexCoordsChunkIndex >= 0) || (textureCoordsChunkIndex >= 0)
-                                        || (normalChunkIndex >= 0);
-                                // ensure that if index is present an existing vertex
-                                // in chunk exists
-                                if (indices.length >= 1 && (!indices[0].isEmpty())) {
-                                    addExisting &= addExistingVertexCoords;
-                                }
-                                if (indices.length >= 2 && !indices[1].isEmpty()) {
-                                    addExisting &= addExistingTextureCoords;
-                                }
-                                if (indices.length >= TRIPLET_SIZE && !indices[2].isEmpty()) {
-                                    addExisting &= addExistingNormal;
-                                }
-
-                                if (addExisting) {
-                                    // if finally an existing vertex is added, set
-                                    // chunk index
-                                    if (vertexCoordsChunkIndex >= 0) {
-                                        chunkIndex = vertexCoordsChunkIndex;
-                                    }
-                                    if (textureCoordsChunkIndex >= 0) {
-                                        chunkIndex = textureCoordsChunkIndex;
-                                    }
-                                    if (normalChunkIndex >= 0) {
-                                        chunkIndex = normalChunkIndex;
-                                    }
-                                }
-
-                                if (indices.length >= 1 && (!indices[0].isEmpty()) && !addExistingVertexCoords) {
-                                    // new vertex needs to be added into chunk,
-                                    // so we need to read vertex data
-
-                                    // fetch vertex data position
-                                    fetchVertex(vertexIndex);
-                                    vertexStreamPosition = reader.getPosition();
-
-                                    // read all vertex data
-                                    final var vertexCoordinates = readVertexCoordinates();
-                                    if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
-                                        // homogeneous coordinates x, y, z, w
-
-                                        final var w = Float.parseFloat(vertexCoordinates[W_INDEX]);
-                                        coordX = Float.parseFloat(vertexCoordinates[0]) / w;
-                                        coordY = Float.parseFloat(vertexCoordinates[1]) / w;
-                                        coordZ = Float.parseFloat(vertexCoordinates[2]) / w;
-
-                                    } else if (vertexCoordinates.length >= TRIPLET_SIZE) {
-                                        // inhomogeneous coordinates x, y, z
-
-                                        coordX = Float.parseFloat(vertexCoordinates[0]);
-                                        coordY = Float.parseFloat(vertexCoordinates[1]);
-                                        coordZ = Float.parseFloat(vertexCoordinates[2]);
-
-                                    } else {
-                                        // unsupported length
-                                        throw new LoaderException();
-                                    }
-                                }
-                                if (indices.length >= 2 && (!indices[1].isEmpty()) && !addExistingTextureCoords) {
-                                    // new texture values need to be added into
-                                    // chunk, so we need to read texture
-                                    // coordinates data
-
-                                    // fetch texture data position
-                                    fetchTexture(textureIndex);
-                                    textureCoordStreamPosition = reader.getPosition();
-
-                                    // read all texture data
-                                    var textureLine = reader.readLine();
-                                    if (!textureLine.startsWith(TEXTURE_PREFIX)) {
-                                        throw new LoaderException();
-                                    }
-                                    textureLine = textureLine.substring(TEXTURE_PREFIX.length()).trim();
-                                    // retrieve words in textureLine, which contain
-                                    // texture coordinates either as u, w or u, v, w
-                                    final var textureCoordinates = textureLine.split(SPACE);
-                                    if (textureCoordinates.length == TRIPLET_SIZE) {
-                                        // homogeneous coordinates u, v, w
-
-                                        // check that values are valid
-                                        if (textureCoordinates[0].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-                                        if (textureCoordinates[1].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-                                        if (textureCoordinates[2].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-
-                                        final var w = Float.parseFloat(textureCoordinates[2]);
-
-                                        textureU = Float.parseFloat(textureCoordinates[0]) / w;
-                                        textureV = Float.parseFloat(textureCoordinates[1]) / w;
-                                        if (Math.abs(w) < Float.MIN_VALUE || Float.isInfinite(textureU)
-                                                || Float.isNaN(textureU) || Float.isInfinite(textureV)
-                                                || Float.isNaN(textureV)) {
-                                            textureU = Float.parseFloat(textureCoordinates[0]);
-                                            textureV = Float.parseFloat(textureCoordinates[1]);
-                                        }
-
-                                    } else if (textureCoordinates.length >= 2) {
-                                        // inhomogeneous coordinates u, v
-
-                                        // check that values are valid
-                                        if (textureCoordinates[0].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-                                        if (textureCoordinates[1].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-
-                                        textureU = Float.parseFloat(textureCoordinates[0]);
-                                        textureV = Float.parseFloat(textureCoordinates[1]);
-                                    } else {
-                                        // unsupported length
-                                        throw new LoaderException();
-                                    }
-                                }
-                                if (indices.length >= TRIPLET_SIZE && !indices[2].isEmpty() && !addExistingNormal) {
-                                    // new normal needs to be added into chunk,
-                                    // so we need to read vertex data
-
-                                    // fetch normal data position
-                                    fetchNormal(normalIndex);
-                                    normalStreamPosition = reader.getPosition();
-
-                                    // read all normal data
-                                    var normalLine = reader.readLine();
-                                    if (!normalLine.startsWith(NORMAL_PREFIX)) {
-                                        throw new LoaderException();
-                                    }
-                                    normalLine = normalLine.substring(NORMAL_PREFIX.length()).trim();
-                                    // retrieve words in normalLine, which must
-                                    // contain normal coordinates as x, y, z
-                                    final var normalCoordinates = normalLine.split(SPACE);
-                                    if (normalCoordinates.length == TRIPLET_SIZE) {
-                                        // normal coordinates x, y, z
-
-                                        // check that values are valid
-                                        if (normalCoordinates[0].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-                                        if (normalCoordinates[1].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-                                        if (normalCoordinates[2].isEmpty()) {
-                                            throw new LoaderException();
-                                        }
-
-                                        nX = Float.parseFloat(normalCoordinates[0]);
-                                        nY = Float.parseFloat(normalCoordinates[1]);
-                                        nZ = Float.parseFloat(normalCoordinates[2]);
-                                    } else {
-                                        // unsupported length
-                                        throw new LoaderException();
-                                    }
-                                }
-
-                                if (addExisting) {
-                                    addExistingVertexToChunk(chunkIndex);
-                                } else {
-                                    addNewVertexDataToChunk();
-                                }
+                                addFaceElement(value);
                             }
                         }
                         // reset face stream position
                         reader.seek(currentStreamPosition);
                         currentFace++;
+                    } else {
+                        countDeclaration(line);
                     }
 
                     // compute progress
@@ -1799,6 +1668,10 @@ public class LoaderOBJ extends Loader {
             } else {
                 // so it can be garbage collected
                 coordsInChunkArray = null;
+            }
+
+            if (colorsInChunkArray != null) {
+                dataChunk.setColorData(colorsInChunkArray);
             }
 
             if (textureAvailable) {
@@ -1899,13 +1772,13 @@ public class LoaderOBJ extends Loader {
                 var end = false;
                 do {
                     streamPosition = reader.getPosition();
-                    str = reader.readLine();
+                    str = TextLines.readLogicalLine(reader);
                     if (str == null) {
                         end = true;
                         break;
                     }
 
-                    if (str.startsWith(prefix)) {
+                    if (TextLines.argumentsOf(str, prefix) != null) {
                         // line contains data of this kind, so we store
                         // stream position into corresponding map and exit
                         // while loop
@@ -2006,17 +1879,11 @@ public class LoaderOBJ extends Loader {
                 final var indices = value.split(INDEX_SEPARATOR);
 
                 if (indices.length >= 1 && (!indices[0].isEmpty())) {
-                    vertexIndex = Integer.parseInt(indices[0]) - 1;
+                    final var index = resolveIndex(indices[0], declaredVertices);
+                    tmpVertex.setVertexIndex(index + 1);
+                    fetchVertex(index);
 
-                    if (vertexIndex < 0) {
-                        // invalid index (<= 0 or overflow)
-                        throw new LoaderException();
-                    }
-                    tmpVertex.setVertexIndex(vertexIndex + 1);
-                    fetchVertex(vertexIndex);
-                    vertexStreamPosition = reader.getPosition();
-
-                    final var vertexCoordinates = readVertexCoordinates();
+                    final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
 
                     if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
                         try {
@@ -2045,10 +1912,10 @@ public class LoaderOBJ extends Loader {
                     }
                 }
                 if (indices.length >= 2 && (!indices[1].isEmpty())) {
-                    tmpVertex.setTextureIndex(Integer.parseInt(indices[1]));
+                    tmpVertex.setTextureIndex(resolveIndex(indices[1], declaredTextureCoords) + 1);
                 }
                 if (indices.length >= TRIPLET_SIZE && !indices[2].isEmpty()) {
-                    tmpVertex.setNormalIndex(Integer.parseInt(indices[2]));
+                    tmpVertex.setNormalIndex(resolveIndex(indices[2], declaredNormals) + 1);
                 }
 
                 vertices.add(tmpVertex);
@@ -2066,95 +1933,193 @@ public class LoaderOBJ extends Loader {
             textureCoordsInChunkArray = new float[loader.maxVerticesInChunk * 2];
             normalsInChunkArray = new float[loader.maxVerticesInChunk * TRIPLET_SIZE];
             indicesInChunkArray = new int[loader.maxVerticesInChunk];
+            colorsInChunkArray = colorsAvailable ? new short[loader.maxVerticesInChunk * COLOR_COMPONENTS] : null;
 
-            originalVertexIndicesInChunkArray = new long[loader.maxVerticesInChunk];
-            originalTextureIndicesInChunkArray = new long[loader.maxVerticesInChunk];
-            originalNormalIndicesInChunkArray = new long[loader.maxVerticesInChunk];
             verticesInChunk = 0;
             indicesInChunk = 0;
             indicesInChunkSize = loader.maxVerticesInChunk;
 
-            vertexIndicesMap.clear();
-            textureCoordsIndicesMap.clear();
-            normalsIndicesMap.clear();
+            vertexKeysInChunk.clear();
         }
 
         /**
-         * Searches vertex index in current chunk of data by using the index
-         * used in the OBJ file.
-         * This method searches within the cached indices which relate indices
-         * in the chunk of data respect to indices in the OBJ file.
+         * Adds to the current chunk the element of a face (i.e. a vertex of a
+         * triangle) given as {@code v/vt/vn}, where {@code vt} and {@code vn} are
+         * optional. Indices can be relative (negative) to the number of vertices,
+         * textures or normals declared before the face. When duplicate vertices
+         * are not allowed, an existing vertex of the chunk is reused only if its
+         * vertex, texture and normal indices all match.
          *
-         * @param originalIndex vertex index used in the OBJ file.
-         * @return vertex index used in current chunk of data or -1 if not found.
-         */
-        private int searchVertexIndexInChunk(final long originalIndex) {
-            // returns chunk index array position where index is found
-            final var chunkIndex = vertexIndicesMap.get(originalIndex);
-
-            if (chunkIndex == null) {
-                return -1;
-            }
-
-            // returns index of vertex in chunk
-            return indicesInChunkArray[chunkIndex];
-        }
-
-        /**
-         * Searches texture index in current chunk of data by using the index
-         * used in the OBJ file.
-         * This method searches within the cached indices which relate indices
-         * in the chunk of data respect to indices in the OBJ file.
-         *
-         * @param originalIndex texture index used in the OBJ file.
-         * @return texture index used in current chunk of data or -1 if not
-         * found.
-         */
-        private int searchTextureCoordIndexInChunk(final long originalIndex) {
-            return searchVertexIndexInChunk(originalIndex);
-        }
-
-        /**
-         * Searches normal index in current chunk of data by using the index
-         * used in the OBJ file.
-         * This method searches within the cached indices which relate indices
-         * in the chunk of data respect to indices in the OBJ file.
-         *
-         * @param originalIndex normal index used in the OBJ file.
-         * @return normal index used in current chunk of data or -1 if not found.
-         */
-        private int searchNormalIndexInChunk(final long originalIndex) {
-            return searchVertexIndexInChunk(originalIndex);
-        }
-
-        /**
-         * Reads the vertex line ("v ") at current stream position and splits
-         * its words, which contain the vertex coordinates either as x, y, z or
-         * x, y, z, w.
-         *
-         * @return words containing the vertex coordinates, none of which
-         * is empty for the coordinates that will be used.
-         * @throws LoaderException if line is not a vertex line or values are
-         *                         empty.
+         * @param value element of a face, as found in the file or as generated
+         *              by the triangulation of a polygon.
+         * @throws LoaderException if data is corrupted or cannot be understood.
          * @throws IOException     if an I/O error occurs.
          */
-        private String[] readVertexCoordinates() throws LoaderException, IOException {
-            var vertexLine = reader.readLine();
-            if (!vertexLine.startsWith(VERTEX_PREFIX)) {
-                throw new LoaderException();
-            }
-            vertexLine = vertexLine.substring(VERTEX_PREFIX.length()).trim();
-            final var vertexCoordinates = vertexLine.split(SPACE);
+        private void addFaceElement(final String value) throws LoaderException, IOException {
+            // value can be of the form v/vt/vn, where v stands for vertex index,
+            // vt for texture index and vn for normal index, and where vt and vn
+            // are optional
+            final var indices = value.split(INDEX_SEPARATOR);
+            final var hasVertex = indices.length >= 1 && !indices[0].isEmpty();
+            final var hasTexture = indices.length >= 2 && !indices[1].isEmpty();
+            final var hasNormal = indices.length >= TRIPLET_SIZE && !indices[2].isEmpty();
 
-            // check that values are valid
-            final var used = vertexCoordinates.length == HOMOGENEOUS_SIZE
-                    ? HOMOGENEOUS_SIZE : Math.min(vertexCoordinates.length, TRIPLET_SIZE);
-            for (var i = 0; i < used; i++) {
-                if (vertexCoordinates[i].isEmpty()) {
-                    throw new LoaderException();
+            vertexIndex = hasVertex ? resolveIndex(indices[0], declaredVertices) : -1;
+            textureIndex = hasTexture ? resolveIndex(indices[1], declaredTextureCoords) : -1;
+            normalIndex = hasNormal ? resolveIndex(indices[2], declaredNormals) : -1;
+
+            indicesAvailable |= hasVertex;
+            textureAvailable |= hasTexture;
+            normalsAvailable |= hasNormal;
+
+            if (!loader.allowDuplicateVerticesInChunk) {
+                final var existing = vertexKeysInChunk.get(new VertexKey(vertexIndex, textureIndex, normalIndex));
+                if (existing != null) {
+                    addExistingVertexToChunk(existing);
+                    return;
                 }
             }
-            return vertexCoordinates;
+
+            // data not given by the face must not keep the values of the
+            // previous vertex
+            if (hasVertex) {
+                readVertex();
+            } else {
+                coordX = coordY = coordZ = 0.0f;
+                Arrays.fill(vertexColor, MAX_COLOR);
+            }
+            if (hasTexture) {
+                readTexture();
+            } else {
+                textureU = textureV = 0.0f;
+            }
+            if (hasNormal) {
+                readNormal();
+            } else {
+                nX = nY = nZ = 1.0f;
+            }
+            addNewVertexDataToChunk();
+        }
+
+        /**
+         * Reads the coordinates of the vertex whose index is {@link #vertexIndex}.
+         *
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private void readVertex() throws LoaderException, IOException {
+            fetchVertex(vertexIndex);
+            final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
+            Arrays.fill(vertexColor, MAX_COLOR);
+            if (vertexCoordinates.length >= COLORED_VERTEX_SIZE) {
+                // coordinates x, y, z followed by color r, g, b in [0, 1]
+                coordX = Float.parseFloat(vertexCoordinates[0]);
+                coordY = Float.parseFloat(vertexCoordinates[1]);
+                coordZ = Float.parseFloat(vertexCoordinates[2]);
+                for (var i = 0; i < COLOR_COMPONENTS; i++) {
+                    final var value = Math.round(Float.parseFloat(vertexCoordinates[COLOR_INDEX + i]) * MAX_COLOR);
+                    vertexColor[i] = (short) Math.clamp(value, 0, MAX_COLOR);
+                }
+            } else if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
+                // homogeneous coordinates x, y, z, w
+                final var w = Float.parseFloat(vertexCoordinates[W_INDEX]);
+                coordX = Float.parseFloat(vertexCoordinates[0]) / w;
+                coordY = Float.parseFloat(vertexCoordinates[1]) / w;
+                coordZ = Float.parseFloat(vertexCoordinates[2]) / w;
+            } else if (vertexCoordinates.length >= TRIPLET_SIZE) {
+                // inhomogeneous coordinates x, y, z
+                coordX = Float.parseFloat(vertexCoordinates[0]);
+                coordY = Float.parseFloat(vertexCoordinates[1]);
+                coordZ = Float.parseFloat(vertexCoordinates[2]);
+            } else {
+                // unsupported length
+                throw new LoaderException();
+            }
+        }
+
+        /**
+         * Reads the coordinates of the texture whose index is {@link #textureIndex}.
+         *
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private void readTexture() throws LoaderException, IOException {
+            fetchTexture(textureIndex);
+            // texture coordinates are either u, v or u, v, w
+            final var textureCoordinates = readDeclaration(TEXTURE_PREFIX);
+            if (textureCoordinates.length == TRIPLET_SIZE) {
+                // homogeneous coordinates u, v, w
+                final var w = Float.parseFloat(textureCoordinates[2]);
+
+                textureU = Float.parseFloat(textureCoordinates[0]) / w;
+                textureV = Float.parseFloat(textureCoordinates[1]) / w;
+                if (Math.abs(w) < Float.MIN_VALUE || Float.isInfinite(textureU)
+                        || Float.isNaN(textureU) || Float.isInfinite(textureV)
+                        || Float.isNaN(textureV)) {
+                    textureU = Float.parseFloat(textureCoordinates[0]);
+                    textureV = Float.parseFloat(textureCoordinates[1]);
+                }
+            } else if (textureCoordinates.length >= 2) {
+                // inhomogeneous coordinates u, v
+                textureU = Float.parseFloat(textureCoordinates[0]);
+                textureV = Float.parseFloat(textureCoordinates[1]);
+            } else {
+                // unsupported length
+                throw new LoaderException();
+            }
+        }
+
+        /**
+         * Reads the coordinates of the normal whose index is {@link #normalIndex}.
+         *
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private void readNormal() throws LoaderException, IOException {
+            fetchNormal(normalIndex);
+            final var normalCoordinates = readDeclaration(NORMAL_PREFIX);
+            if (normalCoordinates.length != TRIPLET_SIZE) {
+                // unsupported length
+                throw new LoaderException();
+            }
+            nX = Float.parseFloat(normalCoordinates[0]);
+            nY = Float.parseFloat(normalCoordinates[1]);
+            nZ = Float.parseFloat(normalCoordinates[2]);
+        }
+
+        /**
+         * Reads the logical line at current stream position, which must be a
+         * declaration of the given kind (vertex, texture or normal), and splits
+         * its words.
+         *
+         * @param keyword keyword the line must start with.
+         * @return words following the keyword, none of which is empty.
+         * @throws LoaderException if line is not a declaration of the given kind.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private String[] readDeclaration(final String keyword) throws LoaderException, IOException {
+            final var arguments = TextLines.argumentsOf(TextLines.readLogicalLine(reader), keyword);
+            if (arguments == null) {
+                throw new LoaderException();
+            }
+            return TextLines.split(arguments);
+        }
+
+        /**
+         * Counts a line as a declared vertex, texture coordinate or normal if it
+         * is one, so that negative (relative) indices of the following faces
+         * can be resolved.
+         *
+         * @param line logical line that has just been passed.
+         */
+        private void countDeclaration(final String line) {
+            if (TextLines.argumentsOf(line, VERTEX_PREFIX) != null) {
+                declaredVertices++;
+            } else if (TextLines.argumentsOf(line, TEXTURE_PREFIX) != null) {
+                declaredTextureCoords++;
+            } else if (TextLines.argumentsOf(line, NORMAL_PREFIX) != null) {
+                declaredNormals++;
+            }
         }
 
         /**
@@ -2199,6 +2164,11 @@ public class LoaderOBJ extends Loader {
             coordsInChunkArray[pos] = coordZ;
             normalsInChunkArray[pos] = nZ;
 
+            if (colorsInChunkArray != null) {
+                System.arraycopy(vertexColor, 0, colorsInChunkArray, COLOR_COMPONENTS * verticesInChunk,
+                        COLOR_COMPONENTS);
+            }
+
             // update bounding box values
             if (coordX < minX) {
                 minX = coordX;
@@ -2225,19 +2195,11 @@ public class LoaderOBJ extends Loader {
                 increaseIndicesArraySize();
             }
             indicesInChunkArray[indicesInChunk] = verticesInChunk;
-            originalVertexIndicesInChunkArray[indicesInChunk] = vertexIndex;
-            originalTextureIndicesInChunkArray[indicesInChunk] = textureIndex;
-            originalNormalIndicesInChunkArray[indicesInChunk] = normalIndex;
-            // store original indices in maps, so we can search chunk index by
-            // original indices of vertices, texture or normal
-            vertexIndicesMap.put((long) vertexIndex, indicesInChunk);
-            textureCoordsIndicesMap.put((long) textureIndex, indicesInChunk);
-            normalsIndicesMap.put((long) normalIndex, indicesInChunk);
-
-            // store vertex, texture and normal stream positions
-            addPositionToMap(verticesStreamPositionMap, vertexIndex, vertexStreamPosition);
-            addPositionToMap(textureCoordsStreamPositionMap, textureIndex, textureCoordStreamPosition);
-            addPositionToMap(normalsStreamPositionMap, normalIndex, normalStreamPosition);
+            // store original indices in a map, so we can search vertices of the
+            // chunk by the original indices of vertex, texture and normal
+            if (!loader.allowDuplicateVerticesInChunk) {
+                vertexKeysInChunk.put(new VertexKey(vertexIndex, textureIndex, normalIndex), verticesInChunk);
+            }
 
             verticesInChunk++;
             indicesInChunk++;
@@ -2255,9 +2217,6 @@ public class LoaderOBJ extends Loader {
                 increaseIndicesArraySize();
             }
             indicesInChunkArray[indicesInChunk] = existingIndex;
-            originalVertexIndicesInChunkArray[indicesInChunk] = vertexIndex;
-            originalTextureIndicesInChunkArray[indicesInChunk] = textureIndex;
-            originalNormalIndicesInChunkArray[indicesInChunk] = normalIndex;
 
             indicesInChunk++;
         }
@@ -2268,24 +2227,12 @@ public class LoaderOBJ extends Loader {
         private void increaseIndicesArraySize() {
             final var newIndicesInChunkSize = indicesInChunkSize + loader.maxVerticesInChunk;
             final var newIndicesInChunkArray = new int[newIndicesInChunkSize];
-            final var newOriginalVertexIndicesInChunkArray = new long[newIndicesInChunkSize];
-            final var newOriginalTextureIndicesInChunkArray = new long[newIndicesInChunkSize];
-            final var newOriginalNormalIndicesInChunkArray = new long[newIndicesInChunkSize];
 
             // copy contents of old array
             System.arraycopy(indicesInChunkArray, 0, newIndicesInChunkArray, 0, indicesInChunkSize);
-            System.arraycopy(originalVertexIndicesInChunkArray, 0, newOriginalVertexIndicesInChunkArray,
-                    0, indicesInChunkSize);
-            System.arraycopy(originalTextureIndicesInChunkArray, 0, newOriginalTextureIndicesInChunkArray,
-                    0, indicesInChunkSize);
-            System.arraycopy(originalNormalIndicesInChunkArray, 0, newOriginalNormalIndicesInChunkArray,
-                    0, indicesInChunkSize);
 
             // set new arrays and new size
             indicesInChunkArray = newIndicesInChunkArray;
-            originalVertexIndicesInChunkArray = newOriginalVertexIndicesInChunkArray;
-            originalTextureIndicesInChunkArray = newOriginalTextureIndicesInChunkArray;
-            originalNormalIndicesInChunkArray = newOriginalNormalIndicesInChunkArray;
             indicesInChunkSize = newIndicesInChunkSize;
         }
 
@@ -2299,8 +2246,13 @@ public class LoaderOBJ extends Loader {
                 final var textElems = verticesInChunk * 2;
 
                 final var newCoordsInChunkArray = new float[elems];
-                final var newTextureCoordsInChunkArray = new float[elems];
+                final var newTextureCoordsInChunkArray = new float[textElems];
                 final var newNormalsInChunkArray = new float[elems];
+                if (colorsInChunkArray != null) {
+                    final var newColorsInChunkArray = new short[verticesInChunk * COLOR_COMPONENTS];
+                    System.arraycopy(colorsInChunkArray, 0, newColorsInChunkArray, 0, newColorsInChunkArray.length);
+                    colorsInChunkArray = newColorsInChunkArray;
+                }
 
                 // copy contents of old arrays
                 System.arraycopy(coordsInChunkArray, 0, newCoordsInChunkArray, 0, elems);
@@ -2317,6 +2269,7 @@ public class LoaderOBJ extends Loader {
                 coordsInChunkArray = null;
                 textureCoordsInChunkArray = null;
                 normalsInChunkArray = null;
+                colorsInChunkArray = null;
             }
 
             if (indicesInChunk > 0) {
@@ -2328,9 +2281,6 @@ public class LoaderOBJ extends Loader {
             } else {
                 // allow garbage collection
                 indicesInChunkArray = null;
-                originalVertexIndicesInChunkArray = null;
-                originalTextureIndicesInChunkArray = null;
-                originalNormalIndicesInChunkArray = null;
             }
         }
 
@@ -2344,18 +2294,23 @@ public class LoaderOBJ extends Loader {
         private void setUp() throws IOException, LoaderException {
             numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;
 
+            // number of vertices, textures and normals passed when the first
+            // material and the first face are found
+            var materialCounts = new long[TRIPLET_SIZE];
+            var faceCounts = new long[TRIPLET_SIZE];
+
             do {
                 final var streamPosition = reader.getPosition();
-                final var str = reader.readLine();
+                final var str = TextLines.readLogicalLine(reader);
                 if (str == null) {
                     break;
                 }
 
-                if (str.startsWith(COMMENT_PREFIX)) {
+                if (str.stripLeading().startsWith(COMMENT_PREFIX)) {
                     // line is a comment, so we should add it to the list of
                     // comments
-                    loader.comments.add(str.substring(COMMENT_PREFIX.length()).trim());
-                } else if (str.startsWith(TEXTURE_PREFIX)) {
+                    loader.comments.add(str.strip().substring(COMMENT_PREFIX.length()).trim());
+                } else if (TextLines.argumentsOf(str, TEXTURE_PREFIX) != null) {
                     // line contains texture coordinates, so we keep its stream
                     // position and indicate that chunks will contain texture
                     // coordinates
@@ -2365,7 +2320,7 @@ public class LoaderOBJ extends Loader {
                         textureAvailable = true;
                     }
                     numberOfTextureCoords++;
-                } else if (str.startsWith(NORMAL_PREFIX)) {
+                } else if (TextLines.argumentsOf(str, NORMAL_PREFIX) != null) {
                     // line contains normal, so we keep its stream position and
                     // indicate that chunks will contain normals
                     if (!firstNormalStreamPositionAvailable) {
@@ -2374,7 +2329,7 @@ public class LoaderOBJ extends Loader {
                         normalsAvailable = true;
                     }
                     numberOfNormals++;
-                } else if (str.startsWith(VERTEX_PREFIX)) {
+                } else if (TextLines.argumentsOf(str, VERTEX_PREFIX) != null) {
                     // line contains vertex coordinates, so we keep its stream
                     // position and indicate that chunks will contain vertex
                     // coordinates
@@ -2384,24 +2339,28 @@ public class LoaderOBJ extends Loader {
                         verticesAvailable = true;
                     }
                     numberOfVertices++;
-                } else if (str.startsWith(FACE_PREFIX)) {
+                    if (TextLines.split(TextLines.argumentsOf(str, VERTEX_PREFIX)).length >= COLORED_VERTEX_SIZE) {
+                        colorsAvailable = true;
+                    }
+                } else if (TextLines.argumentsOf(str, FACE_PREFIX) != null) {
                     // line contains face definition, so we keep its stream
                     // position and indicate that chunks will contain indices
                     if (!firstFaceStreamPositionAvailable) {
                         firstFaceStreamPosition = streamPosition;
                         firstFaceStreamPositionAvailable = true;
                         indicesAvailable = true;
+                        faceCounts = new long[]{numberOfVertices, numberOfTextureCoords, numberOfNormals};
                     }
 
                     numberOfFaces++;
 
-                } else if (str.startsWith(MTLLIB)) {
+                } else if (TextLines.argumentsOf(str, MTLLIB) != null) {
                     // a material library is found
-                    final var path = str.substring(MTLLIB.length()).trim();
+                    final var path = TextLines.argumentsOf(str, MTLLIB);
                     if (loader.listener instanceof final LoaderListenerOBJ loaderListener) {
                         materialLoader = loaderListener.onMaterialLoaderRequested(loader, path);
                     } else {
-                        materialLoader = new MaterialLoaderOBJ(new File(path));
+                        materialLoader = new MaterialLoaderOBJ(resolveMaterialLibrary(path));
                     }
 
                     // now load library of materials
@@ -2417,25 +2376,44 @@ public class LoaderOBJ extends Loader {
                         throw new LoaderException(e);
                     }
 
-                } else if (str.startsWith(USEMTL) && !firstMaterialStreamPositionAvailable) {
+                } else if (TextLines.argumentsOf(str, USEMTL) != null && !firstMaterialStreamPositionAvailable) {
                     firstMaterialStreamPositionAvailable = true;
                     firstMaterialStreamPosition = streamPosition;
                     materialsAvailable = true;
+                    materialCounts = new long[]{numberOfVertices, numberOfTextureCoords, numberOfNormals};
                 }
 
                 // ignore any other line
             } while (true);
 
-            // move to first face tream position
+            // move to first face or material stream position
             if (!firstFaceStreamPositionAvailable) {
                 throw new LoaderException();
             }
 
+            // relative indices are resolved respect to the vertices, textures
+            // and normals declared before the position where reading starts
+            final long[] startCounts;
             if (materialsAvailable && firstMaterialStreamPosition < firstFaceStreamPosition) {
                 reader.seek(firstMaterialStreamPosition);
+                startCounts = materialCounts;
             } else {
                 reader.seek(firstFaceStreamPosition);
+                startCounts = faceCounts;
             }
+            declaredVertices = startCounts[0];
+            declaredTextureCoords = startCounts[1];
+            declaredNormals = startCounts[2];
+        }
+
+        /**
+         * Identifies a vertex of a chunk by the indices it has in the file.
+         *
+         * @param vertex  zero-based vertex index, or -1 if not present.
+         * @param texture zero-based texture index, or -1 if not present.
+         * @param normal  zero-based normal index, or -1 if not present.
+         */
+        private record VertexKey(int vertex, int texture, int normal) {
         }
     }
 }

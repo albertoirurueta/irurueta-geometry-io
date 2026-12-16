@@ -25,7 +25,11 @@ import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -156,6 +160,73 @@ public class LoaderPLY extends Loader {
      * Name of the face element in a PLY header.
      */
     private static final String FACE_ELEMENT = "face";
+
+    /**
+     * Name of the face list property containing vertex indices.
+     */
+    private static final String VERTEX_INDICES_PROPERTY = "vertex_indices";
+
+    /**
+     * Alternative name of the face list property containing vertex indices.
+     */
+    private static final String VERTEX_INDEX_PROPERTY = "vertex_index";
+
+    /**
+     * Name of the red vertex property.
+     */
+    private static final String RED_PROPERTY = "red";
+
+    /**
+     * Name of the green vertex property.
+     */
+    private static final String GREEN_PROPERTY = "green";
+
+    /**
+     * Name of the blue vertex property.
+     */
+    private static final String BLUE_PROPERTY = "blue";
+
+    /**
+     * Name of the face list property containing the texture coordinates of each corner of the face.
+     */
+    private static final String TEXCOORD_PROPERTY = "texcoord";
+
+    /**
+     * Name of the face scalar property containing the number of the texture used by the face.
+     */
+    private static final String TEXNUMBER_PROPERTY = "texnumber";
+
+    /**
+     * Prefix of the header comments that declare a texture file.
+     */
+    private static final String TEXTURE_FILE_COMMENT = "TextureFile";
+
+    /**
+     * Pairs of vertex property names holding texture coordinates, in order of preference. In each pair the first name
+     * is the horizontal coordinate and the second one the vertical coordinate.
+     */
+    private static final String[][] TEXTURE_COORDINATE_NAMES = {
+            {"u", "v"}, {"s", "t"}, {"texture_u", "texture_v"}};
+
+    /**
+     * Number of texture coordinates of each vertex.
+     */
+    private static final int TEXTURE_COORDS_PER_VERTEX = 2;
+
+    /**
+     * Name of the vertex property holding the red component of the diffuse color.
+     */
+    private static final String DIFFUSE_RED_PROPERTY = "diffuse_red";
+
+    /**
+     * Name of the vertex property holding the green component of the diffuse color.
+     */
+    private static final String DIFFUSE_GREEN_PROPERTY = "diffuse_green";
+
+    /**
+     * Name of the vertex property holding the blue component of the diffuse color.
+     */
+    private static final String DIFFUSE_BLUE_PROPERTY = "diffuse_blue";
 
     /**
      * Keeps PLY header data.
@@ -1269,6 +1340,25 @@ public class LoaderPLY extends Loader {
     }
 
     /**
+     * Decodes the value stored in the temporal buffer as any PLY data type. Each type is read the way the stream
+     * listeners store it: unsigned types are held by the next wider signed type.
+     *
+     * @param type   data type of the value stored in the buffer.
+     * @param buffer temporal buffer where the stream listener stored the value.
+     * @return decoded value.
+     */
+    private static double toDouble(final DataTypePLY type, final ByteBuffer buffer) {
+        return switch (type) {
+            case PLY_INT8, PLY_CHAR -> buffer.get(0);
+            case PLY_UINT8, PLY_UCHAR, PLY_INT16, PLY_SHORT -> buffer.getShort(0);
+            case PLY_UINT16, PLY_USHORT, PLY_INT32, PLY_INT -> buffer.getInt(0);
+            case PLY_UINT32, PLY_UINT -> buffer.getLong(0);
+            case PLY_FLOAT32, PLY_FLOAT -> buffer.getFloat(0);
+            case PLY_FLOAT64, PLY_DOUBLE -> buffer.getDouble(0);
+        };
+    }
+
+    /**
      * Raised when a value stored as text in an ASCII PLY file cannot be
      * parsed (e.g. because file is truncated or corrupted). It extends
      * {@link IOException} because of the signature of
@@ -1409,6 +1499,16 @@ public class LoaderPLY extends Loader {
          */
         private long index;
 
+        /**
+         * Last horizontal texture coordinate that was read.
+         */
+        private float texU;
+
+        /**
+         * Last vertical texture coordinate that was read.
+         */
+        private float texV;
+
         // coordinates for bounding box in a chunk
 
         /**
@@ -1466,6 +1566,34 @@ public class LoaderPLY extends Loader {
          * Indicates whether file contains normals.
          */
         private boolean normalsAvailable;
+
+        /**
+         * Indicates whether chunks have texture coordinates, either because vertices have them or because faces
+         * have a list of texture coordinates.
+         */
+        private boolean textureCoordinatesAvailable;
+
+        /**
+         * Face list property containing the texture coordinates of each corner ({@code texcoord}). It is null when
+         * the file has no such list or no faces.
+         */
+        private PropertyPLY texcoordProperty;
+
+        /**
+         * Face scalar property containing the number of the texture of the face ({@code texnumber}). It is null when
+         * the file has no such property.
+         */
+        private PropertyPLY texnumberProperty;
+
+        /**
+         * Materials created from the {@code TextureFile} comments of the header, in file order.
+         */
+        private final List<Material> materials = new ArrayList<>();
+
+        /**
+         * Index in {@link #materials} of the material of the chunk being read, or -1 when it has none.
+         */
+        private int chunkMaterialIndex;
 
         /**
          * Indicates number of color components of vertices.
@@ -1543,6 +1671,19 @@ public class LoaderPLY extends Loader {
         private long currentFace;
 
         /**
+         * Current vertex being read when the file is a point cloud (it has no
+         * faces).
+         */
+        private long currentVertex;
+
+        /**
+         * Face property containing the list of vertex indices, which is the
+         * list named {@code vertex_indices} or {@code vertex_index}. It is null
+         * when the file has no faces.
+         */
+        private PropertyPLY indexProperty;
+
+        /**
          * Listener to fetch a vertex position in the stream of data based on
          * its vertex index.
          * There are implementations for binary and text (ascii) fetchers.
@@ -1591,6 +1732,18 @@ public class LoaderPLY extends Loader {
          * n1z, n2x, n2y, n2z, etc.
          */
         private float[] normalsInChunkArray;
+
+        /**
+         * Texture coordinates of vertices in current chunk.
+         * They are stored sequentially for each vertex like this: u1, v1, u2, v2, etc.
+         */
+        private float[] textureCoordsInChunkArray;
+
+        /**
+         * Chunk vertex indices of the vertices of the chunk when faces have texture coordinates. A vertex of the
+         * file is repeated in the chunk for each different pair of texture coordinates.
+         */
+        private final Map<TexturedVertexKey, Integer> texturedVerticesMap = new HashMap<>();
 
         /**
          * Number of vertices currently stored in chunk.
@@ -1654,6 +1807,8 @@ public class LoaderPLY extends Loader {
             totalInstances = 0;
             vertexElement = faceElement = null;
             currentFace = 0;
+            currentVertex = 0;
+            indexProperty = null;
             fetchVertexListener = null;
             listener = null;
             coordsInChunkArray = null;
@@ -1661,6 +1816,10 @@ public class LoaderPLY extends Loader {
             indicesInChunkArray = null;
             originalIndicesInChunkArray = null;
             normalsInChunkArray = null;
+            textureCoordsInChunkArray = null;
+            texcoordProperty = texnumberProperty = null;
+            textureCoordinatesAvailable = false;
+            chunkMaterialIndex = -1;
             verticesInChunk = indicesInChunk = 0;
             indicesInChunkSize = 0;
             vertexStreamPosition = 0;
@@ -1692,6 +1851,9 @@ public class LoaderPLY extends Loader {
          */
         @Override
         public boolean hasNext() {
+            if (isPointCloud()) {
+                return currentVertex < numberOfVertices;
+            }
             return currentFace < numberOfFaces;
         }
 
@@ -1729,6 +1891,8 @@ public class LoaderPLY extends Loader {
 
         /**
          * Reads next chunk of data.
+         * Files containing faces are read face by face, while point clouds
+         * (files without faces) are read vertex by vertex.
          *
          * @return next chunk of data.
          * @throws NotAvailableException if no more data is available.
@@ -1736,9 +1900,7 @@ public class LoaderPLY extends Loader {
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
-        @SuppressWarnings("all")
-        private DataChunk readNextChunk()
-                throws NotAvailableException, LoaderException, IOException {
+        private DataChunk readNextChunk() throws NotAvailableException, LoaderException, IOException {
             initChunkArrays();
 
             // reset chunk bounding box values
@@ -1747,235 +1909,483 @@ public class LoaderPLY extends Loader {
 
             final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
 
-            final var nElems = faceElement.getNumberOfInstances();
-            final var progressStep = Math.max((long) (LoaderPLY.PROGRESS_DELTA * nElems), 1);
+            if (isPointCloud()) {
+                readVerticesIntoChunk(buffer);
+            } else {
+                readFacesIntoChunk(buffer);
+            }
 
-            var end = false;
+            return buildDataChunk();
+        }
 
-            // initialize list indices to a list of one element to be reused
-            var previousListElems = 1;
-            var listIndices = new long[previousListElems];
+        /**
+         * Indicates whether the file is a point cloud, this is, it does not
+         * contain any face.
+         *
+         * @return true if the file has no faces, false otherwise.
+         */
+        private boolean isPointCloud() {
+            return numberOfFaces == 0;
+        }
 
-            while ((currentFace < nElems) && !end) {
+        /**
+         * Reads consecutive vertices of a point cloud until the chunk is full
+         * or no more vertices are available.
+         *
+         * @param buffer temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readVerticesIntoChunk(final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * numberOfVertices), 1);
 
-                final var faceStreamPos = reader.getPosition();
-                // Iterate on properties
-                for (final var property : faceElement.getProperties()) {
-                    if (!property.isValidProperty()) {
-                        throw new LoaderException();
-                    }
+            while ((currentVertex < numberOfVertices) && (verticesInChunk < loader.maxVerticesInChunk)) {
+                readVertexData(buffer);
 
-                    // number of elements in list (initially assume that is
-                    // scalar, hence 1)
-                    listElems = 1;
-
-                    // set listeners to read property length value
-                    var readValueFromStreamListener =
-                            property.getReadLengthValueFromStreamListener();
-                    var readValueFromBufferListener =
-                            property.getReadLengthValueFromBufferListener();
-
-                    if (property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST) {
-                        // read number of list elements
-                        readValueFromStreamListener.readFromStream(buffer);
-
-                        if (reader.isEndOfStream() && (currentFace < (nElems - 1))) {
-                            throw new LoaderException();
-                        }
-
-                        // set listElems
-                        readValueFromBufferListener.readValueFromBuffer(buffer);
-                    }
-
-                    var needsTriangulation = false;
-                    if (listElems > TRIANGLE_VERTICES) {
-                        if (faceTriangulator == null) {
-                            // triangulation is disabled: discard face data so
-                            // the stream moves past the face, and skip it
-                            readValueFromStreamListener = property.getReadValueFromStreamListener();
-                            for (var u = 0; u < listElems; u++) {
-                                // a face declaring more values than the file
-                                // holds fails here: past the end of the file
-                                // the ASCII reader cannot parse the empty word
-                                // it gets and the binary reader throws
-                                readValueFromStreamListener.readFromStream(buffer);
-
-                                if (reader.isEndOfStream() && (currentFace < (nElems - 1))) {
-                                    throw new LoaderException();
-                                }
-                            }
-                            currentStreamPosition = reader.getPosition();
-
-                            if (!loader.continueIfTriangulationError) {
-                                throw new LoaderException();
-                            }
-                            loader.skippedFaces++;
-                            continue;
-                        }
-                        needsTriangulation = true;
-                    } else if (listElems < TRIANGLE_VERTICES) {
-                        // list does not form a triangle or polygon
-                        throw new LoaderException();
-                    }
-
-                    // number of vertices that the face might add to the chunk.
-                    // When duplicates are allowed, each index of the
-                    // triangulated face adds a vertex. It is computed as a long
-                    // so that a huge declared list cannot overflow it
-                    final var required = (needsTriangulation && loader.allowDuplicateVerticesInChunk)
-                            ? TRIANGLE_VERTICES * (listElems - 2L) : listElems;
-
-                    if (required > loader.maxVerticesInChunk) {
-                        // this list will never fit in a chunk with current
-                        // maxVerticesInChunk setting
-                        throw new LoaderException();
-                    }
-
-                    if ((verticesInChunk + required) > loader.maxVerticesInChunk) {
-                        // no more vertices can be added to chunk so we reset stream
-                        // to start on current face
-                        reader.seek(faceStreamPos);
-                        end = true;
-                        break;
-                    }
-
-                    // set listeners to read property value
-                    readValueFromStreamListener = property.getReadValueFromStreamListener();
-                    readValueFromBufferListener = property.getReadValueFromBufferListener();
-
-                    if (previousListElems != listElems) {
-                        // listIndices can no longer be reused
-                        listIndices = new long[listElems];
-                    }
-
-                    // read property list data
-                    for (var u = 0; u < listElems; u++) {
-                        // reads face index from stream and saves it into buffer
-                        readValueFromStreamListener.readFromStream(buffer);
-
-                        if (reader.isEndOfStream() && (currentFace < (nElems - 1))) {
-                            throw new LoaderException();
-                        }
-
-                        // copies buffer content into index member doing proper
-                        // type conversion
-                        readValueFromBufferListener.readValueFromBuffer(buffer);
-
-                        listIndices[u] = index;
-                    }
-
-                    // keep current face stream position
-                    currentStreamPosition = reader.getPosition();
-
-                    if (needsTriangulation) {
-                        // search vertices data corresponding to read indices
-                        final var polygonVertices = new ArrayList<Point3D>(listElems);
-                        for (var u = 0; u < listElems; u++) {
-                            index = listIndices[u];
-                            // vertex needs to be added into chunk, so we need to
-                            // read vertex data
-
-                            // fetch vertex data position
-                            fetchVertexListener.fetch(index);
-
-                            // read all vertex data
-                            for (final var vertexProperty : vertexElement.getProperties()) {
-
-                                // set delegates to read property value from stream
-                                readValueFromStreamListener = vertexProperty.getReadValueFromStreamListener();
-
-                                // read property from stream to buffer
-                                readValueFromStreamListener.readFromStream(buffer);
-
-                                if (vertexProperty.isReadValueFromBufferListenerAvailable()) {
-                                    // only read from buffer if property is recognized by this class
-                                    readValueFromBufferListener = vertexProperty.getReadValueFromBufferListener();
-
-                                    // move value from buffer to apropriate member
-                                    readValueFromBufferListener.readValueFromBuffer(buffer);
-                                }
-                            }
-
-                            final var point = new InhomogeneousPoint3D(coordX, coordY, coordZ);
-                            polygonVertices.add(point);
-                        }
-
-                        try {
-                            listIndices = buildTriangulatedIndices(polygonVertices, listIndices);
-                            listElems = listIndices.length;
-                        } catch (final TriangulatorException e) {
-                            // reset face stream position
-                            reader.seek(currentStreamPosition);
-                            if (!loader.continueIfTriangulationError) {
-                                throw new LoaderException(e);
-                            }
-                            loader.skippedFaces++;
-                            continue;
-                        }
-                    }
-
-                    // search for vertices indices contained in list
-                    for (var u = 0; u < listElems; u++) {
-                        index = listIndices[u];
-                        // index contains original face index in PLY file
-                        int chunkIndex;
-                        if (!loader.allowDuplicateVerticesInChunk && (chunkIndex = searchIndexInChunk(index)) >= 0) {
-                            // vertex is already stored in chunk with chunkIndex
-                            addExistingVertexToChunk(chunkIndex);
-                        } else {
-                            // vertex needs to be added into chunk, so we need to
-                            // read vertex data
-
-                            // fetch vertex data position
-                            fetchVertexListener.fetch(index);
-
-                            // read all vertex data
-                            for (final var vertexProperty : vertexElement.getProperties()) {
-
-                                // set delegates to read property value from stream
-                                readValueFromStreamListener = vertexProperty.getReadValueFromStreamListener();
-
-                                // read property from stream to buffer
-                                readValueFromStreamListener.readFromStream(buffer);
-
-                                if (vertexProperty.isReadValueFromBufferListenerAvailable()) {
-                                    // only read from buffer if property is recognized by this class
-                                    readValueFromBufferListener = vertexProperty.getReadValueFromBufferListener();
-
-                                    // move value from buffer to apropriate member
-                                    readValueFromBufferListener.readValueFromBuffer(buffer);
-                                }
-                            }
-
-                            // store all vertex data into chunk arrays
-                            addNewVertexDataToChunk();
-                        }
-                    }
-
-                    // reset face stream position
-                    reader.seek(currentStreamPosition);
-
-                    // to reduce memory consumption and delete listIndices
-                    if (previousListElems != listElems) {
-                        // list indices haven't been reused
-
-                        // update previousListElems
-                        previousListElems = listElems;
-                    }
+                if (reader.isEndOfStream() && (currentVertex < (numberOfVertices - 1))) {
+                    throw new LoaderException();
                 }
 
-                if (!end) {
+                storeVertexDataInChunkArrays();
+                verticesInChunk++;
+                currentVertex++;
+
+                notifyProgress(currentVertex, numberOfVertices, progressStep);
+            }
+        }
+
+        /**
+         * Reads faces until the chunk is full or no more faces are available.
+         *
+         * @param buffer temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readFacesIntoChunk(final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var nElems = faceElement.getNumberOfInstances();
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * nElems), 1);
+
+            var end = false;
+            while ((currentFace < nElems) && !end) {
+                final var faceStreamPos = reader.getPosition();
+
+                if (readFace(buffer, faceStreamPos) == FaceReadStatus.DOES_NOT_FIT) {
+                    end = true;
+                } else {
                     currentFace++;
                 }
 
-                // compute progress
-                if (loader.listener != null) {
-                    if ((currentFace % progressStep) == 0) {
-                        loader.listener.onLoadProgressChange(loader, (float) (currentFace) / (float) (nElems));
+                notifyProgress(currentFace, nElems, progressStep);
+            }
+        }
+
+        /**
+         * Notifies the loader listener about the loading progress, if there is
+         * a listener and the progress step has been reached.
+         *
+         * @param processed    number of elements processed so far.
+         * @param total        total number of elements.
+         * @param progressStep number of elements between notifications.
+         */
+        private void notifyProgress(final long processed, final long total, final long progressStep) {
+            if ((loader.listener != null) && ((processed % progressStep) == 0)) {
+                loader.listener.onLoadProgressChange(loader, (float) processed / (float) total);
+            }
+        }
+
+        /**
+         * Reads a single face: all its properties are read (or skipped) so that
+         * the stream stays aligned, and the face is added to the chunk once the
+         * list of vertex indices has been read.
+         *
+         * @param buffer        temporal buffer to read values.
+         * @param faceStreamPos position in the stream where the face starts.
+         * @return status describing what happened to the face.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private FaceReadStatus readFace(final ByteBuffer buffer, final long faceStreamPos)
+                throws NotAvailableException, LoaderException, IOException {
+            long[] faceIndices = null;
+            float[] faceTexcoords = null;
+            var faceMaterialIndex = materials.isEmpty() ? -1 : 0;
+            var skipped = false;
+
+            for (final var property : faceElement.getProperties()) {
+                if (!property.isValidProperty()) {
+                    throw new LoaderException();
+                }
+
+                if (property == texcoordProperty) {
+                    faceTexcoords = readFaceTexcoords(property, buffer);
+                    continue;
+                }
+
+                if (property == texnumberProperty) {
+                    final var textureNumber = readFaceTextureNumber(property, buffer);
+                    if (materials.size() > 1) {
+                        faceMaterialIndex = (textureNumber >= 0 && textureNumber < materials.size()
+                                && textureNumber == Math.rint(textureNumber)) ? (int) textureNumber : -1;
                     }
+                    continue;
+                }
+
+                if (property != indexProperty) {
+                    skipProperty(property, buffer);
+                    continue;
+                }
+
+                // number of indices in the list
+                readListLength(property, buffer);
+
+                if ((listElems > TRIANGLE_VERTICES) && (faceTriangulator == null)) {
+                    // triangulation is disabled: discard face data so the
+                    // stream moves past the face, and skip it
+                    skipValues(property, listElems, buffer);
+                    skipped = true;
+                    continue;
+                }
+
+                if (!faceFitsInChunk()) {
+                    // no more vertices can be added to chunk so we reset stream
+                    // to start on current face
+                    reader.seek(faceStreamPos);
+                    return FaceReadStatus.DOES_NOT_FIT;
+                }
+
+                faceIndices = readFaceIndices(property, buffer);
+            }
+
+            // keep current face stream position
+            currentStreamPosition = reader.getPosition();
+
+            if (skipped) {
+                if (!loader.continueIfTriangulationError) {
+                    throw new LoaderException();
+                }
+                loader.skippedFaces++;
+                return FaceReadStatus.SKIPPED;
+            }
+
+            if (faceIndices == null) {
+                // face without a list of indices
+                throw new LoaderException();
+            }
+
+            if (verticesInChunk > 0 && faceMaterialIndex != chunkMaterialIndex) {
+                // face uses a different texture than the chunk: it starts the next chunk
+                reader.seek(faceStreamPos);
+                return FaceReadStatus.DOES_NOT_FIT;
+            }
+            if (verticesInChunk == 0) {
+                chunkMaterialIndex = faceMaterialIndex;
+            }
+
+            if (addFaceToChunk(buffer, faceIndices, faceTexcoords)) {
+                return FaceReadStatus.ADDED;
+            }
+            return FaceReadStatus.SKIPPED;
+        }
+
+        /**
+         * Reads the list of texture coordinates of a face. The list is dropped (null is returned) when it is too
+         * long to belong to a face that fits in a chunk.
+         *
+         * @param property list property containing texture coordinates.
+         * @param buffer   temporal buffer to read values.
+         * @return texture coordinates of the corners of the face (u1, v1, u2, v2, etc.), or null if dropped.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private float[] readFaceTexcoords(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            readListLength(property, buffer);
+            if (listElems < 0 || listElems > TEXTURE_COORDS_PER_VERTEX * (long) loader.maxVerticesInChunk) {
+                skipValues(property, listElems, buffer);
+                return null;
+            }
+
+            final var streamListener = property.getReadValueFromStreamListener();
+            final var valueType = property.getValueType();
+            final var values = new float[listElems];
+            for (var i = 0; i < values.length; i++) {
+                streamListener.readFromStream(buffer);
+                checkFaceNotTruncated();
+                values[i] = (float) toDouble(valueType, buffer);
+            }
+            return values;
+        }
+
+        /**
+         * Reads the texture number of a face.
+         *
+         * @param property scalar property containing the texture number.
+         * @param buffer   temporal buffer to read values.
+         * @return texture number.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private double readFaceTextureNumber(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            property.getReadValueFromStreamListener().readFromStream(buffer);
+            checkFaceNotTruncated();
+            return toDouble(property.getValueType(), buffer);
+        }
+
+        /**
+         * Checks that the list length that was just read forms a valid face and
+         * that the face fits in current chunk.
+         *
+         * @return true if the face fits in current chunk, false if a new chunk
+         * is needed.
+         * @throws LoaderException if the list does not form a triangle or
+         *                         polygon, or it will never fit in a chunk.
+         */
+        private boolean faceFitsInChunk() throws LoaderException {
+            if (listElems < TRIANGLE_VERTICES) {
+                // list does not form a triangle or polygon
+                throw new LoaderException();
+            }
+
+            // number of vertices that the face might add to the chunk.
+            // When duplicates are allowed, each index of the triangulated face
+            // adds a vertex. It is computed as a long so that a huge declared
+            // list cannot overflow it
+            final var required = ((listElems > TRIANGLE_VERTICES) && loader.allowDuplicateVerticesInChunk)
+                    ? TRIANGLE_VERTICES * (listElems - 2L) : listElems;
+
+            if (required > loader.maxVerticesInChunk) {
+                // this list will never fit in a chunk with current
+                // maxVerticesInChunk setting
+                throw new LoaderException();
+            }
+
+            return (verticesInChunk + required) <= loader.maxVerticesInChunk;
+        }
+
+        /**
+         * Reads the vertex indices of the list property.
+         * The number of elements of the list must have already been read.
+         *
+         * @param property list property containing vertex indices.
+         * @param buffer   temporal buffer to read values.
+         * @return array containing the original vertex indices of the face.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private long[] readFaceIndices(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var streamListener = property.getReadValueFromStreamListener();
+            final var bufferListener = property.getReadValueFromBufferListener();
+
+            final var faceIndices = new long[listElems];
+            for (var u = 0; u < faceIndices.length; u++) {
+                // reads face index from stream and saves it into buffer
+                streamListener.readFromStream(buffer);
+                checkFaceNotTruncated();
+
+                // copies buffer content into index member doing proper type
+                // conversion
+                bufferListener.readValueFromBuffer(buffer);
+
+                faceIndices[u] = index;
+            }
+            return faceIndices;
+        }
+
+        /**
+         * Reads and discards a face property, which can be either a scalar or
+         * a list of any length.
+         *
+         * @param property property to be discarded.
+         * @param buffer   temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void skipProperty(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            if (property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST) {
+                readListLength(property, buffer);
+                skipValues(property, listElems, buffer);
+            } else {
+                skipValues(property, 1, buffer);
+            }
+        }
+
+        /**
+         * Reads the number of elements of a list property and stores it in
+         * {@link #listElems}.
+         *
+         * @param property list property.
+         * @param buffer   temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readListLength(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            property.getReadLengthValueFromStreamListener().readFromStream(buffer);
+            checkFaceNotTruncated();
+            property.getReadLengthValueFromBufferListener().readValueFromBuffer(buffer);
+        }
+
+        /**
+         * Reads and discards a number of values of a property.
+         * A face declaring more values than the file holds fails here: past the
+         * end of the file the ASCII reader cannot parse the empty word it gets
+         * and the binary reader throws.
+         *
+         * @param property property whose values are discarded.
+         * @param count    number of values to discard.
+         * @param buffer   temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void skipValues(final PropertyPLY property, final int count, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var streamListener = property.getReadValueFromStreamListener();
+            for (var u = 0; u < count; u++) {
+                streamListener.readFromStream(buffer);
+                checkFaceNotTruncated();
+            }
+        }
+
+        /**
+         * Checks that the end of the stream has not been reached before the
+         * last face.
+         *
+         * @throws LoaderException if file is truncated.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private void checkFaceNotTruncated() throws LoaderException, IOException {
+            if (reader.isEndOfStream() && (currentFace < (faceElement.getNumberOfInstances() - 1))) {
+                throw new LoaderException();
+            }
+        }
+
+        /**
+         * Adds a face to the chunk, triangulating it when it has more than 3
+         * vertices.
+         * Current stream position is restored afterwards.
+         *
+         * @param buffer        temporal buffer to read values.
+         * @param faceIndices   original indices of the face vertices.
+         * @param faceTexcoords texture coordinates of the corners of the face (u1, v1, u2, v2, etc.), or null if
+         *                      the face has none. They are ignored unless there are 2 values per corner.
+         * @return true if the face was added, false if it was skipped because
+         * it could not be triangulated.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt or triangulation
+         *                               fails and errors must not be ignored.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private boolean addFaceToChunk(final ByteBuffer buffer, final long[] faceIndices,
+                                       final float[] faceTexcoords)
+                throws NotAvailableException, LoaderException, IOException {
+            // positions in the face of the vertices of each triangle (or of the only face when it is a triangle)
+            int[] corners;
+            if (faceIndices.length > TRIANGLE_VERTICES) {
+                final var polygonVertices = new ArrayList<Point3D>(faceIndices.length);
+                for (final var polygonIndex : faceIndices) {
+                    index = polygonIndex;
+                    fetchVertexListener.fetch(index);
+                    readVertexData(buffer);
+                    polygonVertices.add(new InhomogeneousPoint3D(coordX, coordY, coordZ));
+                }
+
+                try {
+                    corners = buildTriangulatedIndices(polygonVertices);
+                } catch (final TriangulatorException e) {
+                    // reset face stream position
+                    reader.seek(currentStreamPosition);
+                    if (!loader.continueIfTriangulationError) {
+                        throw new LoaderException(e);
+                    }
+                    loader.skippedFaces++;
+                    return false;
+                }
+            } else {
+                corners = new int[faceIndices.length];
+                for (var i = 0; i < corners.length; i++) {
+                    corners[i] = i;
                 }
             }
 
+            // texture coordinates of faces are only used when there is one pair per corner
+            final var validTexcoords = faceTexcoords != null
+                    && faceTexcoords.length == TEXTURE_COORDS_PER_VERTEX * faceIndices.length;
+
+            for (final var corner : corners) {
+                // index contains original face index in PLY file
+                index = faceIndices[corner];
+                if (texcoordProperty != null) {
+                    texU = validTexcoords ? faceTexcoords[TEXTURE_COORDS_PER_VERTEX * corner] : 0.0f;
+                    texV = validTexcoords ? faceTexcoords[TEXTURE_COORDS_PER_VERTEX * corner + 1] : 0.0f;
+                }
+                final var chunkIndex = loader.allowDuplicateVerticesInChunk ? -1 : searchIndexInChunk(index);
+                if (chunkIndex >= 0) {
+                    // vertex is already stored in chunk with chunkIndex
+                    addExistingVertexToChunk(chunkIndex);
+                } else {
+                    // vertex needs to be added into chunk, so we need to read
+                    // vertex data
+                    final var cornerU = texU;
+                    final var cornerV = texV;
+                    fetchVertexListener.fetch(index);
+                    readVertexData(buffer);
+                    if (texcoordProperty != null) {
+                        // texture coordinates of the face win over those of the vertex
+                        texU = cornerU;
+                        texV = cornerV;
+                    }
+                    addNewVertexDataToChunk();
+                }
+            }
+
+            // reset face stream position
+            reader.seek(currentStreamPosition);
+            return true;
+        }
+
+        /**
+         * Reads all properties of a vertex from current stream position.
+         * Unrecognized properties are read and discarded.
+         *
+         * @param buffer temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readVertexData(final ByteBuffer buffer) throws NotAvailableException, IOException {
+            for (final var vertexProperty : vertexElement.getProperties()) {
+                // read property from stream to buffer
+                vertexProperty.getReadValueFromStreamListener().readFromStream(buffer);
+
+                if (vertexProperty.isReadValueFromBufferListenerAvailable()) {
+                    // only read from buffer if property is recognized by this
+                    // class, moving the value to the appropriate member
+                    vertexProperty.getReadValueFromBufferListener().readValueFromBuffer(buffer);
+                }
+            }
+        }
+
+        /**
+         * Builds the data chunk from current chunk arrays, notifying the
+         * listener and closing the reader when no more data is available.
+         *
+         * @return data chunk.
+         * @throws IOException if an I/O error occurs.
+         */
+        private DataChunk buildDataChunk() throws IOException {
             // trim arrays to store only needed data
             trimArrays();
 
@@ -2016,15 +2426,24 @@ public class LoaderPLY extends Loader {
                 normalsInChunkArray = null;
             }
 
+            if (textureCoordinatesAvailable) {
+                dataChunk.setTextureCoordinatesData(textureCoordsInChunkArray);
+            } else {
+                // so it can be garbage collected
+                textureCoordsInChunkArray = null;
+            }
+
+            if (chunkMaterialIndex >= 0 && chunkMaterialIndex < materials.size()) {
+                dataChunk.setMaterial(materials.get(chunkMaterialIndex));
+            }
+
             if (!hasNext()) {
                 // notify iterator finished
                 if (listener != null) {
                     listener.onIteratorFinished(this);
                 }
-            }
 
-            // if no more chunks are available, then close input reader
-            if (!hasNext()) {
+                // no more chunks are available, then close input reader
                 reader.close();
             }
 
@@ -2032,30 +2451,26 @@ public class LoaderPLY extends Loader {
         }
 
         /**
-         * Triangulates provided polygon having vertices corresponding to
-         * provided indices and returns an array of indices corresponding to the
-         * triangles forming the polygon.
+         * Triangulates provided polygon and returns the positions of the corners
+         * of the polygon that form each triangle. Positions are returned instead
+         * of PLY indices so that each corner keeps its own texture coordinates.
          *
          * @param polygonVertices vertices forming a polygon to be triangulated.
-         * @param plyIndices      indices corresponding to provided polygon.
-         * @return array of indices corresponding to the triangles forming the
-         * polygon.
+         * @return positions in the polygon of the corners of the triangles
+         * forming the polygon, 3 for each triangle.
          * @throws TriangulatorException if triangulation fails because polygon
          *                               is degenerate or vertices contains invalid values such as NaN or
          *                               infinity.
          */
-        private long[] buildTriangulatedIndices(final List<Point3D> polygonVertices, final long[] plyIndices)
-                throws TriangulatorException {
+        private int[] buildTriangulatedIndices(final List<Point3D> polygonVertices) throws TriangulatorException {
 
             final var indices = faceTriangulator.triangulate(polygonVertices);
 
-            final var result = new long[indices.size() * TRIANGLE_VERTICES];
+            final var result = new int[indices.size() * TRIANGLE_VERTICES];
             var pos = 0;
-            long plyIndex;
             for (final var triangleIndices : indices) {
                 for (final var triangleIndex : triangleIndices) {
-                    plyIndex = plyIndices[triangleIndex];
-                    result[pos] = plyIndex;
+                    result[pos] = triangleIndex;
                     pos++;
                 }
             }
@@ -2070,13 +2485,18 @@ public class LoaderPLY extends Loader {
         private void initChunkArrays() {
             coordsInChunkArray = new float[loader.maxVerticesInChunk * COORDS_PER_VERTEX];
             colorsInChunkArray = new short[loader.maxVerticesInChunk * colorComponents];
-            indicesInChunkArray = new int[loader.maxVerticesInChunk];
-            originalIndicesInChunkArray = new long[loader.maxVerticesInChunk];
+            // point clouds have no indices
+            indicesInChunkArray = isPointCloud() ? null : new int[loader.maxVerticesInChunk];
+            originalIndicesInChunkArray = isPointCloud() ? null : new long[loader.maxVerticesInChunk];
             normalsInChunkArray = new float[loader.maxVerticesInChunk * COORDS_PER_VERTEX];
+            textureCoordsInChunkArray = textureCoordinatesAvailable
+                    ? new float[loader.maxVerticesInChunk * TEXTURE_COORDS_PER_VERTEX] : null;
             verticesInChunk = 0;
             indicesInChunk = 0;
             indicesInChunkSize = loader.maxVerticesInChunk;
             indicesMap.clear();
+            texturedVerticesMap.clear();
+            chunkMaterialIndex = materials.isEmpty() ? -1 : 0;
         }
 
         /**
@@ -2087,6 +2507,12 @@ public class LoaderPLY extends Loader {
          * @return Vertex index in current chunk of data.
          */
         private int searchIndexInChunk(final long originalIndex) {
+            if (texcoordProperty != null) {
+                // vertices are only shared when they also have the same texture coordinates
+                final var texturedIndex = texturedVerticesMap.get(new TexturedVertexKey(originalIndex, texU, texV));
+                return texturedIndex != null ? texturedIndex : -1;
+            }
+
             final var chunkIndex = indicesMap.get(originalIndex);
 
             if (chunkIndex == null) {
@@ -2121,6 +2547,34 @@ public class LoaderPLY extends Loader {
          * chunk of data.
          */
         private void addNewVertexDataToChunk() {
+            storeVertexDataInChunkArrays();
+
+            // if arrays of indices become full, we need to resize them
+            if (indicesInChunk >= indicesInChunkSize) {
+                increaseIndicesArraySize();
+            }
+            indicesInChunkArray[indicesInChunk] = verticesInChunk;
+            originalIndicesInChunkArray[indicesInChunk] = index;
+            // store original index in map, so we can search chunk index by
+            // original index
+            indicesMap.put(index, indicesInChunk);
+            if (texcoordProperty != null) {
+                texturedVerticesMap.put(new TexturedVertexKey(index, texU, texV), verticesInChunk);
+            }
+
+            // store vertex stream position in ascii mode
+            addVertexPositionToMap(index, vertexStreamPosition);
+
+            verticesInChunk++;
+            indicesInChunk++;
+        }
+
+        /**
+         * Stores coordinates, colors and normals of last vertex that has been
+         * read in the arrays of current chunk of data, and updates the bounding
+         * box of the chunk.
+         */
+        private void storeVertexDataInChunkArrays() {
             var pos = COORDS_PER_VERTEX * verticesInChunk;
             var colorPos = colorComponents * verticesInChunk;
             coordsInChunkArray[pos] = coordX;
@@ -2143,6 +2597,11 @@ public class LoaderPLY extends Loader {
 
             coordsInChunkArray[pos] = coordZ;
             normalsInChunkArray[pos] = nZ;
+            if (textureCoordinatesAvailable) {
+                final var texturePos = TEXTURE_COORDS_PER_VERTEX * verticesInChunk;
+                textureCoordsInChunkArray[texturePos] = texU;
+                textureCoordsInChunkArray[texturePos + 1] = texV;
+            }
             if (colorComponents >= RGB_COMPONENTS) {
                 colorsInChunkArray[colorPos] = blue;
             }
@@ -2172,22 +2631,6 @@ public class LoaderPLY extends Loader {
             if (coordZ > maxZ) {
                 maxZ = coordZ;
             }
-
-            // if arrays of indices become full, we need to resize them
-            if (indicesInChunk >= indicesInChunkSize) {
-                increaseIndicesArraySize();
-            }
-            indicesInChunkArray[indicesInChunk] = verticesInChunk;
-            originalIndicesInChunkArray[indicesInChunk] = index;
-            // store original index in map, so we can search chunk index by
-            // original index
-            indicesMap.put(index, indicesInChunk);
-
-            // store vertex stream position in ascii mode
-            addVertexPositionToMap(index, vertexStreamPosition);
-
-            verticesInChunk++;
-            indicesInChunk++;
         }
 
         /**
@@ -2242,6 +2685,12 @@ public class LoaderPLY extends Loader {
                 final var newCoordsInChunkArray = new float[elems];
                 final var newColorsInChunkArray = new short[colorElems];
                 final var newNormalsInChunkArray = new float[elems];
+                if (textureCoordinatesAvailable) {
+                    final var textureElems = verticesInChunk * TEXTURE_COORDS_PER_VERTEX;
+                    final var newTextureCoordsInChunkArray = new float[textureElems];
+                    System.arraycopy(textureCoordsInChunkArray, 0, newTextureCoordsInChunkArray, 0, textureElems);
+                    textureCoordsInChunkArray = newTextureCoordsInChunkArray;
+                }
 
                 // copy contents of old arrays
                 System.arraycopy(coordsInChunkArray, 0, newCoordsInChunkArray, 0, elems);
@@ -2257,6 +2706,7 @@ public class LoaderPLY extends Loader {
                 coordsInChunkArray = null;
                 colorsInChunkArray = null;
                 normalsInChunkArray = null;
+                textureCoordsInChunkArray = null;
             }
 
             if (indicesInChunk > 0) {
@@ -2288,6 +2738,7 @@ public class LoaderPLY extends Loader {
             try {
                 totalInstances = 0;
                 colorComponents = 0;
+                readTextureMaterials();
                 for (final var element : loader.header.getElements()) {
                     if (!element.isValidElement()) {
                         throw new LoaderException();
@@ -2303,6 +2754,14 @@ public class LoaderPLY extends Loader {
                         numberOfVertices = element.getNumberOfInstances();
 
                         vertexDataSize = 0;
+                        final var vertexPropertyNames = new HashSet<String>();
+                        for (final var property : element.getProperties()) {
+                            if (property.isNameAvailable()) {
+                                vertexPropertyNames.add(property.getName());
+                            }
+                        }
+                        final var textureNames = findTextureCoordinateNames(vertexPropertyNames);
+                        textureCoordinatesAvailable |= textureNames != null;
                         for (final var property : element.getProperties()) {
 
                             // set listener to read data from stream
@@ -2448,7 +2907,7 @@ public class LoaderPLY extends Loader {
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
-                                case "red" -> {
+                                case RED_PROPERTY -> {
                                     colorsAvailable = true;
                                     colorComponents++;
                                     final var bufferListener = switch (property.getValueType()) {
@@ -2472,7 +2931,7 @@ public class LoaderPLY extends Loader {
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
-                                case "green" -> {
+                                case GREEN_PROPERTY -> {
                                     colorsAvailable = true;
                                     colorComponents++;
                                     final var bufferListener = switch (property.getValueType()) {
@@ -2496,7 +2955,7 @@ public class LoaderPLY extends Loader {
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
-                                case "blue" -> {
+                                case BLUE_PROPERTY -> {
                                     colorsAvailable = true;
                                     colorComponents++;
                                     final var bufferListener = switch (property.getValueType()) {
@@ -2544,9 +3003,7 @@ public class LoaderPLY extends Loader {
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
-                                default -> {
-                                    // not recognized properties are ignored
-                                }
+                                default -> setUpTextureOrDiffuseProperty(property, vertexPropertyNames, textureNames);
                             }
 
                             // update vertex data size
@@ -2566,7 +3023,6 @@ public class LoaderPLY extends Loader {
 
                     } else if (FACE_ELEMENT.equals(element.getName())) {
                         faceElement = element;
-                        indicesAvailable = true;
 
                         // obtain number of faces
                         numberOfFaces = element.getNumberOfInstances();
@@ -2583,6 +3039,25 @@ public class LoaderPLY extends Loader {
                                 setReadLengthValueFromStreamListener(property, loader.header.getStorageMode());
                             }
 
+                            if (numberOfFaces > 0 && property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST
+                                    && TEXCOORD_PROPERTY.equals(property.getName())) {
+                                texcoordProperty = property;
+                                textureCoordinatesAvailable = true;
+                                continue;
+                            }
+
+                            if (numberOfFaces > 0 && property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_SCALAR
+                                    && TEXNUMBER_PROPERTY.equals(property.getName())) {
+                                texnumberProperty = property;
+                                continue;
+                            }
+
+                            if (!isIndexList(property)) {
+                                // other face properties are read and discarded
+                                continue;
+                            }
+
+                            indexProperty = property;
                             final var bufferListener = switch (property.getValueType()) {
                                 case PLY_INT8 -> new FaceInt8ReadValueFromBufferListener();
                                 case PLY_UINT8 -> new FaceUint8ReadValueFromBufferListener();
@@ -2605,6 +3080,12 @@ public class LoaderPLY extends Loader {
                             property.setReadValueFromBufferListener(bufferListener);
                         }
 
+                        if (numberOfFaces > 0 && indexProperty == null) {
+                            // faces need a list of vertex indices
+                            throw new LoaderException();
+                        }
+                        indicesAvailable = numberOfFaces > 0 && indexProperty != null;
+
                         if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII) {
                             // Binary storage mode (either Little endian or Big
                             // endian)
@@ -2623,16 +3104,110 @@ public class LoaderPLY extends Loader {
                 // couldn't be computed
                 findFirstVertexAndFaceStreamPosition();
 
-                // set stream into 1st face position
-                if (!firstFaceStreamPositionAvailable) {
+                if (vertexElement == null || !firstVertexStreamPositionAvailable) {
                     throw new LoaderException();
                 }
-                reader.seek(firstFaceStreamPosition);
+
                 currentFace = 0;
+                currentVertex = 0;
+                if (isPointCloud()) {
+                    // point clouds have no faces, so vertices are read
+                    // consecutively
+                    if (numberOfVertices == 0) {
+                        throw new LoaderException();
+                    }
+                    reader.seek(firstVertexStreamPosition);
+                } else {
+                    // set stream into 1st face position
+                    if (!firstFaceStreamPositionAvailable) {
+                        throw new LoaderException();
+                    }
+                    reader.seek(firstFaceStreamPosition);
+                }
 
             } catch (final NotAvailableException e) {
                 throw new LoaderException(e);
             }
+        }
+
+        /**
+         * Creates one material for each {@code TextureFile} comment of the header, having the texture file as its
+         * diffuse texture map. Materials and textures are identified by the order in the file.
+         */
+        private void readTextureMaterials() {
+            for (final var comment : loader.header.getComments()) {
+                final var fileName = TextLines.argumentsOf(comment, TEXTURE_FILE_COMMENT);
+                if (fileName != null) {
+                    final var id = materials.size();
+                    final var material = new Material();
+                    material.setId(id);
+                    material.setDiffuseTextureMap(new Texture(fileName, id));
+                    materials.add(material);
+                }
+            }
+        }
+
+        /**
+         * Finds the first pair of names of vertex properties holding texture coordinates that are both present.
+         *
+         * @param vertexPropertyNames names of all vertex properties.
+         * @return names of the horizontal and vertical coordinates, or null if there is no complete pair.
+         */
+        private String[] findTextureCoordinateNames(final Set<String> vertexPropertyNames) {
+            for (final var names : TEXTURE_COORDINATE_NAMES) {
+                if (vertexPropertyNames.contains(names[0]) && vertexPropertyNames.contains(names[1])) {
+                    return names;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Sets the listener of a vertex property that is a texture coordinate or a diffuse color component. Diffuse
+         * components are only used when the vertex has no component of the same color named {@code red},
+         * {@code green} or {@code blue}. Other properties are left without listener, so they are ignored.
+         *
+         * @param property            vertex property.
+         * @param vertexPropertyNames names of all vertex properties.
+         * @param textureNames        names of the texture coordinates of vertices, or null if there are none.
+         * @throws NotAvailableException if the property is not valid.
+         */
+        private void setUpTextureOrDiffuseProperty(final PropertyPLY property, final Set<String> vertexPropertyNames,
+                                                   final String[] textureNames) throws NotAvailableException {
+            final var name = property.getName();
+            final var type = property.getValueType();
+            final var diffuseComponent = switch (name) {
+                case DIFFUSE_RED_PROPERTY -> !vertexPropertyNames.contains(RED_PROPERTY) ? 0 : -1;
+                case DIFFUSE_GREEN_PROPERTY -> !vertexPropertyNames.contains(GREEN_PROPERTY) ? 1 : -1;
+                case DIFFUSE_BLUE_PROPERTY -> !vertexPropertyNames.contains(BLUE_PROPERTY) ? 2 : -1;
+                default -> -1;
+            };
+
+            if (diffuseComponent >= 0) {
+                colorsAvailable = true;
+                colorComponents++;
+                property.setReadValueFromBufferListener(new DiffuseColorReadValueFromBufferListener(type,
+                        diffuseComponent));
+            } else if (textureNames != null && name.equals(textureNames[0])) {
+                property.setReadValueFromBufferListener(new TextureCoordinateReadValueFromBufferListener(type, true));
+            } else if (textureNames != null && name.equals(textureNames[1])) {
+                property.setReadValueFromBufferListener(new TextureCoordinateReadValueFromBufferListener(type,
+                        false));
+            }
+        }
+
+        /**
+         * Indicates whether a face property is the list of vertex indices,
+         * which is named {@code vertex_indices} or {@code vertex_index}.
+         *
+         * @param property a face property.
+         * @return true if the property is the list of vertex indices.
+         * @throws NotAvailableException if the property is not valid.
+         */
+        private boolean isIndexList(final PropertyPLY property) throws NotAvailableException {
+            return property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST
+                    && (VERTEX_INDICES_PROPERTY.equals(property.getName())
+                    || VERTEX_INDEX_PROPERTY.equals(property.getName()));
         }
 
         /**
@@ -2661,7 +3236,8 @@ public class LoaderPLY extends Loader {
          */
         private void findFirstVertexAndFaceStreamPosition() throws LoaderException, NotAvailableException, IOException {
 
-            if (firstVertexStreamPositionAvailable && firstFaceStreamPositionAvailable) {
+            // point clouds do not need the position of the first face
+            if (firstVertexStreamPositionAvailable && (firstFaceStreamPositionAvailable || isPointCloud())) {
                 // already computed
                 return;
             }
@@ -2686,7 +3262,7 @@ public class LoaderPLY extends Loader {
                     vertexElement = element;
 
                     // stop if both 1st vertex and face are known
-                    stop = firstFaceStreamPositionAvailable;
+                    stop = firstFaceStreamPositionAvailable || isPointCloud();
                 } else if (FACE_ELEMENT.equals(element.getName())) {
                     // FIRST FACE FOUND!
                     firstFaceStreamPosition = reader.getPosition();
@@ -2901,6 +3477,123 @@ public class LoaderPLY extends Loader {
                 default -> throw new NotAvailableException();
             };
             property.setReadLengthValueFromBufferListener(lengthListener);
+        }
+
+        /**
+         * Result of reading a single face.
+         */
+        private enum FaceReadStatus {
+            /**
+             * Face was added to current chunk.
+             */
+            ADDED,
+
+            /**
+             * Face was discarded, either because triangulation is disabled or
+             * because it could not be triangulated.
+             */
+            SKIPPED,
+
+            /**
+             * Face does not fit in current chunk and must be read again in the
+             * next one.
+             */
+            DOES_NOT_FIT
+        }
+
+        /**
+         * Key of a vertex of the chunk when faces have texture coordinates: the vertex of the file and the
+         * texture coordinates of the corner.
+         *
+         * @param index original index of the vertex in the file.
+         * @param u     horizontal texture coordinate.
+         * @param v     vertical texture coordinate.
+         */
+        private record TexturedVertexKey(long index, float u, float v) {
+        }
+
+        /**
+         * Reads a texture coordinate of a vertex from the temporal buffer, whatever its data type is.
+         */
+        private class TextureCoordinateReadValueFromBufferListener implements PLYReadValueFromBufferListener {
+
+            /**
+             * Data type of the value stored in the buffer.
+             */
+            private final DataTypePLY type;
+
+            /**
+             * True for the horizontal coordinate, false for the vertical one.
+             */
+            private final boolean horizontal;
+
+            /**
+             * Constructor.
+             *
+             * @param type       data type of the value stored in the buffer.
+             * @param horizontal true for the horizontal coordinate, false for the vertical one.
+             */
+            TextureCoordinateReadValueFromBufferListener(final DataTypePLY type, final boolean horizontal) {
+                this.type = type;
+                this.horizontal = horizontal;
+            }
+
+            /**
+             * Reads the texture coordinate from temporal buffer and sets its value on the iterator.
+             *
+             * @param buffer Temporal buffer.
+             */
+            @Override
+            public void readValueFromBuffer(final ByteBuffer buffer) {
+                final var value = (float) toDouble(type, buffer);
+                if (horizontal) {
+                    texU = value;
+                } else {
+                    texV = value;
+                }
+            }
+        }
+
+        /**
+         * Reads a diffuse color component of a vertex from the temporal buffer, whatever its data type is.
+         */
+        private class DiffuseColorReadValueFromBufferListener implements PLYReadValueFromBufferListener {
+
+            /**
+             * Data type of the value stored in the buffer.
+             */
+            private final DataTypePLY type;
+
+            /**
+             * Color component: 0 for red, 1 for green and 2 for blue.
+             */
+            private final int component;
+
+            /**
+             * Constructor.
+             *
+             * @param type      data type of the value stored in the buffer.
+             * @param component color component: 0 for red, 1 for green and 2 for blue.
+             */
+            DiffuseColorReadValueFromBufferListener(final DataTypePLY type, final int component) {
+                this.type = type;
+                this.component = component;
+            }
+
+            /**
+             * Reads the color component from temporal buffer and sets its value on the iterator.
+             *
+             * @param buffer Temporal buffer.
+             */
+            @Override
+            public void readValueFromBuffer(final ByteBuffer buffer) {
+                final var value = (short) toDouble(type, buffer);
+                switch (component) {
+                    case 0 -> red = value;
+                    case 1 -> green = value;
+                    default -> blue = value;
+                }
+            }
         }
 
         /**
