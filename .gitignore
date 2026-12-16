@@ -5,3 +5,5 @@ src/main/resources/com/irurueta/geometry/io/build-info.properties
 
 /docs/build/
 /docs/node_modules
+# Active implementation plan: never committed, iru-code archives it under .archive/
+/implementation_plan.md

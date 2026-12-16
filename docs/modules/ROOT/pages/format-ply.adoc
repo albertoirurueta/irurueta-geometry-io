@@ -92,6 +92,42 @@ corresponding vertex property isn't present in that particular file.
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotAvailableException.html[Javadoc]
 |===
 
+== Triangulating polygon faces
+
+Faces with more than 3 vertices are split into triangles, because `DataChunk` only holds triangles. `LoaderPLY` has
+these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
+
+* `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
+  and the rest of the file loads.
+* `triangulatorMethod` (default `TriangulatorMethod.VAN_GOGH_TRIANGULATOR`, ear clipping). Any
+  `TriangulatorMethod` of `irurueta-geometry` is accepted. The face boundary is always kept, so concave faces do not
+  produce triangles outside the face. `DELAUNAY_TRIANGULATOR` and `CONSTRAINED_DELAUNAY_TRIANGULATOR` work well on
+  faces, and `AUTOMATIC_TRIANGULATOR` picks a method per face (the triangle itself, the best diagonal of a quad,
+  Delaunay for convex faces, constrained Delaunay for concave ones, and ear clipping as a fallback). The point-cloud
+  methods (`CONVEX_HULL_TRIANGULATOR`, `ALPHA_SHAPE_TRIANGULATOR` and `COCONE_TRIANGULATOR`) are accepted, but for a
+  face they behave as constrained Delaunay.
+* `continueIfTriangulationError` (default `true`). A face that cannot be triangulated, or that is skipped because
+  triangulation is disabled, is skipped when it is `true`; the load fails with `LoaderException` when it is `false`.
+* `getSkippedFaces()` returns how many polygon faces were skipped during the last `load()`. It is reset by each
+  `load()`.
+
+[source,java]
+----
+final var loader = new LoaderPLY(new File("model.ply"));
+loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+// loader.setTriangulationEnabled(false);   // skip polygon faces instead
+// loader.setContinueIfTriangulationError(false);   // fail instead of skipping
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    // process the chunk's geometry here
+}
+final long skipped = loader.getSkippedFaces();
+----
+
+NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
+of keeping them.
+
 == Notes
 
 * `loader.isValidFile()` only parses the header (a cheap check) — actual per-vertex/per-face data errors

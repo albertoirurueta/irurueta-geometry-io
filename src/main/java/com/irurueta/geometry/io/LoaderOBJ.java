@@ -19,11 +19,11 @@ import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Triangle3D;
 import com.irurueta.geometry.Triangulator3D;
 import com.irurueta.geometry.TriangulatorException;
+import com.irurueta.geometry.TriangulatorMethod;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
@@ -75,6 +75,17 @@ public class LoaderOBJ extends Loader {
      * polygons fails.
      */
     public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
+
+    /**
+     * Indicates that faces with more than three vertices are triangulated by
+     * default.
+     */
+    public static final boolean DEFAULT_TRIANGULATION_ENABLED = true;
+
+    /**
+     * Default method used to triangulate faces with more than three vertices.
+     */
+    public static final TriangulatorMethod DEFAULT_TRIANGULATOR_METHOD = Triangulator3D.DEFAULT_TRIANGULATOR_METHOD;
 
     /**
      * Identifies materials.
@@ -193,6 +204,23 @@ public class LoaderOBJ extends Loader {
      * failed.
      */
     private boolean continueIfTriangulationError;
+
+    /**
+     * Determines if faces with more than three vertices are triangulated. If
+     * false, such faces are not loaded.
+     */
+    private boolean triangulationEnabled = DEFAULT_TRIANGULATION_ENABLED;
+
+    /**
+     * Method used to triangulate faces with more than three vertices.
+     */
+    private TriangulatorMethod triangulatorMethod = DEFAULT_TRIANGULATOR_METHOD;
+
+    /**
+     * Number of polygon faces skipped by the last load, either because their
+     * triangulation failed or because triangulation is disabled.
+     */
+    private long skippedFaces;
 
     /**
      * Constructor.
@@ -644,10 +672,12 @@ public class LoaderOBJ extends Loader {
      * Returns boolean indicating if file loading should continue even if the
      * triangulation of a polygon fails. The triangulation of a polygon might
      * fail if the polygon is degenerate or has invalid numerical values such as
-     * NaN of infinity.
+     * NaN of infinity. It also indicates if polygons are skipped (instead of
+     * making loading fail) when triangulation is disabled.
      *
      * @return If true, loading will continue but the result will lack the
-     * polygons that failed.
+     * polygons that failed or that were skipped because triangulation is
+     * disabled.
      */
     public boolean isContinueIfTriangulationError() {
         return continueIfTriangulationError;
@@ -657,13 +687,95 @@ public class LoaderOBJ extends Loader {
      * Sets boolean indicating if file loading should continue even if the
      * triangulation of a polygon fails. The triangulation of a polygon might
      * fail if the polygon is degenerate or has invalid numerical values such as
-     * NaN or infinity.
+     * NaN or infinity. It also indicates if polygons are skipped (instead of
+     * making loading fail) when triangulation is disabled.
      *
-     * @param continueIfTriangulationError if ture, loading will continue but
-     *                                     the result will lack the polygons that failed.
+     * @param continueIfTriangulationError if true, loading will continue but
+     *                                     the result will lack the polygons that failed or that were
+     *                                     skipped because triangulation is disabled.
+     * @throws LockedException if this loader is currently loading a file.
      */
-    public void setContinueIfTriangulationError(final boolean continueIfTriangulationError) {
+    public void setContinueIfTriangulationError(final boolean continueIfTriangulationError)
+            throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
         this.continueIfTriangulationError = continueIfTriangulationError;
+    }
+
+    /**
+     * Indicates if faces with more than three vertices are triangulated.
+     *
+     * @return true if polygons are triangulated, false if they are skipped
+     * (or make loading fail, depending on
+     * {@link #isContinueIfTriangulationError()}).
+     */
+    public boolean isTriangulationEnabled() {
+        return triangulationEnabled;
+    }
+
+    /**
+     * Sets whether faces with more than three vertices are triangulated.
+     *
+     * @param triangulationEnabled true to triangulate polygons, false to skip
+     *                             them (or make loading fail, depending on
+     *                             {@link #isContinueIfTriangulationError()}).
+     * @throws LockedException if this loader is currently loading a file.
+     */
+    public void setTriangulationEnabled(final boolean triangulationEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.triangulationEnabled = triangulationEnabled;
+    }
+
+    /**
+     * Gets the method used to triangulate faces with more than three vertices.
+     *
+     * @return triangulation method.
+     */
+    public TriangulatorMethod getTriangulatorMethod() {
+        return triangulatorMethod;
+    }
+
+    /**
+     * Sets the method used to triangulate faces with more than three vertices.
+     * Available methods are:
+     * <ul>
+     *     <li>{@link TriangulatorMethod#VAN_GOGH_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#DELAUNAY_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#CONSTRAINED_DELAUNAY_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#CONVEX_HULL_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#ALPHA_SHAPE_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#COCONE_TRIANGULATOR}</li>
+     *     <li>{@link TriangulatorMethod#AUTOMATIC_TRIANGULATOR}</li>
+     * </ul>
+     * The point-cloud methods ({@code CONVEX_HULL_TRIANGULATOR},
+     * {@code ALPHA_SHAPE_TRIANGULATOR} and {@code COCONE_TRIANGULATOR})
+     * behave like {@code CONSTRAINED_DELAUNAY_TRIANGULATOR} for faces.
+     *
+     * @param triangulatorMethod triangulation method to be set.
+     * @throws LockedException          if this loader is currently loading a file.
+     * @throws IllegalArgumentException if provided method is null.
+     */
+    public void setTriangulatorMethod(final TriangulatorMethod triangulatorMethod) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (triangulatorMethod == null) {
+            throw new IllegalArgumentException();
+        }
+        this.triangulatorMethod = triangulatorMethod;
+    }
+
+    /**
+     * Gets the number of polygon faces skipped by the last load, either
+     * because their triangulation failed or because triangulation is disabled.
+     *
+     * @return number of skipped faces.
+     */
+    public long getSkippedFaces() {
+        return skippedFaces;
     }
 
     /**
@@ -734,6 +846,7 @@ public class LoaderOBJ extends Loader {
     @Override
     public LoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
         prepareLoading();
+        skippedFaces = 0;
 
         // do not leave this loader locked if file cannot be loaded
         loaderIterator = loadReleasingLockOnFailure(
@@ -1141,6 +1254,11 @@ public class LoaderOBJ extends Loader {
         private MaterialLoaderOBJ materialLoader;
 
         /**
+         * Triangulator of faces, or null if triangulation is disabled.
+         */
+        private final FaceTriangulator faceTriangulator;
+
+        /**
          * Constructor.
          *
          * @param loader reference to loader loading binary file.
@@ -1150,6 +1268,7 @@ public class LoaderOBJ extends Loader {
          */
         LoaderIteratorOBJ(final LoaderOBJ loader) throws IOException, LoaderException {
             this.loader = loader;
+            faceTriangulator = loader.triangulationEnabled ? new FaceTriangulator(loader.triangulatorMethod) : null;
             nX = nY = nZ = 1.0f;
             vertexIndex = textureIndex = normalIndex = 0;
             verticesAvailable = textureAvailable = normalsAvailable = indicesAvailable = materialsAvailable = false;
@@ -1339,13 +1458,20 @@ public class LoaderOBJ extends Loader {
                         str = str.substring(FACE_PREFIX.length()).trim();
                         // retrieve words in data
                         final var valuesTemp = str.split(SPACE);
-                        final var valuesSet = new HashSet<String[]>();
+                        final var valuesSet = new ArrayList<String[]>();
 
                         // check that each face contains three elements to define a
                         // triangle only
                         if (valuesTemp.length == TRIPLET_SIZE) {
                             valuesSet.add(valuesTemp);
 
+                        } else if (valuesTemp.length > TRIPLET_SIZE && faceTriangulator == null) {
+                            // triangulation is disabled, so polygon is skipped
+                            // or loading fails
+                            if (!continueIfTriangulationError) {
+                                throw new LoaderException();
+                            }
+                            loader.skippedFaces++;
                         } else if (valuesTemp.length > TRIPLET_SIZE) {
                             // if instead of a triangle we have a polygon then we
                             // to divide valuesTemp into a set of values forming
@@ -1366,6 +1492,7 @@ public class LoaderOBJ extends Loader {
                                 if (!continueIfTriangulationError) {
                                     throw new LoaderException(e);
                                 }
+                                loader.skippedFaces++;
                             }
                         } else {
                             throw new LoaderException();
@@ -1804,13 +1931,13 @@ public class LoaderOBJ extends Loader {
          * polygons with more than 3 vertices contained in the file.
          *
          * @param vertices list of vertices forming a polygon to be triangulated.
-         * @return a set containing arrays of indices of vertices (in string
+         * @return a list containing arrays of indices of vertices (in string
          * format) corresponding to the triangles forming the polygon after the
-         * triangulation.
+         * triangulation, in triangulator output order.
          * @throws TriangulatorException if triangulation fails (because polygon
          *                               is degenerate or contains invalid values such as NaN or infinity).
          */
-        private Set<String[]> buildTriangulatedIndices(final List<VertexOBJ> vertices) throws TriangulatorException {
+        private List<String[]> buildTriangulatedIndices(final List<VertexOBJ> vertices) throws TriangulatorException {
             final var polygonVertices = new ArrayList<Point3D>(vertices.size());
             for (final var v : vertices) {
                 if (v.getVertex() == null) {
@@ -1818,14 +1945,10 @@ public class LoaderOBJ extends Loader {
                 }
                 polygonVertices.add(v.getVertex());
             }
-            final var indices = new ArrayList<int[]>();
-            final var triangulator = Triangulator3D.create();
-            final var triangles = triangulator.triangulate(polygonVertices, indices);
+            final var indices = faceTriangulator.triangulate(polygonVertices);
 
-            final var result = new HashSet<String[]>();
-            var counter = 0;
-            for (final var ignored : triangles) {
-                final var triangleIndices = indices.get(counter);
+            final var result = new ArrayList<String[]>(indices.size());
+            for (final var triangleIndices : indices) {
                 final var face = new String[Triangle3D.NUM_VERTICES];
                 for (var i = 0; i < Triangle3D.NUM_VERTICES; i++) {
                     final var index = triangleIndices[i];
@@ -1847,7 +1970,6 @@ public class LoaderOBJ extends Loader {
 
                     face[i] = builder.toString();
                 }
-                counter++;
                 result.add(face);
             }
 
