@@ -56,14 +56,16 @@ algorithm, geometric type or utility, read the sources of those dependencies for
   it.
 - **A local implementation needs a reason**: write one only when the dependency lacks the feature, its behaviour
   does not fit, or it is measurably slower in a hot path (e.g. the loaders stream primitive `float` data). State the
-  reason in its Javadoc. Example: `BoundingBox` (`float`) vs `Box3D`.
+  reason in its Javadoc. Example: the package-private `BoundingBox` is kept instead of `Box3D` because it accumulates
+  the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners; its Javadoc does
+  not state this yet, so add the reason when that class is next touched.
 - **Report missing features**: when something had to be written here or worked around, tell the user which change
   belongs in which irurueta library, so an issue can be filed there.
-- **Scopes**: `irurueta-statistics` is test scope: use it only in `src/test` and never import `com.irurueta.statistics`
-  from `src/main`. `src/main` may use `irurueta-geometry` directly; using numerical, algebra or sorting directly from
-  `src/main` requires declaring them in `pom.xml`, which is a decision to raise with the user. Never add or rescope a
-  dependency silently (consistent with "No new runtime dependency" in
-  `.claude/skills/iru-java-code-one-task/reference/code-style.md`).
+- **Scopes**: `irurueta-statistics` is test scope: use its classes only in `src/test`, never in `src/main` (the
+  `com.irurueta.statistics` classes shipped in `irurueta-algebra` follow the algebra rule). `src/main` may use
+  `irurueta-geometry` directly; using numerical, algebra or sorting directly from `src/main` requires declaring them in
+  `pom.xml`, which is a decision to raise with the user. Never add or rescope a dependency silently
+  (consistent with "No new runtime dependency" in `.claude/skills/iru-java-code-one-task/reference/code-style.md`).
 - **Public API**: do not expose dependency types in new public API without a deliberate decision (consistent with the
   `javap -protected` rule in `## Conventions`).
 
