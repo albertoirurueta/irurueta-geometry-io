@@ -17,6 +17,10 @@ package com.irurueta.geometry.io;
 
 import java.io.File;
 
+/**
+ * Listener for binary loaders. Besides the generic loader notifications, it allows binary loaders to request files
+ * where embedded textures are stored and to notify when texture data is available.
+ */
 public interface LoaderListenerBinary extends LoaderListener {
 
     /**

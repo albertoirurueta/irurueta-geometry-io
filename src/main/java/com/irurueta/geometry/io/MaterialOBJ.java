@@ -25,6 +25,11 @@ public class MaterialOBJ extends Material {
      */
     private String materialName;
 
+    /**
+     * Constructor.
+     *
+     * @param materialName name of the material.
+     */
     public MaterialOBJ(final String materialName) {
         super();
         this.materialName = materialName;

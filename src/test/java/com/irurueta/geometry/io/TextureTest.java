@@ -19,137 +19,189 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
+import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Unit tests for {@link Texture}.
+ */
 class TextureTest {
 
+    /**
+     * Minimum random size.
+     */
     private static final int MIN_SIZE = 1;
+
+    /**
+     * Maximum random size.
+     */
     private static final int MAX_SIZE = 100;
 
+    /**
+     * Seed for random generators, so that tests are reproducible.
+     */
+    private static final long SEED = 123456L;
+
+    /**
+     * Value of width and height when they are not available.
+     */
+    private static final int UNAVAILABLE = -1;
+
+    /**
+     * Texture id used in tests.
+     */
+    private static final int ID = 1;
+
+    /**
+     * File name used in tests.
+     */
+    private static final String FILE_NAME = "fake.png";
+
+    /**
+     * Alternative file name used in tests.
+     */
+    private static final String OTHER_FILE_NAME = "fake2.png";
+
+    /**
+     * Verifies that a texture created with a file name has a file and no size.
+     */
     @Test
-    void testConstructorAndGetFileName() {
+    void constructor_whenFileNameAndId_createsTextureWithFile() {
+        final var tex = new Texture(FILE_NAME, ID);
 
-        final var fileName = "fake.png";
-        final var id = 1;
-        var tex = new Texture(fileName, id);
-
-        // check correctness
         assertNotNull(tex);
-        assertEquals(fileName, tex.getFileName());
-        assertEquals(id, tex.getId());
+        assertEquals(FILE_NAME, tex.getFileName());
+        assertEquals(ID, tex.getId());
         assertTrue(tex.isFileNameAvailable());
         assertNotNull(tex.getFile());
-        assertEquals(fileName, tex.getFile().getName());
+        assertEquals(FILE_NAME, tex.getFile().getName());
         assertTrue(tex.isFileAvailable());
-        assertEquals(-1, tex.getWidth());
+        assertEquals(UNAVAILABLE, tex.getWidth());
         assertFalse(tex.isWidthAvailable());
-        assertEquals(-1, tex.getHeight());
+        assertEquals(UNAVAILABLE, tex.getHeight());
         assertFalse(tex.isHeightAvailable());
         assertFalse(tex.isValid());
+    }
 
-        tex = new Texture(id);
+    /**
+     * Verifies that a texture created with only an id has neither file nor size.
+     */
+    @Test
+    void constructor_whenOnlyId_createsTextureWithoutFile() {
+        final var tex = new Texture(ID);
 
-        // check correctness
         assertTrue(tex.getFileName().isEmpty());
-        assertEquals(id, tex.getId());
+        assertEquals(ID, tex.getId());
         assertFalse(tex.isFileNameAvailable());
         assertNull(tex.getFile());
         assertFalse(tex.isFileAvailable());
-        assertEquals(-1, tex.getWidth());
+        assertEquals(UNAVAILABLE, tex.getWidth());
         assertFalse(tex.isWidthAvailable());
-        assertEquals(-1, tex.getHeight());
+        assertEquals(UNAVAILABLE, tex.getHeight());
         assertFalse(tex.isHeightAvailable());
         assertFalse(tex.isValid());
     }
 
+    /**
+     * Verifies that a new file replaces the previous one.
+     */
     @Test
-    void testGetSetFile() {
-        final var fileName = "fake.png";
-        final var id = 1;
-        final var tex = new Texture(fileName, id);
-
-        // check correctness
-        assertNotNull(tex);
-        assertEquals(fileName, tex.getFileName());
-        assertEquals(id, tex.getId());
-        assertNotNull(tex.getFile());
-        assertEquals(fileName, tex.getFile().getName());
-        assertTrue(tex.isFileAvailable());
-
+    void setFile_whenNewFile_replacesFile() {
+        final var tex = new Texture(FILE_NAME, ID);
         final var f1 = tex.getFile();
-
-        final var fileName2 = "fake2.png";
-        final var f2 = new File(fileName2);
+        final var f2 = new File(OTHER_FILE_NAME);
 
         tex.setFile(f2);
+
         assertNotSame(f1, tex.getFile());
         assertSame(f2, tex.getFile());
-        assertEquals(fileName2, tex.getFile().getName());
+        assertEquals(OTHER_FILE_NAME, tex.getFile().getName());
         assertTrue(tex.isFileAvailable());
+    }
+
+    /**
+     * Verifies that setting a null file makes the file unavailable.
+     */
+    @Test
+    void setFile_whenNull_makesFileUnavailable() {
+        final var tex = new Texture(FILE_NAME, ID);
 
         tex.setFile(null);
+
         assertNull(tex.getFile());
         assertFalse(tex.isFileAvailable());
     }
 
+    /**
+     * Verifies that the width is stored and becomes available.
+     */
     @Test
-    void testGetSetWidth() {
-        final var id = 1;
-        final var tex = new Texture("fake.png", id);
-
-        // check default value
-        assertEquals(-1, tex.getWidth());
-        assertFalse(tex.isWidthAvailable());
-
-        // set new value
-        final var randomizer = new UniformRandomizer();
-        final var width = randomizer.nextInt(MIN_SIZE, MAX_SIZE);
+    void setWidth_whenValue_storesWidthAndMakesItAvailable() {
+        final var tex = new Texture(FILE_NAME, ID);
+        final var width = randomSize();
 
         tex.setWidth(width);
-        // check correctness
+
         assertEquals(width, tex.getWidth());
         assertTrue(tex.isWidthAvailable());
-        assertEquals(id, tex.getId());
+        assertEquals(ID, tex.getId());
     }
 
+    /**
+     * Verifies that the height is stored and becomes available.
+     */
     @Test
-    void testGetSetHeight() {
-        final var id = 1;
-        final var tex = new Texture("fake.png", id);
-
-        // check default value
-        assertEquals(-1, tex.getHeight());
-        assertFalse(tex.isHeightAvailable());
-
-        // set new value
-        final var randomizer = new UniformRandomizer();
-        final var height = randomizer.nextInt(MIN_SIZE, MAX_SIZE);
+    void setHeight_whenValue_storesHeightAndMakesItAvailable() {
+        final var tex = new Texture(FILE_NAME, ID);
+        final var height = randomSize();
 
         tex.setHeight(height);
-        // check correctness
+
         assertEquals(height, tex.getHeight());
         assertTrue(tex.isHeightAvailable());
-        assertEquals(id, tex.getId());
+        assertEquals(ID, tex.getId());
     }
 
+    /**
+     * Verifies that a texture can be flagged as valid.
+     */
     @Test
-    void testIsSetValid() {
-        final var id = 1;
-        final var tex = new Texture("fake.png", id);
+    void setValid_whenTrue_makesTextureValid() {
+        final var tex = new Texture(FILE_NAME, ID);
 
-        // check default value
-        assertFalse(tex.isValid());
-
-        // set valid
         tex.setValid(true);
-        // check correctness
-        assertTrue(tex.isValid());
 
-        // unset valid
+        assertTrue(tex.isValid());
+    }
+
+    /**
+     * Verifies that a texture can be flagged as not valid again.
+     */
+    @Test
+    void setValid_whenFalseAfterTrue_makesTextureNotValid() {
+        final var tex = new Texture(FILE_NAME, ID);
+        tex.setValid(true);
+
         tex.setValid(false);
-        // check correctness
+
         assertFalse(tex.isValid());
-        assertEquals(id, tex.getId());
+        assertEquals(ID, tex.getId());
+    }
+
+    /**
+     * Generates a random size.
+     *
+     * @return random size.
+     */
+    private static int randomSize() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        return randomizer.nextInt(MIN_SIZE, MAX_SIZE);
     }
 }

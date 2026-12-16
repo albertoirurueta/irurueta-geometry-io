@@ -755,7 +755,7 @@ public class LoaderOBJ extends Loader {
             throw new IllegalArgumentException();
         }
 
-        this.maxVerticesInChunk = newMaxVerticesInChunk;
+        maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -773,7 +773,7 @@ public class LoaderOBJ extends Loader {
             throw new IllegalArgumentException();
         }
 
-        this.maxStreamPositions = newMaxStreamPositions;
+        maxStreamPositions = newMaxStreamPositions;
     }
 
     /**
@@ -1245,6 +1245,43 @@ public class LoaderOBJ extends Loader {
         }
 
         /**
+         * Fetches vertex data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to vertex being fetched.
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        public void fetchVertex(final long index) throws LoaderException, IOException {
+            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositionMap, VERTEX_PREFIX);
+        }
+
+        /**
+         * Fetches texture data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to texture being fetched.
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        public void fetchTexture(final long index) throws LoaderException, IOException {
+            fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,
+                    textureCoordsStreamPositionMap, TEXTURE_PREFIX);
+        }
+
+        /**
+         * Fetches normal data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to normal being fetched.
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        public void fetchNormal(final long index) throws LoaderException, IOException {
+            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositionMap, NORMAL_PREFIX);
+        }
+
+        /**
          * Reads next chunk of data.
          *
          * @return next chunk of data.
@@ -1263,7 +1300,7 @@ public class LoaderOBJ extends Loader {
 
             final var progressStep = Math.max((long) (PROGRESS_DELTA * numberOfFaces), 1);
 
-            boolean materialChange = false;
+            var materialChange = false;
 
             try {
                 while (currentFace < numberOfFaces) {
@@ -1761,43 +1798,6 @@ public class LoaderOBJ extends Loader {
         }
 
         /**
-         * Fetches vertex data in the file using provided index. Index refers
-         * to indices contained in OBJ file.
-         *
-         * @param index index corresponding to vertex being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
-         */
-        public void fetchVertex(final long index) throws LoaderException, IOException {
-            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositionMap, VERTEX_PREFIX);
-        }
-
-        /**
-         * Fetches texture data in the file using provided index. Index refers
-         * to indices contained in OBJ file.
-         *
-         * @param index index corresponding to texture being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
-         */
-        public void fetchTexture(final long index) throws LoaderException, IOException {
-            fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,
-                    textureCoordsStreamPositionMap, TEXTURE_PREFIX);
-        }
-
-        /**
-         * Fetches normal data in the file using provided index. Index refers
-         * to indices contained in OBJ file.
-         *
-         * @param index index corresponding to normal being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
-         */
-        public void fetchNormal(final long index) throws LoaderException, IOException {
-            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositionMap, NORMAL_PREFIX);
-        }
-
-        /**
          * Internal method to decompose an array of vertices forming a polygon
          * in a set of arrays of vertices corresponding to triangles after
          * triangulation of the polygon. This method is used to triangulate
@@ -1823,19 +1823,14 @@ public class LoaderOBJ extends Loader {
             final var triangles = triangulator.triangulate(polygonVertices, indices);
 
             final var result = new HashSet<String[]>();
-            String[] face;
             var counter = 0;
-            int[] triangleIndices;
-            int index;
-            VertexOBJ vertex;
-            StringBuilder builder;
             for (final var ignored : triangles) {
-                triangleIndices = indices.get(counter);
-                face = new String[Triangle3D.NUM_VERTICES];
+                final var triangleIndices = indices.get(counter);
+                final var face = new String[Triangle3D.NUM_VERTICES];
                 for (var i = 0; i < Triangle3D.NUM_VERTICES; i++) {
-                    index = triangleIndices[i];
-                    vertex = vertices.get(index);
-                    builder = new StringBuilder();
+                    final var index = triangleIndices[i];
+                    final var vertex = vertices.get(index);
+                    final var builder = new StringBuilder();
                     if (vertex.isVertexIndexAvailable()) {
                         builder.append(vertex.getVertexIndex());
                     }
@@ -2281,7 +2276,7 @@ public class LoaderOBJ extends Loader {
                 } else if (str.startsWith(MTLLIB)) {
                     // a material library is found
                     final var path = str.substring(MTLLIB.length()).trim();
-                    if (loader.listener instanceof LoaderListenerOBJ loaderListener) {
+                    if (loader.listener instanceof final LoaderListenerOBJ loaderListener) {
                         materialLoader = loaderListener.onMaterialLoaderRequested(loader, path);
                     } else {
                         materialLoader = new MaterialLoaderOBJ(new File(path));

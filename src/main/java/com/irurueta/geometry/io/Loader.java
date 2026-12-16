@@ -78,109 +78,6 @@ public abstract class Loader extends AbstractFileLoader {
     }
 
     /**
-     * Runs a step of the loading process (started while this loader is
-     * locked) and releases the lock if the step fails, so that this loader
-     * can be reused after a corrupted or unreadable file.
-     * A premature end of data ({@link BufferUnderflowException}) is reported
-     * as a {@link LoaderException}, since it means that file is corrupted.
-     *
-     * @param operation loading step to be executed.
-     * @param <T>       type of result returned by the loading step.
-     * @return result of the loading step.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
-     */
-    protected <T> T loadReleasingLockOnFailure(
-            final LoadOperation<T> operation)
-            throws IOException, LoaderException {
-        try {
-            return operation.run();
-        } catch (final BufferUnderflowException e) {
-            setLocked(false);
-            throw new LoaderException(e);
-        } catch (final IOException | LoaderException | RuntimeException e) {
-            setLocked(false);
-            throw e;
-        }
-    }
-
-    /**
-     * Checks that a file has been set and that this loader is not locked, so
-     * that the file can be validated.
-     *
-     * @throws LockedException raised if this instance is already locked.
-     * @throws IOException     if no file has been set.
-     */
-    void checkCanValidateFile() throws LockedException, IOException {
-        if (!hasFile()) {
-            throw new IOException();
-        }
-        if (isLocked()) {
-            throw new LockedException();
-        }
-    }
-
-    /**
-     * Prepares the loading process: checks that this loader is neither locked
-     * nor not ready, locks it and notifies the listener.
-     *
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     */
-    void prepareLoading() throws LockedException, NotReadyException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        setLocked(true);
-        if (listener != null) {
-            listener.onLoadStart(this);
-        }
-    }
-
-    /**
-     * Creates a listener that restarts the stream and unlocks this loader
-     * once an iterator finishes.
-     *
-     * @return listener to be set to the iterator.
-     */
-    LoaderIteratorListener createRestartingIteratorListener() {
-        return new RestartingIteratorListener();
-    }
-
-    /**
-     * Reads a chunk of data while iterating a file and releases the lock of
-     * this loader if reading fails, so that this loader can be reused after a
-     * corrupted or unreadable file.
-     * A premature end of data ({@link BufferUnderflowException}) is reported
-     * as a {@link LoaderException}, since it means that file is corrupted.
-     *
-     * @param operation reading step to be executed.
-     * @return read chunk of data.
-     * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if file is corrupted or cannot be
-     *                               interpreted.
-     * @throws NotAvailableException if no more data is available.
-     */
-    protected DataChunk readReleasingLockOnFailure(
-            final ReadOperation operation)
-            throws IOException, LoaderException, NotAvailableException {
-        try {
-            return operation.run();
-        } catch (final BufferUnderflowException e) {
-            setLocked(false);
-            throw new LoaderException(e);
-        } catch (final IOException | LoaderException
-                       | NotAvailableException | RuntimeException e) {
-            setLocked(false);
-            throw e;
-        }
-    }
-
-    /**
      * Returns listener of this instance.
      * A listener notifies of start, end and progress change events.
      *
@@ -242,6 +139,109 @@ public abstract class Loader extends AbstractFileLoader {
      * @throws LoaderException   if file is corrupted or cannot be interpreted.
      */
     public abstract LoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException;
+
+    /**
+     * Runs a step of the loading process (started while this loader is
+     * locked) and releases the lock if the step fails, so that this loader
+     * can be reused after a corrupted or unreadable file.
+     * A premature end of data ({@link BufferUnderflowException}) is reported
+     * as a {@link LoaderException}, since it means that file is corrupted.
+     *
+     * @param operation loading step to be executed.
+     * @param <T>       type of result returned by the loading step.
+     * @return result of the loading step.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     */
+    protected <T> T loadReleasingLockOnFailure(
+            final LoadOperation<T> operation)
+            throws IOException, LoaderException {
+        try {
+            return operation.run();
+        } catch (final BufferUnderflowException e) {
+            setLocked(false);
+            throw new LoaderException(e);
+        } catch (final IOException | LoaderException | RuntimeException e) {
+            setLocked(false);
+            throw e;
+        }
+    }
+
+    /**
+     * Reads a chunk of data while iterating a file and releases the lock of
+     * this loader if reading fails, so that this loader can be reused after a
+     * corrupted or unreadable file.
+     * A premature end of data ({@link BufferUnderflowException}) is reported
+     * as a {@link LoaderException}, since it means that file is corrupted.
+     *
+     * @param operation reading step to be executed.
+     * @return read chunk of data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LoaderException       if file is corrupted or cannot be
+     *                               interpreted.
+     * @throws NotAvailableException if no more data is available.
+     */
+    protected DataChunk readReleasingLockOnFailure(
+            final ReadOperation operation)
+            throws IOException, LoaderException, NotAvailableException {
+        try {
+            return operation.run();
+        } catch (final BufferUnderflowException e) {
+            setLocked(false);
+            throw new LoaderException(e);
+        } catch (final IOException | LoaderException
+                       | NotAvailableException | RuntimeException e) {
+            setLocked(false);
+            throw e;
+        }
+    }
+
+    /**
+     * Checks that a file has been set and that this loader is not locked, so
+     * that the file can be validated.
+     *
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if no file has been set.
+     */
+    void checkCanValidateFile() throws LockedException, IOException {
+        if (!hasFile()) {
+            throw new IOException();
+        }
+        if (isLocked()) {
+            throw new LockedException();
+        }
+    }
+
+    /**
+     * Prepares the loading process: checks that this loader is neither locked
+     * nor not ready, locks it and notifies the listener.
+     *
+     * @throws LockedException   raised if this instance is already locked.
+     * @throws NotReadyException raised if this instance is not yet ready.
+     */
+    void prepareLoading() throws LockedException, NotReadyException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+
+        setLocked(true);
+        if (listener != null) {
+            listener.onLoadStart(this);
+        }
+    }
+
+    /**
+     * Creates a listener that restarts the stream and unlocks this loader
+     * once an iterator finishes.
+     *
+     * @return listener to be set to the iterator.
+     */
+    LoaderIteratorListener createRestartingIteratorListener() {
+        return new RestartingIteratorListener();
+    }
 
     /**
      * Step of the loading process executed while this loader is locked.

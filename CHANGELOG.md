@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
   public API change.
+- Internal code and test conventions were unified (member order, `final var`, `switch` expressions, Javadoc, Mockito and
+  named constants in tests, test naming) and Checkstyle now enforces them on main and test sources. There is no public
+  API change.
 
 ### Fixed
 

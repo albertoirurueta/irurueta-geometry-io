@@ -42,9 +42,9 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     public FileReaderAndWriter(final File f, final FileChannel.MapMode mode) throws IOException {
         if (mode == FileChannel.MapMode.READ_ONLY) {
-            this.randomAccessFile = new RandomAccessFile(f, "r");
+            randomAccessFile = new RandomAccessFile(f, "r");
         } else {
-            this.randomAccessFile = new RandomAccessFile(f, "rw");
+            randomAccessFile = new RandomAccessFile(f, "rw");
         }
     }
 

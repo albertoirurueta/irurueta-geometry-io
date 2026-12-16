@@ -118,17 +118,12 @@ public class HeaderPLY {
         if (storageMode != null) {
             builder.append("format ");
             switch (storageMode) {
-                case PLY_ASCII:
-                    builder.append("ascii ");
-                    break;
-                case PLY_LITTLE_ENDIAN:
-                    builder.append("binary_little_endian ");
-                    break;
-                case PLY_BIG_ENDIAN:
-                    builder.append("binary_big_endian ");
-                    break;
-                default:
-                    break;
+                case PLY_ASCII -> builder.append("ascii ");
+                case PLY_LITTLE_ENDIAN -> builder.append("binary_little_endian ");
+                case PLY_BIG_ENDIAN -> builder.append("binary_big_endian ");
+                default -> {
+                    // no other storage modes are supported
+                }
             }
         }
 

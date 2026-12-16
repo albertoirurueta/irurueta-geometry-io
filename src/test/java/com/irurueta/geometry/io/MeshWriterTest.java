@@ -1,0 +1,557 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.geometry.io;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
+
+/**
+ * Tests for {@link MeshWriter}.
+ */
+class MeshWriterTest {
+
+    /**
+     * Progress value used in notifications.
+     */
+    private static final float PROGRESS = 0.5f;
+
+    /**
+     * Width of textures.
+     */
+    private static final int TEXTURE_WIDTH = 4;
+
+    /**
+     * Height of textures.
+     */
+    private static final int TEXTURE_HEIGHT = 8;
+
+    /**
+     * Identifier of textures.
+     */
+    private static final int TEXTURE_ID = 3;
+
+    /**
+     * Path requested for a material file.
+     */
+    private static final String MATERIAL_PATH = "material.mtl";
+
+    /**
+     * Name of an existing material file.
+     */
+    private static final String MATERIAL_FILE_NAME = "existing.mtl";
+
+    /**
+     * Name of a missing material file.
+     */
+    private static final String MISSING_FILE_NAME = "missing.mtl";
+
+    /**
+     * Name of a texture file.
+     */
+    private static final String TEXTURE_FILE_NAME = "texture.jpg";
+
+    /**
+     * Name of a converted texture file.
+     */
+    private static final String CONVERTED_FILE_NAME = "converted.jpg";
+
+    /**
+     * Temporary folder where files are created.
+     */
+    @TempDir
+    private File tempDir;
+
+    /**
+     * Loader provided to the writer.
+     */
+    private Loader loader;
+
+    /**
+     * Stream provided to the writer.
+     */
+    private OutputStream stream;
+
+    /**
+     * Listener provided to the writer.
+     */
+    private MeshWriterListener listener;
+
+    /**
+     * Writer under test.
+     */
+    private MeshWriter writer;
+
+    /**
+     * Sets up mocks and the writer under test.
+     */
+    @BeforeEach
+    void setUp() {
+        loader = mock(Loader.class);
+        stream = mock(OutputStream.class);
+        listener = mock(MeshWriterListener.class);
+        writer = createWriter(loader, stream, listener);
+    }
+
+    /**
+     * Checks that the constructor without listener keeps its arguments.
+     */
+    @Test
+    void constructor_whenNoListener_keepsArguments() {
+        final var result = mock(MeshWriter.class,
+                withSettings().useConstructor(loader, stream).defaultAnswer(CALLS_REAL_METHODS));
+
+        assertSame(stream, result.getStream());
+        assertNull(result.getListener());
+        assertFalse(result.isLocked());
+        assertNotNull(result.getInternalListeners());
+    }
+
+    /**
+     * Checks that the constructor with listener keeps its arguments.
+     */
+    @Test
+    void constructor_whenListener_keepsArguments() {
+        assertSame(stream, writer.getStream());
+        assertSame(listener, writer.getListener());
+        assertFalse(writer.isLocked());
+        assertNotNull(writer.getInternalListeners());
+    }
+
+    /**
+     * Checks that a listener can be replaced when the writer is not locked.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void setListener_whenNotLocked_setsListener() throws LockedException {
+        final var other = mock(MeshWriterListener.class);
+
+        writer.setListener(other);
+
+        assertSame(other, writer.getListener());
+    }
+
+    /**
+     * Checks that the listener cannot be replaced when the writer is locked.
+     */
+    @Test
+    void setListener_whenLocked_throwsLockedException() {
+        writer.locked = true;
+
+        assertTrue(writer.isLocked());
+        assertThrows(LockedException.class, () -> writer.setListener(null));
+        assertSame(listener, writer.getListener());
+    }
+
+    /**
+     * Checks that the writer is ready with a loader and a stream.
+     */
+    @Test
+    void isReady_whenLoaderAndStream_returnsTrue() {
+        assertTrue(writer.isReady());
+    }
+
+    /**
+     * Checks that the writer is not ready without a stream.
+     */
+    @Test
+    void isReady_whenNoStream_returnsFalse() {
+        assertFalse(createWriter(loader, null, listener).isReady());
+    }
+
+    /**
+     * Checks that the writer is not ready without a loader.
+     */
+    @Test
+    void isReady_whenNoLoader_returnsFalse() {
+        assertFalse(createWriter(null, stream, listener).isReady());
+    }
+
+    /**
+     * Checks that progress is forwarded to the listener.
+     */
+    @Test
+    void onLoadProgressChange_whenListener_notifiesListener() {
+        writer.getInternalListeners().onLoadProgressChange(loader, PROGRESS);
+
+        verify(listener).onWriteProgressChange(writer, PROGRESS);
+    }
+
+    /**
+     * Checks that progress is ignored without a listener.
+     */
+    @Test
+    void onLoadProgressChange_whenNoListener_doesNothing() {
+        final var other = createWriter(loader, stream, null);
+
+        other.getInternalListeners().onLoadProgressChange(loader, PROGRESS);
+
+        verify(listener, never()).onWriteProgressChange(any(), anyFloat());
+    }
+
+    /**
+     * Checks that load start and end notifications of loaders and material loaders are ignored.
+     */
+    @Test
+    void onLoadStartAndEnd_whenCalled_doNothing() {
+        final var materialLoader = mock(MaterialLoader.class);
+        final var internal = writer.getInternalListeners();
+        final var materialListener = assertInstanceOf(MaterialLoaderListener.class, internal);
+
+        internal.onLoadStart(loader);
+        internal.onLoadEnd(loader);
+        materialListener.onLoadStart(materialLoader);
+        materialListener.onLoadEnd(materialLoader);
+
+        verifyNoInteractions(listener);
+    }
+
+    /**
+     * Checks that a material loader is created for an existing material file.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenFileExists_returnsMaterialLoader() throws IOException {
+        final var file = new File(tempDir, MATERIAL_FILE_NAME);
+        Files.createFile(file.toPath());
+        when(listener.onMaterialFileRequested(writer, MATERIAL_PATH)).thenReturn(file);
+
+        assertNotNull(objListener(writer).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH));
+    }
+
+    /**
+     * Checks that no material loader is created when the file does not exist.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenFileMissing_returnsNull() {
+        when(listener.onMaterialFileRequested(writer, MATERIAL_PATH))
+                .thenReturn(new File(tempDir, MISSING_FILE_NAME));
+
+        assertNull(objListener(writer).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH));
+    }
+
+    /**
+     * Checks that no material loader is created when the listener provides no file.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenNoFileProvided_returnsNull() {
+        assertNull(objListener(writer).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH));
+    }
+
+    /**
+     * Checks that no material loader is created without a listener.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+
+        assertNull(objListener(other).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH));
+    }
+
+    /**
+     * Checks that the file for a received texture is provided by the listener.
+     */
+    @Test
+    void onTextureReceived_whenListener_returnsListenerFile() {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+
+        assertSame(file, binaryListener(writer).onTextureReceived(mock(LoaderBinary.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that no file is provided for a received texture without a listener.
+     */
+    @Test
+    void onTextureReceived_whenNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+
+        assertNull(binaryListener(other).onTextureReceived(mock(LoaderBinary.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that texture data is processed after being converted by the listener.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenListenerConverts_processesConvertedFile() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var converted = new File(tempDir, CONVERTED_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
+
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(any(Texture.class), eq(converted));
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_ID, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that the texture is described by the received data when processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenProcessed_describesTexture() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+
+        binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT);
+
+        verify(writer).processTextureFile(captor.capture(), eq(file));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        assertEquals(TEXTURE_WIDTH, captor.getValue().getWidth());
+        assertEquals(TEXTURE_HEIGHT, captor.getValue().getHeight());
+        assertTrue(captor.getValue().isValid());
+    }
+
+    /**
+     * Checks that texture data is invalid when processing fails.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenProcessingFails_returnsFalse() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        doThrow(IOException.class).when(writer).processTextureFile(any(), any());
+
+        assertFalse(binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_ID, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that nothing is processed when the listener discards the texture file.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenListenerReturnsNull_doesNotProcess() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer, never()).processTextureFile(any(), any());
+        verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
+    }
+
+    /**
+     * Checks that the texture file is processed directly without a listener.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenNoListener_processesTextureFile() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+
+        assertTrue(binaryListener(other).onTextureDataAvailable(mock(LoaderBinary.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(other).processTextureFile(any(Texture.class), eq(file));
+    }
+
+    /**
+     * Checks that a missing texture file is considered valid and is not processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenNoTextureFile_returnsTrueWithoutProcessing() throws IOException {
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(LoaderBinary.class), null, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer, never()).processTextureFile(any(), any());
+        verifyNoInteractions(listener);
+    }
+
+    /**
+     * Checks that a valid texture is processed and the listener is notified.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenValidTexture_processesTexture() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(true);
+        when(listener.onValidateTexture(writer, texture)).thenReturn(file);
+
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        verify(writer).processTextureFile(texture, file);
+        verify(listener).onDidValidateTexture(writer, file);
+    }
+
+    /**
+     * Checks that a texture is invalid when processing fails.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenProcessingFails_returnsFalse() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(true);
+        when(listener.onValidateTexture(writer, texture)).thenReturn(file);
+        doThrow(IOException.class).when(writer).processTextureFile(texture, file);
+
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        verify(listener).onDidValidateTexture(writer, file);
+    }
+
+    /**
+     * Checks that an invalid texture is not processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenInvalidTexture_returnsFalseWithoutProcessing() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(false);
+        when(listener.onValidateTexture(writer, texture)).thenReturn(file);
+
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        verify(writer, never()).processTextureFile(any(), any());
+        verify(listener, never()).onDidValidateTexture(any(), any());
+    }
+
+    /**
+     * Checks that a texture without file is valid and is not processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenNoFile_returnsTrueWithoutProcessing() throws IOException {
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(true);
+
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        verify(writer, never()).processTextureFile(any(), any());
+        verify(listener, never()).onDidValidateTexture(any(), any());
+    }
+
+    /**
+     * Checks that validation is skipped when texture validation is ignored.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenValidationIgnored_returnsTrueWithoutNotifying() throws IOException {
+        writer.ignoreTextureValidation = true;
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(false);
+
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        verify(listener, never()).onValidateTexture(any(), any());
+        verify(writer, never()).processTextureFile(any(), any());
+    }
+
+    /**
+     * Checks that textures are valid without a listener.
+     */
+    @Test
+    void onValidateTexture_whenNoListener_returnsTrue() {
+        final var other = createWriter(loader, stream, null);
+
+        assertTrue(materialListener(other).onValidateTexture(mock(MaterialLoader.class), new Texture(TEXTURE_ID)));
+    }
+
+    /**
+     * Gets the OBJ loader listener of a writer.
+     *
+     * @param target writer.
+     * @return OBJ loader listener.
+     */
+    private static LoaderListenerOBJ objListener(final MeshWriter target) {
+        return assertInstanceOf(LoaderListenerOBJ.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the binary loader listener of a writer.
+     *
+     * @param target writer.
+     * @return binary loader listener.
+     */
+    private static LoaderListenerBinary binaryListener(final MeshWriter target) {
+        return assertInstanceOf(LoaderListenerBinary.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the material loader listener of a writer.
+     *
+     * @param target writer.
+     * @return material loader listener.
+     */
+    private static MaterialLoaderListener materialListener(final MeshWriter target) {
+        return assertInstanceOf(MaterialLoaderListener.class, target.getInternalListeners());
+    }
+
+    /**
+     * Creates a mocked writer that executes the concrete methods of the abstract class.
+     *
+     * @param source         loader to be used.
+     * @param target         stream to be used.
+     * @param writerListener listener to be used.
+     * @return mocked writer.
+     */
+    private static MeshWriter createWriter(final Loader source, final OutputStream target,
+                                           final MeshWriterListener writerListener) {
+        return mock(MeshWriter.class, withSettings().useConstructor(source, target, writerListener)
+                .defaultAnswer(CALLS_REAL_METHODS));
+    }
+}

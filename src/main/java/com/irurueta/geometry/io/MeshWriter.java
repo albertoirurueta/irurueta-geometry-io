@@ -91,15 +91,6 @@ public abstract class MeshWriter {
     }
 
     /**
-     * Gets internal listeners to be attached to loaders.
-     *
-     * @return internal listeners.
-     */
-    LoaderListener getInternalListeners() {
-        return internalListeners;
-    }
-
-    /**
      * Boolean indicating whether this mesh writer is locked because a file is
      * being processed.
      *
@@ -152,6 +143,7 @@ public abstract class MeshWriter {
     public boolean isReady() {
         return (stream != null) && (loader != null);
     }
+
     /**
      * Abstract method to process input file and write it into output stream.
      *
@@ -174,6 +166,14 @@ public abstract class MeshWriter {
      */
     protected abstract void processTextureFile(Texture texture, File textureFile) throws IOException;
 
+    /**
+     * Gets internal listeners to be attached to loaders.
+     *
+     * @return internal listeners.
+     */
+    LoaderListener getInternalListeners() {
+        return internalListeners;
+    }
 
     /**
      * Internal class implementing listeners for different specific loaders.
@@ -207,6 +207,16 @@ public abstract class MeshWriter {
         }
 
         /**
+         * Called when material loader starts processing materials.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadStart(final MaterialLoader sourceLoader) {
+            // no action required
+        }
+
+        /**
          * Method called when the loader ends processing a file.
          *
          * @param sourceLoader reference to loader.
@@ -214,6 +224,16 @@ public abstract class MeshWriter {
         @Override
         public void onLoadEnd(final Loader sourceLoader) {
             //no action needed
+        }
+
+        /**
+         * Called when material loader finishes processing materials.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadEnd(final MaterialLoader sourceLoader) {
+            // no action required
         }
 
         /**
@@ -329,26 +349,6 @@ public abstract class MeshWriter {
         }
 
         // Material loader listener
-
-        /**
-         * Called when material loader starts processing materials.
-         *
-         * @param sourceLoader reference to loader.
-         */
-        @Override
-        public void onLoadStart(final MaterialLoader sourceLoader) {
-            // no action required
-        }
-
-        /**
-         * Called when material loader finishes processing materials.
-         *
-         * @param sourceLoader reference to loader.
-         */
-        @Override
-        public void onLoadEnd(final MaterialLoader sourceLoader) {
-            // no action required
-        }
 
         /**
          * Called when a texture assigned to a material must be validated to

@@ -107,6 +107,11 @@ public enum DataTypePLY {
      */
     private static final Map<String, DataTypePLY> LOOKUP = new HashMap<>();
 
+    /**
+     * Internal representation of this enum as a string.
+     */
+    private final String value;
+
     static {
         for (final var value : values()) {
             LOOKUP.put(value.getValue(), value);
@@ -114,16 +119,11 @@ public enum DataTypePLY {
     }
 
     /**
-     * Internal representation of this enum as a string.
-     */
-    private final String value;
-
-    /**
      * Constructor of this enum with a string representation.
      *
      * @param value String value for this enum.
      */
-    DataTypePLY(String value) {
+    DataTypePLY(final String value) {
         this.value = value;
     }
 
@@ -133,7 +133,7 @@ public enum DataTypePLY {
      * @return String representation.
      */
     public String getValue() {
-        return this.value;
+        return value;
     }
 
     /**

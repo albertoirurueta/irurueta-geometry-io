@@ -17,6 +17,11 @@ package com.irurueta.geometry.io;
 
 import java.io.IOException;
 
+/**
+ * Header of a chunk of a 3D Studio (3DS) file. Every chunk starts with an unsigned 16-bit identifier followed by an
+ * unsigned 32-bit size (little endian) that includes the header itself. This class stores the identifier, the size
+ * and the stream positions where the chunk starts and ends. Unavailable values are stored as negative numbers.
+ */
 public class Chunk3DS {
     /**
      * Null chunk, used as padding and ignored by readers.
@@ -915,59 +920,132 @@ public class Chunk3DS {
      */
     private long endStreamPosition;
 
+    /**
+     * Constructor. Chunk identifier, size and stream positions are initially unavailable.
+     */
     public Chunk3DS() {
         chunkId = -1;
         size = startStreamPosition = endStreamPosition = -1;
     }
 
+    /**
+     * Gets chunk identifier.
+     *
+     * @return chunk identifier, or a negative value if not available.
+     */
     public int getChunkId() {
         return chunkId;
     }
 
+    /**
+     * Sets chunk identifier.
+     *
+     * @param chunkId chunk identifier.
+     */
     public void setChunkId(final int chunkId) {
         this.chunkId = chunkId;
     }
 
+    /**
+     * Indicates whether chunk identifier is available.
+     *
+     * @return true if chunk identifier is available, false otherwise.
+     */
     public boolean isChunkIdAvailable() {
         return chunkId >= 0;
     }
 
+    /**
+     * Gets chunk size in bytes, including its header.
+     *
+     * @return chunk size, or a negative value if not available.
+     */
     public long getSize() {
         return size;
     }
 
+    /**
+     * Sets chunk size in bytes, including its header.
+     *
+     * @param size chunk size.
+     */
     public void setSize(final long size) {
         this.size = size;
     }
 
+    /**
+     * Indicates whether chunk size is available.
+     *
+     * @return true if chunk size is available, false otherwise.
+     */
     public boolean isSizeAvailable() {
         return size >= 0;
     }
 
+    /**
+     * Gets position in the stream where this chunk starts.
+     *
+     * @return start position, or a negative value if not available.
+     */
     public long getStartStreamPosition() {
         return startStreamPosition;
     }
 
+    /**
+     * Sets position in the stream where this chunk starts.
+     *
+     * @param startStreamPosition start position.
+     */
     public void setStartStreamPosition(final long startStreamPosition) {
         this.startStreamPosition = startStreamPosition;
     }
 
+    /**
+     * Indicates whether the start position of this chunk is available.
+     *
+     * @return true if start position is available, false otherwise.
+     */
     public boolean isStartStreamPositionAvailable() {
         return startStreamPosition >= 0;
     }
 
+    /**
+     * Gets position in the stream where this chunk ends.
+     *
+     * @return end position, or a negative value if not available.
+     */
     public long getEndStreamPosition() {
         return endStreamPosition;
     }
 
+    /**
+     * Sets position in the stream where this chunk ends.
+     *
+     * @param endStreamPosition end position.
+     */
     public void setEndStreamPosition(final long endStreamPosition) {
         this.endStreamPosition = endStreamPosition;
     }
 
+    /**
+     * Indicates whether the end position of this chunk is available.
+     *
+     * @return true if end position is available, false otherwise.
+     */
     public boolean isEndStreamPositionAvailable() {
         return endStreamPosition >= 0;
     }
 
+    /**
+     * Reads a chunk header from the current position of provided reader. The start position is the position of the
+     * reader before reading, followed by the identifier (unsigned 16-bit) and the size (unsigned 32-bit), both little
+     * endian. The end position is computed as the start position plus the size. The reader is left positioned right
+     * after the header.
+     *
+     * @param reader reader to read the chunk header from.
+     * @return loaded chunk header.
+     * @throws IOException if an I/O error occurs.
+     */
     public static Chunk3DS load(final AbstractFileReaderAndWriter reader) throws IOException {
         final var chunk = new Chunk3DS();
         chunk.startStreamPosition = reader.getPosition();

@@ -18,7 +18,13 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
+/**
+ * Loads 3D meshes stored in STL (stereolithography) files, in either ASCII or
+ * binary format.
+ * Data is loaded in chunks containing a limited number of vertices.
+ */
 public class LoaderSTL extends Loader {
     /**
      * Constant defining the default value of maximum number of vertices to keep
@@ -584,6 +590,24 @@ public class LoaderSTL extends Loader {
         }
 
         /**
+         * Returns name for the 3D object.
+         *
+         * @return name for the 3D object.
+         */
+        public String getSolidName() {
+            return solidName;
+        }
+
+        /**
+         * Gets number of vertices contained in the file.
+         *
+         * @return number of vertices contained in the file.
+         */
+        public long getNumberOfVertices() {
+            return numberOfVertices;
+        }
+
+        /**
          * Reads next chunk of data.
          *
          * @return next chunk of data.
@@ -612,6 +636,7 @@ public class LoaderSTL extends Loader {
 
                     // ascii format
                     String word;
+                    asciiLoop:
                     do {
                         // read facet
                         word = readNonEmptyWord();
@@ -620,79 +645,75 @@ public class LoaderSTL extends Loader {
                             throw new LoaderException();
                         }
 
-                        if (word.equalsIgnoreCase(ASCII_FACET)) {
-                            // read normal
-                            word = readNonEmptyWord();
-                            if (word == null) {
-                                // undefined word
-                                throw new LoaderException();
-                            }
+                        switch (word.toLowerCase(Locale.ROOT)) {
+                            case ASCII_FACET -> {
+                                // read normal
+                                word = readNonEmptyWord();
+                                if (word == null) {
+                                    // undefined word
+                                    throw new LoaderException();
+                                }
 
-                            if (word.equalsIgnoreCase(ASCII_NORMAL)) {
-                                // read 3 normal values
+                                if (word.equalsIgnoreCase(ASCII_NORMAL)) {
+                                    // read 3 normal values
+                                    word = readNonEmptyWord();
+                                    nX = Float.parseFloat(word);
+                                    word = readNonEmptyWord();
+                                    nY = Float.parseFloat(word);
+                                    word = readNonEmptyWord();
+                                    nZ = Float.parseFloat(word);
+                                } else {
+                                    // unexpected word
+                                    throw new LoaderException();
+                                }
+                            }
+                            case ASCII_OUTER -> {
+                                // next word has to be "loop"
                                 word = readNonEmptyWord();
-                                nX = Float.parseFloat(word);
+                                if (word == null) {
+                                    // undefined word
+                                    throw new LoaderException();
+                                }
+
+                                if (!word.equalsIgnoreCase(ASCII_LOOP)) {
+                                    // unexpected word
+                                    throw new LoaderException();
+                                }
+                            }
+                            case ASCII_VERTEX -> {
+                                // read vertex data
                                 word = readNonEmptyWord();
-                                nY = Float.parseFloat(word);
+                                coordX = Float.parseFloat(word);
                                 word = readNonEmptyWord();
-                                nZ = Float.parseFloat(word);
-                            } else {
+                                coordY = Float.parseFloat(word);
+                                word = readNonEmptyWord();
+                                coordZ = Float.parseFloat(word);
+
+                                // add coordinates into chunk arrays
+                                addNewVertexDataToChunk();
+
+                                // check if chunk is full
+                                if (verticesInChunk == loader.maxVerticesInChunk) {
+                                    // no more vertices can be added to this chunk
+                                    break asciiLoop;
+                                }
+                            }
+                            case ASCII_END_LOOP, ASCII_END_FACET -> {
+                                // check if chunk is full
+                                if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
+                                    // no more triangles vertices can be added to
+                                    // this chunk
+                                    break asciiLoop;
+                                }
+                            }
+                            case ASCII_END -> {
+                                endOfFileReached = true;
+                                break asciiLoop;
+                            }
+                            default -> {
                                 // unexpected word
                                 throw new LoaderException();
                             }
-
-                        } else if (word.equalsIgnoreCase(ASCII_OUTER)) {
-                            // next word has to be "loop"
-                            word = readNonEmptyWord();
-                            if (word == null) {
-                                // undefined word
-                                throw new LoaderException();
-                            }
-
-                            if (!word.equalsIgnoreCase(ASCII_LOOP)) {
-                                // unexpected word
-                                throw new LoaderException();
-                            }
-
-                        } else if (word.equalsIgnoreCase(ASCII_VERTEX)) {
-                            // read vertex data
-                            word = readNonEmptyWord();
-                            coordX = Float.parseFloat(word);
-                            word = readNonEmptyWord();
-                            coordY = Float.parseFloat(word);
-                            word = readNonEmptyWord();
-                            coordZ = Float.parseFloat(word);
-
-                            // add coordinates into chunk arrays
-                            addNewVertexDataToChunk();
-
-                            // check if chunk is full
-                            if (verticesInChunk == loader.maxVerticesInChunk) {
-                                // no more vertices can be added to this chunk
-                                break;
-                            }
-
-                        } else if (word.equalsIgnoreCase(ASCII_END_LOOP)) {
-                            // check if chunk is full
-                            if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
-                                // no more triangles vertices can be added to
-                                // this chunk
-                                break;
-                            }
-
-                        } else if (word.equalsIgnoreCase(ASCII_END_FACET)) {
-                            // check if chunk is full
-                            if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
-                                // no more triangles vertices can be added to
-                                // this chunk
-                                break;
-                            }
-                        } else if (word.equalsIgnoreCase(ASCII_END)) {
-                            endOfFileReached = true;
-                            break;
-                        } else {
-                            // unexpected word
-                            throw new LoaderException();
                         }
 
                         // compute progress
@@ -799,24 +820,6 @@ public class LoaderSTL extends Loader {
             }
 
             return dataChunk;
-        }
-
-        /**
-         * Returns name for the 3D object.
-         *
-         * @return name for the 3D object.
-         */
-        public String getSolidName() {
-            return solidName;
-        }
-
-        /**
-         * Gets number of vertices contained in the file.
-         *
-         * @return number of vertices contained in the file.
-         */
-        public long getNumberOfVertices() {
-            return numberOfVertices;
         }
 
         /**

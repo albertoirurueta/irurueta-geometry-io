@@ -15,1199 +15,980 @@
  */
 package com.irurueta.geometry.io;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
-class LoaderIteratorPLYTest implements LoaderListener {
+/**
+ * Unit tests for the iterator returned by {@link LoaderPLY}, along with the configuration of the loader.
+ */
+class LoaderIteratorPLYTest {
 
+    /**
+     * Folder containing the files used in tests.
+     */
+    private static final String FOLDER = "./src/test/java/com/irurueta/geometry/io/";
+
+    /**
+     * Big endian file of a real object.
+     */
+    private static final File PILAR_BIG = new File(FOLDER + "pilarBigEndian.ply");
+
+    /**
+     * Little endian file of a real object.
+     */
+    private static final File PILAR_LITTLE = new File(FOLDER + "pilarLittleEndian.ply");
+
+    /**
+     * ASCII file of a real object.
+     */
+    private static final File PILAR_ASCII = new File(FOLDER + "pilarAscii.ply");
+
+    /**
+     * Big endian file with random vertices.
+     */
+    private static final File RANDOM_BIG = new File(FOLDER + "randomBig.ply");
+
+    /**
+     * Little endian file with random vertices.
+     */
+    private static final File RANDOM_LITTLE = new File(FOLDER + "randomLittle.ply");
+
+    /**
+     * ASCII file with random vertices.
+     */
+    private static final File RANDOM_ASCII = new File(FOLDER + "randomAscii.ply");
+
+    /**
+     * ASCII file containing vertices, colors and normals.
+     */
+    private static final File BOOKS_ASCII = new File(FOLDER + "booksAscii.ply");
+
+    /**
+     * Binary file containing vertices, colors and normals.
+     */
+    private static final File BOOKS_BINARY = new File(FOLDER + "booksBinary.ply");
+
+    /**
+     * Tolerance used to compare values.
+     */
     private static final double ERROR = 1e-4;
 
+    /**
+     * Maximum number of vertices in a chunk used with generated files.
+     */
     private static final int MAX_VERTICES = 100;
 
+    /**
+     * Maximum number of vertices in a chunk used with random files.
+     */
+    private static final int RANDOM_MAX_VERTICES = 9;
+
+    /**
+     * Maximum number of vertices in a chunk of the smallest chunks.
+     */
+    private static final int SMALL_CHUNK_VERTICES = 3;
+
+    /**
+     * Maximum number of vertices in a chunk used to configure loaders.
+     */
+    private static final int MAX_VERTICES_IN_CHUNK = 21423;
+
+    /**
+     * Maximum number of stream positions used to configure loaders.
+     */
+    private static final long MAX_STREAM_POSITIONS = 500L;
+
+    /**
+     * Maximum number of vertices in a chunk used to test setters.
+     */
+    private static final int NEW_MAX_VERTICES_IN_CHUNK = 521351;
+
+    /**
+     * Maximum number of stream positions used to test setters.
+     */
+    private static final long NEW_MAX_STREAM_POSITIONS = 400L;
+
+    /**
+     * Size limit to keep files in memory used to test setters.
+     */
+    private static final long NEW_FILE_SIZE_LIMIT = 1000000L;
+
+    /**
+     * Path of a file that does not exist.
+     */
+    private static final String NON_EXISTING_PATH = "./non-existing";
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final int MAX_COLOR_VALUE = 255;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int COORDINATES_PER_VERTEX = 3;
+
+    /**
+     * Number of color components when alpha is also provided.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Number of color components when only red, green and blue are provided.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of indices of a triangle.
+     */
+    private static final int TRIANGLE_INDICES = 3;
+
+    /**
+     * Number of indices of the two triangles a quad is split into.
+     */
+    private static final int QUAD_INDICES = 6;
+
+    /**
+     * Number of bytes of a value of 32 bits.
+     */
+    private static final int VALUE_BYTES = 4;
+
+    /**
+     * Height of the apex of the default vertices.
+     */
+    private static final float APEX_HEIGHT = 10.0f;
+
+    /**
+     * Number of bytes to be truncated from the end of a file.
+     */
     private static final int BYTES_TO_TRUNCATE = 3;
 
+    /**
+     * Coordinates of the default vertices generated by {@link PLYTestFileBuilder}.
+     */
     private static final float[] DEFAULT_COORDS = {0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 5, 5, 10};
 
+    /**
+     * Indices of the default faces generated by {@link PLYTestFileBuilder}.
+     */
     private static final int[] DEFAULT_INDICES = {0, 1, 2, 0, 2, 3, 0, 1, 4};
 
+    /**
+     * Number of default vertices generated by {@link PLYTestFileBuilder}.
+     */
     private static final int N_DEFAULT_VERTICES = 5;
 
-    private boolean startValid = true;
-    private boolean endValid = true;
-    private boolean progressValid = true;
-    private boolean lockedValid = true;
+    /**
+     * Default maximum number of vertices in a chunk.
+     */
+    private static final int DEFAULT_MAX_VERTICES = LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK;
 
-    private int startCounter = 0;
-    private int endCounter = 0;
-    private float previousProgress = 0.0f;
+    /**
+     * Default value of allowing duplicate vertices in a chunk.
+     */
+    private static final boolean DEFAULT_ALLOW_DUPLICATES = LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;
 
-    @Test
-    void testConstructors() throws IOException {
+    /**
+     * Default maximum number of stream positions.
+     */
+    private static final long DEFAULT_STREAMS = LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS;
 
-        // test empty constructor
-        try (final var loader = new LoaderPLY()) {
-            assertEquals(LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
+    /**
+     * Chunks loaded from the files containing the same data using every storage mode, by name of the set of files.
+     */
+    private static final Map<String, LoadedStorageModes> LOADED = new HashMap<>();
+
+    /**
+     * Loaders and listeners used to load once the big files that are not iterated again with a listener in other
+     * tests, by file.
+     */
+    private static final Map<File, ListenedLoad> LISTENED = new HashMap<>();
+
+    /**
+     * Checks that the files used in tests exist and loads the big files containing the same data in every storage
+     * mode only once.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @BeforeAll
+    static void setUpClass() throws Exception {
+        for (final var file : new File[]{PILAR_BIG, PILAR_LITTLE, PILAR_ASCII, RANDOM_BIG, RANDOM_LITTLE,
+                RANDOM_ASCII, BOOKS_ASCII, BOOKS_BINARY}) {
+            assertTrue(file.exists());
+            assertTrue(file.isFile());
         }
 
-        // test constructor with maxVerticesInChunk
-        final var maxVerticesInChunk = 21423;
-        try (final var loader = new LoaderPLY(maxVerticesInChunk)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
+        for (final var files : (Iterable<StorageModeFiles>) storageModeFiles()::iterator) {
+            LOADED.put(files.name(), new LoadedStorageModes(
+                    loadAllListened(files.ascii(), files.maxVertices(), false),
+                    loadAllListened(files.little(), files.maxVertices(), false),
+                    loadAll(files.big(), files.maxVertices(), false)));
         }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(0));
-
-        // test constructor with maxVerticesInChunk and
-        // allowDuplicateVerticesInChunk
-        try (final var loader = new LoaderPLY(maxVerticesInChunk, true)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(0, true));
-
-        // test constructor with maxVerticesInChunk,
-        // allowDuplicateVerticesInChunk and maxStreamPositions
-        final var maxStreamPositions = 500L;
-        try (final var loader = new LoaderPLY(maxVerticesInChunk, true, maxStreamPositions)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(maxStreamPositions, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(0, true, maxStreamPositions));
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(maxVerticesInChunk, true, 0));
-
-        // constructor with file
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/pilarBigEndian.ply");
-        assertTrue(f.exists()); //check that file exists
-        assertTrue(f.isFile());
-
-        try (final var loader = new LoaderPLY(f)) {
-            assertEquals(LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        final var badF = new File("./non-existing");
-        assertFalse(badF.exists());
-
-        //noinspection resource
-        assertThrows(FileNotFoundException.class, () -> new LoaderPLY(badF));
-
-        // test constructor with file and maxVerticesInChunk
-        try (final var loader = new LoaderPLY(f, maxVerticesInChunk)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class, () -> new LoaderPLY(badF, maxVerticesInChunk));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(f, 0));
-
-        // test constructor with file, maxVerticesInChunk and
-        // allowDuplicateVerticesInChunk
-        try (final var loader = new LoaderPLY(f, maxVerticesInChunk, true)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class,
-                () -> new LoaderPLY(badF, maxVerticesInChunk, true));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(f, 0, true));
-
-        // test constructor with file, maxVerticesInChunk,
-        // allowDuplicateVerticesInChunk and maxStreamPositions
-        try (final var loader = new LoaderPLY(f, maxVerticesInChunk, true,
-                maxStreamPositions)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(maxStreamPositions, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertNull(loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class,
-                () -> new LoaderPLY(badF, maxVerticesInChunk, true, maxStreamPositions));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(f, 0, true, maxStreamPositions));
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(f, maxVerticesInChunk, true, 0));
-
-        // Test constructor with loader listener
-        final var listener = new LoaderListener() {
-            @Override
-            public void onLoadStart(final Loader loader) {
-                // no action needed
-            }
-
-            @Override
-            public void onLoadEnd(final Loader loader) {
-                // no action needed
-            }
-
-            @Override
-            public void onLoadProgressChange(final Loader loader, final float progress) {
-                // no action needed
-            }
-        };
-
-        try (final var loader = new LoaderPLY(listener)) {
-            assertEquals(LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // test constructor with loader listener and maxVerticesInChunk
-        try (final var loader = new LoaderPLY(listener, maxVerticesInChunk)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK, loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(listener, 0));
-
-        // test constructor with loader listener, maxVerticesInChunk and
-        // allowDuplicateVerticesInChunk
-        try (final var loader = new LoaderPLY(listener, maxVerticesInChunk, true)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(listener, 0, true));
-
-        // test constructor with loader listener, maxVerticesInChunk,
-        // allowDuplicateVerticesInChunk and maxStreamPositions
-        try (final var loader = new LoaderPLY(listener, maxVerticesInChunk, true,
-                maxStreamPositions)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(maxStreamPositions, loader.getMaxStreamPositions());
-            assertFalse(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-            assertThrows(IOException.class, loader::isValidFile);
-            assertThrows(NotReadyException.class, loader::load);
-        }
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(listener, 0, true, maxStreamPositions));
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(listener, maxVerticesInChunk, true, 0));
-
-        // test constructor with file and listener
-        try (final var loader = new LoaderPLY(f, listener)) {
-            assertEquals(LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK,
-                    loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class, () -> new LoaderPLY(badF, listener));
-
-        // test constructor with file, listener and maxVerticesInChunk
-        try (final var loader = new LoaderPLY(f, listener, maxVerticesInChunk)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK,
-                    loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class, () -> new LoaderPLY(badF, listener, maxVerticesInChunk));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(f, listener, 0));
-
-        // test constructor with file, listener, maxVerticesInChunk
-        // and allowDuplicateVerticesInChunk
-        try (final var loader = new LoaderPLY(f, listener, maxVerticesInChunk, true)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class,
-                () -> new LoaderPLY(badF, listener, maxVerticesInChunk, true));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class,
-                () -> new LoaderPLY(f, listener, 0, true));
-
-        // test constructor with file, listener, maxVerticesInChunk,
-        // allowDuplicateVerticesInChunk and maxStreamPositions
-        try (final var loader = new LoaderPLY(f, listener, maxVerticesInChunk, true,
-                maxStreamPositions)) {
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
-            assertTrue(loader.areDuplicateVerticesInChunkAllowed());
-            assertEquals(maxStreamPositions, loader.getMaxStreamPositions());
-            assertTrue(loader.isReady());
-            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
-            assertFalse(loader.isLocked());
-            assertEquals(listener, loader.getListener());
-        }
-
-        // Force FileNotFoundException
-        //noinspection resource
-        assertThrows(FileNotFoundException.class, () -> new LoaderPLY(badF, listener, maxVerticesInChunk,
-                true, maxStreamPositions));
-
-        // Force IllegalArgumentException
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(f, listener, 0,
-                true, maxStreamPositions));
-        //noinspection resource
-        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(f, listener, maxVerticesInChunk,
-                true, 0));
     }
 
-    @Test
-    void testHasSetFileAndIsReady() throws LockedException, IOException {
-        final var f = new File("./src/test/java/com/irurueta/geometry/io/pilarBigEndian.ply");
-        assertTrue(f.exists()); //check that file exists
-        assertTrue(f.isFile());
+    /**
+     * Checks that every constructor stores the provided limits (or the default ones when not provided).
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructors")
+    void constructor_whenCalled_setsLimits(final ConstructorCase constructor) throws IOException {
+        try (final var loader = constructor.factory().create(PILAR_BIG, mock(LoaderListener.class))) {
+            assertEquals(constructor.maxVertices(), loader.getMaxVerticesInChunk());
+            assertEquals(constructor.allowDuplicates(), loader.areDuplicateVerticesInChunkAllowed());
+            assertEquals(constructor.maxStreamPositions(), loader.getMaxStreamPositions());
+        }
+    }
 
+    /**
+     * Checks that a loader is ready only when constructed with a file.
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructors")
+    void constructor_whenCalled_isReadyOnlyWithFile(final ConstructorCase constructor) throws IOException {
+        try (final var loader = constructor.factory().create(PILAR_BIG, mock(LoaderListener.class))) {
+            assertEquals(constructor.hasFile(), loader.isReady());
+        }
+    }
+
+    /**
+     * Checks that a new loader provides the PLY mesh format and is not locked.
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructors")
+    void constructor_whenCalled_usesPlyFormatAndIsNotLocked(final ConstructorCase constructor)
+            throws IOException {
+        try (final var loader = constructor.factory().create(PILAR_BIG, mock(LoaderListener.class))) {
+            assertEquals(MeshFormat.MESH_FORMAT_PLY, loader.getMeshFormat());
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a new loader only has a listener when constructed with one.
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructors")
+    void constructor_whenCalled_setsListenerOnlyWhenProvided(final ConstructorCase constructor)
+            throws IOException {
+        final var listener = mock(LoaderListener.class);
+
+        try (final var loader = constructor.factory().create(PILAR_BIG, listener)) {
+            if (constructor.hasListener()) {
+                assertEquals(listener, loader.getListener());
+            } else {
+                assertNull(loader.getListener());
+            }
+        }
+    }
+
+    /**
+     * Checks that validating a loader constructed without a file fails.
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructorsWithoutFile")
+    void isValidFile_whenConstructedWithoutFile_throwsIOException(final ConstructorCase constructor)
+            throws IOException {
+        try (final var loader = constructor.factory().create(null, mock(LoaderListener.class))) {
+            assertThrows(IOException.class, loader::isValidFile);
+        }
+    }
+
+    /**
+     * Checks that loading a loader constructed without a file fails.
+     *
+     * @param constructor constructor being tested.
+     * @throws IOException if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("constructorsWithoutFile")
+    void load_whenConstructedWithoutFile_throwsNotReadyException(final ConstructorCase constructor)
+            throws IOException {
+        try (final var loader = constructor.factory().create(null, mock(LoaderListener.class))) {
+            assertThrows(NotReadyException.class, loader::load);
+        }
+    }
+
+    /**
+     * Checks that constructors reject invalid limits.
+     *
+     * @param call constructor call with an invalid limit.
+     */
+    @ParameterizedTest
+    @MethodSource("invalidLimitConstructors")
+    void constructor_whenLimitIsInvalid_throwsIllegalArgumentException(final ConstructorCall call) {
+        final var listener = mock(LoaderListener.class);
+
+        //noinspection resource
+        assertThrows(IllegalArgumentException.class, () -> call.factory().create(PILAR_BIG, listener));
+    }
+
+    /**
+     * Checks that constructors fail when the file does not exist.
+     *
+     * @param call constructor call receiving a file.
+     */
+    @ParameterizedTest
+    @MethodSource("fileConstructors")
+    void constructor_whenFileDoesNotExist_throwsFileNotFoundException(final ConstructorCall call) {
+        final var listener = mock(LoaderListener.class);
+        final var missing = new File(NON_EXISTING_PATH);
+        assertFalse(missing.exists());
+
+        //noinspection resource
+        assertThrows(FileNotFoundException.class, () -> call.factory().create(missing, listener));
+    }
+
+    /**
+     * Checks that a new loader has no file.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void hasFile_whenNoFileIsSet_returnsFalse() throws IOException {
         try (final var loader = new LoaderPLY()) {
             assertFalse(loader.hasFile());
-            assertFalse(loader.isReady());
+        }
+    }
 
-            // set file
-            loader.setFile(f);
+    /**
+     * Checks that a new loader is not ready.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void isReady_whenNoFileIsSet_returnsFalse() throws IOException {
+        try (final var loader = new LoaderPLY()) {
+            assertFalse(loader.isReady());
+        }
+    }
+
+    /**
+     * Checks that a loader has a file once it is set.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void hasFile_whenFileIsSet_returnsTrue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setFile(PILAR_BIG);
+
             assertTrue(loader.hasFile());
+        }
+    }
+
+    /**
+     * Checks that a loader is ready once a file is set.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void isReady_whenFileIsSet_returnsTrue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setFile(PILAR_BIG);
+
             assertTrue(loader.isReady());
         }
     }
 
+    /**
+     * Checks that the default size limit to keep files in memory is used by default.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
     @Test
-    void testGetSetFileSizeLimitToKeepInMemory() throws LockedException, IOException {
+    void getFileSizeLimitToKeepInMemory_whenNotSet_returnsDefaultValue() throws IOException {
         try (final var loader = new LoaderPLY()) {
             assertEquals(LoaderPLY.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY, loader.getFileSizeLimitToKeepInMemory());
-
-            // set new value
-            final var value = 1000000L;
-            loader.setFileSizeLimitToKeepInMemory(value);
-            // and check correctness
-            assertEquals(value, loader.getFileSizeLimitToKeepInMemory());
         }
     }
 
+    /**
+     * Checks that a new size limit to keep files in memory is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
     @Test
-    void testGetSetListener() throws LockedException, IOException {
+    void setFileSizeLimitToKeepInMemory_whenValid_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setFileSizeLimitToKeepInMemory(NEW_FILE_SIZE_LIMIT);
+
+            assertEquals(NEW_FILE_SIZE_LIMIT, loader.getFileSizeLimitToKeepInMemory());
+        }
+    }
+
+    /**
+     * Checks that a new loader has no listener.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void getListener_whenNoListenerIsSet_returnsNull() throws IOException {
         try (final var loader = new LoaderPLY()) {
             assertNull(loader.getListener());
+        }
+    }
 
-            final var listener = new LoaderListener() {
-                @Override
-                public void onLoadStart(final Loader loader) {
-                    // no action needed
-                }
+    /**
+     * Checks that the listener that has been set is returned.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void getListener_whenListenerIsSet_returnsListener() throws LockedException, IOException {
+        final var listener = mock(LoaderListener.class);
 
-                @Override
-                public void onLoadEnd(final Loader loader) {
-                    // no action needed
-                }
-
-                @Override
-                public void onLoadProgressChange(final Loader loader, float progress) {
-                    // no action needed
-                }
-            };
-
+        try (final var loader = new LoaderPLY()) {
             loader.setListener(listener);
+
             assertEquals(listener, loader.getListener());
         }
     }
 
+    /**
+     * Checks that the default maximum number of vertices in a chunk is used by default.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
     @Test
-    void testGetSetMaxVerticesInChunk() throws LockedException, IOException {
+    void getMaxVerticesInChunk_whenNotSet_returnsDefaultValue() throws IOException {
         try (final var loader = new LoaderPLY()) {
-            final var maxVerticesInChunk = 521351;
-
             assertEquals(LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
+        }
+    }
 
-            // set new value
-            loader.setMaxVerticesInChunk(maxVerticesInChunk);
-            // check correctness
-            assertEquals(maxVerticesInChunk, loader.getMaxVerticesInChunk());
+    /**
+     * Checks that a new maximum number of vertices in a chunk is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void setMaxVerticesInChunk_whenValid_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setMaxVerticesInChunk(NEW_MAX_VERTICES_IN_CHUNK);
 
-            // Force IllegalArgumentException
+            assertEquals(NEW_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that an invalid maximum number of vertices in a chunk is rejected.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void setMaxVerticesInChunk_whenZero_throwsIllegalArgumentException() throws IOException {
+        try (final var loader = new LoaderPLY()) {
             assertThrows(IllegalArgumentException.class, () -> loader.setMaxVerticesInChunk(0));
         }
     }
 
+    /**
+     * Checks that duplicate vertices are not allowed by default.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
     @Test
-    void testGetSetAllowDuplicateVerticesInChunk() throws LockedException, IOException {
+    void areDuplicateVerticesInChunkAllowed_whenNotSet_returnsDefaultValue() throws IOException {
         try (final var loader = new LoaderPLY()) {
-
             assertEquals(LoaderPLY.DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK,
                     loader.areDuplicateVerticesInChunkAllowed());
+        }
+    }
 
-            // set new value
+    /**
+     * Checks that allowing duplicate vertices is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void setAllowDuplicateVerticesInChunk_whenTrue_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
             loader.setAllowDuplicateVerticesInChunk(true);
-            // check correctness
+
             assertTrue(loader.areDuplicateVerticesInChunkAllowed());
         }
     }
 
+    /**
+     * Checks that the default maximum number of stream positions is used by default.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
     @Test
-    void testGetSetMaxStreamPositions() throws LockedException, IOException {
-        final var maxStreamPositions = 400L;
+    void getMaxStreamPositions_whenNotSet_returnsDefaultValue() throws IOException {
         try (final var loader = new LoaderPLY()) {
             assertEquals(LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
+        }
+    }
 
-            // set new value
-            loader.setMaxStreamPositions(maxStreamPositions);
-            // check correctness
-            assertEquals(maxStreamPositions, loader.getMaxStreamPositions());
+    /**
+     * Checks that a new maximum number of stream positions is stored.
+     *
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @Test
+    void setMaxStreamPositions_whenValid_updatesValue() throws LockedException, IOException {
+        try (final var loader = new LoaderPLY()) {
+            loader.setMaxStreamPositions(NEW_MAX_STREAM_POSITIONS);
 
-            // Force IllegalArgumentException
+            assertEquals(NEW_MAX_STREAM_POSITIONS, loader.getMaxStreamPositions());
+        }
+    }
+
+    /**
+     * Checks that an invalid maximum number of stream positions is rejected.
+     *
+     * @throws IOException if any I/O error occurs.
+     */
+    @Test
+    void setMaxStreamPositions_whenZero_throwsIllegalArgumentException() throws IOException {
+        try (final var loader = new LoaderPLY()) {
             assertThrows(IllegalArgumentException.class, () -> loader.setMaxStreamPositions(0));
         }
     }
 
-    @Test
-    void testIsValidFile() throws LockedException, IOException {
-        // Test for BIG ENDIAN
-        var f = new File("./src/test/java/com/irurueta/geometry/io/pilarBigEndian.ply");
-        // check that file exists
-        assertTrue(f.exists());
-        assertTrue(f.isFile());
-
-        try (final var loader = new LoaderPLY(f)) {
-            assertTrue(loader.isValidFile());
-
-            // Test for LITTLE ENDIAN
-            f = new File("./src/test/java/com/irurueta/geometry/io/pilarLittleEndian.ply");
-            // check that file exists
-            assertTrue(f.exists());
-            assertTrue(f.isFile());
-        }
-
-        try (final var loader = new LoaderPLY(f)){
-            assertTrue(loader.isValidFile());
-
-            // Test for ASCII
-            f = new File("./src/test/java/com/irurueta/geometry/io/pilarAscii.ply");
-            // check that file exists
-            assertTrue(f.exists());
-            assertTrue(f.isFile());
-        }
-
-        try (final var loader = new LoaderPLY(f)) {
+    /**
+     * Checks that a valid file is reported as valid.
+     *
+     * @param file file to be checked.
+     * @throws LockedException if the loader is locked.
+     * @throws IOException     if any I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("pilarFiles")
+    void isValidFile_whenPilarFile_returnsTrue(final File file) throws LockedException, IOException {
+        try (final var loader = new LoaderPLY(file)) {
             assertTrue(loader.isValidFile());
         }
     }
 
-    @Test
-    void testLoad() throws LockedException, NotReadyException, IOException, LoaderException {
-        // Test for BIG ENDIAN
-        var f = new File("./src/test/java/com/irurueta/geometry/io/randomBig.ply");
-        // check that file exists
-        assertTrue(f.exists());
-        assertTrue(f.isFile());
+    /**
+     * Checks that loading a valid file returns an iterator and notifies the start of the load once, while the
+     * loader is locked.
+     *
+     * @param file        file to be loaded.
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("listenerFiles")
+    void load_whenListenerIsSet_returnsIteratorAndNotifiesStartOnce(final File file, final int maxVertices)
+            throws Exception {
+        final var listener = createLockCheckingListener();
 
-        var loader = new LoaderPLY(f);
-        loader.setListener(this);
-        assertNotNull(loader.load());
-        // releases file resources
-        loader.close();
+        try (final var loader = new LoaderPLY(file, maxVertices)) {
+            loader.setListener(listener);
 
-        // Test for LITTLE_ENDIAN
-        f = new File("./src/test/java/com/irurueta/geometry/io/randomLittle.ply");
-        // check that file exists
-        assertTrue(f.exists());
-        assertTrue(f.isFile());
+            assertNotNull(loader.load());
 
-        loader = new LoaderPLY(f);
-        assertNotNull(loader.load());
-        // releases file resources
-        loader.close();
-
-        // Test for ASCII
-        f = new File("./src/test/java/com/irurueta/geometry/io/randomAscii.ply");
-        assertTrue(f.exists());
-        assertTrue(f.isFile());
-
-        loader = new LoaderPLY(f);
-        assertNotNull(loader.load());
-        // releases file resources
-        loader.close();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
+            verify(listener, times(1)).onLoadStart(loader);
+        }
     }
 
-    @Test
-    void testLoadAndIterate() throws IllegalArgumentException, LockedException, NotReadyException, IOException,
-            LoaderException, NotAvailableException {
-        final var maxNumberOfVerticesInChunk = 9;
+    /**
+     * Checks that iterating over a whole file notifies the end of the load once, and that the loader is unlocked
+     * afterwards.
+     *
+     * @param file        file to be loaded.
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("iteratedListenerFiles")
+    void next_whenListenerIsSet_notifiesEndOnceAndUnlocks(final File file, final int maxVertices)
+            throws Exception {
+        final var listener = createLockCheckingListener();
 
-        final var fileAscii = new File("./src/test/java/com/irurueta/geometry/io/randomAscii.ply");
-        final var fileLittle = new File("./src/test/java/com/irurueta/geometry/io/randomLittle.ply");
-        final var fileBig = new File("./src/test/java/com/irurueta/geometry/io/randomBig.ply");
+        try (final var loader = new LoaderPLY(file, maxVertices)) {
+            loader.setListener(listener);
 
-        final var asciiLoader = new LoaderPLY(fileAscii, maxNumberOfVerticesInChunk);
-        asciiLoader.setListener(this);
-        final var littleLoader = new LoaderPLY(fileLittle, maxNumberOfVerticesInChunk);
-        littleLoader.setListener(this);
-        final var bigLoader = new LoaderPLY(fileBig, maxNumberOfVerticesInChunk);
-        bigLoader.setListener(this);
-
-        final var asciiIt = asciiLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        final var littleIt = littleLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        final var bigIt = bigLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        // check correctness of chunks
-        while (asciiIt.hasNext() && littleIt.hasNext() && bigIt.hasNext()) {
-            final var asciiChunk = asciiIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var littleChunk = littleIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var bigChunk = bigIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var asciiVertices = asciiChunk.getVerticesCoordinatesData();
-            final var asciiColors = asciiChunk.getColorData();
-            final var asciiIndices = asciiChunk.getIndicesData();
-
-            final var littleVertices = littleChunk.getVerticesCoordinatesData();
-            final var littleColors = littleChunk.getColorData();
-            final var littleIndices = littleChunk.getIndicesData();
-
-            final var bigVertices = bigChunk.getVerticesCoordinatesData();
-            final var bigColors = bigChunk.getColorData();
-            final var bigIndices = bigChunk.getIndicesData();
-
-            assertEquals(asciiVertices.length, asciiColors.length);
-            assertEquals(littleVertices.length, littleColors.length);
-            assertEquals(bigVertices.length, bigColors.length);
-
-            final var nVerticesInChunk = asciiVertices.length / 3;
-
-            if (asciiIt.hasNext()) {
-                assertEquals((maxNumberOfVerticesInChunk / 3) * 3, nVerticesInChunk);
+            final var it = loader.load();
+            while (it.hasNext()) {
+                it.next();
             }
 
-            assertEquals(nVerticesInChunk, littleVertices.length / 3);
-            assertEquals(nVerticesInChunk, bigVertices.length / 3);
-
-            var minX = Float.MAX_VALUE;
-            var minY = Float.MAX_VALUE;
-            var minZ = Float.MAX_VALUE;
-            var maxX = -Float.MAX_VALUE;
-            var maxY = -Float.MAX_VALUE;
-            var maxZ = -Float.MAX_VALUE;
-            float x;
-            float y;
-            float z;
-            for (var i = 0; i < nVerticesInChunk; i++) {
-                // check x coordinate
-                x = littleVertices[3 * i];
-                assertEquals(asciiVertices[3 * i], littleVertices[3 * i], ERROR);
-                assertEquals(littleVertices[3 * i], bigVertices[3 * i], 0.0);
-                if (x < minX) {
-                    minX = x;
-                }
-                if (x > maxX) {
-                    maxX = x;
-                }
-
-                // check that values are integers in floating point format
-                // (the files contains vertices as integer values)
-                assertEquals(Math.round(asciiVertices[3 * i]), asciiVertices[3 * i], ERROR);
-                assertEquals(Math.round(littleVertices[3 * i]), littleVertices[3 * i], ERROR);
-                assertEquals(Math.round(bigVertices[3 * i]), bigVertices[3 * i], ERROR);
-
-                // check y coordinate
-                y = littleVertices[3 * i + 1];
-                assertEquals(asciiVertices[3 * i + 1], littleVertices[3 * i + 1], ERROR);
-                assertEquals(littleVertices[3 * i + 1], bigVertices[3 * i + 1], 0.0);
-                if (y < minY) {
-                    minY = y;
-                }
-                if (y > maxY) {
-                    maxY = y;
-                }
-
-                // check that values are integers in floating point format
-                // (the files contains vertices as integer values)
-                assertEquals(Math.round(asciiVertices[3 * i + 1]), asciiVertices[3 * i + 1], ERROR);
-                assertEquals(Math.round(littleVertices[3 * i + 1]), littleVertices[3 * i + 1], ERROR);
-                assertEquals(Math.round(bigVertices[3 * i + 1]), bigVertices[3 * i + 1], ERROR);
-
-                // check z coordinate
-                z = littleVertices[3 * i + 2];
-                assertEquals(asciiVertices[3 * i + 2], littleVertices[3 * i + 2], ERROR);
-                assertEquals(littleVertices[3 * i + 2], bigVertices[3 * i + 2], 0.0);
-                if (z < minZ) {
-                    minZ = z;
-                }
-                if (z > maxZ) {
-                    maxZ = z;
-                }
-
-                // check that values are integers in floating point format
-                // (the files contains vertices as integer values)
-                assertEquals(Math.round(asciiVertices[3 * i + 2]), asciiVertices[3 * i + 2], ERROR);
-                assertEquals(Math.round(littleVertices[3 * i + 2]), littleVertices[3 * i + 2], ERROR);
-                assertEquals(Math.round(bigVertices[3 * i + 2]), bigVertices[3 * i + 2], ERROR);
-
-                // check red color
-                assertEquals(asciiColors[3 * i], littleColors[3 * i]);
-                assertEquals(littleColors[3 * i], bigColors[3 * i]);
-                assertTrue(asciiColors[3 * i] >= 0 && asciiColors[3 * i] <= 255);
-
-                // check green color
-                assertEquals(asciiColors[3 * i + 1], littleColors[3 * i + 1]);
-                assertEquals(littleColors[3 * i + 1], bigColors[3 * i + 1]);
-                assertTrue(asciiColors[3 * i + 1] >= 0 && asciiColors[3 * i + 1] <= 255);
-
-                // check blue color
-                assertEquals(asciiColors[3 * i + 2], littleColors[3 * i + 2]);
-                assertEquals(littleColors[3 * i + 2], bigColors[3 * i + 2]);
-                assertTrue(asciiColors[3 * i + 2] >= 0 && asciiColors[3 * i + 2] <= 255);
-            }
-
-            final var nIndicesInChunk = asciiIndices.length;
-            assertEquals(nIndicesInChunk, littleIndices.length);
-            assertEquals(nIndicesInChunk, bigIndices.length);
-
-            for (var i = 0; i < nIndicesInChunk; i++) {
-                assertTrue(asciiIndices[i] < nVerticesInChunk);
-                assertTrue(littleIndices[i] < nVerticesInChunk);
-                assertTrue(bigIndices[i] < nVerticesInChunk);
-
-                assertEquals(asciiIndices[i], littleIndices[i]);
-                assertEquals(littleIndices[i], bigIndices[i]);
-            }
-
-            // check bounding box values
-            assertEquals(minX, asciiChunk.getMinX(), ERROR);
-            assertEquals(asciiChunk.getMinX(), littleChunk.getMinX(), ERROR);
-            assertEquals(minX, littleChunk.getMinX(), 0.0);
-            assertEquals(littleChunk.getMinX(), bigChunk.getMinX(), 0.0);
-
-            assertEquals(minY, asciiChunk.getMinY(), ERROR);
-            assertEquals(asciiChunk.getMinY(), littleChunk.getMinY(), ERROR);
-            assertEquals(minY, littleChunk.getMinY(), 0.0);
-            assertEquals(littleChunk.getMinY(), bigChunk.getMinY(), 0.0);
-
-            assertEquals(minZ, asciiChunk.getMinZ(), ERROR);
-            assertEquals(asciiChunk.getMinZ(), littleChunk.getMinZ(), ERROR);
-            assertEquals(minZ, littleChunk.getMinZ(), 0.0);
-            assertEquals(littleChunk.getMinZ(), bigChunk.getMinZ(), 0.0);
-
-            assertEquals(maxX, asciiChunk.getMaxX(), ERROR);
-            assertEquals(asciiChunk.getMaxX(), littleChunk.getMaxX(), ERROR);
-            assertEquals(maxX, littleChunk.getMaxX(), 0.0);
-            assertEquals(littleChunk.getMaxX(), bigChunk.getMaxX(), 0.0);
-
-            assertEquals(maxY, asciiChunk.getMaxY(), ERROR);
-            assertEquals(asciiChunk.getMaxY(), littleChunk.getMaxY(), ERROR);
-            assertEquals(maxY, littleChunk.getMaxY(), 0.0);
-            assertEquals(littleChunk.getMaxY(), bigChunk.getMaxY(), 0.0);
-
-            assertEquals(maxZ, asciiChunk.getMaxZ(), ERROR);
-            assertEquals(asciiChunk.getMaxZ(), littleChunk.getMaxZ(), ERROR);
-            assertEquals(maxZ, littleChunk.getMaxZ(), 0.0);
-            assertEquals(littleChunk.getMaxZ(), bigChunk.getMaxZ(), 0.0);
-
-            assertTrue(minX <= maxX);
-            assertTrue(minY <= maxY);
-            assertTrue(minZ <= maxZ);
-            assertTrue(asciiChunk.getMinX() <= asciiChunk.getMaxX());
-            assertTrue(asciiChunk.getMinY() <= asciiChunk.getMaxY());
-            assertTrue(asciiChunk.getMinZ() <= asciiChunk.getMaxZ());
-            assertTrue(littleChunk.getMinX() <= littleChunk.getMaxX());
-            assertTrue(littleChunk.getMinY() <= littleChunk.getMaxY());
-            assertTrue(littleChunk.getMinZ() <= littleChunk.getMaxZ());
-            assertTrue(bigChunk.getMinX() <= bigChunk.getMaxX());
-            assertTrue(bigChunk.getMinY() <= bigChunk.getMaxY());
-            assertTrue(bigChunk.getMinZ() <= bigChunk.getMaxZ());
+            verify(listener, times(1)).onLoadStart(loader);
+            verify(listener, times(1)).onLoadEnd(loader);
+            assertFalse(loader.isLocked());
         }
-
-        if (asciiIt.hasNext()) {
-            fail("Wrong number of chunks in ASCII mode");
-        }
-        if (littleIt.hasNext()) {
-            fail("Wrong number of chunks in Little endian mode");
-        }
-        if (bigIt.hasNext()) {
-            fail("Wrong number of chunks in big endian mode");
-        }
-
-        // releases file resources
-        asciiLoader.close();
-        littleLoader.close();
-        bigLoader.close();
     }
 
-    @Test
-    void testLoadAndIterateRealFile() throws LockedException, NotReadyException, IOException, LoaderException,
-            NotAvailableException {
+    /**
+     * Checks that the progress reported to the listener is within range and never decreases.
+     *
+     * @param file        file to be loaded.
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("iteratedListenerFiles")
+    void next_whenListenerIsSet_notifiesValidProgress(final File file, final int maxVertices) throws Exception {
+        final var listener = createLockCheckingListener();
 
-        final var fileAscii = new File("./src/test/java/com/irurueta/geometry/io/pilarAscii.ply");
-        final var fileLittle = new File("./src/test/java/com/irurueta/geometry/io/pilarLittleEndian.ply");
-        final var fileBig = new File("./src/test/java/com/irurueta/geometry/io/pilarBigEndian.ply");
+        try (final var loader = new LoaderPLY(file, maxVertices)) {
+            loader.setListener(listener);
 
-        assertTrue(fileAscii.exists());
-        assertTrue(fileAscii.isFile());
-        assertTrue(fileLittle.exists());
-        assertTrue(fileLittle.isFile());
-        assertTrue(fileBig.exists());
-        assertTrue(fileBig.isFile());
-
-        final var asciiLoader = new LoaderPLY(fileAscii);
-        asciiLoader.setListener(this);
-        final var littleLoader = new LoaderPLY(fileLittle);
-        littleLoader.setListener(this);
-        final var bigLoader = new LoaderPLY(fileBig);
-        bigLoader.setListener(this);
-
-        final var asciiIt = asciiLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        final var littleIt = littleLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        final var bigIt = bigLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        // read and compare chunks of data
-        while (asciiIt.hasNext() && littleIt.hasNext() && bigIt.hasNext()) {
-            final var asciiChunk = asciiIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var littleChunk = littleIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var bigChunk = bigIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var asciiVertices = asciiChunk.getVerticesCoordinatesData();
-            final var asciiColors = asciiChunk.getColorData();
-            final var asciiIndices = asciiChunk.getIndicesData();
-
-            final var littleVertices = littleChunk.getVerticesCoordinatesData();
-            final var littleColors = littleChunk.getColorData();
-            final var littleIndices = littleChunk.getIndicesData();
-
-            final var bigVertices = bigChunk.getVerticesCoordinatesData();
-            final var bigColors = bigChunk.getColorData();
-            final var bigIndices = bigChunk.getIndicesData();
-
-            assertEquals(asciiVertices.length, asciiColors.length);
-            assertEquals(littleVertices.length, littleColors.length);
-            assertEquals(bigVertices.length, bigColors.length);
-
-            // compare ascii, little and big endian chunks
-            assertEquals(asciiVertices.length, littleVertices.length);
-            assertEquals(asciiVertices.length, bigVertices.length);
-
-            final var arraySize = asciiVertices.length;
-            for (var i = 0; i < arraySize; i++) {
-                assertEquals(littleVertices[i], bigVertices[i], 0.0);
-                assertEquals(asciiVertices[i], littleVertices[i], ERROR);
-
-                assertEquals(littleColors[i], bigColors[i]);
-                assertEquals(asciiColors[i], littleColors[i]);
-
-                assertTrue(asciiColors[i] >= 0 && asciiColors[i] <= 255);
-                assertTrue(littleColors[i] >= 0 && littleColors[i] <= 255);
-                assertTrue(bigColors[i] >= 0 && bigColors[i] <= 255);
+            final var it = loader.load();
+            while (it.hasNext()) {
+                it.next();
             }
 
-            final var nIndicesInChunk = asciiIndices.length;
-            final var nVerticesInChunk = arraySize / 3;
-            assertEquals(nIndicesInChunk, littleIndices.length);
-            assertEquals(nIndicesInChunk, bigIndices.length);
+            final var captor = ArgumentCaptor.forClass(Float.class);
+            verify(listener, atLeast(0)).onLoadProgressChange(any(), captor.capture());
 
-            for (var i = 0; i < nIndicesInChunk; i++) {
-                assertTrue(asciiIndices[i] < nVerticesInChunk);
-                assertTrue(littleIndices[i] < nVerticesInChunk);
-                assertTrue(bigIndices[i] < nVerticesInChunk);
-
-                assertEquals(asciiIndices[i], littleIndices[i]);
-                assertEquals(littleIndices[i], bigIndices[i]);
+            var previous = 0.0f;
+            for (final var progress : captor.getAllValues()) {
+                assertTrue(progress >= 0.0f && progress <= 1.0f);
+                assertTrue(progress >= previous);
+                previous = progress;
             }
-
-            // check bounding box values
-            var minX = Float.MAX_VALUE;
-            var minY = Float.MAX_VALUE;
-            var minZ = Float.MAX_VALUE;
-            var maxX = -Float.MAX_VALUE;
-            var maxY = -Float.MAX_VALUE;
-            var maxZ = -Float.MAX_VALUE;
-            float x;
-            float y;
-            float z;
-            for (var i = 0; i < arraySize; i += 3) {
-                x = littleVertices[i];
-                y = littleVertices[i + 1];
-                z = littleVertices[i + 2];
-                if (x < minX) {
-                    minX = x;
-                }
-                if (x > maxX) {
-                    maxX = x;
-                }
-                if (y < minY) {
-                    minY = y;
-                }
-                if (y > maxY) {
-                    maxY = y;
-                }
-                if (z < minZ) {
-                    minZ = z;
-                }
-                if (z > maxZ) {
-                    maxZ = z;
-                }
-            }
-
-            assertEquals(minX, asciiChunk.getMinX(), ERROR);
-            assertEquals(asciiChunk.getMinX(), littleChunk.getMinX(), ERROR);
-            assertEquals(minX, littleChunk.getMinX(), 0.0);
-            assertEquals(littleChunk.getMinX(), bigChunk.getMinX(), 0.0);
-
-            assertEquals(minY, asciiChunk.getMinY(), ERROR);
-            assertEquals(asciiChunk.getMinY(), littleChunk.getMinY(), ERROR);
-            assertEquals(minY, littleChunk.getMinY(), 0.0);
-            assertEquals(littleChunk.getMinY(), bigChunk.getMinY(), 0.0);
-
-            assertEquals(minZ, asciiChunk.getMinZ(), ERROR);
-            assertEquals(asciiChunk.getMinZ(), littleChunk.getMinZ(), ERROR);
-            assertEquals(minZ, littleChunk.getMinZ(), 0.0);
-            assertEquals(littleChunk.getMinZ(), bigChunk.getMinZ(), 0.0);
-
-            assertEquals(maxX, asciiChunk.getMaxX(), ERROR);
-            assertEquals(asciiChunk.getMaxX(), littleChunk.getMaxX(), ERROR);
-            assertEquals(maxX, littleChunk.getMaxX(), 0.0);
-            assertEquals(littleChunk.getMaxX(), bigChunk.getMaxX(), 0.0);
-
-            assertEquals(maxY, asciiChunk.getMaxY(), ERROR);
-            assertEquals(asciiChunk.getMaxY(), littleChunk.getMaxY(), ERROR);
-            assertEquals(maxY, littleChunk.getMaxY(), 0.0);
-            assertEquals(littleChunk.getMaxY(), bigChunk.getMaxY(), 0.0);
-
-            assertEquals(maxZ, asciiChunk.getMaxZ(), ERROR);
-            assertEquals(asciiChunk.getMaxZ(), littleChunk.getMaxZ(), ERROR);
-            assertEquals(maxZ, littleChunk.getMaxZ(), 0.0);
-            assertEquals(littleChunk.getMaxZ(), bigChunk.getMaxZ(), 0.0);
-
-            assertTrue(minX <= maxX);
-            assertTrue(minY <= maxY);
-            assertTrue(minZ <= maxZ);
-            assertTrue(asciiChunk.getMinX() <= asciiChunk.getMaxX());
-            assertTrue(asciiChunk.getMinY() <= asciiChunk.getMaxY());
-            assertTrue(asciiChunk.getMinZ() <= asciiChunk.getMaxZ());
-            assertTrue(littleChunk.getMinX() <= littleChunk.getMaxX());
-            assertTrue(littleChunk.getMinY() <= littleChunk.getMaxY());
-            assertTrue(littleChunk.getMinZ() <= littleChunk.getMaxZ());
-            assertTrue(bigChunk.getMinX() <= bigChunk.getMaxX());
-            assertTrue(bigChunk.getMinY() <= bigChunk.getMaxY());
-            assertTrue(bigChunk.getMinZ() <= bigChunk.getMaxZ());
         }
-
-        if (asciiIt.hasNext()) {
-            fail("Wrong number of chunks in ASCII mode");
-        }
-        if (littleIt.hasNext()) {
-            fail("Wrong number of chunks in Little endian mode");
-        }
-        if (bigIt.hasNext()) {
-            fail("Wrong number of chunks in big endian mode");
-        }
-
-        // releases file resources
-        asciiLoader.close();
-        littleLoader.close();
-        bigLoader.close();
     }
 
+    /**
+     * Checks that iterating over a whole real file notified the start and the end of the load once, and that the
+     * loader was unlocked afterwards.
+     *
+     * @param file file that was loaded once in the setup of the class.
+     */
+    @ParameterizedTest
+    @MethodSource("listenedPilarFiles")
+    void next_whenRealFileIsListened_notifiesStartAndEndOnceAndUnlocks(final File file) {
+        final var load = LISTENED.get(file);
+
+        verify(load.listener(), times(1)).onLoadStart(load.loader());
+        verify(load.listener(), times(1)).onLoadEnd(load.loader());
+        assertFalse(load.loader().isLocked());
+    }
+
+    /**
+     * Checks that the progress reported while iterating over a whole real file was within range and never
+     * decreased.
+     *
+     * @param file file that was loaded once in the setup of the class.
+     */
+    @ParameterizedTest
+    @MethodSource("listenedPilarFiles")
+    void next_whenRealFileIsListened_notifiesValidProgress(final File file) {
+        final var captor = ArgumentCaptor.forClass(Float.class);
+        verify(LISTENED.get(file).listener(), atLeast(0)).onLoadProgressChange(any(), captor.capture());
+
+        var previous = 0.0f;
+        for (final var progress : captor.getAllValues()) {
+            assertTrue(progress >= 0.0f && progress <= 1.0f);
+            assertTrue(progress >= previous);
+            previous = progress;
+        }
+    }
+
+    /**
+     * Checks that the same data is loaded from ASCII, little endian and big endian files, producing the same
+     * number of chunks.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsSameNumberOfChunks(final StorageModeFiles files)
+            throws Exception {
+        final var loaded = LOADED.get(files.name());
+        final var ascii = loaded.ascii();
+        final var little = loaded.little();
+        final var big = loaded.big();
+
+        assertEquals(ascii.size(), little.size(), "Wrong number of chunks in little endian mode");
+        assertEquals(ascii.size(), big.size(), "Wrong number of chunks in big endian mode");
+    }
+
+    /**
+     * Checks that arrays of every chunk have consistent sizes in every storage mode.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsChunksWithSameArraySizes(final StorageModeFiles files)
+            throws Exception {
+        for (final var chunks : loadChunksInEveryStorageMode(files)) {
+            for (final var chunk : chunks.all()) {
+                assertEquals(chunk.getVerticesCoordinatesData().length, chunk.getColorData().length);
+            }
+            assertEquals(chunks.ascii().getVerticesCoordinatesData().length,
+                    chunks.little().getVerticesCoordinatesData().length);
+            assertEquals(chunks.ascii().getVerticesCoordinatesData().length,
+                    chunks.big().getVerticesCoordinatesData().length);
+            assertEquals(chunks.ascii().getIndicesData().length, chunks.little().getIndicesData().length);
+            assertEquals(chunks.ascii().getIndicesData().length, chunks.big().getIndicesData().length);
+        }
+    }
+
+    /**
+     * Checks that the same vertices are loaded in every storage mode.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsSameVertices(final StorageModeFiles files) throws Exception {
+        for (final var chunks : loadChunksInEveryStorageMode(files)) {
+            assertArrayEquals(chunks.little().getVerticesCoordinatesData(),
+                    chunks.big().getVerticesCoordinatesData(), 0.0f);
+            assertArrayEquals(chunks.ascii().getVerticesCoordinatesData(),
+                    chunks.little().getVerticesCoordinatesData(), (float) ERROR);
+        }
+    }
+
+    /**
+     * Checks that the same colors, within range, are loaded in every storage mode.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsSameColors(final StorageModeFiles files) throws Exception {
+        for (final var chunks : loadChunksInEveryStorageMode(files)) {
+            assertArrayEquals(chunks.little().getColorData(), chunks.big().getColorData());
+            assertArrayEquals(chunks.ascii().getColorData(), chunks.little().getColorData());
+
+            for (final var chunk : chunks.all()) {
+                for (final var color : chunk.getColorData()) {
+                    assertTrue(color >= 0 && color <= MAX_COLOR_VALUE);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that the same valid indices are loaded in every storage mode.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsSameIndices(final StorageModeFiles files) throws Exception {
+        for (final var chunks : loadChunksInEveryStorageMode(files)) {
+            assertArrayEquals(chunks.ascii().getIndicesData(), chunks.little().getIndicesData());
+            assertArrayEquals(chunks.little().getIndicesData(), chunks.big().getIndicesData());
+
+            for (final var chunk : chunks.all()) {
+                final var nVerticesInChunk = chunk.getVerticesCoordinatesData().length / COORDINATES_PER_VERTEX;
+                for (final var index : chunk.getIndicesData()) {
+                    assertTrue(index < nVerticesInChunk);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that the same bounding boxes are computed in every storage mode.
+     *
+     * @param files files containing the same data using every storage mode.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("storageModeFiles")
+    void next_whenSameDataInEveryStorageMode_returnsSameBoundingBoxes(final StorageModeFiles files)
+            throws Exception {
+        for (final var chunks : loadChunksInEveryStorageMode(files)) {
+            assertBoundingBoxesAreConsistent(chunks.ascii(), chunks.little(), chunks.big());
+        }
+    }
+
+    /**
+     * Checks that chunks of random files are completely filled, except the last one.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
     @Test
-    void testLoadAndIterateRealFileWithNormals() throws LockedException, NotReadyException, IOException,
-            LoaderException, NotAvailableException {
+    void next_whenRandomFiles_returnsFullChunksExceptLastOne() throws Exception {
+        for (final var file : new File[]{RANDOM_ASCII, RANDOM_LITTLE, RANDOM_BIG}) {
+            final var chunks = loadAll(file, RANDOM_MAX_VERTICES, false);
 
-        final var fileAscii = new File("./src/test/java/com/irurueta/geometry/io/booksAscii.ply");
-        final var fileBinary = new File("./src/test/java/com/irurueta/geometry/io/booksBinary.ply");
-
-        assertTrue(fileAscii.exists());
-        assertTrue(fileAscii.isFile());
-        assertTrue(fileBinary.exists());
-        assertTrue(fileBinary.isFile());
-
-        final var asciiLoader = new LoaderPLY(fileAscii);
-        asciiLoader.setListener(this);
-        final var binaryLoader = new LoaderPLY(fileBinary);
-        binaryLoader.setListener(this);
-
-        final var asciiIt = asciiLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        final var binaryIt = binaryLoader.load();
-
-        assertTrue(isEndValid());
-        assertTrue(isLockedValid());
-        assertTrue(isProgressValid());
-        assertTrue(isStartValid());
-        resetListener();
-
-        // read and compare chunks of data
-        while (asciiIt.hasNext() && binaryIt.hasNext()) {
-            final var asciiChunk = asciiIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var binaryChunk = binaryIt.next();
-
-            assertTrue(isEndValid());
-            assertTrue(isLockedValid());
-            assertTrue(isProgressValid());
-            assertTrue(isStartValid());
-            resetListener();
-
-            final var asciiVertices = asciiChunk.getVerticesCoordinatesData();
-            final var asciiColors = asciiChunk.getColorData();
-            final var asciiIndices = asciiChunk.getIndicesData();
-            final var asciiTextureCoords = asciiChunk.getTextureCoordinatesData();
-            final var asciiNormals = asciiChunk.getNormalsData();
-
-            final var binaryVertices = binaryChunk.getVerticesCoordinatesData();
-            final var binaryColors = binaryChunk.getColorData();
-            final var binaryIndices = binaryChunk.getIndicesData();
-            final var binaryTextureCoords = binaryChunk.getTextureCoordinatesData();
-            final var binaryNormals = binaryChunk.getNormalsData();
-
-            final var arraySize = asciiVertices.length;
-            final var nVerticesInChunk = arraySize / 3;
-
-            assertEquals(asciiVertices.length, binaryVertices.length);
-            assertEquals(asciiColors.length, binaryColors.length);
-            assertEquals(asciiIndices.length, binaryIndices.length);
-            assertNull(asciiTextureCoords);
-            assertNull(binaryTextureCoords);
-            assertEquals(asciiNormals.length, binaryNormals.length);
-
-            assertEquals(asciiVertices.length, nVerticesInChunk * 3);
-            assertEquals(asciiColors.length, nVerticesInChunk * 4);
-            assertEquals(asciiNormals.length, nVerticesInChunk * 3);
-
-            assertEquals(binaryVertices.length, nVerticesInChunk * 3);
-            assertEquals(binaryColors.length, nVerticesInChunk * 4);
-            assertEquals(binaryNormals.length, nVerticesInChunk * 3);
-
-            // compare ascii and binary chunks
-            for (var i = 0; i < asciiVertices.length; i++) {
-                assertEquals(asciiVertices[i], binaryVertices[i], ERROR);
-                assertEquals(asciiNormals[i], binaryNormals[i], ERROR);
+            for (var i = 0; i < chunks.size() - 1; i++) {
+                final var nVerticesInChunk = chunks.get(i).getVerticesCoordinatesData().length
+                        / COORDINATES_PER_VERTEX;
+                assertEquals((RANDOM_MAX_VERTICES / COORDINATES_PER_VERTEX) * COORDINATES_PER_VERTEX,
+                        nVerticesInChunk);
             }
-
-            for (var i = 0; i < asciiColors.length; i++) {
-                assertEquals(asciiColors[i], binaryColors[i]);
-                assertTrue(asciiColors[i] >= 0 && asciiColors[i] <= 255);
-                assertTrue(binaryColors[i] >= 0 && binaryColors[i] <= 255);
-            }
-
-            final var nIndicesInChunk = asciiIndices.length;
-            for (var i = 0; i < nIndicesInChunk; i++) {
-                assertTrue(asciiIndices[i] < nVerticesInChunk);
-                assertTrue(binaryIndices[i] < nVerticesInChunk);
-
-                assertEquals(asciiIndices[i], binaryIndices[i]);
-            }
-
-            // check bounding box values
-            var minX = Float.MAX_VALUE;
-            var minY = Float.MAX_VALUE;
-            var minZ = Float.MAX_VALUE;
-            var maxX = -Float.MAX_VALUE;
-            var maxY = -Float.MAX_VALUE;
-            var maxZ = -Float.MAX_VALUE;
-            float x;
-            float y;
-            float z;
-            for (var i = 0; i < arraySize; i += 3) {
-                x = binaryVertices[i];
-                y = binaryVertices[i + 1];
-                z = binaryVertices[i + 2];
-                if (x < minX) {
-                    minX = x;
-                }
-                if (x > maxX) {
-                    maxX = x;
-                }
-                if (y < minY) {
-                    minY = y;
-                }
-                if (y > maxY) {
-                    maxY = y;
-                }
-                if (z < minZ) {
-                    minZ = z;
-                }
-                if (z > maxZ) {
-                    maxZ = z;
-                }
-            }
-
-            assertEquals(minX, asciiChunk.getMinX(), ERROR);
-            assertEquals(minX, binaryChunk.getMinX(), 0.0);
-            assertEquals(asciiChunk.getMinX(), binaryChunk.getMinX(), ERROR);
-
-            assertEquals(minY, asciiChunk.getMinY(), ERROR);
-            assertEquals(minY, binaryChunk.getMinY(), 0.0);
-            assertEquals(asciiChunk.getMinY(), binaryChunk.getMinY(), ERROR);
-
-            assertEquals(minZ, asciiChunk.getMinZ(), ERROR);
-            assertEquals(minZ, binaryChunk.getMinZ(), 0.0);
-            assertEquals(asciiChunk.getMinZ(), binaryChunk.getMinZ(), ERROR);
-
-            assertEquals(maxX, asciiChunk.getMaxX(), ERROR);
-            assertEquals(maxX, binaryChunk.getMaxX(), 0.0);
-            assertEquals(asciiChunk.getMaxX(), binaryChunk.getMaxX(), ERROR);
-
-            assertEquals(maxY, asciiChunk.getMaxY(), ERROR);
-            assertEquals(maxY, binaryChunk.getMaxY(), 0.0);
-            assertEquals(asciiChunk.getMaxY(), binaryChunk.getMaxY(), ERROR);
-
-            assertEquals(maxZ, asciiChunk.getMaxZ(), ERROR);
-            assertEquals(maxZ,  binaryChunk.getMaxZ(),0.0);
-            assertEquals(asciiChunk.getMaxZ(), binaryChunk.getMaxZ(), ERROR);
-
-            assertTrue(minX <= maxX);
-            assertTrue(minY <= maxY);
-            assertTrue(minZ <= maxZ);
-            assertTrue(asciiChunk.getMinX() <= asciiChunk.getMaxX());
-            assertTrue(asciiChunk.getMinY() <= asciiChunk.getMaxY());
-            assertTrue(asciiChunk.getMinZ() <= asciiChunk.getMaxZ());
-            assertTrue(binaryChunk.getMinX() <= binaryChunk.getMaxX());
-            assertTrue(binaryChunk.getMinY() <= binaryChunk.getMaxY());
-            assertTrue(binaryChunk.getMinZ() <= binaryChunk.getMaxZ());
         }
+    }
 
-        if (asciiIt.hasNext()) {
-            fail("Wrong number of chunks in ASCII mode");
+    /**
+     * Checks that vertices of random files are integer values stored as floating point numbers.
+     *
+     * @param file random file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("randomFiles")
+    void next_whenRandomFile_returnsIntegerCoordinates(final File file) throws Exception {
+        for (final var chunk : loadAll(file, RANDOM_MAX_VERTICES, false)) {
+            for (final var value : chunk.getVerticesCoordinatesData()) {
+                assertEquals(Math.round(value), value, ERROR);
+            }
         }
-        if (binaryIt.hasNext()) {
-            fail("Wrong number of chunks in Little endian mode");
-        }
+    }
 
-        // releases file resources
-        asciiLoader.close();
-        binaryLoader.close();
+    /**
+     * Checks that ASCII and binary files containing normals have the same number of chunks.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsSameNumberOfChunks() throws Exception {
+        final var ascii = loadAll(BOOKS_ASCII, LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, false);
+        final var binary = loadAll(BOOKS_BINARY, LoaderPLY.DEFAULT_MAX_VERTICES_IN_CHUNK, false);
+
+        assertEquals(ascii.size(), binary.size(), "Wrong number of chunks in binary mode");
+    }
+
+    /**
+     * Checks that chunks of files containing normals have the expected array sizes and no textures.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsChunksWithExpectedArraySizes() throws Exception {
+        for (final var chunks : loadBooksChunks()) {
+            final var nVerticesInChunk = chunks.ascii().getVerticesCoordinatesData().length
+                    / COORDINATES_PER_VERTEX;
+
+            assertEquals(chunks.ascii().getVerticesCoordinatesData().length,
+                    chunks.binary().getVerticesCoordinatesData().length);
+            assertEquals(chunks.ascii().getColorData().length, chunks.binary().getColorData().length);
+            assertEquals(chunks.ascii().getIndicesData().length, chunks.binary().getIndicesData().length);
+            assertNull(chunks.ascii().getTextureCoordinatesData());
+            assertNull(chunks.binary().getTextureCoordinatesData());
+            assertEquals(chunks.ascii().getNormalsData().length, chunks.binary().getNormalsData().length);
+
+            for (final var chunk : new DataChunk[]{chunks.ascii(), chunks.binary()}) {
+                assertEquals(chunk.getVerticesCoordinatesData().length, nVerticesInChunk * COORDINATES_PER_VERTEX);
+                assertEquals(chunk.getColorData().length, nVerticesInChunk * RGBA_COMPONENTS);
+                assertEquals(chunk.getNormalsData().length, nVerticesInChunk * COORDINATES_PER_VERTEX);
+            }
+        }
+    }
+
+    /**
+     * Checks that ASCII and binary files containing normals provide the same vertices and normals.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsSameVerticesAndNormals() throws Exception {
+        for (final var chunks : loadBooksChunks()) {
+            assertArrayEquals(chunks.ascii().getVerticesCoordinatesData(),
+                    chunks.binary().getVerticesCoordinatesData(), (float) ERROR);
+            assertArrayEquals(chunks.ascii().getNormalsData(), chunks.binary().getNormalsData(), (float) ERROR);
+        }
+    }
+
+    /**
+     * Checks that ASCII and binary files containing normals provide the same colors, within range.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsSameColors() throws Exception {
+        for (final var chunks : loadBooksChunks()) {
+            assertArrayEquals(chunks.ascii().getColorData(), chunks.binary().getColorData());
+
+            for (final var chunk : new DataChunk[]{chunks.ascii(), chunks.binary()}) {
+                for (final var color : chunk.getColorData()) {
+                    assertTrue(color >= 0 && color <= MAX_COLOR_VALUE);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that ASCII and binary files containing normals provide the same valid indices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsSameIndices() throws Exception {
+        for (final var chunks : loadBooksChunks()) {
+            assertArrayEquals(chunks.ascii().getIndicesData(), chunks.binary().getIndicesData());
+
+            for (final var chunk : new DataChunk[]{chunks.ascii(), chunks.binary()}) {
+                final var nVerticesInChunk = chunk.getVerticesCoordinatesData().length / COORDINATES_PER_VERTEX;
+                for (final var index : chunk.getIndicesData()) {
+                    assertTrue(index < nVerticesInChunk);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that ASCII and binary files containing normals provide the same bounding boxes.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBooksFiles_returnsSameBoundingBoxes() throws Exception {
+        for (final var chunks : loadBooksChunks()) {
+            assertBoundingBoxesAreConsistent(chunks.ascii(), chunks.binary());
+        }
     }
 
     /**
@@ -1223,13 +1004,13 @@ class LoaderIteratorPLYTest implements LoaderListener {
     @MethodSource("formatsAndTypes")
     void next_whenAllPropertiesUseSameType_returnsExpectedChunk(final String format, final String type,
                                                                  @TempDir final Path dir) throws Exception {
-        final var file = new PLYTestFileBuilder(format).coordType(type).colors(type, 4).normals(type)
+        final var file = new PLYTestFileBuilder(format).coordType(type).colors(type, RGBA_COMPONENTS).normals(type)
                 .faceTypes(type, type).write(dir, "all.ply");
 
         final var chunks = loadAll(file, MAX_VERTICES, false);
 
         assertEquals(1, chunks.size());
-        checkDefaultChunk(chunks.getFirst(), 4, !"int".equals(type));
+        checkDefaultChunk(chunks.getFirst(), RGBA_COMPONENTS, !"int".equals(type));
     }
 
     /**
@@ -1244,13 +1025,13 @@ class LoaderIteratorPLYTest implements LoaderListener {
     @MethodSource("formats")
     void next_whenColorsNormalsAndTextureArePresent_returnsExpectedChunk(final String format,
                                                                           @TempDir final Path dir) throws Exception {
-        final var file = new PLYTestFileBuilder(format).coordType("float").colors("uchar", 3).normals("double")
-                .texture("float").comment("a comment").write(dir, "mixed.ply");
+        final var file = new PLYTestFileBuilder(format).coordType("float").colors("uchar", RGB_COMPONENTS)
+                .normals("double").texture("float").comment("a comment").write(dir, "mixed.ply");
 
         final var chunks = loadAll(file, MAX_VERTICES, false);
 
         assertEquals(1, chunks.size());
-        checkDefaultChunk(chunks.getFirst(), 3, true);
+        checkDefaultChunk(chunks.getFirst(), RGB_COMPONENTS, true);
     }
 
     /**
@@ -1305,11 +1086,11 @@ class LoaderIteratorPLYTest implements LoaderListener {
             throws Exception {
         final var file = new PLYTestFileBuilder(format).write(dir, "small.ply");
 
-        final var chunks = loadAll(file, 3, false);
+        final var chunks = loadAll(file, SMALL_CHUNK_VERTICES, false);
 
         assertEquals(DEFAULT_INDICES.length / 3, chunks.size());
         for (final var chunk : chunks) {
-            assertEquals(3, chunk.getIndicesData().length);
+            assertEquals(TRIANGLE_INDICES, chunk.getIndicesData().length);
         }
     }
 
@@ -1328,7 +1109,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
         final var chunks = loadAll(file, MAX_VERTICES, false);
 
         assertEquals(1, chunks.size());
-        assertEquals(6, chunks.getFirst().getIndicesData().length);
+        assertEquals(QUAD_INDICES, chunks.getFirst().getIndicesData().length);
     }
 
     /**
@@ -1347,7 +1128,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
         final var chunks = loadAll(file, MAX_VERTICES, false);
 
         assertEquals(1, chunks.size());
-        assertTrue(chunks.getFirst().getIndicesData().length >= 3);
+        assertTrue(chunks.getFirst().getIndicesData().length >= TRIANGLE_INDICES);
     }
 
     /**
@@ -1383,7 +1164,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
             throws Exception {
         final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2, 3}}).write(dir, "large.ply");
 
-        try (final var loader = new LoaderPLY(file, 3, false)) {
+        try (final var loader = new LoaderPLY(file, SMALL_CHUNK_VERTICES, false)) {
             final var it = loader.load();
             assertThrows(LoaderException.class, it::next);
         }
@@ -1419,7 +1200,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
     @MethodSource("formats")
     void next_whenFileIsTruncated_throwsException(final String format, @TempDir final Path dir) throws Exception {
         final var bytes = new PLYTestFileBuilder(format).build();
-        final var truncated = Arrays.copyOf(bytes, bytes.length - BYTES_TO_TRUNCATE * 4);
+        final var truncated = Arrays.copyOf(bytes, bytes.length - BYTES_TO_TRUNCATE * VALUE_BYTES);
         final var file = PLYTestFileBuilder.writeBytes(dir, "truncated.ply", truncated);
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
@@ -1440,7 +1221,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
     void load_whenFileEndsInsideVertices_throwsException(final String format, @TempDir final Path dir)
             throws Exception {
         final var bytes = new PLYTestFileBuilder(format).build();
-        final var headerLength = new String(bytes, java.nio.charset.StandardCharsets.US_ASCII)
+        final var headerLength = new String(bytes, StandardCharsets.US_ASCII)
                 .indexOf("end_header\n") + "end_header\n".length();
         final var truncated = Arrays.copyOf(bytes, headerLength + BYTES_TO_TRUNCATE);
         final var file = PLYTestFileBuilder.writeBytes(dir, "novertices.ply", truncated);
@@ -1477,7 +1258,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
     @Test
     void next_whenAsciiValueIsNotANumber_throwsException(@TempDir final Path dir) throws Exception {
         final var text = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).build(),
-                java.nio.charset.StandardCharsets.US_ASCII).replace("\n3 0 1 2\n", "\n3 0 abc 2\n");
+                StandardCharsets.US_ASCII).replace("\n3 0 1 2\n", "\n3 0 abc 2\n");
         final var file = PLYTestFileBuilder.writeText(dir, "nan.ply", text);
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
@@ -1499,7 +1280,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
     void next_whenAsciiCoordinateIsNotANumber_throwsLoaderException(final String type, @TempDir final Path dir)
             throws Exception {
         final var text = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).coordType(type).build(),
-                java.nio.charset.StandardCharsets.US_ASCII).replace("end_header\n0", "end_header\nabc");
+                StandardCharsets.US_ASCII).replace("end_header\n0", "end_header\nabc");
         final var file = PLYTestFileBuilder.writeText(dir, "badcoord.ply", text);
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
@@ -1518,7 +1299,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
     @Test
     void load_whenUnknownElementPrecedesVertices_throwsLoaderException(@TempDir final Path dir) throws Exception {
         final var original = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).build(),
-                java.nio.charset.StandardCharsets.US_ASCII);
+                StandardCharsets.US_ASCII);
         final var text = original.replace("element vertex",
                         "element extra 2\nproperty float a\nproperty list uchar int b\nelement vertex")
                 .replace("end_header\n", "end_header\n1.0 2 1 7\n2.0 3 7 8 9\n");
@@ -1596,6 +1377,31 @@ class LoaderIteratorPLYTest implements LoaderListener {
     }
 
     /**
+     * Loads all chunks of a file while a listener checks that the loader is locked every time it is notified, and
+     * keeps the loader and listener to be verified later without loading the file again.
+     *
+     * @param file                   file to be loaded.
+     * @param maxVerticesInChunk     maximum number of vertices in a chunk.
+     * @param allowDuplicateVertices true to allow duplicate vertices in a chunk.
+     * @return loaded chunks.
+     * @throws Exception if any error occurs.
+     */
+    private static List<DataChunk> loadAllListened(final File file, final int maxVerticesInChunk,
+                                                   final boolean allowDuplicateVertices) throws Exception {
+        final var listener = createLockCheckingListener();
+        final var chunks = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderPLY(file, maxVerticesInChunk, allowDuplicateVertices)) {
+            loader.setListener(listener);
+            final var it = loader.load();
+            while (it.hasNext()) {
+                chunks.add(it.next());
+            }
+            LISTENED.put(file, new ListenedLoad(loader, listener));
+        }
+        return chunks;
+    }
+
+    /**
      * Checks that a chunk contains the data generated by default by {@link PLYTestFileBuilder}.
      *
      * @param chunk      chunk to be checked.
@@ -1608,7 +1414,7 @@ class LoaderIteratorPLYTest implements LoaderListener {
         assertArrayEquals(DEFAULT_INDICES, chunk.getIndicesData());
 
         final var normals = chunk.getNormalsData();
-        assertEquals(N_DEFAULT_VERTICES * 3, normals.length);
+        assertEquals(N_DEFAULT_VERTICES * COORDINATES_PER_VERTEX, normals.length);
         for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
             assertEquals(0.0f, normals[3 * i], 0.0f);
             assertEquals(0.0f, normals[3 * i + 1], 0.0f);
@@ -1624,118 +1430,465 @@ class LoaderIteratorPLYTest implements LoaderListener {
             if (checkBlue) {
                 assertEquals(PLYTestFileBuilder.BLUE, colors[components * i + 2]);
             }
-            if (components == 4) {
+            if (components == RGBA_COMPONENTS) {
                 assertEquals(PLYTestFileBuilder.ALPHA, colors[components * i + 3]);
             }
         }
 
         assertEquals(0.0f, chunk.getMinX(), 0.0f);
-        assertEquals(10.0f, chunk.getMaxZ(), 0.0f);
+        assertEquals(APEX_HEIGHT, chunk.getMaxZ(), 0.0f);
     }
 
-    @Override
-    public void onLoadStart(final Loader loader) {
-        if (startCounter != 0) {
-            startValid = false;
-        }
-        startCounter++;
-
-        checkLocked((LoaderPLY) loader);
+    /**
+     * Provides every constructor of the loader with its expected configuration.
+     *
+     * @return constructors.
+     */
+    private static Stream<ConstructorCase> constructors() {
+        return Stream.of(
+                new ConstructorCase("()",
+                        (f, l) -> new LoaderPLY(),
+                        false, false, DEFAULT_MAX_VERTICES, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(MAX_VERTICES_IN_CHUNK),
+                        false, false, MAX_VERTICES_IN_CHUNK, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(MAX_VERTICES_IN_CHUNK, true),
+                        false, false, MAX_VERTICES_IN_CHUNK, true, DEFAULT_STREAMS),
+                new ConstructorCase("(maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                        false, false, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                new ConstructorCase("(file)",
+                        (f, l) -> new LoaderPLY(f),
+                        true, false, DEFAULT_MAX_VERTICES, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(file, maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK),
+                        true, false, MAX_VERTICES_IN_CHUNK, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(file, maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK, true),
+                        true, false, MAX_VERTICES_IN_CHUNK, true, DEFAULT_STREAMS),
+                new ConstructorCase("(file, maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                        true, false, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                new ConstructorCase("(listener)",
+                        (f, l) -> new LoaderPLY(l),
+                        false, true, DEFAULT_MAX_VERTICES, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(listener, maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(l, MAX_VERTICES_IN_CHUNK),
+                        false, true, MAX_VERTICES_IN_CHUNK, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(listener, maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(l, MAX_VERTICES_IN_CHUNK, true),
+                        false, true, MAX_VERTICES_IN_CHUNK, true, DEFAULT_STREAMS),
+                new ConstructorCase("(listener, maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(l, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                        false, true, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                new ConstructorCase("(file, listener)",
+                        (f, l) -> new LoaderPLY(f, l),
+                        true, true, DEFAULT_MAX_VERTICES, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(file, listener, maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK),
+                        true, true, MAX_VERTICES_IN_CHUNK, DEFAULT_ALLOW_DUPLICATES, DEFAULT_STREAMS),
+                new ConstructorCase("(file, listener, maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK, true),
+                        true, true, MAX_VERTICES_IN_CHUNK, true, DEFAULT_STREAMS),
+                new ConstructorCase("(file, listener, maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS),
+                        true, true, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS));
     }
 
-    @Override
-    public void onLoadEnd(final Loader loader) {
-        if (endCounter != 0) {
-            endValid = false;
-        }
-        endCounter++;
-
-        checkLocked((LoaderPLY) loader);
+    /**
+     * Provides the constructors that do not receive a file.
+     *
+     * @return constructors without file.
+     */
+    private static Stream<ConstructorCase> constructorsWithoutFile() {
+        return constructors().filter(constructor -> !constructor.hasFile());
     }
 
-    @Override
-    public void onLoadProgressChange(final Loader loader, final float progress) {
-        if ((progress < 0.0) || (progress > 1.0)) {
-            progressValid = false;
-        }
-        if (progress < previousProgress) {
-            progressValid = false;
-        }
-        previousProgress = progress;
-
-        checkLocked((LoaderPLY) loader);
+    /**
+     * Provides constructor calls using an invalid limit.
+     *
+     * @return constructor calls.
+     */
+    private static Stream<ConstructorCall> invalidLimitConstructors() {
+        return Stream.of(                new ConstructorCall("(0)",
+                        (f, l) -> new LoaderPLY(0)),
+                new ConstructorCall("(0, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(0, true)),
+                new ConstructorCall("(0, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(0, true, MAX_STREAM_POSITIONS)),
+                new ConstructorCall("(maxVerticesInChunk, allowDuplicates, 0)",
+                        (f, l) -> new LoaderPLY(MAX_VERTICES_IN_CHUNK, true, 0)),
+                new ConstructorCall("(file, 0)",
+                        (f, l) -> new LoaderPLY(f, 0)),
+                new ConstructorCall("(file, 0, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, 0, true)),
+                new ConstructorCall("(file, 0, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, 0, true, MAX_STREAM_POSITIONS)),
+                new ConstructorCall("(file, maxVerticesInChunk, allowDuplicates, 0)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK, true, 0)),
+                new ConstructorCall("(listener, 0)",
+                        (f, l) -> new LoaderPLY(l, 0)),
+                new ConstructorCall("(listener, 0, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(l, 0, true)),
+                new ConstructorCall("(listener, 0, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(l, 0, true, MAX_STREAM_POSITIONS)),
+                new ConstructorCall("(listener, maxVerticesInChunk, allowDuplicates, 0)",
+                        (f, l) -> new LoaderPLY(l, MAX_VERTICES_IN_CHUNK, true, 0)),
+                new ConstructorCall("(file, listener, 0)",
+                        (f, l) -> new LoaderPLY(f, l, 0)),
+                new ConstructorCall("(file, listener, 0, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, l, 0, true)),
+                new ConstructorCall("(file, listener, 0, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, l, 0, true, MAX_STREAM_POSITIONS)),
+                new ConstructorCall("(file, listener, maxVerticesInChunk, allowDuplicates, 0)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK, true, 0)));
     }
 
-    private void checkLocked(final LoaderPLY loader) {
-        if (!loader.isLocked()) {
-            lockedValid = false;
+    /**
+     * Provides the constructor calls that receive a file.
+     *
+     * @return constructor calls.
+     */
+    private static Stream<ConstructorCall> fileConstructors() {
+        return Stream.of(                new ConstructorCall("(file)",
+                        (f, l) -> new LoaderPLY(f)),
+                new ConstructorCall("(file, maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK)),
+                new ConstructorCall("(file, maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK, true)),
+                new ConstructorCall("(file, maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS)),
+                new ConstructorCall("(file, listener)",
+                        (f, l) -> new LoaderPLY(f, l)),
+                new ConstructorCall("(file, listener, maxVerticesInChunk)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK)),
+                new ConstructorCall("(file, listener, maxVerticesInChunk, allowDuplicates)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK, true)),
+                new ConstructorCall("(file, listener, maxVerticesInChunk, allowDuplicates, maxStreamPositions)",
+                        (f, l) -> new LoaderPLY(f, l, MAX_VERTICES_IN_CHUNK, true, MAX_STREAM_POSITIONS)));
+    }
+
+    /**
+     * Provides real files using every storage mode.
+     *
+     * @return files.
+     */
+    private static Stream<File> pilarFiles() {
+        return Stream.of(PILAR_BIG, PILAR_LITTLE, PILAR_ASCII);
+    }
+
+    /**
+     * Provides files with random vertices.
+     *
+     * @return files.
+     */
+    private static Stream<File> randomFiles() {
+        return Stream.of(RANDOM_BIG, RANDOM_LITTLE, RANDOM_ASCII);
+    }
+
+    /**
+     * Provides files that are completely iterated with a listener, along with the maximum number of vertices in a
+     * chunk to be used.
+     *
+     * @return files and maximum number of vertices.
+     */
+    private static Stream<Arguments> iteratedListenerFiles() {
+        return Stream.of(
+                Arguments.of(RANDOM_BIG, RANDOM_MAX_VERTICES),
+                Arguments.of(RANDOM_LITTLE, RANDOM_MAX_VERTICES),
+                Arguments.of(RANDOM_ASCII, RANDOM_MAX_VERTICES),
+                Arguments.of(PILAR_BIG, DEFAULT_MAX_VERTICES),
+                Arguments.of(BOOKS_ASCII, DEFAULT_MAX_VERTICES),
+                Arguments.of(BOOKS_BINARY, DEFAULT_MAX_VERTICES));
+    }
+
+    /**
+     * Provides the real ASCII and little endian files, which are loaded only once with a listener.
+     *
+     * @return files.
+     */
+    private static Stream<File> listenedPilarFiles() {
+        return Stream.of(PILAR_ASCII, PILAR_LITTLE);
+    }
+
+    /**
+     * Provides files to be loaded along with the maximum number of vertices in a chunk to be used.
+     *
+     * @return files and maximum number of vertices.
+     */
+    private static Stream<Arguments> listenerFiles() {
+        return Stream.of(
+                Arguments.of(RANDOM_BIG, RANDOM_MAX_VERTICES),
+                Arguments.of(RANDOM_LITTLE, RANDOM_MAX_VERTICES),
+                Arguments.of(RANDOM_ASCII, RANDOM_MAX_VERTICES),
+                Arguments.of(PILAR_ASCII, DEFAULT_MAX_VERTICES),
+                Arguments.of(PILAR_LITTLE, DEFAULT_MAX_VERTICES),
+                Arguments.of(PILAR_BIG, DEFAULT_MAX_VERTICES),
+                Arguments.of(BOOKS_ASCII, DEFAULT_MAX_VERTICES),
+                Arguments.of(BOOKS_BINARY, DEFAULT_MAX_VERTICES));
+    }
+
+    /**
+     * Provides sets of files containing the same data using every storage mode.
+     *
+     * @return sets of files.
+     */
+    private static Stream<StorageModeFiles> storageModeFiles() {
+        return Stream.of(
+                new StorageModeFiles("random", RANDOM_ASCII, RANDOM_LITTLE, RANDOM_BIG, RANDOM_MAX_VERTICES),
+                new StorageModeFiles("pilar", PILAR_ASCII, PILAR_LITTLE, PILAR_BIG, DEFAULT_MAX_VERTICES));
+    }
+
+    /**
+     * Gets the chunks of a set of files containing the same data using every storage mode.
+     *
+     * @param files files to be loaded.
+     * @return chunks grouped by position, containing the chunk of each storage mode.
+     */
+    private static List<StorageModeChunks> loadChunksInEveryStorageMode(final StorageModeFiles files) {
+        final var loaded = LOADED.get(files.name());
+        final var ascii = loaded.ascii();
+        final var little = loaded.little();
+        final var big = loaded.big();
+        assertEquals(ascii.size(), little.size());
+        assertEquals(ascii.size(), big.size());
+
+        final var result = new ArrayList<StorageModeChunks>();
+        for (var i = 0; i < ascii.size(); i++) {
+            result.add(new StorageModeChunks(ascii.get(i), little.get(i), big.get(i)));
+        }
+        return result;
+    }
+
+    /**
+     * Loads the chunks of the files containing normals.
+     *
+     * @return chunks grouped by position, containing the ASCII chunk and the binary one.
+     * @throws Exception if any error occurs.
+     */
+    private static List<BooksChunks> loadBooksChunks() throws Exception {
+        final var ascii = loadAll(BOOKS_ASCII, DEFAULT_MAX_VERTICES, false);
+        final var binary = loadAll(BOOKS_BINARY, DEFAULT_MAX_VERTICES, false);
+        assertEquals(ascii.size(), binary.size());
+
+        final var result = new ArrayList<BooksChunks>();
+        for (var i = 0; i < ascii.size(); i++) {
+            result.add(new BooksChunks(ascii.get(i), binary.get(i)));
+        }
+        return result;
+    }
+
+    /**
+     * Gets the bounding box of a chunk.
+     *
+     * @param chunk chunk.
+     * @return minimum x, y and z, followed by maximum x, y and z.
+     */
+    private static float[] boundingBox(final DataChunk chunk) {
+        return new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(), chunk.getMaxX(), chunk.getMaxY(),
+                chunk.getMaxZ()};
+    }
+
+    /**
+     * Computes the bounding box of some vertices.
+     *
+     * @param vertices vertices coordinates.
+     * @return minimum x, y and z, followed by maximum x, y and z.
+     */
+    private static float[] boundingBox(final float[] vertices) {
+        final var box = new float[]{Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE,
+                -Float.MAX_VALUE, -Float.MAX_VALUE};
+        for (var i = 0; i < vertices.length; i += COORDINATES_PER_VERTEX) {
+            for (var j = 0; j < COORDINATES_PER_VERTEX; j++) {
+                box[j] = Math.min(box[j], vertices[i + j]);
+                box[j + COORDINATES_PER_VERTEX] = Math.max(box[j + COORDINATES_PER_VERTEX], vertices[i + j]);
+            }
+        }
+        return box;
+    }
+
+    /**
+     * Checks that bounding boxes of chunks match the vertices of the binary chunk, are consistent among them and
+     * their minimum values do not exceed their maximum ones.
+     *
+     * @param ascii  chunk loaded from an ASCII file (it can differ because of the loss of precision).
+     * @param binary chunk loaded from a binary file used as a reference.
+     * @param others other chunks loaded from binary files, whose values must be exactly the same as the reference.
+     */
+    private static void assertBoundingBoxesAreConsistent(final DataChunk ascii, final DataChunk binary,
+                                                         final DataChunk... others) {
+        final var expected = boundingBox(binary.getVerticesCoordinatesData());
+
+        assertArrayEquals(expected, boundingBox(ascii), (float) ERROR);
+        assertArrayEquals(boundingBox(ascii), boundingBox(binary), (float) ERROR);
+        assertArrayEquals(expected, boundingBox(binary), 0.0f);
+        for (final var other : others) {
+            assertArrayEquals(boundingBox(binary), boundingBox(other), 0.0f);
         }
 
-        try {
-            loader.setListener(null);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
+        for (final var box : new float[][]{expected, boundingBox(ascii), boundingBox(binary)}) {
+            for (var i = 0; i < COORDINATES_PER_VERTEX; i++) {
+                assertTrue(box[i] <= box[i + COORDINATES_PER_VERTEX]);
+            }
         }
-
-        try {
-            loader.load();
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            loader.setMaxVerticesInChunk(1);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            loader.setAllowDuplicateVerticesInChunk(true);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
-        }
-
-        try {
-            loader.setMaxStreamPositions(1);
-            lockedValid = false;
-        } catch (final LockedException ignore) {
-            // no action needed
-        } catch (final Throwable e) {
-            lockedValid = false;
+        for (final var other : others) {
+            final var box = boundingBox(other);
+            for (var i = 0; i < COORDINATES_PER_VERTEX; i++) {
+                assertTrue(box[i] <= box[i + COORDINATES_PER_VERTEX]);
+            }
         }
     }
 
-    private void resetListener() {
-        startValid = endValid = progressValid = lockedValid = true;
-        startCounter = endCounter = 0;
-        previousProgress = 0.0f;
+    /**
+     * Creates a listener mock that checks that the loader is locked every time it is notified.
+     * Assertion errors thrown by the checks are not caught by the loader, hence they make the test fail.
+     *
+     * @return listener mock.
+     */
+    private static LoaderListener createLockCheckingListener() {
+        final var listener = mock(LoaderListener.class);
+        doAnswer(invocation -> {
+            checkLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onLoadStart(any());
+        doAnswer(invocation -> {
+            checkLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onLoadEnd(any());
+        doAnswer(invocation -> {
+            checkLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onLoadProgressChange(any(), anyFloat());
+        return listener;
     }
 
-    private boolean isStartValid() {
-        return startValid;
+    /**
+     * Checks that a loader is locked and does not allow to change its configuration.
+     *
+     * @param loader loader to be checked.
+     */
+    private static void checkLocked(final LoaderPLY loader) {
+        assertTrue(loader.isLocked());
+        assertThrows(LockedException.class, () -> loader.setListener(null));
+        assertThrows(LockedException.class, loader::load);
+        assertThrows(LockedException.class, () -> loader.setMaxVerticesInChunk(1));
+        assertThrows(LockedException.class, () -> loader.setAllowDuplicateVerticesInChunk(true));
+        assertThrows(LockedException.class, () -> loader.setMaxStreamPositions(1));
     }
 
-    private boolean isEndValid() {
-        return endValid;
+    /**
+     * Set of files containing the same data using every storage mode.
+     *
+     * @param name        name of the set.
+     * @param ascii       ASCII file.
+     * @param little      little endian file.
+     * @param big         big endian file.
+     * @param maxVertices maximum number of vertices in a chunk to be used to load the files.
+     */
+    private record StorageModeFiles(String name, File ascii, File little, File big, int maxVertices) {
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 
-    private boolean isProgressValid() {
-        return progressValid;
+    /**
+     * All chunks loaded from files containing the same data using every storage mode.
+     *
+     * @param ascii  chunks loaded from the ASCII file.
+     * @param little chunks loaded from the little endian file.
+     * @param big    chunks loaded from the big endian file.
+     */
+    private record LoadedStorageModes(List<DataChunk> ascii, List<DataChunk> little, List<DataChunk> big) {
     }
 
-    private boolean isLockedValid() {
-        return lockedValid;
+    /**
+     * Loader and listener used to load a file once.
+     *
+     * @param loader   loader used to load the file.
+     * @param listener listener notified by the loader.
+     */
+    private record ListenedLoad(LoaderPLY loader, LoaderListener listener) {
+    }
+
+    /**
+     * Chunks containing the same data, loaded from files using every storage mode.
+     *
+     * @param ascii  chunk loaded from the ASCII file.
+     * @param little chunk loaded from the little endian file.
+     * @param big    chunk loaded from the big endian file.
+     */
+    private record StorageModeChunks(DataChunk ascii, DataChunk little, DataChunk big) {
+
+        /**
+         * Gets all chunks.
+         *
+         * @return all chunks.
+         */
+        DataChunk[] all() {
+            return new DataChunk[]{ascii, little, big};
+        }
+    }
+
+    /**
+     * Chunks containing the same data, loaded from an ASCII file and from a binary one.
+     *
+     * @param ascii  chunk loaded from the ASCII file.
+     * @param binary chunk loaded from the binary file.
+     */
+    private record BooksChunks(DataChunk ascii, DataChunk binary) {
+    }
+
+    /**
+     * Creates a loader using a given constructor.
+     */
+    @FunctionalInterface
+    private interface LoaderFactory {
+
+        /**
+         * Creates a loader.
+         *
+         * @param file     file to be provided to constructors receiving it (ignored otherwise).
+         * @param listener listener to be provided to constructors receiving it (ignored otherwise).
+         * @return created loader.
+         * @throws IOException if the file cannot be read.
+         */
+        LoaderPLY create(File file, LoaderListener listener) throws IOException;
+    }
+
+    /**
+     * Constructor of the loader along with the configuration it is expected to produce.
+     *
+     * @param name               name of the constructor.
+     * @param factory            creates a loader using the constructor.
+     * @param hasFile            true if the constructor receives a file.
+     * @param hasListener        true if the constructor receives a listener.
+     * @param maxVertices        expected maximum number of vertices in a chunk.
+     * @param allowDuplicates    expected value of allow duplicate vertices.
+     * @param maxStreamPositions expected maximum number of stream positions.
+     */
+    private record ConstructorCase(String name, LoaderFactory factory, boolean hasFile, boolean hasListener,
+                                   int maxVertices, boolean allowDuplicates, long maxStreamPositions) {
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /**
+     * Call to a constructor of the loader.
+     *
+     * @param name    name of the constructor call.
+     * @param factory creates a loader using the constructor.
+     */
+    private record ConstructorCall(String name, LoaderFactory factory) {
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 }

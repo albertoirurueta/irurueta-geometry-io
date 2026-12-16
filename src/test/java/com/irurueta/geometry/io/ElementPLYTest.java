@@ -19,64 +19,106 @@ import org.junit.jupiter.api.Test;
 
 import java.util.LinkedList;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Unit tests for {@link ElementPLY}.
+ */
 class ElementPLYTest {
 
+    /**
+     * Name of the element and property used in tests.
+     */
+    private static final String NAME = "name";
+
+    /**
+     * Number of instances of the element used in tests.
+     */
+    private static final long NUMBER_OF_INSTANCES = 2143245L;
+
+    /**
+     * Checks that an element created without name has no name and is not valid.
+     *
+     * @throws NotAvailableException if properties are not available.
+     */
     @Test
-    void testConstructors() throws NotAvailableException {
-        final var name = "name";
-        final var number = 2143245L;
-        
-        // constructor without name
-        var element = new ElementPLY(null, number);
+    void constructor_whenNameIsNull_createsElementWithoutNameAndNotValid() throws NotAvailableException {
+        final var element = new ElementPLY(null, NUMBER_OF_INSTANCES);
 
         assertThrows(NotAvailableException.class, element::getName);
         assertFalse(element.isNameAvailable());
-        assertEquals(number, element.getNumberOfInstances());
+        assertEquals(NUMBER_OF_INSTANCES, element.getNumberOfInstances());
         assertTrue(element.getProperties().isEmpty());
         assertTrue(element.arePropertiesAvailable());
         assertFalse(element.isValidElement());
-        
-        // constructor with name and number of instances
-        element = new ElementPLY(name, number);
-        assertEquals(name, element.getName());
+    }
+
+    /**
+     * Checks that an element created with name and number of instances is valid and has no properties.
+     *
+     * @throws NotAvailableException if name is not available.
+     */
+    @Test
+    void constructor_whenNameAndNumberOfInstances_createsValidElementWithoutProperties()
+            throws NotAvailableException {
+        final var element = new ElementPLY(NAME, NUMBER_OF_INSTANCES);
+
+        assertEquals(NAME, element.getName());
         assertTrue(element.isNameAvailable());
-        assertEquals(number, element.getNumberOfInstances());
+        assertEquals(NUMBER_OF_INSTANCES, element.getNumberOfInstances());
         assertTrue(element.getProperties().isEmpty());
         assertTrue(element.arePropertiesAvailable());
         assertTrue(element.isValidElement());
-        
-        // constructor with name, number of instances and property
-        final var property = new PropertyPLY(name, DataTypePLY.PLY_FLOAT32);
-        element = new ElementPLY(name, number, property);
-        assertEquals(name, element.getName());
+    }
+
+    /**
+     * Checks that an element created with a property contains such property.
+     *
+     * @throws NotAvailableException if name is not available.
+     */
+    @Test
+    void constructor_whenProperty_createsValidElementContainingProperty() throws NotAvailableException {
+        final var property = new PropertyPLY(NAME, DataTypePLY.PLY_FLOAT32);
+        final var element = new ElementPLY(NAME, NUMBER_OF_INSTANCES, property);
+
+        assertEquals(NAME, element.getName());
         assertTrue(element.isNameAvailable());
-        assertEquals(number, element.getNumberOfInstances());
+        assertEquals(NUMBER_OF_INSTANCES, element.getNumberOfInstances());
         assertFalse(element.getProperties().isEmpty());
         assertTrue(element.getProperties().contains(property));
         assertTrue(element.arePropertiesAvailable());
-        assertTrue(element.isValidElement());        
-        
-        // constructor with name, number of instances and property list
+        assertTrue(element.isValidElement());
+    }
+
+    /**
+     * Checks that an element created with a list of properties keeps such list.
+     *
+     * @throws NotAvailableException if name is not available.
+     */
+    @Test
+    void constructor_whenPropertyList_createsValidElementWithGivenProperties() throws NotAvailableException {
         final var properties = new LinkedList<PropertyPLY>();
-        element = new ElementPLY(name, number, properties);
-        assertEquals(name, element.getName());
+        final var element = new ElementPLY(NAME, NUMBER_OF_INSTANCES, properties);
+
+        assertEquals(NAME, element.getName());
         assertTrue(element.isNameAvailable());
-        assertEquals(number, element.getNumberOfInstances());
+        assertEquals(NUMBER_OF_INSTANCES, element.getNumberOfInstances());
         assertEquals(properties, element.getProperties());
         assertTrue(element.arePropertiesAvailable());
-        assertTrue(element.isValidElement());                
+        assertTrue(element.isValidElement());
     }
-    
+
+    /**
+     * Checks that an element is serialized including its properties.
+     */
     @Test
-    void testToString() {
-        final var name = "name";
-        final var number = 2143245L;
-        
-        final var property = new PropertyPLY(name, DataTypePLY.PLY_FLOAT32);
-        final var element = new ElementPLY(name, number, property);
-        
-        assertEquals(element.toString(), "element name " + number + "\n" + property);
+    void toString_whenElementHasProperty_includesProperty() {
+        final var property = new PropertyPLY(NAME, DataTypePLY.PLY_FLOAT32);
+        final var element = new ElementPLY(NAME, NUMBER_OF_INSTANCES, property);
+
+        assertEquals(element.toString(), "element name " + NUMBER_OF_INSTANCES + "\n" + property);
     }
 }

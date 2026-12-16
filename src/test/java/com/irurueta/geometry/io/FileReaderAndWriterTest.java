@@ -1,6 +1,5 @@
-
 /*
- * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,10 +26,24 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Tests for {@link FileReaderAndWriter}.
+ */
 class FileReaderAndWriterTest {
+
+    /**
+     * Name of the temporary file used by the read and write tests.
+     */
+    private static final String FILE_NAME = "readWriteFile";
 
     /**
      * Number of bytes written into the temporary file used by end of stream tests.
@@ -38,1063 +51,963 @@ class FileReaderAndWriterTest {
     private static final int CONTENT_LENGTH = 4;
 
     /**
+     * Length of the arrays of bytes written by the array tests.
+     */
+    private static final int ARRAY_LENGTH = 100;
+
+    /**
+     * Offset of the first written byte in the tests that write a part of an array.
+     */
+    private static final int OFFSET = 2;
+
+    /**
+     * Number of bytes written in the tests that write a part of an array.
+     */
+    private static final int WRITE_LENGTH = 3;
+
+    /**
+     * Number of bytes read in the tests that read a part of an array.
+     */
+    private static final int READ_LENGTH = 2;
+
+    /**
+     * Number of bytes read or skipped at the beginning of the position tests.
+     */
+    private static final int FIRST_CHUNK = 20;
+
+    /**
+     * Number of bytes skipped, or position sought, in the position tests.
+     */
+    private static final int SKIP_COUNT = 20;
+
+    /**
+     * Position sought in the seek test.
+     */
+    private static final int SEEK_POSITION = 10;
+
+    /**
+     * Length of the file used by the huge skip tests.
+     */
+    private static final int SKIP_FILE_LENGTH = 4;
+
+    /**
+     * Number of bytes remaining after skipping the first one in the huge skip tests.
+     */
+    private static final int SKIP_REMAINING = 3;
+
+    /**
+     * Number of bytes skipped once the end of the file has been reached.
+     */
+    private static final int SKIP_BEYOND_END = 10;
+
+    /**
+     * Int value written at the sparse offset.
+     */
+    private static final int SPARSE_INT = 0x01020304;
+
+    /**
+     * Long value written next to the int value at the sparse offset.
+     */
+    private static final long SPARSE_LONG = 123456789L;
+
+    /**
+     * Int value written across the 2 GB boundary.
+     */
+    private static final int CROSSING_INT = 0xCAFEBABE;
+
+    /**
+     * Byte value used by the single byte tests.
+     */
+    private static final byte BYTE_VALUE = 100;
+
+    /**
+     * Unsigned byte value used by the tests.
+     */
+    private static final short UNSIGNED_BYTE_VALUE = 200;
+
+    /**
+     * Short value used by the tests.
+     */
+    private static final short SHORT_VALUE = -3252;
+
+    /**
+     * Unsigned short value used by the tests.
+     */
+    private static final int UNSIGNED_SHORT_VALUE = 45645;
+
+    /**
+     * Int value used by the tests.
+     */
+    private static final int INT_VALUE = -5636634;
+
+    /**
+     * Unsigned int value used by the tests.
+     */
+    private static final long UNSIGNED_INT_VALUE = 436680954L;
+
+    /**
+     * Long value used by the tests.
+     */
+    private static final long LONG_VALUE = -436680954L;
+
+    /**
+     * Float value used by the tests.
+     */
+    private static final float FLOAT_VALUE = 234523.34f;
+
+    /**
+     * Double value used by the tests.
+     */
+    private static final double DOUBLE_VALUE = 234523.344545;
+
+    /**
+     * Text with two lines used by the text tests.
+     */
+    private static final String TWO_LINES = "first line\nsecond line";
+
+    /**
+     * Text with multi-byte UTF-8 characters (2, 3 and 4 bytes) separated by line feeds.
+     */
+    private static final String UTF8_LINES = "ma\u00f1ana\n\u65e5\u672c\n\ud83d\ude00";
+
+    /**
+     * Text with multi-byte UTF-8 characters (2, 3 and 4 bytes) separated by spaces, tabs and line feeds.
+     */
+    private static final String UTF8_WORDS = "ma\u00f1ana \u65e5\u672c\t\ud83d\ude00\nend";
+
+    /**
      * Temporary folder where generated files are stored.
      */
     @TempDir
     Path tempDir;
 
+    /**
+     * Checks that a read and write file is created by the constructor.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Test
-    void testConstructor() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
+    void constructor_whenReadWriteMode_createsFile() throws IOException {
+        final var f = newFile();
 
-        final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-
-        assertTrue(f.exists());
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertNotNull(readerWriter);
+        }
         assertTrue(f.delete());
-        assertNotNull(readerWriter);
     }
 
+    /**
+     * Checks that a single byte can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
     @Test
-    void testReadWriteOneByte() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
+    void write_whenSingleByte_readReturnsSameByte() throws IOException {
+        final var f = newFile();
 
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        // write one byte
-        final byte b = 100;
-        readerWriter.write(b);
-
-        // close file
-        readerWriter.close();
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            readerWriter.write(BYTE_VALUE);
+        }
         assertEquals(1, f.length());
 
-        // reopen and read byte
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(b, readerWriter.read());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteArrayOfBytes() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        // initialize array of bytes
-        final var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(BYTE_VALUE, readerWriter.read());
         }
-
-        // write array of bytes
-        readerWriter.write(bytes);
-
-        // close file
-        readerWriter.close();
-        assertEquals(100, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var bytes2 = new byte[100];
-        readerWriter.read(bytes2);
-
-        // check correctness
-        for (var b = 0; b < 100; b++) {
-            assertEquals(bytes[b], bytes2[b]);
-        }
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteArrayOfBytesWithOffsetAndLength() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        // initialize array of bytes
-        final var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
-        }
-        final var offset = 2;
-        final var length = 3;
-
-        // write array of bytes
-        readerWriter.write(bytes, offset, length);
-
-        // close file
-        readerWriter.close();
-        assertEquals(3, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var bytes2 = new byte[3];
-        readerWriter.read(bytes2, 0, 2);
-
-        // check correctness
-        var counter = 0;
-        for (var i = offset; i < offset + 2; i++) {
-            assertEquals(bytes[i], bytes2[counter]);
-            counter++;
-        }
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadFullyWriteArrayOfBytes() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        // initialize array of bytes
-        var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
-        }
-
-        // write array of bytes
-        readerWriter.write(bytes);
-
-        // close file
-        readerWriter.close();
-        assertEquals(100, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var bytes2 = new byte[100];
-        readerWriter.readFully(bytes2);
-
-        // check correctness
-        for (var b = 0; b < 100; b++) {
-            assertEquals(bytes[b], bytes2[b]);
-        }
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadFullyWriteArrayOfBytesWithOffsetAndLength() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        // initialize array of bytes
-        final var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
-        }
-        var offset = 2;
-        var length = 3;
-
-        // write array of bytes
-        readerWriter.write(bytes, offset, length);
-
-        // close file
-        readerWriter.close();
-        assertEquals(3, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var bytes2 = new byte[3];
-        readerWriter.readFully(bytes2, 0, 2);
-
-        // check correctness
-        var counter = 0;
-        for (var i = offset; i < offset + 2; i++) {
-            assertEquals(bytes[i], bytes2[counter]);
-            counter++;
-        }
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testSkipAndGetPosition() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // initialize array of bytes
-        final var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
-        }
-
-        // write array of bytes
-        readerWriter.write(bytes);
-
-        // close file
-        readerWriter.close();
-        assertEquals(100, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        var bytes2 = new byte[20];
-        readerWriter.read(bytes2);
-
-        assertEquals(20, readerWriter.getPosition());
-
-        // check correctness
-        for (var b = 0; b < 20; b++) {
-            assertEquals(bytes[b], bytes2[b]);
-        }
-
-        // skip 20 bytes
-        readerWriter.skip(20);
-        assertEquals(40, readerWriter.getPosition());
-
-        // read remaining bytes
-        bytes2 = new byte[60];
-        readerWriter.read(bytes2);
-
-        // check correctness
-        var counter = 40;
-        for (var i = 0; i < 60; i++) {
-            assertEquals(bytes[counter], bytes2[i]);
-            counter++;
-        }
-
-        assertEquals(100, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testSeekAndClose() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // initialize array of bytes
-        final var bytes = new byte[100];
-        for (byte b = 0; b < 100; b++) {
-            bytes[b] = b;
-        }
-
-        // write array of bytes
-        readerWriter.write(bytes);
-
-        // close file
-        readerWriter.close();
-        assertEquals(100, f.length());
-
-        // reopen and read array of bytes
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        var bytes2 = new byte[20];
-        readerWriter.read(bytes2);
-
-        assertEquals(20, readerWriter.getPosition());
-
-        // check correctness
-        for (var b = 0; b < 20; b++) {
-            assertEquals(bytes[b], bytes2[b]);
-        }
-
-        // seek to position 10
-        readerWriter.seek(10);
-        assertEquals(10, readerWriter.getPosition());
-
-        // read remaining bytes
-        bytes2 = new byte[90];
-        readerWriter.read(bytes2);
-
-        // check correctness
-        var counter = 10;
-        for (var i = 0; i < 90; i++) {
-            assertEquals(bytes[counter], bytes2[i]);
-            counter++;
-        }
-
-        assertEquals(100, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteBoolean() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write two booleans
-        readerWriter.writeBoolean(true);
-        readerWriter.writeBoolean(false);
-
-        // close file
-        readerWriter.close();
-        assertEquals(2, f.length());
-
-        // reopen and read booleans
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertTrue(readerWriter.readBoolean());
-        assertFalse(readerWriter.readBoolean());
-
-        assertEquals(2, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteByte() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write byte
-        final byte b = 100;
-        readerWriter.writeByte(b);
-
-        assertEquals(1, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(1, f.length());
-
-        // reopen and read byte
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(b, readerWriter.readByte());
-
-        assertEquals(1, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUnsignedByte() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write unsigned byte
-        final short b = 200;
-        readerWriter.writeUnsignedByte(b);
-
-        assertEquals(1, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(1, f.length());
-
-        // reopen and read unsigned byte
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(b, readerWriter.readUnsignedByte());
-
-        assertEquals(1, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteShort() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write short
-        final short value = -3252;
-        readerWriter.writeShort(value);
-
-        assertEquals(2, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(2, f.length());
-
-        // reopen and read short
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readShort());
-
-        assertEquals(2, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteShortWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write short twice with big and little endian
-        final short value = -3252;
-        readerWriter.writeShort(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(2, readerWriter.getPosition());
-
-        readerWriter.writeShort(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(4, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(4, f.length());
-
-        // reopen and read shorts
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readShort(EndianType.BIG_ENDIAN_TYPE));
-        assertEquals(2, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readShort(EndianType.LITTLE_ENDIAN_TYPE));
-        assertEquals(4, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUnsignedShort() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write short
-        final var value = 45645;
-        readerWriter.writeUnsignedShort(value);
-
-        assertEquals(2, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(2, f.length());
-
-        // reopen and read short
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedShort());
-
-        assertEquals(2, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUnsignedShortWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write unsigned short twice with big and little endian
-        final var value = 45645;
-        readerWriter.writeUnsignedShort(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(2, readerWriter.getPosition());
-
-        readerWriter.writeUnsignedShort(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(4, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(4, f.length());
-
-        // reopen and read unsigned short
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
-        assertEquals(2, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
-        assertEquals(4, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteInt() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write int
-        final var value = -5636634;
-        readerWriter.writeInt(value);
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(4, f.length());
-
-        // reopen and read int
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readInt());
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteIntWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write int twice with big and little endian
-        final var value = -5636634;
-        readerWriter.writeInt(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(4, readerWriter.getPosition());
-
-        readerWriter.writeInt(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(8, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(8, f.length());
-
-        // reopen and read integers
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readInt(EndianType.BIG_ENDIAN_TYPE));
-        assertEquals(4, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readInt(EndianType.LITTLE_ENDIAN_TYPE));
-        assertEquals(8, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUnsignedInt() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write unsigned int
-        final var value = 436680954;
-        readerWriter.writeUnsignedInt(value);
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(4, f.length());
-
-        // reopen and read unsigned int
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedInt());
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUnsignedIntWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write unsigned integers twice with big and little endian
-        final var value = 436680954L;
-        readerWriter.writeUnsignedInt(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(4, readerWriter.getPosition());
-
-        readerWriter.writeUnsignedInt(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(8, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(8, f.length());
-
-        // reopen and read unsigned integers
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
-        assertEquals(4, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
-        assertEquals(8, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteLong() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write long
-        final var value = -436680954;
-        readerWriter.writeLong(value);
-
-        assertEquals(8, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(8, f.length());
-
-        // reopen and read long
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readLong());
-
-        assertEquals(8, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteLongWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write long twice with big and little endian
-        final var value = -436680954;
-        readerWriter.writeLong(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(8, readerWriter.getPosition());
-
-        readerWriter.writeLong(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(16, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(16, f.length());
-
-        // reopen and read longs
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readLong(EndianType.BIG_ENDIAN_TYPE));
-        assertEquals(8, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readLong(EndianType.LITTLE_ENDIAN_TYPE));
-        assertEquals(16, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadFloat() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write float
-        final var value = 234523.34f;
-        readerWriter.writeFloat(value);
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(4, f.length());
-
-        // reopen and read float
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readFloat(), 0.0);
-
-        assertEquals(4, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteFloatWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write float twice with big and little endian
-        final var value = 234523.34f;
-        readerWriter.writeFloat(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(4, readerWriter.getPosition());
-
-        readerWriter.writeFloat(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(8, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(8, f.length());
-
-        // reopen and read floats
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readFloat(EndianType.BIG_ENDIAN_TYPE), 0.0);
-        assertEquals(4, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readFloat(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
-        assertEquals(8, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadDouble() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write double
-        final var value = 234523.344545;
-        readerWriter.writeDouble(value);
-
-        assertEquals(8, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(8, f.length());
-
-        // reopen and read double
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readDouble(), 0.0);
-
-        assertEquals(8, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteDoubleWithEndianType() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write double twice with big and little endian
-        final var value = 234523.344545;
-        readerWriter.writeDouble(value, EndianType.BIG_ENDIAN_TYPE);
-        assertEquals(8, readerWriter.getPosition());
-
-        readerWriter.writeDouble(value, EndianType.LITTLE_ENDIAN_TYPE);
-        assertEquals(16, readerWriter.getPosition());
-
-        // close file
-        readerWriter.close();
-        assertEquals(16, f.length());
-
-        // reopen and read doubles
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        assertEquals(0, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readDouble(EndianType.BIG_ENDIAN_TYPE), 0.0);
-        assertEquals(8, readerWriter.getPosition());
-
-        assertEquals(value, readerWriter.readDouble(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
-        assertEquals(16, readerWriter.getPosition());
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadLine() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write text into file
-        final var text = "first line\nsecond line";
-        readerWriter.writeASCII(text);
-
-        // close file
-        readerWriter.close();
-
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var firstLine = readerWriter.readLine();
-        final var secondLine = readerWriter.readLine();
-
-        assertEquals("first line", firstLine);
-        assertEquals("second line", secondLine);
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWord() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write text into file
-        final var text = "first line\nsecond line";
-        readerWriter.writeASCII(text);
-
-        // close file
-        readerWriter.close();
-
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var firstWord = readerWriter.readWord();
-        final var secondWord = readerWriter.readWord();
-        final var thirdWord = readerWriter.readWord();
-        final var fourthWord = readerWriter.readWord();
-        // this is null because end is reached
-        final var fifthWord = readerWriter.readWord();
-
-        assertEquals("first", firstWord);
-        assertEquals("line", secondWord);
-        assertEquals("second", thirdWord);
-        assertEquals("line", fourthWord);
-        assertNull(fifthWord);
-
-        // close and delete file
-        readerWriter.close();
-        assertTrue(f.exists());
-        assertTrue(f.delete());
-    }
-
-    @Test
-    void testReadWriteUTF() throws IOException {
-        final var f = new File("./src/test/java/readWriteFile");
-        assertFalse(f.exists());
-
-        var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE);
-        assertTrue(f.exists());
-
-        assertEquals(0, readerWriter.getPosition());
-
-        // write text into file
-        final var text = "first line\nsecond line";
-        readerWriter.writeUTF(text);
-
-        // close file
-        readerWriter.close();
-
-        readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
-
-        final var text2 = readerWriter.readUTF();
-        assertEquals(text, text2);
-
-        // close and delete file
-        readerWriter.close();
         assertTrue(f.exists());
         assertTrue(f.delete());
     }
 
     /**
-     * Checks that reading from a file after its end has been reached returns -1 for every read variant.
+     * Checks that an array of bytes can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void write_whenArrayOfBytes_readFillsSameBytes() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            readerWriter.write(bytes);
+        }
+        assertEquals(ARRAY_LENGTH, f.length());
+
+        final var bytes2 = new byte[ARRAY_LENGTH];
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            readerWriter.read(bytes2);
+        }
+
+        for (var i = 0; i < ARRAY_LENGTH; i++) {
+            assertEquals(bytes[i], bytes2[i]);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a part of an array of bytes can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void write_whenOffsetAndLength_readFillsSameBytes() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            readerWriter.write(bytes, OFFSET, WRITE_LENGTH);
+        }
+        assertEquals(WRITE_LENGTH, f.length());
+
+        final var bytes2 = new byte[WRITE_LENGTH];
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            readerWriter.read(bytes2, 0, READ_LENGTH);
+        }
+
+        for (var i = 0; i < READ_LENGTH; i++) {
+            assertEquals(bytes[OFFSET + i], bytes2[i]);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that an array of bytes can be written and fully read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readFully_whenArrayOfBytes_fillsSameBytes() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            readerWriter.write(bytes);
+        }
+        assertEquals(ARRAY_LENGTH, f.length());
+
+        final var bytes2 = new byte[ARRAY_LENGTH];
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            readerWriter.readFully(bytes2);
+        }
+
+        for (var i = 0; i < ARRAY_LENGTH; i++) {
+            assertEquals(bytes[i], bytes2[i]);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a part of an array of bytes can be written and fully read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readFully_whenOffsetAndLength_fillsSameBytes() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            readerWriter.write(bytes, OFFSET, WRITE_LENGTH);
+        }
+        assertEquals(WRITE_LENGTH, f.length());
+
+        final var bytes2 = new byte[WRITE_LENGTH];
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            readerWriter.readFully(bytes2, 0, READ_LENGTH);
+        }
+
+        for (var i = 0; i < READ_LENGTH; i++) {
+            assertEquals(bytes[OFFSET + i], bytes2[i]);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that skipping bytes moves the position and that the remaining bytes are read correctly.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void skip_whenCountGiven_advancesPosition() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.write(bytes);
+        }
+        assertEquals(ARRAY_LENGTH, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            var bytes2 = new byte[FIRST_CHUNK];
+            readerWriter.read(bytes2);
+
+            assertEquals(FIRST_CHUNK, readerWriter.getPosition());
+            for (var i = 0; i < FIRST_CHUNK; i++) {
+                assertEquals(bytes[i], bytes2[i]);
+            }
+
+            readerWriter.skip(SKIP_COUNT);
+            final var skipped = FIRST_CHUNK + SKIP_COUNT;
+            assertEquals(skipped, readerWriter.getPosition());
+
+            // read remaining bytes
+            bytes2 = new byte[ARRAY_LENGTH - skipped];
+            readerWriter.read(bytes2);
+
+            for (var i = 0; i < bytes2.length; i++) {
+                assertEquals(bytes[skipped + i], bytes2[i]);
+            }
+            assertEquals(ARRAY_LENGTH, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that seeking to a position changes the position and the remaining bytes are read correctly.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void seek_whenPositionGiven_readsFromThatPosition() throws IOException {
+        final var f = newFile();
+        final var bytes = sequentialBytes(ARRAY_LENGTH);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.write(bytes);
+        }
+        assertEquals(ARRAY_LENGTH, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            var bytes2 = new byte[FIRST_CHUNK];
+            readerWriter.read(bytes2);
+
+            assertEquals(FIRST_CHUNK, readerWriter.getPosition());
+            for (var i = 0; i < FIRST_CHUNK; i++) {
+                assertEquals(bytes[i], bytes2[i]);
+            }
+
+            readerWriter.seek(SEEK_POSITION);
+            assertEquals(SEEK_POSITION, readerWriter.getPosition());
+
+            // read remaining bytes
+            bytes2 = new byte[ARRAY_LENGTH - SEEK_POSITION];
+            readerWriter.read(bytes2);
+
+            for (var i = 0; i < bytes2.length; i++) {
+                assertEquals(bytes[SEEK_POSITION + i], bytes2[i]);
+            }
+            assertEquals(ARRAY_LENGTH, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that booleans can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeBoolean_whenTrueAndFalse_readBooleanReturnsSameValues() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeBoolean(true);
+            readerWriter.writeBoolean(false);
+        }
+        assertEquals(2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertTrue(readerWriter.readBoolean());
+            assertFalse(readerWriter.readBoolean());
+            assertEquals(2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a byte can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeByte_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeByte(BYTE_VALUE);
+            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Byte.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(BYTE_VALUE, readerWriter.readByte());
+            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a unsigned byte can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedByte_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUnsignedByte(UNSIGNED_BYTE_VALUE);
+            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Byte.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(UNSIGNED_BYTE_VALUE, readerWriter.readUnsignedByte());
+            assertEquals(Byte.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a short can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeShort_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeShort(SHORT_VALUE);
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Short.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(SHORT_VALUE, readerWriter.readShort());
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a short written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeShort_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeShort(SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+            readerWriter.writeShort(SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Short.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(SHORT_VALUE, readerWriter.readShort(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+            assertEquals(SHORT_VALUE, readerWriter.readShort(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a unsigned short can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedShort_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE);
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Short.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort());
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a unsigned short written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedShort_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+            readerWriter.writeUnsignedShort(UNSIGNED_SHORT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Short.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Short.BYTES, readerWriter.getPosition());
+            assertEquals(UNSIGNED_SHORT_VALUE, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Short.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a int can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeInt_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeInt(INT_VALUE);
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Integer.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(INT_VALUE, readerWriter.readInt());
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a int written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeInt_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeInt(INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            readerWriter.writeInt(INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Integer.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(INT_VALUE, readerWriter.readInt(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            assertEquals(INT_VALUE, readerWriter.readInt(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a unsigned int can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedInt_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE);
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Integer.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt());
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a unsigned int written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedInt_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            readerWriter.writeUnsignedInt(UNSIGNED_INT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Integer.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES, readerWriter.getPosition());
+            assertEquals(UNSIGNED_INT_VALUE, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Integer.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a long can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeLong_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeLong(LONG_VALUE);
+            assertEquals(Long.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Long.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(LONG_VALUE, readerWriter.readLong());
+            assertEquals(Long.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a long written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeLong_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeLong(LONG_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Long.BYTES, readerWriter.getPosition());
+            readerWriter.writeLong(LONG_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Long.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Long.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(LONG_VALUE, readerWriter.readLong(EndianType.BIG_ENDIAN_TYPE));
+            assertEquals(Long.BYTES, readerWriter.getPosition());
+            assertEquals(LONG_VALUE, readerWriter.readLong(EndianType.LITTLE_ENDIAN_TYPE));
+            assertEquals(Long.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a float can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeFloat_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeFloat(FLOAT_VALUE);
+            assertEquals(Float.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Float.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(FLOAT_VALUE, readerWriter.readFloat(), 0.0);
+            assertEquals(Float.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a float written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeFloat_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeFloat(FLOAT_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Float.BYTES, readerWriter.getPosition());
+            readerWriter.writeFloat(FLOAT_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Float.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Float.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(FLOAT_VALUE, readerWriter.readFloat(EndianType.BIG_ENDIAN_TYPE), 0.0);
+            assertEquals(Float.BYTES, readerWriter.getPosition());
+            assertEquals(FLOAT_VALUE, readerWriter.readFloat(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
+            assertEquals(Float.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a double can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeDouble_whenReadBack_returnsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeDouble(DOUBLE_VALUE);
+            assertEquals(Double.BYTES, readerWriter.getPosition());
+        }
+        assertEquals(Double.BYTES, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(), 0.0);
+            assertEquals(Double.BYTES, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that a double written with big and little endian can be read back with the same endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeDouble_whenBigAndLittleEndian_readsSameValue() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeDouble(DOUBLE_VALUE, EndianType.BIG_ENDIAN_TYPE);
+            assertEquals(Double.BYTES, readerWriter.getPosition());
+            readerWriter.writeDouble(DOUBLE_VALUE, EndianType.LITTLE_ENDIAN_TYPE);
+            assertEquals(Double.BYTES * 2, readerWriter.getPosition());
+        }
+        assertEquals(Double.BYTES * 2, f.length());
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(0, readerWriter.getPosition());
+            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(EndianType.BIG_ENDIAN_TYPE), 0.0);
+            assertEquals(Double.BYTES, readerWriter.getPosition());
+            assertEquals(DOUBLE_VALUE, readerWriter.readDouble(EndianType.LITTLE_ENDIAN_TYPE), 0.0);
+            assertEquals(Double.BYTES * 2, readerWriter.getPosition());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that two lines are read one after the other.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readLine_whenTwoLines_returnsEachLine() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeASCII(TWO_LINES);
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            final var firstLine = readerWriter.readLine();
+            final var secondLine = readerWriter.readLine();
+
+            assertEquals("first line", firstLine);
+            assertEquals("second line", secondLine);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that words are read one after the other and that null is returned once the end is reached.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void readWord_whenTwoLines_returnsWordsAndNullAtEnd() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeASCII(TWO_LINES);
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            final var firstWord = readerWriter.readWord();
+            final var secondWord = readerWriter.readWord();
+            final var thirdWord = readerWriter.readWord();
+            final var fourthWord = readerWriter.readWord();
+            // this is null because end is reached
+            final var fifthWord = readerWriter.readWord();
+
+            assertEquals("first", firstWord);
+            assertEquals("line", secondWord);
+            assertEquals("second", thirdWord);
+            assertEquals("line", fourthWord);
+            assertNull(fifthWord);
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that UTF text can be written and read back.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUTF_whenReadBack_returnsSameText() throws IOException {
+        final var f = newFile();
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            assertTrue(f.exists());
+            assertEquals(0, readerWriter.getPosition());
+            readerWriter.writeUTF(TWO_LINES);
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(TWO_LINES, readerWriter.readUTF());
+        }
+        assertTrue(f.exists());
+        assertTrue(f.delete());
+    }
+
+    /**
+     * Checks that reading a single byte once the end of the stream has been reached returns -1.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
     void read_whenEndOfStreamReached_returnsMinusOne() throws IOException {
-        final var f = tempDir.resolve("content.bin").toFile();
-        Files.write(f.toPath(), new byte[CONTENT_LENGTH]);
+        try (final var readerWriter = new FileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(CONTENT_LENGTH, readerWriter.read(new byte[CONTENT_LENGTH]));
 
-        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals(-1, readerWriter.read());
+        }
+    }
+
+    /**
+     * Checks that reading an array once the end of the stream has been reached returns -1.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void read_whenArrayAndEndOfStreamReached_returnsMinusOne() throws IOException {
+        try (final var readerWriter = new FileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
             final var buffer = new byte[CONTENT_LENGTH];
             assertEquals(CONTENT_LENGTH, readerWriter.read(buffer));
-            assertEquals(-1, readerWriter.read());
+
             assertEquals(-1, readerWriter.read(buffer));
+        }
+    }
+
+    /**
+     * Checks that reading an array with offset and length once the end of the stream has been reached returns -1.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void read_whenOffsetAndLengthAndEndOfStreamReached_returnsMinusOne() throws IOException {
+        try (final var readerWriter = new FileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
+            final var buffer = new byte[CONTENT_LENGTH];
+            assertEquals(CONTENT_LENGTH, readerWriter.read(buffer));
+
             assertEquals(-1, readerWriter.read(buffer, 0, CONTENT_LENGTH));
         }
     }
@@ -1106,10 +1019,7 @@ class FileReaderAndWriterTest {
      */
     @Test
     void skip_whenNegative_returnsZero() throws IOException {
-        final var f = tempDir.resolve("content.bin").toFile();
-        Files.write(f.toPath(), new byte[CONTENT_LENGTH]);
-
-        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var readerWriter = new FileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
             assertEquals(0, readerWriter.skip(-1));
             assertEquals(0, readerWriter.getPosition());
         }
@@ -1123,10 +1033,7 @@ class FileReaderAndWriterTest {
     @Test
     void readUntilAnyOfTheseCharactersIsFound_whenEmptyPattern_throwsIllegalArgumentException()
             throws IOException {
-        final var f = tempDir.resolve("content.bin").toFile();
-        Files.write(f.toPath(), new byte[CONTENT_LENGTH]);
-
-        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+        try (final var readerWriter = new FileReaderAndWriter(contentFile(), FileChannel.MapMode.READ_ONLY)) {
             assertThrows(IllegalArgumentException.class, () -> readerWriter.readUntilAnyOfTheseCharactersIsFound(""));
         }
     }
@@ -1137,34 +1044,34 @@ class FileReaderAndWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testReadWriteBeyondIntegerMaxValueOffset() throws IOException {
+    void seek_whenOffsetBeyondIntegerMaxValue_readsAndWritesData() throws IOException {
         final var offset = Integer.MAX_VALUE + 16L;
         final var f = createSparseFile("sparse.bin", offset + 64L);
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
             readerWriter.seek(offset);
             assertEquals(offset, readerWriter.getPosition());
-            readerWriter.writeInt(0x01020304);
-            readerWriter.writeLong(123456789L);
+            readerWriter.writeInt(SPARSE_INT);
+            readerWriter.writeLong(SPARSE_LONG);
             assertEquals(offset + 12L, readerWriter.getPosition());
 
             // crossing the 2 GB boundary
             final var crossing = Integer.MAX_VALUE - 2L;
             readerWriter.seek(crossing);
-            readerWriter.writeInt(0xCAFEBABE);
+            readerWriter.writeInt(CROSSING_INT);
             readerWriter.seek(crossing);
-            assertEquals(0xCAFEBABE, readerWriter.readInt());
+            assertEquals(CROSSING_INT, readerWriter.readInt());
             assertEquals(crossing + 4L, readerWriter.getPosition());
 
             readerWriter.seek(offset);
-            assertEquals(0x01020304, readerWriter.readInt());
-            assertEquals(123456789L, readerWriter.readLong());
+            assertEquals(SPARSE_INT, readerWriter.readInt());
+            assertEquals(SPARSE_LONG, readerWriter.readLong());
 
             // skipping beyond 2 GB
             readerWriter.seek(0);
             assertEquals(offset, readerWriter.skip(offset));
             assertEquals(offset, readerWriter.getPosition());
-            assertEquals(0x01020304, readerWriter.readInt());
+            assertEquals(SPARSE_INT, readerWriter.readInt());
 
             // end of file
             readerWriter.seek(offset + 64L);
@@ -1179,16 +1086,16 @@ class FileReaderAndWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testSkipWithHugeCount() throws IOException {
+    void skip_whenHugeCount_isBoundedByRemainingBytes() throws IOException {
         final var f = tempDir.resolve("skip.bin").toFile();
         Files.write(f.toPath(), new byte[]{1, 2, 3, 4});
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
             assertEquals(0, readerWriter.skip(-1));
             assertEquals(1, readerWriter.skip(1));
-            assertEquals(3, readerWriter.skip(Long.MAX_VALUE));
-            assertEquals(4, readerWriter.getPosition());
-            assertEquals(0, readerWriter.skip(10));
+            assertEquals(SKIP_REMAINING, readerWriter.skip(Long.MAX_VALUE));
+            assertEquals(SKIP_FILE_LENGTH, readerWriter.getPosition());
+            assertEquals(0, readerWriter.skip(SKIP_BEYOND_END));
         }
     }
 
@@ -1199,20 +1106,21 @@ class FileReaderAndWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testReadLineDecodesUtf8() throws IOException {
+    void readLine_whenUtf8Characters_decodesLinesAndPositions() throws IOException {
         final var f = tempDir.resolve("utf8Lines.txt").toFile();
-        final var content = "ma\u00f1ana\n\u65e5\u672c\n\ud83d\ude00";
-        Files.write(f.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        Files.write(f.toPath(), UTF8_LINES.getBytes(StandardCharsets.UTF_8));
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals("ma\u00f1ana", readerWriter.readLine());
-            assertEquals(8, readerWriter.getPosition());
-            assertEquals("\u65e5\u672c", readerWriter.readLine());
-            assertEquals(15, readerWriter.getPosition());
-
-            // end of file without terminator
-            assertEquals("\ud83d\ude00", readerWriter.readLine());
-            assertEquals(19, readerWriter.getPosition());
+            var position = 0L;
+            for (final var line : UTF8_LINES.split("\n")) {
+                assertEquals(line, readerWriter.readLine());
+                position += utf8Length(line);
+                // the last line has no terminator
+                if (position < f.length()) {
+                    position++;
+                }
+                assertEquals(position, readerWriter.getPosition());
+            }
             assertNull(readerWriter.readLine());
         }
     }
@@ -1226,19 +1134,21 @@ class FileReaderAndWriterTest {
     @Test
     void readLine_whenMixedLineTerminators_returnsLinesWithoutTerminators() throws IOException {
         final var f = tempDir.resolve("terminators.txt").toFile();
-        Files.write(f.toPath(), "a\r\nb\n\r\nc\rd\r".getBytes(StandardCharsets.US_ASCII));
+        final var lines = List.of("a", "b", "", "c", "d");
+        final var terminators = List.of("\r\n", "\n", "\r\n", "\r", "\r");
+        final var content = new StringBuilder();
+        for (var i = 0; i < lines.size(); i++) {
+            content.append(lines.get(i)).append(terminators.get(i));
+        }
+        Files.write(f.toPath(), content.toString().getBytes(StandardCharsets.US_ASCII));
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals("a", readerWriter.readLine());
-            assertEquals(3, readerWriter.getPosition());
-            assertEquals("b", readerWriter.readLine());
-            assertEquals(5, readerWriter.getPosition());
-            assertEquals("", readerWriter.readLine());
-            assertEquals(7, readerWriter.getPosition());
-            assertEquals("c", readerWriter.readLine());
-            assertEquals(9, readerWriter.getPosition());
-            assertEquals("d", readerWriter.readLine());
-            assertEquals(11, readerWriter.getPosition());
+            var position = 0L;
+            for (var i = 0; i < lines.size(); i++) {
+                assertEquals(lines.get(i), readerWriter.readLine());
+                position += lines.get(i).length() + terminators.get(i).length();
+                assertEquals(position, readerWriter.getPosition());
+            }
             assertNull(readerWriter.readLine());
         }
     }
@@ -1250,44 +1160,39 @@ class FileReaderAndWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testReadWordDecodesUtf8() throws IOException {
+    void readWord_whenUtf8Characters_decodesWordsAndPositions() throws IOException {
         final var f = tempDir.resolve("utf8Words.txt").toFile();
-        final var content = "ma\u00f1ana \u65e5\u672c\t\ud83d\ude00\nend";
-        Files.write(f.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        Files.write(f.toPath(), UTF8_WORDS.getBytes(StandardCharsets.UTF_8));
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            assertEquals("ma\u00f1ana", readerWriter.readWord());
-            assertEquals(8, readerWriter.getPosition());
-            assertEquals("\u65e5\u672c", readerWriter.readWord());
-            assertEquals(15, readerWriter.getPosition());
-            assertEquals("\ud83d\ude00", readerWriter.readWord());
-            assertEquals(20, readerWriter.getPosition());
+            final var words = UTF8_WORDS.split("[ \t\n]");
+            var position = 0L;
+            // the last word is not followed by any separator
+            for (var i = 0; i < words.length - 1; i++) {
+                assertEquals(words[i], readerWriter.readWord());
+                position += utf8Length(words[i]) + 1;
+                assertEquals(position, readerWriter.getPosition());
+            }
             assertEquals("end", readerWriter.readWord());
             assertNull(readerWriter.readWord());
         }
     }
 
     /**
-     * Checks that reading until a stop character decodes multi-byte UTF-8 characters, and that malformed
-     * input is decoded as the replacement character.
+     * Checks that reading until a stop character decodes multi-byte UTF-8 characters.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testReadUntilAnyOfTheseCharactersIsFoundDecodesUtf8() throws IOException {
+    void readUntilAnyOfTheseCharactersIsFound_whenUtf8Characters_decodesText() throws IOException {
         final var f = tempDir.resolve("utf8Until.bin").toFile();
-        final var prefix = "\u65e5\u672c;ma\u00f1ana".getBytes(StandardCharsets.UTF_8);
-        final var bytes = new byte[prefix.length + 3];
-        System.arraycopy(prefix, 0, bytes, 0, prefix.length);
-        bytes[prefix.length] = (byte) 0xff;
-        bytes[prefix.length + 1] = 'x';
-        bytes[prefix.length + 2] = '|';
+        final var bytes = "\u65e5\u672c;ma\u00f1ana|".getBytes(StandardCharsets.UTF_8);
         Files.write(f.toPath(), bytes);
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
             assertEquals("\u65e5\u672c", readerWriter.readUntilAnyOfTheseCharactersIsFound(";"));
-            assertEquals(7, readerWriter.getPosition());
-            assertEquals("ma\u00f1ana\ufffdx", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
+            assertEquals(utf8Length("\u65e5\u672c;"), readerWriter.getPosition());
+            assertEquals("ma\u00f1ana", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
             assertEquals(bytes.length, readerWriter.getPosition());
             assertTrue(readerWriter.isEndOfStream());
             assertEquals("", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
@@ -1295,27 +1200,90 @@ class FileReaderAndWriterTest {
     }
 
     /**
-     * Checks that unsigned bytes, shorts and ints at their boundaries survive a write and read round trip.
+     * Checks that malformed UTF-8 bytes are decoded as the replacement character.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void testUnsignedBoundaryRoundTrip() throws IOException {
-        final var f = tempDir.resolve("unsignedBoundaries.bin").toFile();
-        final var bytes = new short[]{0, Byte.MAX_VALUE, Byte.MAX_VALUE + 1, 255};
-        final var shorts = new int[]{0, Short.MAX_VALUE, Short.MAX_VALUE + 1, 0xffff};
-        final var ints = new long[]{0L, Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, 0xffffffffL};
+    void readUntilAnyOfTheseCharactersIsFound_whenMalformedUtf8_decodesReplacementCharacter()
+            throws IOException {
+        final var f = tempDir.resolve("malformed.bin").toFile();
+        final var bytes = new byte[]{'m', (byte) 0xff, 'x', '|'};
+        Files.write(f.toPath(), bytes);
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertEquals("m\ufffdx", readerWriter.readUntilAnyOfTheseCharactersIsFound("|"));
+            assertEquals(bytes.length, readerWriter.getPosition());
+            assertTrue(readerWriter.isEndOfStream());
+        }
+    }
+
+    /**
+     * Checks that unsigned bytes at their boundaries survive a write and read round trip.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedByte_whenBoundaryValues_readReturnsSameValues() throws IOException {
+        final var f = tempDir.resolve("unsignedByteBoundaries.bin").toFile();
+        final var values = new short[]{0, Byte.MAX_VALUE, Byte.MAX_VALUE + 1, 255};
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
-            for (final var v : bytes) {
+            for (final var v : values) {
                 readerWriter.writeUnsignedByte(v);
             }
-            for (final var v : shorts) {
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            for (final var v : values) {
+                assertEquals(v, readerWriter.readUnsignedByte());
+            }
+            assertTrue(readerWriter.isEndOfStream());
+        }
+    }
+
+    /**
+     * Checks that unsigned shorts at their boundaries survive a write and read round trip, with the default and
+     * explicit endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedShort_whenBoundaryValues_readReturnsSameValues() throws IOException {
+        final var f = tempDir.resolve("unsignedShortBoundaries.bin").toFile();
+        final var values = new int[]{0, Short.MAX_VALUE, Short.MAX_VALUE + 1, 0xffff};
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            for (final var v : values) {
                 readerWriter.writeUnsignedShort(v);
                 readerWriter.writeUnsignedShort(v, EndianType.BIG_ENDIAN_TYPE);
                 readerWriter.writeUnsignedShort(v, EndianType.LITTLE_ENDIAN_TYPE);
             }
-            for (final var v : ints) {
+        }
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            for (final var v : values) {
+                assertEquals(v, readerWriter.readUnsignedShort());
+                assertEquals(v, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
+                assertEquals(v, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
+            }
+            assertTrue(readerWriter.isEndOfStream());
+        }
+    }
+
+    /**
+     * Checks that unsigned ints at their boundaries survive a write and read round trip, with the default and
+     * explicit endian types.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void writeUnsignedInt_whenBoundaryValues_readReturnsSameValues() throws IOException {
+        final var f = tempDir.resolve("unsignedIntBoundaries.bin").toFile();
+        final var values = new long[]{0L, Integer.MAX_VALUE, Integer.MAX_VALUE + 1L, 0xffffffffL};
+
+        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            for (final var v : values) {
                 readerWriter.writeUnsignedInt(v);
                 readerWriter.writeUnsignedInt(v, EndianType.BIG_ENDIAN_TYPE);
                 readerWriter.writeUnsignedInt(v, EndianType.LITTLE_ENDIAN_TYPE);
@@ -1323,22 +1291,60 @@ class FileReaderAndWriterTest {
         }
 
         try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            for (final var v : bytes) {
-                assertEquals(v, readerWriter.readUnsignedByte());
-            }
-            for (final var v : shorts) {
-                assertEquals(v, readerWriter.readUnsignedShort());
-                assertEquals(v, readerWriter.readUnsignedShort(EndianType.BIG_ENDIAN_TYPE));
-                assertEquals(v, readerWriter.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));
-            }
-            for (final var v : ints) {
+            for (final var v : values) {
                 assertEquals(v, readerWriter.readUnsignedInt());
                 assertEquals(v, readerWriter.readUnsignedInt(EndianType.BIG_ENDIAN_TYPE));
                 assertEquals(v, readerWriter.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE));
             }
             assertTrue(readerWriter.isEndOfStream());
         }
+    }
 
+    /**
+     * Gets the file used by read and write tests, checking that it does not exist yet.
+     *
+     * @return file inside the temporary folder.
+     */
+    private File newFile() {
+        final var f = tempDir.resolve(FILE_NAME).toFile();
+        assertFalse(f.exists());
+        return f;
+    }
+
+    /**
+     * Creates a file containing {@link #CONTENT_LENGTH} zero bytes.
+     *
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File contentFile() throws IOException {
+        final var f = tempDir.resolve("content.bin").toFile();
+        Files.write(f.toPath(), new byte[CONTENT_LENGTH]);
+        return f;
+    }
+
+    /**
+     * Creates an array of consecutive byte values starting at zero.
+     *
+     * @param length length of the array.
+     * @return created array.
+     */
+    private static byte[] sequentialBytes(final int length) {
+        final var bytes = new byte[length];
+        for (var i = 0; i < length; i++) {
+            bytes[i] = (byte) i;
+        }
+        return bytes;
+    }
+
+    /**
+     * Gets the number of bytes of a text encoded as UTF-8.
+     *
+     * @param text text to be measured.
+     * @return number of bytes.
+     */
+    private static int utf8Length(final String text) {
+        return text.getBytes(StandardCharsets.UTF_8).length;
     }
 
     /**

@@ -15,6 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+/**
+ * Listener for OBJ loaders. Besides the generic loader notifications, it allows OBJ loaders to request a material
+ * loader to load the material (MTL) file associated to an OBJ file.
+ */
 public interface LoaderListenerOBJ extends LoaderListener {
 
     /**

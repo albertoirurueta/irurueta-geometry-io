@@ -18,21 +18,65 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
+/**
+ * Unit tests for {@link GeometryIOException}.
+ */
 class GeometryIOExceptionTest {
 
+    /**
+     * Message used to build exceptions.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Verifies that the default constructor creates an exception without message nor cause.
+     */
     @Test
-    void testConstructor() {
-        var ex = new GeometryIOException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsExceptionWithoutMessageNorCause() {
+        final var ex = new GeometryIOException();
 
-        ex = new GeometryIOException("message");
         assertNotNull(ex);
+        assertNull(ex.getMessage());
+        assertNull(ex.getCause());
+    }
 
-        ex = new GeometryIOException(new Exception());
-        assertNotNull(ex);
+    /**
+     * Verifies that the constructor with a message keeps the message.
+     */
+    @Test
+    void constructor_whenMessage_createsExceptionWithMessage() {
+        final var ex = new GeometryIOException(MESSAGE);
 
-        ex = new GeometryIOException("message", new Exception());
         assertNotNull(ex);
+        assertSame(MESSAGE, ex.getMessage());
+        assertNull(ex.getCause());
+    }
+
+    /**
+     * Verifies that the constructor with a cause keeps the cause.
+     */
+    @Test
+    void constructor_whenCause_createsExceptionWithCause() {
+        final var cause = new Exception();
+        final var ex = new GeometryIOException(cause);
+
+        assertNotNull(ex);
+        assertSame(cause, ex.getCause());
+    }
+
+    /**
+     * Verifies that the constructor with message and cause keeps both.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsExceptionWithMessageAndCause() {
+        final var cause = new Exception();
+        final var ex = new GeometryIOException(MESSAGE, cause);
+
+        assertNotNull(ex);
+        assertSame(MESSAGE, ex.getMessage());
+        assertSame(cause, ex.getCause());
     }
 }

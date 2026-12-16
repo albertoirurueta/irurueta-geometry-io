@@ -24,6 +24,10 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import org.apache.commons.codec.binary.Base64;
 
+/**
+ * Reads a 3D object and converts it into JSON format. Textures can optionally be embedded into the resulting
+ * file as Base64 data, referenced by a remote URL or by a remote id, depending on the configuration of this writer.
+ */
 public class MeshWriterJson extends MeshWriter {
 
     /**
@@ -505,9 +509,9 @@ public class MeshWriterJson extends MeshWriter {
         writer.write("{\"id\":" + texture.getId());
         writer.write(",\"width\":" + texture.getWidth());
         writer.write(",\"height\":" + texture.getHeight());
-        if (listener instanceof MeshWriterJsonListener listener2) {
+        if (listener instanceof final MeshWriterJsonListener listener2) {
             if (remoteTextureUrlEnabled) {
-                final String remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+                final var remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
                 if (remoteUrl != null) {
                     // add url to json
                     writer.write(",\"remoteUrl\":\"" + remoteUrl + QUOTE);
@@ -535,8 +539,7 @@ public class MeshWriterJson extends MeshWriter {
 
                 if (textureStream.read(imageData) > 0) {
                     // convert image byte array into Base64 string
-                    String base64 = Base64.encodeBase64String(imageData);
-                    base64 = base64.replace("/", "\\/");
+                    final var base64 = Base64.encodeBase64String(imageData).replace("/", "\\/");
                     writer.write(base64);
                     writer.flush();
                 }

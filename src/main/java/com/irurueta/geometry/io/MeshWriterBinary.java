@@ -293,7 +293,7 @@ public class MeshWriterBinary extends MeshWriter {
                     normalsSizeInBytes = normals.length * Float.BYTES;
                 }
 
-                int chunkSize = materialSizeInBytes + coordsSizeInBytes + colorsSizeInBytes + indicesSizeInBytes
+                var chunkSize = materialSizeInBytes + coordsSizeInBytes + colorsSizeInBytes + indicesSizeInBytes
                         + textureCoordsSizeInBytes + normalsSizeInBytes
                         + SIZE_FIELDS_COUNT * Integer.BYTES
                         + MIN_MAX_VALUES_COUNT * Float.BYTES;

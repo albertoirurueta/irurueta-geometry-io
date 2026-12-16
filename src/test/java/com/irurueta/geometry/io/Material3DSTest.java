@@ -17,35 +17,52 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Unit tests for {@link Material3DS}.
+ */
 class Material3DSTest {
 
+    /**
+     * Name used to test materials.
+     */
     private static final String MATERIAL_NAME = "name";
 
+    /**
+     * Verifies that the default constructor creates a material without name.
+     */
     @Test
-    void testConstructor() {
-        var material = new Material3DS();
+    void constructor_whenNoArguments_createsMaterialWithoutName() {
+        final var material = new Material3DS();
+
         assertNull(material.getMaterialName());
         assertFalse(material.isMaterialNameAvailable());
+    }
 
-        material = new Material3DS(MATERIAL_NAME);
+    /**
+     * Verifies that the constructor with a name keeps the name.
+     */
+    @Test
+    void constructor_whenName_createsMaterialWithName() {
+        final var material = new Material3DS(MATERIAL_NAME);
+
         assertEquals(MATERIAL_NAME, material.getMaterialName());
         assertTrue(material.isMaterialNameAvailable());
     }
 
+    /**
+     * Verifies that a name is stored and becomes available.
+     */
     @Test
-    void testGetSetMaterialName() {
+    void setMaterialName_whenName_storesNameAndMakesItAvailable() {
         final var material = new Material3DS();
 
-        // check default value
-        assertNull(material.getMaterialName());
-        assertFalse(material.isMaterialNameAvailable());
-
-        // set new value
         material.setMaterialName(MATERIAL_NAME);
 
-        // check
         assertEquals(MATERIAL_NAME, material.getMaterialName());
         assertTrue(material.isMaterialNameAvailable());
     }

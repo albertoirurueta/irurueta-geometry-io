@@ -85,6 +85,31 @@ final class PLYTestFileBuilder {
     private static final int[][] DEFAULT_FACES = {{0, 1, 2}, {0, 2, 3}, {0, 1, 4}};
 
     /**
+     * Number of color components when only red, green and blue are generated.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of color components when alpha is also generated.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Number of coordinates of each vertex.
+     */
+    private static final int COORDINATES_PER_VERTEX = 3;
+
+    /**
+     * Size in bytes of the buffer used to write the data of a single vertex.
+     */
+    private static final int VERTEX_BUFFER_SIZE = 256;
+
+    /**
+     * Size in bytes of the buffer used to write the data of a single face.
+     */
+    private static final int FACE_BUFFER_SIZE = 512;
+
+    /**
      * Storage format name.
      */
     private final String format;
@@ -107,7 +132,7 @@ final class PLYTestFileBuilder {
     /**
      * Number of color components.
      */
-    private int colorComponents = 3;
+    private int colorComponents = RGB_COMPONENTS;
 
     /**
      * Data type of normals or null if there are no normals.
@@ -245,8 +270,8 @@ final class PLYTestFileBuilder {
 
         for (final var vertex : vertices) {
             final var values = new ArrayList<String>();
-            final var buffer = ByteBuffer.allocate(256).order(order);
-            for (var i = 0; i < 3; i++) {
+            final var buffer = ByteBuffer.allocate(VERTEX_BUFFER_SIZE).order(order);
+            for (var i = 0; i < COORDINATES_PER_VERTEX; i++) {
                 put(ascii, values, buffer, coordType, vertex[i]);
             }
             if (normalType != null) {
@@ -258,7 +283,7 @@ final class PLYTestFileBuilder {
                 put(ascii, values, buffer, colorType, RED);
                 put(ascii, values, buffer, colorType, GREEN);
                 put(ascii, values, buffer, colorType, BLUE);
-                if (colorComponents == 4) {
+                if (colorComponents == RGBA_COMPONENTS) {
                     put(ascii, values, buffer, colorType, ALPHA);
                 }
             }
@@ -275,7 +300,7 @@ final class PLYTestFileBuilder {
 
         for (final var face : faces) {
             final var values = new ArrayList<String>();
-            final var buffer = ByteBuffer.allocate(512).order(order);
+            final var buffer = ByteBuffer.allocate(FACE_BUFFER_SIZE).order(order);
             put(ascii, values, buffer, faceLengthType, face.length);
             for (final var index : face) {
                 put(ascii, values, buffer, faceIndexType, index);
@@ -354,7 +379,7 @@ final class PLYTestFileBuilder {
             }
         }
         if (colorType != null) {
-            final var names = colorComponents == 4 ? new String[]{"red", "green", "blue", "alpha"}
+            final var names = colorComponents == RGBA_COMPONENTS ? new String[]{"red", "green", "blue", "alpha"}
                     : new String[]{"red", "green", "blue"};
             for (final var name : names) {
                 b.append("property ").append(colorType).append(" ").append(name).append("\n");

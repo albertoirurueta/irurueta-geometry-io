@@ -17,454 +17,332 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Random;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Unit tests for {@link Material}.
+ */
 class MaterialTest {
 
+    /**
+     * Minimum random color value.
+     */
     private static final int MIN_COLOR_VALUE = 0;
+
+    /**
+     * Maximum random color value.
+     */
     private static final int MAX_COLOR_VALUE = 255;
 
+    /**
+     * Minimum random specular coefficient.
+     */
     private static final float MIN_SPECULAR_COEFFICIENT = 0.0f;
+
+    /**
+     * Maximum random specular coefficient.
+     */
     private static final float MAX_SPECULAR_COEFFICIENT = 1000.0f;
 
+    /**
+     * Minimum random illumination value.
+     */
     private static final int MIN_ILLUMINATION_VALUE = 0;
+
+    /**
+     * Maximum random illumination value.
+     */
     private static final int MAX_ILLUMINATION_VALUE = 10;
 
+    /**
+     * Seed for random generators, so that tests are reproducible.
+     */
+    private static final long SEED = 123456L;
+
+    /**
+     * Value of colors and transparency when they are not available.
+     */
+    private static final short UNAVAILABLE = -1;
+
+    /**
+     * Default material identifier.
+     */
+    private static final int DEFAULT_ID = 0;
+
+    /**
+     * Identifier of textures used in tests.
+     */
+    private static final int TEXTURE_ID = 0;
+
+    /**
+     * Verifies that a new material is created.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenCreated_createsMaterial() {
         final var material = new Material();
+
         assertNotNull(material);
     }
 
+    /**
+     * Verifies that a new material has identifier zero.
+     */
     @Test
-    void testGetSetId() {
+    void getId_whenNew_returnsZero() {
         final var material = new Material();
 
-        final var randomizer = new UniformRandomizer();
+        assertEquals(DEFAULT_ID, material.getId());
+    }
 
+    /**
+     * Verifies that an identifier is stored.
+     */
+    @Test
+    void setId_whenValue_storesId() {
+        final var material = new Material();
+        final var randomizer = new UniformRandomizer(new Random(SEED));
         final var id = randomizer.nextInt();
 
-        // check default value
-        assertEquals(0, material.getId());
-
-        // set new value
         material.setId(id);
-        // check correctness
+
         assertEquals(id, material.getId());
     }
 
-    @Test
-    void testGetSetAmbientRedColor() {
+    /**
+     * Verifies that every property of a new material has its default value and is not available.
+     *
+     * @param property property under test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("properties")
+    void getter_whenNotSet_returnsDefaultValueAndIsNotAvailable(final Property property) {
         final var material = new Material();
 
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getAmbientRedColor());
-        assertFalse(material.isAmbientRedColorAvailable());
-
-        // set new value
-        material.setAmbientRedColor(color);
-        // check correctness
-        assertEquals(color, material.getAmbientRedColor());
-        assertTrue(material.isAmbientRedColorAvailable());
+        assertEquals(property.defaultValue(), property.getter().apply(material));
+        assertFalse(property.available().test(material));
     }
 
-    @Test
-    void testGetSetAmbientGreenColor() {
+    /**
+     * Verifies that every property stores its value and becomes available.
+     *
+     * @param property property under test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("properties")
+    void setter_whenValue_storesValueAndMakesItAvailable(final Property property) {
         final var material = new Material();
 
-        final var randomizer = new UniformRandomizer();
+        property.setter().accept(material, property.newValue());
 
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getAmbientGreenColor());
-        assertFalse(material.isAmbientGreenColorAvailable());
-
-        // set new value
-        material.setAmbientGreenColor(color);
-        // check correctness
-        assertEquals(color, material.getAmbientGreenColor());
-        assertTrue(material.isAmbientGreenColorAvailable());
+        assertEquals(property.newValue(), property.getter().apply(material));
+        assertTrue(property.available().test(material));
     }
 
-    @Test
-    void testGetSetAmbientBlueColor() {
+    /**
+     * Verifies that a new material has no color of any group available.
+     *
+     * @param group color group under test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("colorGroups")
+    void colorGetters_whenNotSet_returnDefaultAndAreNotAvailable(final ColorGroup group) {
         final var material = new Material();
 
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getAmbientBlueColor());
-        assertFalse(material.isAmbientBlueColorAvailable());
-
-        // set new value
-        material.setAmbientBlueColor(color);
-        // check correctness
-        assertEquals(color, material.getAmbientBlueColor());
-        assertTrue(material.isAmbientBlueColorAvailable());
+        assertEquals(UNAVAILABLE, group.red().apply(material));
+        assertFalse(group.redAvailable().test(material));
+        assertEquals(UNAVAILABLE, group.green().apply(material));
+        assertFalse(group.greenAvailable().test(material));
+        assertEquals(UNAVAILABLE, group.blue().apply(material));
+        assertFalse(group.blueAvailable().test(material));
+        assertFalse(group.available().test(material));
     }
 
-    @Test
-    void testSetAmbientColor() {
+    /**
+     * Verifies that setting a whole color stores the three components and makes the color available.
+     *
+     * @param group color group under test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("colorGroups")
+    void setColor_whenComponents_storesComponentsAndMakesColorAvailable(final ColorGroup group) {
         final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
+        final var randomizer = new UniformRandomizer(new Random(SEED));
         final var red = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
         final var green = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
         final var blue = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
 
-        // check default value
-        assertEquals(-1, material.getAmbientRedColor());
-        assertFalse(material.isAmbientRedColorAvailable());
-        assertEquals(-1, material.getAmbientGreenColor());
-        assertFalse(material.isAmbientGreenColorAvailable());
-        assertEquals(-1, material.getAmbientBlueColor());
-        assertFalse(material.isAmbientBlueColorAvailable());
+        group.setter().set(material, red, green, blue);
 
-        assertFalse(material.isAmbientColorAvailable());
-
-        // set new value
-        material.setAmbientColor(red, green, blue);
-
-        // check correctness
-        assertEquals(red, material.getAmbientRedColor());
-        assertTrue(material.isAmbientRedColorAvailable());
-        assertEquals(green, material.getAmbientGreenColor());
-        assertTrue(material.isAmbientGreenColorAvailable());
-        assertEquals(blue, material.getAmbientBlueColor());
-        assertTrue(material.isAmbientBlueColorAvailable());
-
-        assertTrue(material.isAmbientColorAvailable());
+        assertEquals(red, group.red().apply(material));
+        assertTrue(group.redAvailable().test(material));
+        assertEquals(green, group.green().apply(material));
+        assertTrue(group.greenAvailable().test(material));
+        assertEquals(blue, group.blue().apply(material));
+        assertTrue(group.blueAvailable().test(material));
+        assertTrue(group.available().test(material));
     }
 
-    @Test
-    void testGetSetDiffuseRedColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
+    /**
+     * Provides the properties having an availability flag.
+     *
+     * @return stream of properties.
+     */
+    private static Stream<Arguments> properties() {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
         final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getDiffuseRedColor());
-        assertFalse(material.isDiffuseRedColorAvailable());
-
-        // set new value
-        material.setDiffuseRedColor(color);
-        // check correctness
-        assertEquals(color, material.getDiffuseRedColor());
-        assertTrue(material.isDiffuseRedColorAvailable());
-    }
-
-    @Test
-    void testGetSetDiffuseGreenColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getDiffuseGreenColor());
-        assertFalse(material.isDiffuseGreenColorAvailable());
-
-        // set new value
-        material.setDiffuseGreenColor(color);
-        // check correctness
-        assertEquals(color, material.getDiffuseGreenColor());
-        assertTrue(material.isDiffuseGreenColorAvailable());
-    }
-
-    @Test
-    void testGetSetDiffuseBlueColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getDiffuseBlueColor());
-        assertFalse(material.isDiffuseBlueColorAvailable());
-
-        // set new value
-        material.setDiffuseBlueColor(color);
-        // check correctness
-        assertEquals(color, material.getDiffuseBlueColor());
-        assertTrue(material.isDiffuseBlueColorAvailable());
-    }
-
-    @Test
-    void testSetDiffuseColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var red = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-        final var green = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-        final var blue = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getDiffuseRedColor());
-        assertFalse(material.isDiffuseRedColorAvailable());
-        assertEquals(-1, material.getDiffuseGreenColor());
-        assertFalse(material.isDiffuseGreenColorAvailable());
-        assertEquals(-1, material.getDiffuseBlueColor());
-        assertFalse(material.isDiffuseBlueColorAvailable());
-
-        assertFalse(material.isDiffuseColorAvailable());
-
-        // set new value
-        material.setDiffuseColor(red, green, blue);
-
-        // check correctness
-        assertEquals(red, material.getDiffuseRedColor());
-        assertTrue(material.isDiffuseRedColorAvailable());
-        assertEquals(green, material.getDiffuseGreenColor());
-        assertTrue(material.isDiffuseGreenColorAvailable());
-        assertEquals(blue, material.getDiffuseBlueColor());
-        assertTrue(material.isDiffuseBlueColorAvailable());
-
-        assertTrue(material.isDiffuseColorAvailable());
-    }
-
-    @Test
-    void testGetSetSpecularRedColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getSpecularRedColor());
-        assertFalse(material.isSpecularRedColorAvailable());
-
-        // set new value
-        material.setSpecularRedColor(color);
-        // check correctness
-        assertEquals(color, material.getSpecularRedColor());
-        assertTrue(material.isSpecularRedColorAvailable());
-    }
-
-    @Test
-    void testGetSetSpecularGreenColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getSpecularGreenColor());
-        assertFalse(material.isSpecularGreenColorAvailable());
-
-        // set new value
-        material.setSpecularGreenColor(color);
-        // check correctness
-        assertEquals(color, material.getSpecularGreenColor());
-        assertTrue(material.isSpecularGreenColorAvailable());
-    }
-
-    @Test
-    void testGetSetSpecularBlueColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var color = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getSpecularBlueColor());
-        assertFalse(material.isSpecularBlueColorAvailable());
-
-        // set new value
-        material.setSpecularBlueColor(color);
-        // check correctness
-        assertEquals(color, material.getSpecularBlueColor());
-        assertTrue(material.isSpecularBlueColorAvailable());
-    }
-
-    @Test
-    void testSetSpecularColor() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var red = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-        final var green = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-        final var blue = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getSpecularRedColor());
-        assertFalse(material.isSpecularRedColorAvailable());
-        assertEquals(-1, material.getSpecularGreenColor());
-        assertFalse(material.isSpecularGreenColorAvailable());
-        assertEquals(-1, material.getSpecularBlueColor());
-        assertFalse(material.isSpecularBlueColorAvailable());
-
-        assertFalse(material.isSpecularColorAvailable());
-
-        // set new value
-        material.setSpecularColor(red, green, blue);
-
-        // check correctness
-        assertEquals(red, material.getSpecularRedColor());
-        assertTrue(material.isSpecularRedColorAvailable());
-        assertEquals(green, material.getSpecularGreenColor());
-        assertTrue(material.isSpecularGreenColorAvailable());
-        assertEquals(blue, material.getSpecularBlueColor());
-        assertTrue(material.isSpecularBlueColorAvailable());
-
-        assertTrue(material.isSpecularColorAvailable());
-    }
-
-    @Test
-    void testGetSetSpecularCoefficient() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
         final var coef = randomizer.nextFloat(MIN_SPECULAR_COEFFICIENT, MAX_SPECULAR_COEFFICIENT);
+        final var illumination = Illumination.forValue(
+                randomizer.nextInt(MIN_ILLUMINATION_VALUE, MAX_ILLUMINATION_VALUE));
 
-        // check default value
-        assertEquals(0.0f, material.getSpecularCoefficient(), 0.0);
-        assertFalse(material.isSpecularCoefficientAvailable());
-
-        // set new value
-        material.setSpecularCoefficient(coef);
-        // check correctness
-        assertEquals(coef, material.getSpecularCoefficient(), 0.0);
-        assertTrue(material.isSpecularCoefficientAvailable());
+        return Stream.of(
+                new Property("AmbientRedColor", Material::getAmbientRedColor, (m, v) -> m.setAmbientRedColor((Short) v),
+                        Material::isAmbientRedColorAvailable, Short.valueOf((short) -1), color),
+                new Property("AmbientGreenColor", Material::getAmbientGreenColor,
+                        (m, v) -> m.setAmbientGreenColor((Short) v),
+                        Material::isAmbientGreenColorAvailable, Short.valueOf((short) -1), color),
+                new Property("AmbientBlueColor", Material::getAmbientBlueColor,
+                        (m, v) -> m.setAmbientBlueColor((Short) v),
+                        Material::isAmbientBlueColorAvailable, Short.valueOf((short) -1), color),
+                new Property("DiffuseRedColor", Material::getDiffuseRedColor, (m, v) -> m.setDiffuseRedColor((Short) v),
+                        Material::isDiffuseRedColorAvailable, Short.valueOf((short) -1), color),
+                new Property("DiffuseGreenColor", Material::getDiffuseGreenColor,
+                        (m, v) -> m.setDiffuseGreenColor((Short) v),
+                        Material::isDiffuseGreenColorAvailable, Short.valueOf((short) -1), color),
+                new Property("DiffuseBlueColor", Material::getDiffuseBlueColor,
+                        (m, v) -> m.setDiffuseBlueColor((Short) v),
+                        Material::isDiffuseBlueColorAvailable, Short.valueOf((short) -1), color),
+                new Property("SpecularRedColor", Material::getSpecularRedColor,
+                        (m, v) -> m.setSpecularRedColor((Short) v),
+                        Material::isSpecularRedColorAvailable, Short.valueOf((short) -1), color),
+                new Property("SpecularGreenColor", Material::getSpecularGreenColor,
+                        (m, v) -> m.setSpecularGreenColor((Short) v),
+                        Material::isSpecularGreenColorAvailable, Short.valueOf((short) -1), color),
+                new Property("SpecularBlueColor", Material::getSpecularBlueColor,
+                        (m, v) -> m.setSpecularBlueColor((Short) v),
+                        Material::isSpecularBlueColorAvailable, Short.valueOf((short) -1), color),
+                new Property("SpecularCoefficient", Material::getSpecularCoefficient,
+                        (m, v) -> m.setSpecularCoefficient((Float) v),
+                        Material::isSpecularCoefficientAvailable, 0.0f, coef),
+                new Property("AmbientTextureMap", Material::getAmbientTextureMap,
+                        (m, v) -> m.setAmbientTextureMap((Texture) v),
+                        Material::isAmbientTextureMapAvailable, null, new Texture("ambient.png", TEXTURE_ID)),
+                new Property("DiffuseTextureMap", Material::getDiffuseTextureMap,
+                        (m, v) -> m.setDiffuseTextureMap((Texture) v),
+                        Material::isDiffuseTextureMapAvailable, null, new Texture("diffuse.png", TEXTURE_ID)),
+                new Property("SpecularTextureMap", Material::getSpecularTextureMap,
+                        (m, v) -> m.setSpecularTextureMap((Texture) v),
+                        Material::isSpecularTextureMapAvailable, null, new Texture("specular.png", TEXTURE_ID)),
+                new Property("AlphaTextureMap", Material::getAlphaTextureMap,
+                        (m, v) -> m.setAlphaTextureMap((Texture) v),
+                        Material::isAlphaTextureMapAvailable, null, new Texture("alpha.png", TEXTURE_ID)),
+                new Property("BumpTextureMap", Material::getBumpTextureMap, (m, v) -> m.setBumpTextureMap((Texture) v),
+                        Material::isBumpTextureMapAvailable, null, new Texture("bump.png", TEXTURE_ID)),
+                new Property("Transparency", Material::getTransparency, (m, v) -> m.setTransparency((Short) v),
+                        Material::isTransparencyAvailable, Short.valueOf((short) -1), color),
+                new Property("Illumination", Material::getIllumination, (m, v) -> m.setIllumination((Illumination) v),
+                        Material::isIlluminationAvailable, null, illumination)
+        ).map(Arguments::of);
     }
 
-    @Test
-    void testGetSetAmbientTextureMap() {
-        final var material = new Material();
-
-        final var texture = new Texture("ambient.png", 0);
-
-        // check default value
-        assertNull(material.getAmbientTextureMap());
-        assertFalse(material.isAmbientTextureMapAvailable());
-
-        // set new value
-        material.setAmbientTextureMap(texture);
-        // check correctness
-        assertSame(texture, material.getAmbientTextureMap());
-        assertTrue(material.isAmbientTextureMapAvailable());
+    /**
+     * Provides the groups of colors (ambient, diffuse and specular).
+     *
+     * @return stream of color groups.
+     */
+    private static Stream<Arguments> colorGroups() {
+        return Stream.of(
+                new ColorGroup("Ambient", Material::getAmbientRedColor, Material::getAmbientGreenColor,
+                        Material::getAmbientBlueColor, Material::isAmbientRedColorAvailable,
+                        Material::isAmbientGreenColorAvailable, Material::isAmbientBlueColorAvailable,
+                        Material::isAmbientColorAvailable, Material::setAmbientColor),
+                new ColorGroup("Diffuse", Material::getDiffuseRedColor, Material::getDiffuseGreenColor,
+                        Material::getDiffuseBlueColor, Material::isDiffuseRedColorAvailable,
+                        Material::isDiffuseGreenColorAvailable, Material::isDiffuseBlueColorAvailable,
+                        Material::isDiffuseColorAvailable, Material::setDiffuseColor),
+                new ColorGroup("Specular", Material::getSpecularRedColor, Material::getSpecularGreenColor,
+                        Material::getSpecularBlueColor, Material::isSpecularRedColorAvailable,
+                        Material::isSpecularGreenColorAvailable, Material::isSpecularBlueColorAvailable,
+                        Material::isSpecularColorAvailable, Material::setSpecularColor)
+        ).map(Arguments::of);
     }
 
-    @Test
-    void testGetSetDiffuseTextureMap() {
-        final var material = new Material();
+    /**
+     * Setter of the three components of a color.
+     */
+    @FunctionalInterface
+    private interface ColorSetter {
 
-        final var texture = new Texture("diffuse.png", 0);
-
-        // check default value
-        assertNull(material.getDiffuseTextureMap());
-        assertFalse(material.isDiffuseTextureMapAvailable());
-
-        // set new value
-        material.setDiffuseTextureMap(texture);
-        // check correctness
-        assertSame(texture, material.getDiffuseTextureMap());
-        assertTrue(material.isDiffuseTextureMapAvailable());
+        /**
+         * Sets the color.
+         *
+         * @param material material to be modified.
+         * @param red      red component.
+         * @param green    green component.
+         * @param blue     blue component.
+         */
+        void set(Material material, short red, short green, short blue);
     }
 
-    @Test
-    void testGetSetSpecularTextureMap() {
-        final var material = new Material();
+    /**
+     * Property of a material having a getter, a setter and an availability flag.
+     *
+     * @param name         name of the property.
+     * @param getter       getter of the property.
+     * @param setter       setter of the property.
+     * @param available    availability predicate.
+     * @param defaultValue value of a new material.
+     * @param newValue     value to be set.
+     */
+    private record Property(String name, Function<Material, Object> getter,
+                            BiConsumer<Material, Object> setter, Predicate<Material> available,
+                            Object defaultValue, Object newValue) {
 
-        final var texture = new Texture("specular.png", 0);
-
-        // check default value
-        assertNull(material.getSpecularTextureMap());
-        assertFalse(material.isSpecularTextureMapAvailable());
-
-        // set new value
-        material.setSpecularTextureMap(texture);
-        // check correctness
-        assertSame(texture, material.getSpecularTextureMap());
-        assertTrue(material.isSpecularTextureMapAvailable());
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 
-    @Test
-    void testGetSetAlphaTextureMap() {
-        final var material = new Material();
+    /**
+     * Group of red, green and blue colors.
+     *
+     * @param name           name of the group.
+     * @param red            getter of red component.
+     * @param green          getter of green component.
+     * @param blue           getter of blue component.
+     * @param redAvailable   availability of red component.
+     * @param greenAvailable availability of green component.
+     * @param blueAvailable  availability of blue component.
+     * @param available      availability of the whole color.
+     * @param setter         setter of the whole color.
+     */
+    private record ColorGroup(String name, Function<Material, Short> red, Function<Material, Short> green,
+                              Function<Material, Short> blue, Predicate<Material> redAvailable,
+                              Predicate<Material> greenAvailable, Predicate<Material> blueAvailable,
+                              Predicate<Material> available, ColorSetter setter) {
 
-        final var texture = new Texture("alpha.png", 0);
-
-        // check default value
-        assertNull(material.getAlphaTextureMap());
-        assertFalse(material.isAlphaTextureMapAvailable());
-
-        // set new value
-        material.setAlphaTextureMap(texture);
-        // check correctness
-        assertSame(texture, material.getAlphaTextureMap());
-        assertTrue(material.isAlphaTextureMapAvailable());
-    }
-
-    @Test
-    void testGetSetBumpTextureMap() {
-        final var material = new Material();
-
-        final var texture = new Texture("bump.png", 0);
-
-        // check default value
-        assertNull(material.getBumpTextureMap());
-        assertFalse(material.isBumpTextureMapAvailable());
-
-        // set new value
-        material.setBumpTextureMap(texture);
-        // check correctness
-        assertSame(texture, material.getBumpTextureMap());
-        assertTrue(material.isBumpTextureMapAvailable());
-    }
-
-    @Test
-    void testGetSetTransparency() {
-        final var material = new Material();
-
-        final var randomizer = new UniformRandomizer();
-
-        final var trans = (short) randomizer.nextInt(MIN_COLOR_VALUE, MAX_COLOR_VALUE);
-
-        // check default value
-        assertEquals(-1, material.getTransparency());
-        assertFalse(material.isTransparencyAvailable());
-
-        // set new value
-        material.setTransparency(trans);
-        // check correctness
-        assertEquals(trans, material.getTransparency());
-        assertTrue(material.isTransparencyAvailable());
-    }
-
-    @Test
-    void testGetSetIllumination() {
-        final var material = new Material();
-
-        assertNull(material.getIllumination());
-        assertFalse(material.isIlluminationAvailable());
-
-        final var randomizer = new UniformRandomizer();
-        final var illumValue = randomizer.nextInt(MIN_ILLUMINATION_VALUE, MAX_ILLUMINATION_VALUE);
-        final var illumination = Illumination.forValue(illumValue);
-
-        // set new value
-        material.setIllumination(illumination);
-        // check correctness
-        assertEquals(illumination, material.getIllumination());
-        assertTrue(material.isIlluminationAvailable());
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 }
