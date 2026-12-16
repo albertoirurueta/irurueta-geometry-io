@@ -1794,6 +1794,10 @@ public class LoaderPLY extends Loader {
                             // the stream moves past the face, and skip it
                             readValueFromStreamListener = property.getReadValueFromStreamListener();
                             for (var u = 0; u < listElems; u++) {
+                                // a face declaring more values than the file
+                                // holds fails here: past the end of the file
+                                // the ASCII reader cannot parse the empty word
+                                // it gets and the binary reader throws
                                 readValueFromStreamListener.readFromStream(buffer);
 
                                 if (reader.isEndOfStream() && (currentFace < (nElems - 1))) {
@@ -1816,9 +1820,10 @@ public class LoaderPLY extends Loader {
 
                     // number of vertices that the face might add to the chunk.
                     // When duplicates are allowed, each index of the
-                    // triangulated face adds a vertex
+                    // triangulated face adds a vertex. It is computed as a long
+                    // so that a huge declared list cannot overflow it
                     final var required = (needsTriangulation && loader.allowDuplicateVerticesInChunk)
-                            ? TRIANGLE_VERTICES * (listElems - 2) : listElems;
+                            ? TRIANGLE_VERTICES * (listElems - 2L) : listElems;
 
                     if (required > loader.maxVerticesInChunk) {
                         // this list will never fit in a chunk with current

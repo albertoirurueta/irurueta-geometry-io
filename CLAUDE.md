@@ -33,7 +33,7 @@ commit it.
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 1654, line coverage 98.1%, branch coverage 89.2%.
+Keep them at 0. Tests: 1659, line coverage 98.1%, branch coverage 89.2%.
 
 ## Relaxed rules
 

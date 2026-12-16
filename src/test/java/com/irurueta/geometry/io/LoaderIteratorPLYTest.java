@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import com.irurueta.geometry.TriangulatorMethod;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -112,6 +114,58 @@ class LoaderIteratorPLYTest {
      * Maximum number of vertices in a chunk used with generated files.
      */
     private static final int MAX_VERTICES = 100;
+
+    /**
+     * Number of skipped faces when only the last face is a polygon and triangulation is disabled.
+     */
+    private static final long LAST_FACE_SKIPPED_FACES = 1;
+
+    /**
+     * Seconds after which a test on a corrupt file fails instead of hanging.
+     */
+    private static final long CORRUPT_FILE_TIMEOUT_SECONDS = 10;
+
+    /**
+     * ASCII PLY whose only face declares 800000000 indices, enough to overflow
+     * {@code 3 * (n - 2)} in {@code int} arithmetic, while holding only 4.
+     */
+    private static final String HUGE_FACE_OVERFLOW_PLY = """
+            ply
+            format ascii 1.0
+            element vertex 4
+            property float x
+            property float y
+            property float z
+            element face 1
+            property list int int vertex_indices
+            end_header
+            0 0 0
+            1 0 0
+            1 1 0
+            0 1 0
+            800000000 0 1 2 3
+            """;
+
+    /**
+     * ASCII PLY whose last face declares 2000000000 indices while holding only 4.
+     */
+    private static final String HUGE_LAST_FACE_PLY = """
+            ply
+            format ascii 1.0
+            element vertex 4
+            property float x
+            property float y
+            property float z
+            element face 2
+            property list int int vertex_indices
+            end_header
+            0 0 0
+            1 0 0
+            1 1 0
+            0 1 0
+            3 0 1 2
+            2000000000 0 1 2 3
+            """;
 
     /**
      * Maximum number of vertices in a chunk used with random files.
@@ -1247,6 +1301,75 @@ class LoaderIteratorPLYTest {
 
             assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
             assertEquals(MIXED_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a valid polygon that is the last face of the file is skipped without error when triangulation
+     * is disabled, so reaching the end of the file after its last index is accepted.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulationIsDisabledAndLastFaceIsPolygon_skipsIt(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2}, {0, 1, 2, 3}})
+                .write(dir, "last-polygon.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var it = loader.load();
+            final var chunk = it.next();
+
+            assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+            assertEquals(LAST_FACE_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a last face declaring more indices than the file holds fails fast instead of reading past the
+     * end of the file when triangulation is disabled (the ASCII reader cannot parse the empty word it returns at
+     * the end of the file).
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
+    void next_whenTriangulationIsDisabledAndLastFaceIsTruncated_throwsLoaderException(@TempDir final Path dir)
+            throws Exception {
+        final var file = dir.resolve("huge-last-face.ply").toFile();
+        Files.writeString(file.toPath(), HUGE_LAST_FACE_PLY, StandardCharsets.US_ASCII);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a face whose triangulated size overflows {@code int} is rejected as never fitting in a chunk
+     * when duplicate vertices are allowed.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
+    void next_whenTriangulatedSizeOverflowsWithDuplicates_throwsLoaderException(@TempDir final Path dir)
+            throws Exception {
+        final var file = dir.resolve("huge-face.ply").toFile();
+        Files.writeString(file.toPath(), HUGE_FACE_OVERFLOW_PLY, StandardCharsets.US_ASCII);
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, true)) {
+            final var it = loader.load();
+
+            assertThrows(LoaderException.class, it::next);
         }
     }
 
