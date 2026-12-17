@@ -220,12 +220,12 @@ final class ChunkSplitter {
             if (stored.indexCount() % stored.primitiveSize() != 0) {
                 throw new LoaderException("Number of indices is not a multiple of the primitive size");
             }
-            if (maxVertices < stored.primitiveSize()) {
-                throw new LoaderException("The limit of vertices cannot hold a primitive");
-            }
             total = stored.indexCount();
         } else {
             total = stored.vertexCount();
+        }
+        if (maxVertices < stored.primitiveSize()) {
+            throw new LoaderException("The limit of vertices cannot hold a primitive");
         }
 
         final var capacity = ChunkArrays.initialCapacity(maxVertices);
@@ -245,6 +245,15 @@ final class ChunkSplitter {
     }
 
     /**
+     * Gets the part of the stored chunk that has already been returned.
+     *
+     * @return value between 0 and 1.
+     */
+    double getProgress() {
+        return (double) nextPosition / total;
+    }
+
+    /**
      * Builds the next chunk.
      *
      * @return next chunk.
@@ -261,12 +270,14 @@ final class ChunkSplitter {
     }
 
     /**
-     * Takes the next consecutive range of vertices of a chunk without indices.
+     * Takes the next consecutive range of vertices of a chunk without indices,
+     * made of whole primitives.
      *
      * @throws LoaderException if the chunk is too large.
      */
     private void takeRange() throws LoaderException {
-        final var count = (int) Math.min(maxVertices, total - nextPosition);
+        final var count = (int) Math.min(maxVertices - maxVertices % stored.primitiveSize(),
+                total - nextPosition);
         ensureVertexCapacity(count);
         for (var i = 0; i < count; i++) {
             storedVertices[i] = (int) (nextPosition + i);

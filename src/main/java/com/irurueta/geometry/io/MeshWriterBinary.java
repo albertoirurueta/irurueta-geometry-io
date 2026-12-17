@@ -253,6 +253,8 @@ public class MeshWriterBinary extends MeshWriter {
      * the output file.
      * <p>
      * If writing fails, the file is left incomplete, and readers reject it.
+     * The loader is unlocked when this method ends, so it can be configured and
+     * used again also after a failure.
      *
      * @throws LoaderException   if 3D file loading fails, or a chunk cannot be stored in the version to write.
      * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
@@ -274,13 +276,16 @@ public class MeshWriterBinary extends MeshWriter {
         }
 
         locked = true;
+        var loaderUsed = false;
         try {
             ignoreTextureValidation = false;
             if (listener != null) {
                 listener.onWriteStart(this);
             }
 
+            // fails if the loader is being used elsewhere
             loader.setListener(getInternalListeners());
+            loaderUsed = true;
 
             if (version == VERSION_2) {
                 writeVersion2();
@@ -298,6 +303,10 @@ public class MeshWriterBinary extends MeshWriter {
         } finally {
             dataStream = null;
             v3Writer = null;
+            if (loaderUsed) {
+                // a failure leaves the iterator unfinished, which would keep the loader locked
+                loader.setLocked(false);
+            }
             locked = false;
         }
     }

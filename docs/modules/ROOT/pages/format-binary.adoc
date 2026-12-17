@@ -94,7 +94,8 @@ When writing:
 * The existing output file is truncated. `write()` throws `IOException` before touching anything if the output file is
   the file that the loader is reading.
 * The header is written last. If writing fails, the file is left incomplete (the header holds zeros), and loaders reject
-  it. The writer is always unlocked and the file closed, also after a failure.
+  it. The writer and its loader are always unlocked and the file closed, also after a failure, so you can
+  change the limit of the loader or the version of the writer and write again.
 * A chunk with 65535 vertices or less uses 16-bit indices, and a larger one uses 32-bit indices.
 * A chunk without indices (a point cloud) is stored as points, and one with indices as triangles.
 * A chunk whose indices are not lower than its number of vertices, or whose arrays do not match the number of
@@ -182,7 +183,7 @@ several chunks:
 
 * A chunk with indices is split taking whole triangles in order while their new vertices fit, and indices are
   renumbered. Each resulting chunk has its own bounding box and the material of the stored one.
-* A chunk without indices (points) is split in consecutive ranges of vertices.
+* A chunk without indices is split in consecutive ranges of vertices, with whole triangles if it has triangles.
 * Memory is bounded by the limit, not by the stored chunk: the indices are read through a 64 KB buffer, and then only
   the attributes of the vertices of each new chunk are read from the file.
 * A limit under 3 with triangles throws `LoaderException`.

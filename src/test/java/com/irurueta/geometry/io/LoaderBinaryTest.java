@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -82,6 +83,16 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link LoaderBinary}.
  */
 class LoaderBinaryTest {
+
+    /**
+     * Number of vertices of a chunk of triangles without indices.
+     */
+    private static final int UNINDEXED_VERTEX_COUNT = 9;
+
+    /**
+     * Limit of vertices that is not a multiple of the vertices of a triangle.
+     */
+    private static final int UNINDEXED_LIMIT = 7;
 
     /**
      * Size of the buffers used to compare texture data.
@@ -1964,7 +1975,7 @@ class LoaderBinaryTest {
 
             verify(listener, times(2)).onLoadStart(loader);
             verify(listener, times(2)).onLoadEnd(loader);
-            verify(listener, times(2 * 2 * ARRAYS_PER_CHUNK)).onLoadProgressChange(eq(loader), anyFloat());
+            verify(listener, times(2 * (2 * ARRAYS_PER_CHUNK + 1))).onLoadProgressChange(eq(loader), anyFloat());
             verify(listener, never()).onLoadProgressChange(eq(loader), floatThat(progress -> progress > MAX_PROGRESS));
         }
     }
@@ -2595,10 +2606,76 @@ class LoaderBinaryTest {
                 iterator.next();
             }
 
-            verify(listener, atLeastOnce()).onLoadProgressChange(eq(loader), anyFloat());
+            final var progresses = ArgumentCaptor.forClass(Float.class);
+            verify(listener, atLeastOnce()).onLoadProgressChange(eq(loader), progresses.capture());
+            assertProgressIncreasesToEnd(progresses.getAllValues());
             verify(listener, times(1)).onLoadEnd(loader);
             assertFalse(loader.isLocked());
         }
+    }
+
+    /**
+     * Checks that progress never goes back when a version 3 chunk is returned as stored, although its arrays are not
+     * read in the order they are stored.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3ChunkIsReturnedAsStored_notifiesIncreasingProgress() throws Exception {
+        final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(fullChunk()).addChunk(fullChunk()));
+        final var listener = mock(LoaderListener.class);
+
+        try (final var loader = new LoaderBinary(f, listener)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                iterator.next();
+            }
+
+            final var progresses = ArgumentCaptor.forClass(Float.class);
+            verify(listener, atLeastOnce()).onLoadProgressChange(eq(loader), progresses.capture());
+            assertProgressIncreasesToEnd(progresses.getAllValues());
+        }
+    }
+
+    /**
+     * Checks that triangles without indices are split in whole triangles.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3TrianglesHaveNoIndices_returnsWholeTriangles() throws Exception {
+        final var positions = randomMesh(UNINDEXED_VERTEX_COUNT, 0).positions;
+        final var f = writeV3(new BinaryV3TestFileBuilder()
+                .addChunk(Chunk.pointCloud(positions).primitiveType(BinaryV3Format.PRIMITIVE_TRIANGLES)));
+
+        final var chunks = loadChunks(f, UNINDEXED_LIMIT);
+
+        final var loaded = new float[positions.length];
+        var offset = 0;
+        for (final var chunk : chunks) {
+            final var coords = chunk.getVerticesCoordinatesData();
+            final var vertices = coords.length / ChunkSplitter.TRIANGLE_SIZE;
+            assertEquals(0, vertices % ChunkSplitter.TRIANGLE_SIZE);
+            assertTrue(vertices <= UNINDEXED_LIMIT);
+            System.arraycopy(coords, 0, loaded, offset, coords.length);
+            offset += coords.length;
+        }
+        assertEquals(2, chunks.size());
+        assertArrayEquals(positions, loaded);
+    }
+
+    /**
+     * Checks that progress never decreases and ends at 1.
+     *
+     * @param progresses notified values, in order.
+     */
+    private static void assertProgressIncreasesToEnd(final List<Float> progresses) {
+        var previous = 0.0f;
+        for (final var progress : progresses) {
+            assertTrue(progress >= previous);
+            previous = progress;
+        }
+        assertEquals(MAX_PROGRESS, previous);
     }
 
     /**

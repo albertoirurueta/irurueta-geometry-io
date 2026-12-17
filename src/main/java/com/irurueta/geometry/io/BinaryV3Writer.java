@@ -172,6 +172,11 @@ final class BinaryV3Writer implements Closeable {
     private boolean inSection;
 
     /**
+     * Indicates whether bytes could not be written, so the positions of the file are no longer valid.
+     */
+    private boolean failed;
+
+    /**
      * Opens the file, truncating it if it exists, and reserves the header.
      *
      * @param file       file to write.
@@ -180,17 +185,25 @@ final class BinaryV3Writer implements Closeable {
      * @throws IOException if the file cannot be opened or written.
      */
     BinaryV3Writer(final File file, final ByteOrder order, final boolean crcEnabled) throws IOException {
+        this(FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING), order, crcEnabled);
+    }
+
+    /**
+     * Uses an empty file that is already open, and reserves the header.
+     *
+     * @param channel    channel of the file to write, closed by {@link #close()}.
+     * @param order      byte order of the file.
+     * @param crcEnabled true to store a CRC32 for each section.
+     * @throws IOException if the file cannot be written.
+     */
+    BinaryV3Writer(final FileChannel channel, final ByteOrder order, final boolean crcEnabled) throws IOException {
+        this.channel = channel;
         this.order = order;
         this.crcEnabled = crcEnabled;
         buffer = ByteBuffer.allocate(BUFFER_SIZE).order(order);
-        channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                StandardOpenOption.TRUNCATE_EXISTING);
-        try {
-            writeZeros(BinaryV3Format.HEADER_SIZE);
-        } catch (final IOException e) {
-            channel.close();
-            throw e;
-        }
+        // the header fits in the buffer, so nothing is written to the file yet
+        writeZeros(BinaryV3Format.HEADER_SIZE);
     }
 
     /**
@@ -689,18 +702,24 @@ final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Writes the content of the buffer to the file.
+     * Writes the content of the buffer to the file. Once a writing fails every later one fails too, because callers
+     * can ignore the failure of a texture and the file must not be completed with wrong positions.
      *
-     * @throws IOException if an I/O error occurs.
+     * @throws IOException if an I/O error occurs, or a previous writing failed.
      */
     private void flush() throws IOException {
+        if (failed) {
+            throw new IOException("The file is not valid because a previous writing failed");
+        }
         buffer.flip();
         if (inSection && buffer.hasRemaining()) {
             sectionCrc.update(buffer.array(), 0, buffer.limit());
         }
+        failed = true;
         while (buffer.hasRemaining()) {
             channel.write(buffer);
         }
+        failed = false;
         buffer.clear();
     }
 

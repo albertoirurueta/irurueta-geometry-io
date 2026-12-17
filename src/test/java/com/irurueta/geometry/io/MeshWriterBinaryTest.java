@@ -1506,6 +1506,48 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks that the loader can be used again after a failure that leaves chunks without reading.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenFailsWithPendingChunks_unlocksLoader() throws Exception {
+        final var random = new UniformRandomizer(new Random(SEED));
+        final var source = write(createChunk(random, WIDE_VERTICES, RGB, true),
+                createChunk(random, WIDE_VERTICES, RGB, true));
+        final var outF = tempDir.resolve("retry.bin").toFile();
+        try (final var loader = new LoaderBinary(source)) {
+            final var writer = new MeshWriterBinary(loader, outF);
+            writer.setVersion(MeshWriterBinary.VERSION_2);
+            assertThrows(LoaderException.class, writer::write);
+            assertFalse(loader.isLocked());
+
+            loader.setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES);
+            writer.write();
+        }
+
+        assertEquals(2, readAll(outF).size());
+    }
+
+    /**
+     * Checks that a loader that is being used elsewhere is not unlocked.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenLoaderIsLocked_keepsItLocked() throws Exception {
+        final var source = write(createChunk(new UniformRandomizer(new Random(SEED)), RGB, RGB, true));
+        try (final var loader = new LoaderBinary(source)) {
+            loader.load();
+            final var writer = new MeshWriterBinary(loader, tempDir.resolve("locked.bin").toFile());
+
+            assertThrows(LoaderException.class, writer::write);
+
+            assertTrue(loader.isLocked());
+        }
+    }
+
+    /**
      * Checks that version 2 fails when an index does not fit in 16 bits.
      *
      * @throws Exception if any unexpected error occurs.

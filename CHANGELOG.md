@@ -99,8 +99,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` build chunks in buffers that start small and grow, so a high
   `maxVerticesInChunk` costs nothing for a small mesh. The default (65535) and the chunks returned are unchanged.
 - `LoaderBinary`: `isValidFile()` followed by `load()` on the same instance now works.
-- `MeshWriterBinary` throws `IOException` if the output file is the file that its loader reads, and always unlocks
-  and closes the output after a failure.
+- `MeshWriterBinary` throws `IOException` if the output file is the file that its loader reads, and always closes the
+  output and unlocks itself and its loader after a failure.
 
 ### Fixed
 

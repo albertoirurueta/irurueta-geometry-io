@@ -363,6 +363,24 @@ final class BinaryV3Reader {
     }
 
     /**
+     * Gets the position of the last section whose entry has been read.
+     *
+     * @return offset of the section in the file.
+     */
+    long getSectionOffset() {
+        return entryOffset;
+    }
+
+    /**
+     * Gets the size of the last section whose entry has been read.
+     *
+     * @return size in bytes.
+     */
+    long getSectionSize() {
+        return entryDataSize;
+    }
+
+    /**
      * Reads and validates the header. The table of contents is checked to be within the file, and its CRC32 is
      * verified when the file has one.
      *

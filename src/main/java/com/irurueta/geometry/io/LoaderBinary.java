@@ -80,6 +80,12 @@ public class LoaderBinary extends Loader {
     private int version;
 
     /**
+     * Last progress notified while loading a version 3 file or splitting a chunk. The arrays of a chunk are not read
+     * in the order they are stored, so it is kept to never notify a lower value.
+     */
+    private float lastProgress;
+
+    /**
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
@@ -238,6 +244,7 @@ public class LoaderBinary extends Loader {
         reader.seek(Byte.BYTES);
 
         setLocked(true);
+        lastProgress = 0.0f;
         if (listener != null) {
             listener.onLoadStart(this);
         }
@@ -265,6 +272,7 @@ public class LoaderBinary extends Loader {
         v3Reader.readHeader();
 
         setLocked(true);
+        lastProgress = 0.0f;
         if (listener != null) {
             listener.onLoadStart(this);
         }
@@ -290,11 +298,7 @@ public class LoaderBinary extends Loader {
      * @return reader of version 3 files.
      */
     private BinaryV3Reader createV3Reader() {
-        return new BinaryV3Reader(reader, file.length(), progress -> {
-            if (listener != null) {
-                listener.onLoadProgressChange(this, progress);
-            }
-        });
+        return new BinaryV3Reader(reader, file.length(), this::notifyProgress);
     }
 
     /**
@@ -318,15 +322,28 @@ public class LoaderBinary extends Loader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, computed from the
-     * current position of the reader.
+     * Notifies the listener of the progress of the loading, which never goes
+     * back.
      *
-     * @throws IOException if an I/O error occurs.
+     * @param progress progress, between 0 and 1.
      */
-    private void notifyProgress() throws IOException {
+    private void notifyProgress(final float progress) {
+        lastProgress = Math.max(lastProgress, progress);
         if (listener != null) {
-            listener.onLoadProgressChange(this, (float) reader.getPosition() / (float) file.length());
+            listener.onLoadProgressChange(this, lastProgress);
         }
+    }
+
+    /**
+     * Notifies the listener of the progress of the loading while a stored chunk
+     * is returned in several chunks.
+     *
+     * @param offset   position of the stored chunk in the file.
+     * @param size     size of the stored chunk in bytes.
+     * @param fraction part of the stored chunk already returned, between 0 and 1.
+     */
+    private void notifySplitProgress(final long offset, final long size, final double fraction) {
+        notifyProgress((float) ((offset + size * fraction) / file.length()));
     }
 
     /**
@@ -488,6 +505,11 @@ public class LoaderBinary extends Loader {
          * Position of the file after the chunk being split.
          */
         private long resumePosition;
+
+        /**
+         * Position of the arrays of the stored chunk being split.
+         */
+        private long splitOffset;
 
         /**
          * Constructor.
@@ -963,6 +985,7 @@ public class LoaderBinary extends Loader {
          */
         private DataChunk startSplitting(final Material material, final long chunkEndPos,
                                          final int coordsSizeInBytes) throws LoaderException, IOException {
+            splitOffset = reader.getPosition();
             final var stored = readStoredLayout(material, chunkEndPos, coordsSizeInBytes);
             resumePosition = reader.getPosition();
             splitter = new ChunkSplitter(reader, stored, getEffectiveMaxVerticesInChunk());
@@ -979,11 +1002,12 @@ public class LoaderBinary extends Loader {
          */
         private DataChunk readNextPiece() throws LoaderException, IOException {
             final var piece = splitter.next();
+            final var fraction = splitter.getProgress();
             if (!splitter.hasNext()) {
                 splitter = null;
                 reader.seek(resumePosition);
             }
-            notifyProgress();
+            notifySplitProgress(splitOffset, resumePosition - splitOffset, fraction);
 
             if (!hasNext() && listener != null) {
                 // notify iterator finished
@@ -1047,8 +1071,10 @@ public class LoaderBinary extends Loader {
             }
             reader.skip(BOUNDING_BYTES_SIZE);
 
+            // version 2 has no primitive type: a chunk without indices is made of points
             return new ChunkSplitter.StoredChunk(material, null, vertexCount,
-                    indices != null ? indices.length() : 0, ChunkSplitter.TRIANGLE_SIZE, ByteOrder.BIG_ENDIAN,
+                    indices != null ? indices.length() : 0, indices != null ? ChunkSplitter.TRIANGLE_SIZE : 1,
+                    ByteOrder.BIG_ENDIAN,
                     positions, colors, indices, texCoords, normals);
         }
 
@@ -1171,9 +1197,11 @@ public class LoaderBinary extends Loader {
         }
 
         /**
-         * Notifies that the iterator has finished.
+         * Notifies that the iterator has finished. Materials and the table of contents are stored after the chunks
+         * and have already been read, so progress is completed here.
          */
         void finish() {
+            notifyProgress(1.0f);
             iteratorListener.onIteratorFinished(this);
         }
 
@@ -1199,11 +1227,11 @@ public class LoaderBinary extends Loader {
             }
 
             final var piece = splitter.next();
+            notifySplitProgress(v3Reader.getSectionOffset(), v3Reader.getSectionSize(), splitter.getProgress());
             if (!splitter.hasNext()) {
                 splitter = null;
                 nextIndex++;
             }
-            notifyProgress();
             return piece;
         }
     }
