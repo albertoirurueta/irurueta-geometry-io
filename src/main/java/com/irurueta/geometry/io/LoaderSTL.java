@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -36,19 +37,6 @@ import java.util.Map;
  */
 public class LoaderSTL extends Loader {
     /**
-     * Constant defining the default value of maximum number of vertices to keep
-     * in a chunk. This is 65535, which corresponds to the maximum value allowed
-     * by graphical layer such as OpenGL when working with Vertex Buffer Objects.
-     */
-    public static final int DEFAULT_MAX_VERTICES_IN_CHUNK = 0xffff;
-
-    /**
-     * Minimum allowed value for maximum number of vertices in chunk, which is
-     * one.
-     */
-    public static final int MIN_MAX_VERTICES_IN_CHUNK = 1;
-
-    /**
      * Amount of progress variation (1%) used to notify progress.
      */
     public static final float PROGRESS_DELTA = 0.01f;
@@ -65,11 +53,6 @@ public class LoaderSTL extends Loader {
     private LoaderIteratorSTL loaderIterator;
 
     /**
-     * Maximum number of vertices allowed in a chunk.
-     */
-    private int maxVerticesInChunk;
-
-    /**
      * Indicates whether vertices of a chunk with the same position and colour
      * are merged into a single one.
      */
@@ -80,7 +63,6 @@ public class LoaderSTL extends Loader {
      */
     public LoaderSTL() {
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
     }
 
     /**
@@ -106,7 +88,6 @@ public class LoaderSTL extends Loader {
     public LoaderSTL(final File f) throws IOException {
         super(f);
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
     }
 
     /**
@@ -134,7 +115,6 @@ public class LoaderSTL extends Loader {
      */
     public LoaderSTL(final LoaderListener listener) {
         super(listener);
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
     }
 
     /**
@@ -165,7 +145,6 @@ public class LoaderSTL extends Loader {
     public LoaderSTL(final File f, final LoaderListener listener) throws IOException {
         super(f, listener);
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
     }
 
     /**
@@ -185,33 +164,6 @@ public class LoaderSTL extends Loader {
         super(f, listener);
         loaderIterator = null;
         internalSetMaxVerticesInChunk(maxVerticesInChunk);
-    }
-
-    /**
-     * Sets maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
-     * created.
-     *
-     * @param maxVerticesInChunk maximum allowed number of vertices to be set.
-     * @throws IllegalArgumentException if provided value is lower than 1.
-     * @throws LockedException          if this loader is currently loading a file.
-     */
-    public void setMaxVerticesInChunk(final int maxVerticesInChunk) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        internalSetMaxVerticesInChunk(maxVerticesInChunk);
-    }
-
-    /**
-     * Returns maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
-     * created.
-     *
-     * @return maximum number of vertices allowed in a chunk.
-     */
-    public int getMaxVerticesInChunk() {
-        return maxVerticesInChunk;
     }
 
     /**
@@ -461,22 +413,6 @@ public class LoaderSTL extends Loader {
             word = reader.readWord();
         } while (word != null && word.isEmpty());
         return word;
-    }
-
-    /**
-     * Internal method to set maximum number of vertices allowed in a chunk.
-     * This method is reused both in the constructor and in the setter of
-     * maximum number of vertices allowed in a chunk.
-     *
-     * @param newMaxVerticesInChunk maximum allowed number of vertices to be set.
-     * @throws IllegalArgumentException if provided value is lower than 1.
-     */
-    private void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
-        if (newMaxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
-            throw new IllegalArgumentException();
-        }
-
-        maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -786,6 +722,12 @@ public class LoaderSTL extends Loader {
         private int[] indicesInChunkArray;
 
         /**
+         * Number of vertices that fit in the arrays of the chunk. It grows up
+         * to the maximum number of vertices allowed in a chunk.
+         */
+        private int vertexCapacity;
+
+        /**
          * Number of vertices stored in chunk.
          */
         private int verticesInChunk;
@@ -1030,7 +972,7 @@ public class LoaderSTL extends Loader {
                                 addNewVertexDataToChunk();
 
                                 // check if chunk is full
-                                if (verticesInChunk == loader.maxVerticesInChunk) {
+                                if (verticesInChunk == loader.getEffectiveMaxVerticesInChunk()) {
                                     // no more vertices can be added to this chunk
                                     skipEndOfFacet();
                                     break asciiLoop;
@@ -1038,7 +980,7 @@ public class LoaderSTL extends Loader {
                             }
                             case ASCII_END_LOOP, ASCII_END_FACET -> {
                                 // check if chunk is full
-                                if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
+                                if (isNoRoomForAnotherTriangle()) {
                                     // no more triangles vertices can be added to
                                     // this chunk
                                     skipEndOfFacet();
@@ -1097,7 +1039,7 @@ public class LoaderSTL extends Loader {
                                     (float) reader.getPosition() / fileLength);
                         }
 
-                        if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
+                        if (isNoRoomForAnotherTriangle()) {
                             // no more triangles vertices can be added to this
                             // chunk
                             endOfChunk = true;
@@ -1198,17 +1140,55 @@ public class LoaderSTL extends Loader {
          * Initializes arrays forming current chunk of data.
          */
         private void initChunkArrays() {
-            coordsInChunkArray = new float[loader.maxVerticesInChunk * VERTICES_PER_TRIANGLE];
-            normalsInChunkArray = new float[loader.maxVerticesInChunk * VERTICES_PER_TRIANGLE];
-            indicesInChunkArray = new int[loader.maxVerticesInChunk];
+            vertexCapacity = ChunkArrays.initialCapacity(loader.getEffectiveMaxVerticesInChunk());
+            coordsInChunkArray = new float[vertexCapacity * VERTICES_PER_TRIANGLE];
+            normalsInChunkArray = new float[vertexCapacity * VERTICES_PER_TRIANGLE];
+            indicesInChunkArray = new int[vertexCapacity];
             colorsInChunkArray = null;
             verticesInChunkMap.clear();
             if (loader.mergeVerticesEnabled) {
-                firstNormalsInChunkArray = new float[loader.maxVerticesInChunk * VERTICES_PER_TRIANGLE];
+                firstNormalsInChunkArray = new float[vertexCapacity * VERTICES_PER_TRIANGLE];
             }
 
             verticesInChunk = indicesInChunk = 0;
-            indicesInChunkSize = loader.maxVerticesInChunk;
+            indicesInChunkSize = vertexCapacity;
+        }
+
+        /**
+         * Indicates whether the chunk cannot hold another triangle, either
+         * because of the maximum number of vertices allowed in a chunk or
+         * because its indices would exceed the maximum length of a Java array.
+         *
+         * @return true if the chunk must be closed, false otherwise.
+         */
+        private boolean isNoRoomForAnotherTriangle() {
+            return (long) verticesInChunk + VERTICES_PER_TRIANGLE >= loader.getEffectiveMaxVerticesInChunk()
+                    || (long) indicesInChunk + VERTICES_PER_TRIANGLE >= ChunkArrays.MAX_ARRAY_LENGTH;
+        }
+
+        /**
+         * Makes sure the arrays of vertices can hold one more vertex, growing
+         * them together when needed.
+         *
+         * @throws LoaderException if the chunk cannot hold more vertices.
+         */
+        private void ensureVertexCapacity() throws LoaderException {
+            if (verticesInChunk < vertexCapacity) {
+                return;
+            }
+
+            final var newCapacity = ChunkArrays.grow(vertexCapacity, (long) verticesInChunk + 1,
+                    loader.getEffectiveMaxVerticesInChunk());
+            final var newElems = newCapacity * VERTICES_PER_TRIANGLE;
+            coordsInChunkArray = Arrays.copyOf(coordsInChunkArray, newElems);
+            normalsInChunkArray = Arrays.copyOf(normalsInChunkArray, newElems);
+            if (firstNormalsInChunkArray != null) {
+                firstNormalsInChunkArray = Arrays.copyOf(firstNormalsInChunkArray, newElems);
+            }
+            if (colorsInChunkArray != null) {
+                colorsInChunkArray = Arrays.copyOf(colorsInChunkArray, newCapacity * COLOR_COMPONENTS);
+            }
+            vertexCapacity = newCapacity;
         }
 
         /**
@@ -1216,12 +1196,14 @@ public class LoaderSTL extends Loader {
          * merging vertices, a vertex with the same position and colour that is
          * already in the chunk is reused and the normal of the facet is added
          * to its normal. Otherwise a new vertex is added.
+         *
+         * @throws LoaderException if the chunk cannot hold more vertices.
          */
-        private void addNewVertexDataToChunk() {
+        private void addNewVertexDataToChunk() throws LoaderException {
             if (facetHasColor && colorsInChunkArray == null) {
                 // first coloured facet of the chunk: previous vertices use the
                 // colour of facets without colour
-                colorsInChunkArray = new short[loader.maxVerticesInChunk * COLOR_COMPONENTS];
+                colorsInChunkArray = new short[vertexCapacity * COLOR_COMPONENTS];
                 for (var i = 0; i < verticesInChunk; i++) {
                     storeColor(i, colorOfFacetWithoutColor());
                 }
@@ -1311,8 +1293,11 @@ public class LoaderSTL extends Loader {
         /**
          * Adds data of last vertex being loaded to current chunk of data as a
          * new vertex.
+         *
+         * @throws LoaderException if the chunk cannot hold more vertices.
          */
-        private void addVertexToChunk() {
+        private void addVertexToChunk() throws LoaderException {
+            ensureVertexCapacity();
             var pos = COORDS_PER_VERTEX * verticesInChunk;
 
             coordsInChunkArray[pos] = coordX;
@@ -1368,8 +1353,9 @@ public class LoaderSTL extends Loader {
          * Adds an index to the current chunk of data.
          *
          * @param index index of a vertex in the chunk.
+         * @throws LoaderException if the chunk cannot hold more indices.
          */
-        private void addIndexToChunk(final int index) {
+        private void addIndexToChunk(final int index) throws LoaderException {
             // if arrays of indices become full, we need to resize them
             if (indicesInChunk >= indicesInChunkSize) {
                 increaseIndicesArraySize();
@@ -1402,16 +1388,15 @@ public class LoaderSTL extends Loader {
 
         /**
          * Increases size of arrays of data. This method is called when needed.
+         *
+         * @throws LoaderException if the array of indices cannot grow more.
          */
-        private void increaseIndicesArraySize() {
-            final var newIndicesInChunkSize = indicesInChunkSize + loader.maxVerticesInChunk;
-            final var newIndicesInChunkArray = new int[newIndicesInChunkSize];
+        private void increaseIndicesArraySize() throws LoaderException {
+            final var newIndicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, (long) indicesInChunk + 1,
+                    ChunkArrays.MAX_ARRAY_LENGTH);
 
-            // copy contents of old array
-            System.arraycopy(indicesInChunkArray, 0, newIndicesInChunkArray, 0, indicesInChunkSize);
-
-            // set new arrays and new size
-            indicesInChunkArray = newIndicesInChunkArray;
+            // set new array and new size
+            indicesInChunkArray = Arrays.copyOf(indicesInChunkArray, newIndicesInChunkSize);
             indicesInChunkSize = newIndicesInChunkSize;
         }
 

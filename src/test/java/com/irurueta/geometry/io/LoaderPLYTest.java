@@ -31,9 +31,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -152,6 +155,34 @@ class LoaderPLYTest {
      * Header terminator.
      */
     private static final String END_HEADER = "end_header\n";
+
+    /**
+     * Number of vertices of a large generated mesh, over the default limit of a chunk.
+     */
+    private static final int GENERATED_VERTICES = 70000;
+
+    /**
+     * Number of vertices of a small generated mesh.
+     */
+    private static final int SMALL_MESH_VERTICES = 10;
+
+    /**
+     * Header of a generated binary PLY without faces (a point cloud).
+     */
+    private static final String POINT_CLOUD_HEADER_FORMAT = "ply\nformat binary_little_endian 1.0\n"
+            + "element vertex %d\nproperty float x\nproperty float y\nproperty float z\nend_header\n";
+
+    /**
+     * Header of a generated binary PLY with triangles.
+     */
+    private static final String MESH_HEADER_FORMAT = "ply\nformat binary_little_endian 1.0\n"
+            + "element vertex %d\nproperty float x\nproperty float y\nproperty float z\n"
+            + "element face %d\nproperty list uchar int vertex_indices\nend_header\n";
+
+    /**
+     * Bytes of a generated face (length, 3 indices).
+     */
+    private static final int FACE_BYTES = 1 + 3 * Integer.BYTES;
 
     /**
      * Default maximum number of vertices in a chunk.
@@ -969,6 +1000,154 @@ class LoaderPLYTest {
         for (final var limit : new long[]{Long.MAX_VALUE, 0L}) {
             assertEquals(first, readFirstChunk(file, limit).getVerticesCoordinatesData()[0], 0.0f);
         }
+    }
+
+    /**
+     * Checks that a mesh with more vertices than the default limit is loaded in a single chunk with an unlimited
+     * chunk size, having the same geometry as when it is split in chunks.
+     *
+     * @param limit maximum number of vertices in a chunk.
+     * @param dir   temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {Loader.UNLIMITED_VERTICES, Loader.MAX_VERTICES_24_BIT_INDICES})
+    void load_whenMeshExceedsDefaultLimit_returnsSingleChunkWithSameGeometry(final int limit,
+                                                                           @TempDir final Path dir)
+            throws Exception {
+        final var file = writeGeneratedMesh(dir, GENERATED_VERTICES, true);
+
+        final var defaultChunks = loadChunks(file, DEFAULT_MAX_VERTICES);
+        final var chunks = loadChunks(file, limit);
+
+        assertTrue(defaultChunks.size() > 1);
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertEquals(GENERATED_VERTICES, chunk.getVerticesCoordinatesData().length / COORDINATES_PER_VERTEX);
+        assertArrayEquals(expandTriangles(defaultChunks), expandTriangles(chunks));
+    }
+
+    /**
+     * Checks that a small mesh is loaded in a single chunk with exact array sizes when the limit is unlimited.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenSmallMeshAndUnlimitedVertices_returnsTrimmedSingleChunk(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeGeneratedMesh(dir, SMALL_MESH_VERTICES, true);
+
+        final var chunks = loadChunks(file, Loader.UNLIMITED_VERTICES);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertEquals(SMALL_MESH_VERTICES * COORDINATES_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertEquals((SMALL_MESH_VERTICES - 2) * FACE_VERTICES, chunk.getIndicesData().length);
+    }
+
+    /**
+     * Checks that a point cloud with more vertices than the default limit is loaded in a single chunk with an
+     * unlimited chunk size, having the same points as when it is split in chunks.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenPointCloudExceedsDefaultLimit_returnsSingleChunkWithSamePoints(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeGeneratedMesh(dir, GENERATED_VERTICES, false);
+
+        final var defaultChunks = loadChunks(file, DEFAULT_MAX_VERTICES);
+        final var chunks = loadChunks(file, Loader.UNLIMITED_VERTICES);
+
+        assertTrue(defaultChunks.size() > 1);
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertNull(chunk.getIndicesData());
+        assertEquals(GENERATED_VERTICES * COORDINATES_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        final var expected = new float[GENERATED_VERTICES * COORDINATES_PER_VERTEX];
+        var pos = 0;
+        for (final var defaultChunk : defaultChunks) {
+            final var data = defaultChunk.getVerticesCoordinatesData();
+            System.arraycopy(data, 0, expected, pos, data.length);
+            pos += data.length;
+        }
+        assertArrayEquals(expected, chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Writes a generated binary PLY file whose vertices lie on a diagonal and whose faces form a triangle strip.
+     *
+     * @param dir      directory where the file is written.
+     * @param vertices number of vertices.
+     * @param faces    true to write faces, false to write a point cloud.
+     * @return generated file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeGeneratedMesh(final Path dir, final int vertices, final boolean faces)
+            throws IOException {
+        final var triangles = faces ? vertices - 2 : 0;
+        final var header = ascii(faces ? String.format(MESH_HEADER_FORMAT, vertices, triangles)
+                : String.format(POINT_CLOUD_HEADER_FORMAT, vertices));
+        final var buffer = ByteBuffer.allocate(header.length + vertices * COORDINATES_PER_VERTEX * Float.BYTES
+                + triangles * FACE_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put(header);
+        for (var i = 0; i < vertices; i++) {
+            buffer.putFloat(i);
+            buffer.putFloat(2.0f * i);
+            buffer.putFloat(-i);
+        }
+        for (var i = 0; i < triangles; i++) {
+            buffer.put((byte) FACE_VERTICES);
+            buffer.putInt(i);
+            buffer.putInt(i + 1);
+            buffer.putInt(i + 2);
+        }
+        return PLYTestFileBuilder.writeBytes(dir, "generated.ply", buffer.array());
+    }
+
+    /**
+     * Loads all chunks of a file.
+     *
+     * @param file  file to be loaded.
+     * @param limit maximum number of vertices in a chunk.
+     * @return loaded chunks.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static List<DataChunk> loadChunks(final File file, final int limit) throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderPLY(file, limit)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Expands the triangles of all chunks into consecutive coordinates, so that geometry can be compared
+     * regardless of how it is split in chunks.
+     *
+     * @param chunks chunks to be expanded.
+     * @return coordinates of the vertices of each triangle.
+     */
+    private static float[] expandTriangles(final List<DataChunk> chunks) {
+        var total = 0;
+        for (final var chunk : chunks) {
+            total += chunk.getIndicesData().length * COORDINATES_PER_VERTEX;
+        }
+        final var result = new float[total];
+        var pos = 0;
+        for (final var chunk : chunks) {
+            final var coords = chunk.getVerticesCoordinatesData();
+            for (final var index : chunk.getIndicesData()) {
+                System.arraycopy(coords, index * COORDINATES_PER_VERTEX, result, pos, COORDINATES_PER_VERTEX);
+                pos += COORDINATES_PER_VERTEX;
+            }
+        }
+        return result;
     }
 
     /**

@@ -64,6 +64,31 @@ class LoaderTest {
     private static final byte BINARY_VERSION = 2;
 
     /**
+     * Expected value of the limit of vertices with 16 bit indices.
+     */
+    private static final int LIMIT_16_BIT = 65535;
+
+    /**
+     * Expected value of the limit of vertices with 24 bit indices.
+     */
+    private static final int LIMIT_24_BIT = 16777215;
+
+    /**
+     * Expected maximum number of vertices that fit in Java arrays.
+     */
+    private static final int LIMIT_IN_ARRAYS = (Integer.MAX_VALUE - 8) / 4;
+
+    /**
+     * A custom limit of vertices in a chunk.
+     */
+    private static final int CUSTOM_LIMIT = 1234;
+
+    /**
+     * A value below the minimum limit of vertices in a chunk.
+     */
+    private static final int BELOW_MINIMUM_LIMIT = 0;
+
+    /**
      * Temporary folder where generated files are stored.
      */
     @TempDir
@@ -358,6 +383,22 @@ class LoaderTest {
     }
 
     /**
+     * Checks that a binary v3 file is read by a binary loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenBinaryV3Content_returnsBinaryLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("mesh.stl");
+        Files.write(f, new BinaryV3TestFileBuilder().addChunk(BinaryV3TestFileBuilder.Chunk.triangle()).build());
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderBinary.class, loader);
+        }
+    }
+
+    /**
      * Checks that the extension is used, ignoring case, when content is not recognised.
      *
      * @throws IOException if an I/O error occurs.
@@ -424,6 +465,137 @@ class LoaderTest {
         final var f = tempDir.resolve("missing.obj").toFile();
 
         assertThrows(IOException.class, () -> Loader.create(f));
+    }
+
+    /**
+     * Checks the values of the named limits.
+     */
+    @Test
+    void constants_whenRead_returnExpectedValues() {
+        assertEquals(LIMIT_16_BIT, Loader.MAX_VERTICES_16_BIT_INDICES);
+        assertEquals(LIMIT_24_BIT, Loader.MAX_VERTICES_24_BIT_INDICES);
+        assertEquals(Integer.MAX_VALUE, Loader.UNLIMITED_VERTICES);
+        assertEquals(LIMIT_16_BIT, Loader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+        assertEquals(1, Loader.MIN_MAX_VERTICES_IN_CHUNK);
+        assertEquals(LIMIT_IN_ARRAYS, Loader.MAX_VERTICES_IN_ARRAYS);
+    }
+
+    /**
+     * Checks that OBJ, PLY and STL loaders use the default limit and that the binary loader is unlimited.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void getMaxVerticesInChunk_whenDefaultConstructor_returnsDefaultOfEachLoader() throws IOException {
+        try (final var obj = new LoaderOBJ();
+             final var ply = new LoaderPLY();
+             final var stl = new LoaderSTL();
+             final var binary = new LoaderBinary()) {
+            assertEquals(Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, obj.getMaxVerticesInChunk());
+            assertEquals(Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, ply.getMaxVerticesInChunk());
+            assertEquals(Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, stl.getMaxVerticesInChunk());
+            assertEquals(Loader.UNLIMITED_VERTICES, binary.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that constructors of the loaders with a limit keep it.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenLimitProvided_keepsLimit() throws IOException {
+        try (final var obj = new LoaderOBJ(CUSTOM_LIMIT);
+             final var ply = new LoaderPLY(CUSTOM_LIMIT);
+             final var stl = new LoaderSTL(CUSTOM_LIMIT)) {
+            assertEquals(CUSTOM_LIMIT, obj.getMaxVerticesInChunk());
+            assertEquals(CUSTOM_LIMIT, ply.getMaxVerticesInChunk());
+            assertEquals(CUSTOM_LIMIT, stl.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that the constructors of the loaders reject a limit below the minimum.
+     */
+    @Test
+    void constructor_whenLimitBelowMinimum_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> new LoaderOBJ(BELOW_MINIMUM_LIMIT));
+        assertThrows(IllegalArgumentException.class, () -> new LoaderPLY(BELOW_MINIMUM_LIMIT));
+        assertThrows(IllegalArgumentException.class, () -> new LoaderSTL(BELOW_MINIMUM_LIMIT));
+    }
+
+    /**
+     * Checks that the limit can be changed while unlocked.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the loader is unexpectedly locked.
+     */
+    @Test
+    void setMaxVerticesInChunk_whenUnlocked_storesValue() throws IOException, LockedException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setMaxVerticesInChunk(CUSTOM_LIMIT);
+
+            assertEquals(CUSTOM_LIMIT, loader.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that a limit below the minimum is rejected and the previous value is kept.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void setMaxVerticesInChunk_whenBelowMinimum_throwsIllegalArgumentException() throws IOException {
+        try (final var loader = new LoaderOBJ()) {
+            assertThrows(IllegalArgumentException.class, () -> loader.setMaxVerticesInChunk(BELOW_MINIMUM_LIMIT));
+
+            assertEquals(Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that the limit cannot be changed while locked.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void setMaxVerticesInChunk_whenLocked_throwsLockedException() throws IOException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setLocked(true);
+
+            assertThrows(LockedException.class, () -> loader.setMaxVerticesInChunk(CUSTOM_LIMIT));
+            assertEquals(Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, loader.getMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that the effective limit is the configured one when it fits in Java arrays.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the loader is unexpectedly locked.
+     */
+    @Test
+    void getEffectiveMaxVerticesInChunk_whenLimitFitsInArrays_returnsLimit() throws IOException, LockedException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setMaxVerticesInChunk(CUSTOM_LIMIT);
+
+            assertEquals(CUSTOM_LIMIT, loader.getEffectiveMaxVerticesInChunk());
+        }
+    }
+
+    /**
+     * Checks that the effective limit is capped by what Java arrays allow.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LockedException if the loader is unexpectedly locked.
+     */
+    @Test
+    void getEffectiveMaxVerticesInChunk_whenUnlimited_returnsLimitOfArrays() throws IOException, LockedException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setMaxVerticesInChunk(Loader.UNLIMITED_VERTICES);
+
+            assertEquals(LIMIT_IN_ARRAYS, loader.getEffectiveMaxVerticesInChunk());
+        }
     }
 
     /**

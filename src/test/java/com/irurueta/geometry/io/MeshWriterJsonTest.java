@@ -903,9 +903,7 @@ class MeshWriterJsonTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
-        try (final var stream = new FileOutputStream(binaryFile)) {
-            new MeshWriterBinary(new LoaderOBJ(objFile), stream, listener).write();
-        }
+        new MeshWriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
         return binaryFile;
     }
 

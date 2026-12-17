@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Locale;
 
 /**
@@ -70,7 +71,7 @@ final class MeshFormatDetector {
     /**
      * Detects the format of provided file.
      * Content is checked first, in this order: PLY (first line is {@code ply}),
-     * binary (first byte is the supported version, unless the length is exactly
+     * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
      * STL and OBJ. If the content is not recognised, the file extension is used,
      * ignoring case.
@@ -85,6 +86,9 @@ final class MeshFormatDetector {
         if (startsWithPlyMagic(head)) {
             return MeshFormat.MESH_FORMAT_PLY;
         }
+        if (startsWithBinaryV3Magic(head)) {
+            return MeshFormat.MESH_FORMAT_BINARY3;
+        }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return MeshFormat.MESH_FORMAT_BINARY2;
         }
@@ -95,6 +99,18 @@ final class MeshFormatDetector {
             return MeshFormat.MESH_FORMAT_OBJ;
         }
         return detectByExtension(file.getName());
+    }
+
+    /**
+     * Indicates whether provided leading bytes start with the magic bytes of the binary v3 format.
+     *
+     * @param head leading bytes of a file.
+     * @return true if the magic bytes are found, false otherwise.
+     */
+    private static boolean startsWithBinaryV3Magic(final byte[] head) {
+        return head.length >= BinaryV3Format.MAGIC_LENGTH
+                && Arrays.equals(head, 0, BinaryV3Format.MAGIC_LENGTH, BinaryV3Format.MAGIC, 0,
+                BinaryV3Format.MAGIC_LENGTH);
     }
 
     /**

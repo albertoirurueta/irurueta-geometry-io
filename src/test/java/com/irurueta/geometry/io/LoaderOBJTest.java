@@ -310,6 +310,31 @@ class LoaderOBJTest {
     private static final float TEXTURE_HALF = 0.5f;
 
     /**
+     * Number of vertices of the generated meshes that do not fit in a chunk with the default limit.
+     */
+    private static final int LARGE_MESH_VERTICES = 70000;
+
+    /**
+     * Number of indices of a triangular face.
+     */
+    private static final int VERTICES_PER_FACE = 3;
+
+    /**
+     * Number of vertices of the generated small mesh.
+     */
+    private static final int SMALL_MESH_VERTICES = 10;
+
+    /**
+     * Range of the random coordinates of generated meshes.
+     */
+    private static final float GENERATED_COORDINATE_RANGE = 100.0f;
+
+    /**
+     * Number of chunks expected when the generated large mesh is split with the default limit at least once.
+     */
+    private static final int MIN_DEFAULT_LIMIT_CHUNKS = 2;
+
+    /**
      * Temporary folder where generated files are stored.
      */
     @TempDir
@@ -1589,6 +1614,67 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that a mesh with more than 65535 vertices is loaded in one chunk when the limit is
+     * {@link Loader#UNLIMITED_VERTICES} or {@link Loader#MAX_VERTICES_24_BIT_INDICES}, with the same geometry as when
+     * it is split with the default limit.
+     *
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {Loader.UNLIMITED_VERTICES, Loader.MAX_VERTICES_24_BIT_INDICES})
+    void next_whenMoreVerticesThanDefaultLimit_loadsOneChunkWithSameGeometry(final int maxVertices) throws Exception {
+        final var file = writeGeneratedStrip(LARGE_MESH_VERTICES, null);
+
+        final var reference = loadChunks(file, Loader.DEFAULT_MAX_VERTICES_IN_CHUNK, false);
+        final var chunks = loadChunks(file, maxVertices, false);
+
+        assertTrue(reference.size() >= MIN_DEFAULT_LIMIT_CHUNKS);
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertEquals(LARGE_MESH_VERTICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertEquals((LARGE_MESH_VERTICES - 2) * VERTICES_PER_FACE, chunk.getIndicesData().length);
+        assertEquals(expandedData(reference), expandedData(chunks));
+    }
+
+    /**
+     * Checks that one chunk per material is returned when the limit is {@link Loader#UNLIMITED_VERTICES}.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenUnlimitedVerticesAndTwoMaterials_loadsOneChunkPerMaterial() throws Exception {
+        final var mtl = tempDir.resolve("strip.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var file = writeGeneratedStrip(LARGE_MESH_VERTICES, mtl);
+
+        final var chunks = loadChunks(file, Loader.UNLIMITED_VERTICES, false);
+
+        assertEquals(2, chunks.size());
+        assertEquals(MAX_COLOR, chunks.get(0).getMaterial().getDiffuseRedColor());
+        assertEquals(MAX_COLOR, chunks.get(1).getMaterial().getDiffuseBlueColor());
+        final var totalIndices = chunks.stream().mapToInt(chunk -> chunk.getIndicesData().length).sum();
+        assertEquals((LARGE_MESH_VERTICES - 2) * VERTICES_PER_FACE, totalIndices);
+    }
+
+    /**
+     * Checks that a small mesh is loaded with {@link Loader#UNLIMITED_VERTICES}, with arrays trimmed to its size.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenSmallMeshAndUnlimitedVertices_loadsTrimmedChunk() throws Exception {
+        final var file = writeGeneratedStrip(SMALL_MESH_VERTICES, null);
+
+        final var chunks = loadChunks(file, Loader.UNLIMITED_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertEquals(SMALL_MESH_VERTICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertEquals((SMALL_MESH_VERTICES - 2) * VERTICES_PER_FACE, chunk.getIndicesData().length);
+    }
+
+    /**
      * Checks that a small stream position cache still allows resolving all vertices, textures and normals.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2865,6 +2951,43 @@ class LoaderOBJTest {
     private File writeObj(final String... lines) throws IOException {
         final var path = tempDir.resolve("fixture" + (counter++) + ".obj");
         Files.writeString(path, lines.length == 0 ? "" : String.join("\n", lines) + "\n");
+        return path.toFile();
+    }
+
+    /**
+     * Writes an OBJ file of a triangle strip with random vertices (seeded with {@link #SEED}). Face {@code i} uses
+     * vertices {@code i}, {@code i + 1} and {@code i + 2}, so no vertex is repeated within a chunk when duplicates are
+     * not allowed. When a material library is given, the first half of the faces uses {@code red} and the second half
+     * uses {@code blue}.
+     *
+     * @param vertices number of vertices.
+     * @param mtl      material library or null for none.
+     * @return created file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File writeGeneratedStrip(final int vertices, final Path mtl) throws IOException {
+        final var random = new Random(SEED);
+        final var builder = new StringBuilder();
+        if (mtl != null) {
+            builder.append("mtllib ").append(mtl.toAbsolutePath()).append('\n');
+        }
+        for (var i = 0; i < vertices; i++) {
+            builder.append("v ")
+                    .append(random.nextFloat() * GENERATED_COORDINATE_RANGE).append(' ')
+                    .append(random.nextFloat() * GENERATED_COORDINATE_RANGE).append(' ')
+                    .append(random.nextFloat() * GENERATED_COORDINATE_RANGE).append('\n');
+        }
+        final var faces = vertices - 2;
+        for (var i = 1; i <= faces; i++) {
+            if (mtl != null && i == 1) {
+                builder.append("usemtl red\n");
+            } else if (mtl != null && i == faces / 2 + 1) {
+                builder.append("usemtl blue\n");
+            }
+            builder.append("f ").append(i).append(' ').append(i + 1).append(' ').append(i + 2).append('\n');
+        }
+        final var path = tempDir.resolve("fixture" + (counter++) + ".obj");
+        Files.writeString(path, builder.toString());
         return path.toFile();
     }
 

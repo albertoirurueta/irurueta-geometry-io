@@ -2172,9 +2172,8 @@ class LoaderIteratorPLYTest {
                 .withoutFaceElement().write(dir, "cloud-source.ply");
         final var binary = dir.resolve("cloud.bin").toFile();
 
-        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
-             final var out = Files.newOutputStream(binary.toPath())) {
-            new MeshWriterBinary(loader, out).write();
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterBinary(loader, binary).write();
         }
 
         final var chunks = new ArrayList<DataChunk>();
@@ -2607,9 +2606,8 @@ class LoaderIteratorPLYTest {
         final var binary = dir.resolve("textured.bin").toFile();
         final var json = new ByteArrayOutputStream();
 
-        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
-             final var out = Files.newOutputStream(binary.toPath())) {
-            new MeshWriterBinary(loader, out).write();
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterBinary(loader, binary).write();
         }
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
             new MeshWriterJson(loader, json).write();
@@ -2668,9 +2666,8 @@ class LoaderIteratorPLYTest {
         final var binary = dir.resolve("textured.bin").toFile();
         final var copy = dir.resolve("copy.jpg").toFile();
 
-        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
-             final var out = Files.newOutputStream(binary.toPath())) {
-            new MeshWriterBinary(loader, out, createTextureListener(image, true)).write();
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterBinary(loader, binary, createTextureListener(image, true)).write();
         }
 
         final var binaryListener = mock(LoaderListenerBinary.class);

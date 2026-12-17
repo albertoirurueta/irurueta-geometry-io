@@ -45,19 +45,6 @@ import java.util.Set;
 public class LoaderOBJ extends Loader {
 
     /**
-     * Constant defining the default value of maximum number of vertices to keep
-     * in a chunk. This is 65535, which corresponds to the maximum value allowed
-     * by graphical layer such as OpenGL when working with Vertex Buffer Objects.
-     */
-    public static final int DEFAULT_MAX_VERTICES_IN_CHUNK = 0xffff;
-
-    /**
-     * Minimum allowed value for maximum number of vertices in chunk, which is
-     * one.
-     */
-    public static final int MIN_MAX_VERTICES_IN_CHUNK = 1;
-
-    /**
      * Constant indicating that duplicated vertices are allowed by default,
      * which allows faster loading.
      */
@@ -202,12 +189,6 @@ public class LoaderOBJ extends Loader {
     private LoaderIteratorOBJ loaderIterator;
 
     /**
-     * Maximum number of vertices allowed in a chunk. Once this value is
-     * exceeded when loading a file, a new chunk of data is created.
-     */
-    private int maxVerticesInChunk;
-
-    /**
      * To allow faster file loading, it might be allowed to repeat points in a
      * chunk. When representing data graphically, this has no visual.
      * consequences but chunks will take up more memory. This value represents
@@ -268,7 +249,6 @@ public class LoaderOBJ extends Loader {
      */
     public LoaderOBJ() {
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
         allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;
         maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;
         comments = new LinkedList<>();
@@ -349,7 +329,6 @@ public class LoaderOBJ extends Loader {
     public LoaderOBJ(final File f) throws IOException {
         super(f);
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
         allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;
         maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;
         comments = new LinkedList<>();
@@ -439,7 +418,6 @@ public class LoaderOBJ extends Loader {
      */
     public LoaderOBJ(final LoaderListener listener) {
         super(listener);
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
         allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;
         maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;
         comments = new LinkedList<>();
@@ -532,7 +510,6 @@ public class LoaderOBJ extends Loader {
     public LoaderOBJ(final File f, final LoaderListener listener) throws IOException {
         super(f, listener);
         loaderIterator = null;
-        maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
         allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;
         maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;
         comments = new LinkedList<>();
@@ -618,33 +595,6 @@ public class LoaderOBJ extends Loader {
         internalSetMaxStreamPositions(maxStreamPositions);
         comments = new LinkedList<>();
         continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;
-    }
-
-    /**
-     * Returns maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
-     * created.
-     *
-     * @return maximum number of vertices allowed in a chunk.
-     */
-    public int getMaxVerticesInChunk() {
-        return maxVerticesInChunk;
-    }
-
-    /**
-     * Sets maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
-     * created.
-     *
-     * @param maxVerticesInChunk maximum allowed number of vertices to be set.
-     * @throws IllegalArgumentException if provided value is lower than 1.
-     * @throws LockedException          if this loader is currently loading a file.
-     */
-    public void setMaxVerticesInChunk(final int maxVerticesInChunk) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        internalSetMaxVerticesInChunk(maxVerticesInChunk);
     }
 
     /**
@@ -954,22 +904,6 @@ public class LoaderOBJ extends Loader {
         } catch (final NumberFormatException e) {
             return false;
         }
-    }
-
-    /**
-     * Internal method to set maximum number of vertices allowed in a chunk.
-     * This method is reused both in the constructor and in the setter of
-     * maximum number of vertices allowed in a chunk.
-     *
-     * @param newMaxVerticesInChunk maximum allowed number of vertices to be set.
-     * @throws IllegalArgumentException if provided value is lower than 1.
-     */
-    private void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
-        if (newMaxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
-            throw new IllegalArgumentException();
-        }
-
-        maxVerticesInChunk = newMaxVerticesInChunk;
     }
 
     /**
@@ -1381,6 +1315,13 @@ public class LoaderOBJ extends Loader {
         private int indicesInChunkSize;
 
         /**
+         * Number of vertices that the arrays of vertex data of the chunk can
+         * hold. Arrays start small and grow up to the maximum number of
+         * vertices in a chunk.
+         */
+        private int verticesCapacity;
+
+        /**
          * Name of current material of data being loaded.
          */
         private String currentChunkMaterialName;
@@ -1444,6 +1385,7 @@ public class LoaderOBJ extends Loader {
 
             verticesInChunk = indicesInChunk = 0;
             indicesInChunkSize = 0;
+            verticesCapacity = 0;
 
             minX = minY = minZ = Float.MAX_VALUE;
             maxX = maxY = maxZ = -Float.MAX_VALUE;
@@ -1618,7 +1560,7 @@ public class LoaderOBJ extends Loader {
                             // never fit in a chunk is rejected before
                             // triangulating it
                             if (VERTICES_PER_TRIANGLE * (valuesTemp.length - 2L)
-                                    > loader.maxVerticesInChunk) {
+                                    > loader.getEffectiveMaxVerticesInChunk()) {
                                 throw new LoaderException();
                             }
                             final var verticesList = getFaceValues(valuesTemp);
@@ -1639,15 +1581,21 @@ public class LoaderOBJ extends Loader {
 
 
                         // a face that never fits in a chunk cannot be loaded
-                        if (valuesSet.size() * VERTICES_PER_TRIANGLE
-                                > loader.maxVerticesInChunk) {
+                        if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
+                                > loader.getEffectiveMaxVerticesInChunk()) {
                             throw new LoaderException();
                         }
 
                         // each word corresponds to a vertex/texture/normal index,
                         // so we check if such number of indices can be added into
                         // this chunk
-                        if ((verticesInChunk + valuesSet.size() * TRIPLET_SIZE) > loader.maxVerticesInChunk) {
+                        // (long arithmetic, since limit can be very large). The
+                        // chunk is also closed if its indices would not fit in a
+                        // Java array
+                        if (((long) verticesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                                > loader.getEffectiveMaxVerticesInChunk())
+                                || ((long) indicesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                                > ChunkArrays.MAX_ARRAY_LENGTH)) {
                             // no more vertices can be added to chunk, so we reset
                             // stream to start on current face
                             reader.seek(faceStreamPos);
@@ -1948,15 +1896,17 @@ public class LoaderOBJ extends Loader {
          * Initializes arrays forming current chunk of data.
          */
         private void initChunkArrays() {
-            coordsInChunkArray = new float[loader.maxVerticesInChunk * TRIPLET_SIZE];
-            textureCoordsInChunkArray = new float[loader.maxVerticesInChunk * 2];
-            normalsInChunkArray = new float[loader.maxVerticesInChunk * TRIPLET_SIZE];
-            indicesInChunkArray = new int[loader.maxVerticesInChunk];
-            colorsInChunkArray = colorsAvailable ? new short[loader.maxVerticesInChunk * COLOR_COMPONENTS] : null;
+            final var capacity = ChunkArrays.initialCapacity(loader.getEffectiveMaxVerticesInChunk());
+            coordsInChunkArray = new float[capacity * TRIPLET_SIZE];
+            textureCoordsInChunkArray = new float[capacity * 2];
+            normalsInChunkArray = new float[capacity * TRIPLET_SIZE];
+            indicesInChunkArray = new int[capacity];
+            colorsInChunkArray = colorsAvailable ? new short[capacity * COLOR_COMPONENTS] : null;
 
             verticesInChunk = 0;
             indicesInChunk = 0;
-            indicesInChunkSize = loader.maxVerticesInChunk;
+            indicesInChunkSize = capacity;
+            verticesCapacity = capacity;
 
             vertexKeysInChunk.clear();
         }
@@ -2175,8 +2125,13 @@ public class LoaderOBJ extends Loader {
         /**
          * Adds data of last vertex being loaded to current chunk of data as a
          * new vertex.
+         *
+         * @throws LoaderException if arrays cannot grow any more.
          */
-        private void addNewVertexDataToChunk() {
+        private void addNewVertexDataToChunk() throws LoaderException {
+            if (verticesInChunk >= verticesCapacity) {
+                increaseVertexArraysSize();
+            }
             var pos = TRIPLET_SIZE * verticesInChunk;
             var textPos = 2 * verticesInChunk;
 
@@ -2242,8 +2197,9 @@ public class LoaderOBJ extends Loader {
          * existing vertex in the chunk.
          *
          * @param existingIndex index of vertex that already exists in the chunk.
+         * @throws LoaderException if arrays cannot grow any more.
          */
-        private void addExistingVertexToChunk(final int existingIndex) {
+        private void addExistingVertexToChunk(final int existingIndex) throws LoaderException {
             // if arrays of indices become full, we need to resize them
             if (indicesInChunk >= indicesInChunkSize) {
                 increaseIndicesArraySize();
@@ -2254,18 +2210,35 @@ public class LoaderOBJ extends Loader {
         }
 
         /**
-         * Increases size of arrays of data. This method is called when needed.
+         * Increases size of the array of indices. This method is called when
+         * needed.
+         *
+         * @throws LoaderException if the array would exceed the maximum length
+         *                         of Java arrays.
          */
-        private void increaseIndicesArraySize() {
-            final var newIndicesInChunkSize = indicesInChunkSize + loader.maxVerticesInChunk;
-            final var newIndicesInChunkArray = new int[newIndicesInChunkSize];
+        private void increaseIndicesArraySize() throws LoaderException {
+            indicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, (long) indicesInChunk + 1,
+                    ChunkArrays.MAX_ARRAY_LENGTH);
+            indicesInChunkArray = Arrays.copyOf(indicesInChunkArray, indicesInChunkSize);
+        }
 
-            // copy contents of old array
-            System.arraycopy(indicesInChunkArray, 0, newIndicesInChunkArray, 0, indicesInChunkSize);
-
-            // set new arrays and new size
-            indicesInChunkArray = newIndicesInChunkArray;
-            indicesInChunkSize = newIndicesInChunkSize;
+        /**
+         * Increases size of the arrays of vertex data (coordinates, textures,
+         * normals and colors) together. This method is called when a vertex
+         * does not fit in the current arrays.
+         *
+         * @throws LoaderException if the maximum number of vertices in a chunk
+         *                         would be exceeded.
+         */
+        private void increaseVertexArraysSize() throws LoaderException {
+            verticesCapacity = ChunkArrays.grow(verticesCapacity, (long) verticesInChunk + 1,
+                    loader.getEffectiveMaxVerticesInChunk());
+            coordsInChunkArray = Arrays.copyOf(coordsInChunkArray, verticesCapacity * TRIPLET_SIZE);
+            textureCoordsInChunkArray = Arrays.copyOf(textureCoordsInChunkArray, verticesCapacity * 2);
+            normalsInChunkArray = Arrays.copyOf(normalsInChunkArray, verticesCapacity * TRIPLET_SIZE);
+            if (colorsInChunkArray != null) {
+                colorsInChunkArray = Arrays.copyOf(colorsInChunkArray, verticesCapacity * COLOR_COMPONENTS);
+            }
         }
 
         /**

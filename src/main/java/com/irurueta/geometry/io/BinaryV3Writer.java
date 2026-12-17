@@ -1,0 +1,958 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.CRC32;
+
+/**
+ * Writes a binary v3 file (see {@link BinaryV3Format} and the specification in the documentation).
+ * <p>
+ * The file is written through a single reusable buffer, so memory does not depend on the size of the mesh. The only
+ * data that grows with the file are the entries of the table of contents (24 bytes per chunk). The header is written
+ * last, and it is made of zeros until then, so a file whose writing failed is never taken as valid.
+ * <p>
+ * Sections are written in the order they arrive. The materials are kept in memory (encoded and by content, so they
+ * are stored once) until {@link #finish()} writes them, followed by the table of contents and the header.
+ * <p>
+ * This class is kept instead of a general purpose writer because the format needs positions, alignments and a header
+ * completed at the end of the writing, which {@code DataOutputStream} cannot do.
+ */
+final class BinaryV3Writer implements Closeable {
+
+    /**
+     * Size of the reusable buffer.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Initial capacity of the arrays holding the entries of the table of contents.
+     */
+    private static final int INITIAL_ENTRIES = 16;
+
+    /**
+     * Number of values of the bounding box (min and max of x, y and z).
+     */
+    private static final int BOX_VALUES = 6;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of components of a colour property of a material.
+     */
+    private static final int COLOR_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture property of a material.
+     */
+    private static final int TEXTURE_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Mask to keep the lowest 8 bits of a value.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * Mask to keep the lowest 16 bits of a value.
+     */
+    private static final int SHORT_MASK = 0xffff;
+
+    /**
+     * Mask to keep the lowest 32 bits of a value.
+     */
+    private static final long INT_MASK = 0xffffffffL;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Maximum number of vertices that use 16-bit indices.
+     */
+    private static final int MAX_VERTICES_16_BIT = Loader.MAX_VERTICES_16_BIT_INDICES;
+
+    /**
+     * Channel of the output file.
+     */
+    private final FileChannel channel;
+
+    /**
+     * Reusable buffer, in the byte order of the file.
+     */
+    private final ByteBuffer buffer;
+
+    /**
+     * Indicates whether sections have a CRC32.
+     */
+    private final boolean crcEnabled;
+
+    /**
+     * Byte order of the file.
+     */
+    private final ByteOrder order;
+
+    /**
+     * Table of contents entries of the chunks.
+     */
+    private final Entries chunkEntries = new Entries();
+
+    /**
+     * Table of contents entries of the textures.
+     */
+    private final Entries textureEntries = new Entries();
+
+    /**
+     * Encoded materials, in order of arrival.
+     */
+    private final List<byte[]> materials = new ArrayList<>();
+
+    /**
+     * Index of each material, by content.
+     */
+    private final Map<ByteBuffer, Integer> materialIndices = new HashMap<>();
+
+    /**
+     * CRC32 of the section being written.
+     */
+    private final CRC32 sectionCrc = new CRC32();
+
+    /**
+     * Global bounding box: min x, y, z, max x, y, z.
+     */
+    private final float[] globalBox = new float[BOX_VALUES];
+
+    /**
+     * Indicates whether the global bounding box has been initialised by a chunk with vertices.
+     */
+    private boolean globalBoxInitialized;
+
+    /**
+     * Position of the next byte to write, including the content of the buffer.
+     */
+    private long position;
+
+    /**
+     * Indicates whether bytes written are part of a section whose CRC32 is being computed.
+     */
+    private boolean inSection;
+
+    /**
+     * Opens the file, truncating it if it exists, and reserves the header.
+     *
+     * @param file       file to write.
+     * @param order      byte order of the file.
+     * @param crcEnabled true to store a CRC32 for each section.
+     * @throws IOException if the file cannot be opened or written.
+     */
+    BinaryV3Writer(final File file, final ByteOrder order, final boolean crcEnabled) throws IOException {
+        this.order = order;
+        this.crcEnabled = crcEnabled;
+        buffer = ByteBuffer.allocate(BUFFER_SIZE).order(order);
+        channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING);
+        try {
+            writeZeros(BinaryV3Format.HEADER_SIZE);
+        } catch (final IOException e) {
+            channel.close();
+            throw e;
+        }
+    }
+
+    /**
+     * Writes a chunk as a section.
+     *
+     * @param chunk chunk to write.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the chunk is not consistent.
+     */
+    void writeChunk(final DataChunk chunk) throws IOException, LoaderException {
+        final var coords = chunk.getVerticesCoordinatesData();
+        final var normals = chunk.getNormalsData();
+        final var textureCoords = chunk.getTextureCoordinatesData();
+        final var colors = chunk.getColorData();
+        final var indices = chunk.getIndicesData();
+        final var colorComponents = chunk.getColorComponents();
+
+        final var vertexCount = checkVertexCount(coords);
+        checkLength(normals, vertexCount, XYZ, "normals");
+        checkLength(textureCoords, vertexCount, UV, "texture coordinates");
+        checkLength(colors, vertexCount, colorComponents, "colors");
+        checkIndices(indices, vertexCount);
+
+        final var wide = vertexCount > MAX_VERTICES_16_BIT;
+        final var indexSize = wide ? Integer.BYTES : Short.BYTES;
+        final var attributes = new ArrayList<Attribute>();
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_POSITIONS, BinaryV3Format.TYPE_FLOAT, XYZ, vertexCount, coords,
+                Float.BYTES);
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_NORMALS, BinaryV3Format.TYPE_FLOAT, XYZ, vertexCount, normals,
+                Float.BYTES);
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES, BinaryV3Format.TYPE_FLOAT, UV,
+                vertexCount, textureCoords, Float.BYTES);
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.TYPE_UNSIGNED_BYTE, colorComponents,
+                vertexCount, colors, 1);
+        if (indices != null) {
+            attributes.add(new Attribute(BinaryV3Format.SEMANTIC_INDICES,
+                    wide ? BinaryV3Format.TYPE_UNSIGNED_INT : BinaryV3Format.TYPE_UNSIGNED_SHORT, 1, indices.length,
+                    (long) indices.length * indexSize));
+        }
+
+        var attributePosition = BinaryV3Format.CHUNK_HEADER_SIZE + (long) attributes.size()
+                * BinaryV3Format.DESCRIPTOR_SIZE;
+        for (final var attribute : attributes) {
+            attributePosition = BinaryV3Format.align(attributePosition);
+            attribute.offset = attributePosition;
+            attributePosition += attribute.size;
+        }
+
+        final var materialIndex = chunk.getMaterial() != null ? registerMaterial(chunk.getMaterial())
+                : BinaryV3Format.NO_MATERIAL;
+
+        final var start = beginSection();
+        putInt(vertexCount);
+        putInt(indices != null ? indices.length : 0);
+        putInt(indices != null ? BinaryV3Format.PRIMITIVE_TRIANGLES : BinaryV3Format.PRIMITIVE_POINTS);
+        putInt(materialIndex);
+        final var box = new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(), chunk.getMaxX(),
+                chunk.getMaxY(), chunk.getMaxZ()};
+        for (final var value : box) {
+            putFloat(value);
+        }
+        putInt(attributes.size());
+        putInt(BinaryV3Format.DESCRIPTOR_SIZE);
+        for (final var attribute : attributes) {
+            putInt(attribute.semantic);
+            putInt(attribute.type);
+            putInt(attribute.components);
+            putInt(attribute.count);
+            putLong(attribute.offset);
+            putLong(attribute.size);
+        }
+
+        for (final var attribute : attributes) {
+            writeZeros(start + attribute.offset - position);
+            switch (attribute.semantic) {
+                case BinaryV3Format.SEMANTIC_POSITIONS -> writeFloats(coords);
+                case BinaryV3Format.SEMANTIC_NORMALS -> writeFloats(normals);
+                case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES -> writeFloats(textureCoords);
+                case BinaryV3Format.SEMANTIC_COLORS -> writeColors(colors);
+                default -> writeIndices(indices, wide);
+            }
+        }
+        endSection(chunkEntries, start);
+
+        if (vertexCount > 0) {
+            updateGlobalBox(box);
+        }
+    }
+
+    /**
+     * Writes a texture as a section.
+     *
+     * @param id          id of the texture.
+     * @param width       width of the image.
+     * @param height      height of the image.
+     * @param imageFile   file containing the image.
+     * @throws IOException if an I/O error occurs, or the number of bytes copied differs from the length of the file.
+     */
+    void writeTexture(final int id, final int width, final int height, final File imageFile) throws IOException {
+        final var length = imageFile.length();
+        final var start = beginSection();
+        putInt(id);
+        putInt(width);
+        putInt(height);
+        putInt(BinaryV3Format.TEXTURE_HEADER_SIZE);
+        putLong(length);
+
+        var copied = 0L;
+        try (var input = Files.newInputStream(imageFile.toPath())) {
+            copied = copy(input);
+        }
+        if (copied != length) {
+            throw new IOException("The image copied has " + copied + " bytes, but the file has " + length);
+        }
+        endSection(textureEntries, start);
+    }
+
+    /**
+     * Writes the materials, the table of contents and the header. The file is complete after this method.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void finish() throws IOException {
+        final var materialEntries = new Entries();
+        for (final var material : materials) {
+            final var start = beginSection();
+            writeBytes(material);
+            endSection(materialEntries, start);
+        }
+
+        final var entryCount = chunkEntries.count + materialEntries.count + textureEntries.count;
+        final var tocOffset = beginSection();
+        writeEntries(BinaryV3Format.SECTION_CHUNK, chunkEntries);
+        writeEntries(BinaryV3Format.SECTION_MATERIAL, materialEntries);
+        writeEntries(BinaryV3Format.SECTION_TEXTURE, textureEntries);
+        final var tocCrc = flushSection();
+        flush();
+
+        final var header = ByteBuffer.allocate(BinaryV3Format.HEADER_SIZE).order(order);
+        header.put(BinaryV3Format.MAGIC);
+        header.put(BinaryV3Format.HEADER_VERSION_OFFSET, BinaryV3Format.VERSION);
+        header.put(BinaryV3Format.HEADER_BYTE_ORDER_OFFSET,
+                order == ByteOrder.LITTLE_ENDIAN ? BinaryV3Format.LITTLE_ENDIAN : BinaryV3Format.BIG_ENDIAN);
+        header.putShort(BinaryV3Format.HEADER_FLAGS_OFFSET, (short) (crcEnabled ? BinaryV3Format.FLAG_CRC : 0));
+        header.putInt(BinaryV3Format.HEADER_SIZE_OFFSET, BinaryV3Format.HEADER_SIZE);
+        header.putLong(BinaryV3Format.HEADER_TOC_OFFSET_OFFSET, tocOffset);
+        header.putLong(BinaryV3Format.HEADER_FILE_LENGTH_OFFSET, position);
+        header.putInt(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET, entryCount);
+        header.putInt(BinaryV3Format.HEADER_ENTRY_SIZE_OFFSET, BinaryV3Format.ENTRY_SIZE);
+        header.putInt(BinaryV3Format.HEADER_CHUNK_COUNT_OFFSET, chunkEntries.count);
+        header.putInt(BinaryV3Format.HEADER_MATERIAL_COUNT_OFFSET, materialEntries.count);
+        header.putInt(BinaryV3Format.HEADER_TEXTURE_COUNT_OFFSET, textureEntries.count);
+        header.putInt(BinaryV3Format.HEADER_TOC_CRC_OFFSET, crcEnabled ? (int) tocCrc : 0);
+        for (var i = 0; i < BOX_VALUES; i++) {
+            header.putFloat(BinaryV3Format.HEADER_BOUNDING_BOX_OFFSET + i * Float.BYTES, globalBox[i]);
+        }
+        header.rewind();
+        var written = 0L;
+        while (header.hasRemaining()) {
+            written += channel.write(header, written);
+        }
+    }
+
+    /**
+     * Closes the file.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+        channel.close();
+    }
+
+    /**
+     * Registers a material, which is stored once by content.
+     *
+     * @param material material to register.
+     * @return position of the material among the materials of the file.
+     */
+    private int registerMaterial(final Material material) {
+        final var bytes = encodeMaterial(material);
+        final var key = ByteBuffer.wrap(bytes);
+        final var existing = materialIndices.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        final var index = materials.size();
+        materials.add(bytes);
+        materialIndices.put(key, index);
+        return index;
+    }
+
+    /**
+     * Encodes a material section.
+     *
+     * @param material material to encode.
+     * @return bytes of the section.
+     */
+    private byte[] encodeMaterial(final Material material) {
+        final var properties = new ArrayList<byte[]>();
+        if (material.isAmbientColorAvailable()) {
+            properties.add(colorProperty(BinaryV3Format.PROPERTY_AMBIENT_COLOR, material.getAmbientRedColor(),
+                    material.getAmbientGreenColor(), material.getAmbientBlueColor()));
+        }
+        if (material.isDiffuseColorAvailable()) {
+            properties.add(colorProperty(BinaryV3Format.PROPERTY_DIFFUSE_COLOR, material.getDiffuseRedColor(),
+                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor()));
+        }
+        if (material.isSpecularColorAvailable()) {
+            properties.add(colorProperty(BinaryV3Format.PROPERTY_SPECULAR_COLOR, material.getSpecularRedColor(),
+                    material.getSpecularGreenColor(), material.getSpecularBlueColor()));
+        }
+        if (material.isSpecularCoefficientAvailable()) {
+            final var data = new byte[Float.BYTES];
+            ByteBuffer.wrap(data).order(order).putFloat(material.getSpecularCoefficient());
+            properties.add(property(BinaryV3Format.PROPERTY_SPECULAR_COEFFICIENT, BinaryV3Format.TYPE_FLOAT, 1, data));
+        }
+        if (material.isTransparencyAvailable()) {
+            properties.add(property(BinaryV3Format.PROPERTY_TRANSPARENCY, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,
+                    new byte[]{(byte) (material.getTransparency() & BYTE_MASK)}));
+        }
+        if (material.isIlluminationAvailable()) {
+            final var data = new byte[Integer.BYTES];
+            ByteBuffer.wrap(data).order(order).putInt(material.getIllumination().value());
+            properties.add(property(BinaryV3Format.PROPERTY_ILLUMINATION, BinaryV3Format.TYPE_INT, 1, data));
+        }
+        if (material.isAmbientTextureMapAvailable()) {
+            properties.add(textureProperty(BinaryV3Format.PROPERTY_AMBIENT_TEXTURE, material.getAmbientTextureMap()));
+        }
+        if (material.isDiffuseTextureMapAvailable()) {
+            properties.add(textureProperty(BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE, material.getDiffuseTextureMap()));
+        }
+        if (material.isSpecularTextureMapAvailable()) {
+            properties.add(textureProperty(BinaryV3Format.PROPERTY_SPECULAR_TEXTURE,
+                    material.getSpecularTextureMap()));
+        }
+        if (material.isAlphaTextureMapAvailable()) {
+            properties.add(textureProperty(BinaryV3Format.PROPERTY_ALPHA_TEXTURE, material.getAlphaTextureMap()));
+        }
+        if (material.isBumpTextureMapAvailable()) {
+            properties.add(textureProperty(BinaryV3Format.PROPERTY_BUMP_TEXTURE, material.getBumpTextureMap()));
+        }
+
+        var size = BinaryV3Format.MATERIAL_HEADER_SIZE;
+        for (final var property : properties) {
+            size += property.length;
+        }
+        final var result = ByteBuffer.allocate(size).order(order);
+        result.putInt(material.getId());
+        result.putInt(properties.size());
+        for (final var property : properties) {
+            result.put(property);
+        }
+        return result.array();
+    }
+
+    /**
+     * Encodes a colour property.
+     *
+     * @param tag   tag of the property.
+     * @param red   red component.
+     * @param green green component.
+     * @param blue  blue component.
+     * @return encoded property, padded.
+     */
+    private byte[] colorProperty(final int tag, final short red, final short green, final short blue) {
+        return property(tag, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS,
+                new byte[]{(byte) (red & BYTE_MASK), (byte) (green & BYTE_MASK), (byte) (blue & BYTE_MASK)});
+    }
+
+    /**
+     * Encodes a texture property.
+     *
+     * @param tag     tag of the property.
+     * @param texture texture referred by the property.
+     * @return encoded property, padded.
+     */
+    private byte[] textureProperty(final int tag, final Texture texture) {
+        final var data = new byte[TEXTURE_PROPERTY_COMPONENTS * Integer.BYTES];
+        ByteBuffer.wrap(data).order(order).putInt(texture.getId()).putInt(texture.getWidth())
+                .putInt(texture.getHeight());
+        return property(tag, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS, data);
+    }
+
+    /**
+     * Encodes a property of a material: its header and its data padded to 8 bytes.
+     *
+     * @param tag        tag of the property.
+     * @param type       component type.
+     * @param components number of components.
+     * @param data       data of the property.
+     * @return encoded property.
+     */
+    private byte[] property(final int tag, final int type, final int components, final byte[] data) {
+        final var result = ByteBuffer.allocate(BinaryV3Format.PROPERTY_HEADER_SIZE
+                + (int) BinaryV3Format.align(data.length)).order(order);
+        result.putInt(tag);
+        result.putInt(type);
+        result.putInt(components);
+        result.putInt(0);
+        result.put(data);
+        return result.array();
+    }
+
+    /**
+     * Adds the descriptor of an array if the array is available.
+     *
+     * @param attributes  list of descriptors.
+     * @param semantic    semantic of the array.
+     * @param type        component type.
+     * @param components  components per vertex.
+     * @param vertexCount number of vertices.
+     * @param array       array (a float[] or a short[]), which can be null.
+     * @param elementSize size in bytes of each element in the file.
+     */
+    private static void addAttribute(
+            final List<Attribute> attributes, final int semantic, final int type, final int components,
+            final int vertexCount, final Object array, final int elementSize) {
+        if (array != null) {
+            attributes.add(new Attribute(semantic, type, components, vertexCount,
+                    (long) vertexCount * components * elementSize));
+        }
+    }
+
+    /**
+     * Checks the coordinates and gets the number of vertices.
+     *
+     * @param coords coordinates, which can be null.
+     * @return number of vertices.
+     * @throws LoaderException if the length is not a multiple of 3.
+     */
+    private static int checkVertexCount(final float[] coords) throws LoaderException {
+        if (coords == null) {
+            return 0;
+        }
+        if (coords.length % XYZ != 0) {
+            throw new LoaderException("The length of the coordinates is not a multiple of 3");
+        }
+        return coords.length / XYZ;
+    }
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       float array or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    private static void checkLength(final float[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+        if (array != null) {
+            requireLength(array.length, vertexCount, components, name);
+        }
+    }
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       colours or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    private static void checkLength(final short[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+        if (array != null) {
+            requireLength(array.length, vertexCount, components, name);
+        }
+    }
+
+    /**
+     * Checks that the length of an array is a number of values per vertex.
+     *
+     * @param length      length of the array.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    private static void requireLength(final int length, final int vertexCount, final int components,
+                                      final String name) throws LoaderException {
+        if (length != (long) vertexCount * components) {
+            throw new LoaderException("The length of the " + name + " is not " + components
+                    + " times the number of vertices");
+        }
+    }
+
+    /**
+     * Checks the indices.
+     *
+     * @param indices     indices or null.
+     * @param vertexCount number of vertices.
+     * @throws LoaderException if the number of indices is not a multiple of 3, or an index is not lower than the
+     *                         number of vertices.
+     */
+    private static void checkIndices(final int[] indices, final int vertexCount) throws LoaderException {
+        if (indices == null) {
+            return;
+        }
+        if (indices.length % TRIANGLE_SIZE != 0) {
+            throw new LoaderException("The number of indices is not a multiple of 3");
+        }
+        for (final var index : indices) {
+            if (index < 0 || index >= vertexCount) {
+                throw new LoaderException("Index " + index + " is not lower than the number of vertices "
+                        + vertexCount);
+            }
+        }
+    }
+
+    /**
+     * Updates the global bounding box.
+     *
+     * @param box bounding box of a chunk with vertices.
+     */
+    private void updateGlobalBox(final float[] box) {
+        for (var i = 0; i < XYZ; i++) {
+            if (!globalBoxInitialized || box[i] < globalBox[i]) {
+                globalBox[i] = box[i];
+            }
+            if (!globalBoxInitialized || box[i + XYZ] > globalBox[i + XYZ]) {
+                globalBox[i + XYZ] = box[i + XYZ];
+            }
+        }
+        globalBoxInitialized = true;
+    }
+
+    /**
+     * Starts a section, which begins at an aligned position.
+     *
+     * @return offset of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long beginSection() throws IOException {
+        writeZeros(BinaryV3Format.align(position) - position);
+        flush();
+        final var start = position;
+        sectionCrc.reset();
+        inSection = true;
+        return start;
+    }
+
+    /**
+     * Ends a section and registers its entry.
+     *
+     * @param entries entries of the type of the section.
+     * @param start   offset of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void endSection(final Entries entries, final long start) throws IOException {
+        final var crc = flushSection();
+        entries.add(start, position - start, crcEnabled ? crc : 0);
+    }
+
+    /**
+     * Writes pending bytes and ends the CRC32 of the section.
+     *
+     * @return CRC32 of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long flushSection() throws IOException {
+        flush();
+        inSection = false;
+        return sectionCrc.getValue();
+    }
+
+    /**
+     * Writes the entries of the table of contents of one type.
+     *
+     * @param type    type of the sections.
+     * @param entries entries.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeEntries(final int type, final Entries entries) throws IOException {
+        for (var i = 0; i < entries.count; i++) {
+            putInt(type);
+            putInt((int) entries.crcs[i]);
+            putLong(entries.offsets[i]);
+            putLong(entries.sizes[i]);
+        }
+    }
+
+    /**
+     * Makes sure that the buffer has room for a number of bytes.
+     *
+     * @param bytes number of bytes.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void ensure(final int bytes) throws IOException {
+        if (buffer.remaining() < bytes) {
+            flush();
+        }
+    }
+
+    /**
+     * Writes the content of the buffer to the file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flush() throws IOException {
+        buffer.flip();
+        if (inSection && buffer.hasRemaining()) {
+            sectionCrc.update(buffer.array(), 0, buffer.limit());
+        }
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+        buffer.clear();
+    }
+
+    /**
+     * Writes a 32-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putInt(final int value) throws IOException {
+        ensure(Integer.BYTES);
+        buffer.putInt(value);
+        position += Integer.BYTES;
+    }
+
+    /**
+     * Writes a 64-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putLong(final long value) throws IOException {
+        ensure(Long.BYTES);
+        buffer.putLong(value);
+        position += Long.BYTES;
+    }
+
+    /**
+     * Writes a 32-bit float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putFloat(final float value) throws IOException {
+        ensure(Float.BYTES);
+        buffer.putFloat(value);
+        position += Float.BYTES;
+    }
+
+    /**
+     * Writes zeros.
+     *
+     * @param count number of zeros.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeZeros(final long count) throws IOException {
+        var remaining = count;
+        while (remaining > 0) {
+            ensure(1);
+            final var n = (int) Math.min(remaining, buffer.remaining());
+            final var start = buffer.position();
+            Arrays.fill(buffer.array(), start, start + n, (byte) 0);
+            buffer.position(start + n);
+            position += n;
+            remaining -= n;
+        }
+    }
+
+    /**
+     * Writes bytes.
+     *
+     * @param bytes bytes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeBytes(final byte[] bytes) throws IOException {
+        var done = 0;
+        while (done < bytes.length) {
+            ensure(1);
+            final var n = Math.min(bytes.length - done, buffer.remaining());
+            buffer.put(bytes, done, n);
+            position += n;
+            done += n;
+        }
+    }
+
+    /**
+     * Writes floats, using a view of the buffer.
+     *
+     * @param values values to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloats(final float[] values) throws IOException {
+        var done = 0;
+        while (done < values.length) {
+            ensure(Float.BYTES);
+            final var n = Math.min(values.length - done, buffer.remaining() / Float.BYTES);
+            buffer.asFloatBuffer().put(values, done, n);
+            buffer.position(buffer.position() + n * Float.BYTES);
+            position += (long) n * Float.BYTES;
+            done += n;
+        }
+    }
+
+    /**
+     * Writes colours as unsigned bytes.
+     *
+     * @param colors colours, with values from 0 to 255.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeColors(final short[] colors) throws IOException {
+        for (final var color : colors) {
+            ensure(1);
+            buffer.put((byte) (color & BYTE_MASK));
+            position++;
+        }
+    }
+
+    /**
+     * Writes indices.
+     *
+     * @param indices indices, already checked.
+     * @param wide    true to use 32 bits, false to use 16 bits.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeIndices(final int[] indices, final boolean wide) throws IOException {
+        if (wide) {
+            var done = 0;
+            while (done < indices.length) {
+                ensure(Integer.BYTES);
+                final var n = Math.min(indices.length - done, buffer.remaining() / Integer.BYTES);
+                buffer.asIntBuffer().put(indices, done, n);
+                buffer.position(buffer.position() + n * Integer.BYTES);
+                position += (long) n * Integer.BYTES;
+                done += n;
+            }
+        } else {
+            for (final var index : indices) {
+                ensure(Short.BYTES);
+                buffer.putShort((short) (index & SHORT_MASK));
+                position += Short.BYTES;
+            }
+        }
+    }
+
+    /**
+     * Copies a stream through the buffer.
+     *
+     * @param input stream to copy.
+     * @return number of bytes copied.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long copy(final InputStream input) throws IOException {
+        var total = 0L;
+        while (true) {
+            ensure(1);
+            final var n = input.read(buffer.array(), buffer.position(), buffer.remaining());
+            if (n < 0) {
+                return total;
+            }
+            buffer.position(buffer.position() + n);
+            position += n;
+            total += n;
+        }
+    }
+
+    /**
+     * Descriptor of an array of a chunk.
+     */
+    private static final class Attribute {
+
+        /**
+         * Semantic of the array.
+         */
+        private final int semantic;
+
+        /**
+         * Component type.
+         */
+        private final int type;
+
+        /**
+         * Components per element.
+         */
+        private final int components;
+
+        /**
+         * Number of elements.
+         */
+        private final int count;
+
+        /**
+         * Size of the array in bytes.
+         */
+        private final long size;
+
+        /**
+         * Offset of the array from the start of the section.
+         */
+        private long offset;
+
+        /**
+         * Constructor.
+         *
+         * @param semantic   semantic of the array.
+         * @param type       component type.
+         * @param components components per element.
+         * @param count      number of elements.
+         * @param size       size of the array in bytes.
+         */
+        private Attribute(final int semantic, final int type, final int components, final int count,
+                          final long size) {
+            this.semantic = semantic;
+            this.type = type;
+            this.components = components;
+            this.count = count;
+            this.size = size;
+        }
+    }
+
+    /**
+     * Entries of the table of contents of one type of section, kept in growing arrays.
+     */
+    private static final class Entries {
+
+        /**
+         * Offsets of the sections.
+         */
+        private long[] offsets = new long[INITIAL_ENTRIES];
+
+        /**
+         * Sizes of the sections.
+         */
+        private long[] sizes = new long[INITIAL_ENTRIES];
+
+        /**
+         * CRC32 of the sections, or zero.
+         */
+        private long[] crcs = new long[INITIAL_ENTRIES];
+
+        /**
+         * Number of entries.
+         */
+        private int count;
+
+        /**
+         * Adds an entry.
+         *
+         * @param offset offset of the section.
+         * @param size   size of the section.
+         * @param crc    CRC32 of the section, or zero.
+         */
+        private void add(final long offset, final long size, final long crc) {
+            if (count == offsets.length) {
+                final var capacity = (int) Math.min((long) count + (count >> 1) + 1, ChunkArrays.MAX_ARRAY_LENGTH);
+                offsets = Arrays.copyOf(offsets, capacity);
+                sizes = Arrays.copyOf(sizes, capacity);
+                crcs = Arrays.copyOf(crcs, capacity);
+            }
+            offsets[count] = offset;
+            sizes[count] = size;
+            crcs[count] = crc & INT_MASK;
+            count++;
+        }
+    }
+}
