@@ -81,11 +81,12 @@ material exposes it via `chunk.getMaterial()` / `chunk.isMaterialAvailable()`.
 | Specular coefficient.
 
 | `d`
-| Opacity (0 to 1 scaled to 0-255), stored as the material transparency value.
+| Opacity (1 is opaque, 0 is fully transparent). It is stored as the material transparency `round((1 - d) * 100)`,
+clamped to 0-100, so 0 is opaque, as in STL files.
 
 | `Tr`
-| Inverse of `d` (0 is opaque, 1 is fully transparent). It is converted with `round((1 - Tr) * 255)`, clamped to
-0-255, so it is stored like `d`.
+| Inverse of `d` (0 is opaque, 1 is fully transparent). It is stored as the material transparency `round(Tr * 100)`,
+clamped to 0-100.
 
 | `illum`
 | Illumination model.

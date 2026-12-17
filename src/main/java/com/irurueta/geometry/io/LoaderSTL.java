@@ -275,6 +275,8 @@ public class LoaderSTL extends Loader {
      * A file is valid if it is a binary STL file (its length is at least the
      * one declared by its header) or an ASCII STL file (it starts with
      * {@code solid} and is followed by a facet or the end of the solid).
+     * A binary file that declares no triangles is only valid if nothing follows
+     * the triangle count, because any file with zeros there would match.
      * The reader is left at the start of the file, so the file can be validated
      * several times and loaded afterwards.
      *
@@ -286,7 +288,12 @@ public class LoaderSTL extends Loader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            return detectVariant() != StlVariant.NOT_STL;
+            return switch (detectVariant()) {
+                case BINARY -> declaredBinaryLength() > LoaderIteratorSTL.BINARY_HEADER_SIZE
+                        + LoaderIteratorSTL.BINARY_COUNT_SIZE || hasExactBinaryLength();
+                case ASCII -> true;
+                case NOT_STL -> false;
+            };
         } finally {
             reader.seek(0);
         }
@@ -334,6 +341,18 @@ public class LoaderSTL extends Loader {
 
 
     /**
+     * Indicates whether the length of the file is exactly the one declared by
+     * its binary header, without trailing bytes.
+     * The reader position is undefined after this method returns.
+     *
+     * @return true if the length matches exactly, false otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    boolean hasExactBinaryLength() throws IOException {
+        return file.length() == declaredBinaryLength();
+    }
+
+    /**
      * Detects the variant of the STL file being read.
      * The rules are applied in this order:
      * <ol>
@@ -357,14 +376,7 @@ public class LoaderSTL extends Loader {
         final var fileLength = file.length();
         final var startsWithSolid = startsWithSolid(fileLength);
 
-        // never read past the end of short files
-        var expectedLength = -1L;
-        if (fileLength >= LoaderIteratorSTL.BINARY_HEADER_SIZE + LoaderIteratorSTL.BINARY_COUNT_SIZE) {
-            reader.seek(LoaderIteratorSTL.BINARY_HEADER_SIZE);
-            final var triangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-            expectedLength = LoaderIteratorSTL.BINARY_HEADER_SIZE + LoaderIteratorSTL.BINARY_COUNT_SIZE
-                    + triangles * LoaderIteratorSTL.BINARY_TRIANGLE_SIZE;
-        }
+        final var expectedLength = declaredBinaryLength();
 
         if (expectedLength >= 0 && fileLength == expectedLength) {
             return StlVariant.BINARY;
@@ -376,6 +388,25 @@ public class LoaderSTL extends Loader {
             return StlVariant.BINARY;
         }
         return startsWithSolid ? StlVariant.ASCII : StlVariant.NOT_STL;
+    }
+
+    /**
+     * Reads the triangle count of the binary header and computes the length
+     * that a binary file with that count must have (84 + 50 * n bytes).
+     *
+     * @return length in bytes, or -1 if the file is too short to have a binary
+     * header.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long declaredBinaryLength() throws IOException {
+        // never read past the end of short files
+        if (file.length() < LoaderIteratorSTL.BINARY_HEADER_SIZE + LoaderIteratorSTL.BINARY_COUNT_SIZE) {
+            return -1L;
+        }
+        reader.seek(LoaderIteratorSTL.BINARY_HEADER_SIZE);
+        final var triangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        return LoaderIteratorSTL.BINARY_HEADER_SIZE + LoaderIteratorSTL.BINARY_COUNT_SIZE
+                + triangles * LoaderIteratorSTL.BINARY_TRIANGLE_SIZE;
     }
 
     /**

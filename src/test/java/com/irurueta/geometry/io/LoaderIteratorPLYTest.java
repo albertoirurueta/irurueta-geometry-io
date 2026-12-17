@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.io.ByteArrayOutputStream;
@@ -36,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -120,6 +125,16 @@ class LoaderIteratorPLYTest {
      * Number of skipped faces when only the last face is a polygon and triangulation is disabled.
      */
     private static final long LAST_FACE_SKIPPED_FACES = 1;
+
+    /**
+     * JSON key of the identifier of a diffuse texture.
+     */
+    private static final String DIFFUSE_TEXTURE_KEY = "\"diffuseTextureId\":";
+
+    /**
+     * Content of a texture file.
+     */
+    private static final byte[] TEXTURE_DATA = {1, 2, 3, 4, 5, 6};
 
     /**
      * Seconds after which a test on a corrupt file fails instead of hanging.
@@ -2598,7 +2613,7 @@ class LoaderIteratorPLYTest {
     }
 
     /**
-     * Checks that a textured file can be written with the binary and the JSON writers.
+     * Checks that a textured file written without a listener does not refer to a texture that is not in the output.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -2606,7 +2621,7 @@ class LoaderIteratorPLYTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void write_whenFileIsTextured_writesBinaryAndJson(final String format, @TempDir final Path dir)
+    void write_whenTexturedAndNoListener_omitsTextureReference(final String format, @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
                 .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, false).write(dir, "textured.ply");
@@ -2622,12 +2637,174 @@ class LoaderIteratorPLYTest {
         }
 
         assertTrue(json.size() > 0);
+        assertFalse(json.toString(StandardCharsets.UTF_8).contains(DIFFUSE_TEXTURE_KEY));
         try (final var loader = new LoaderBinary(binary)) {
             final var chunk = loader.load().next();
             assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0.5f, 0.5f},
                     chunk.getTextureCoordinatesData(), 0.0f);
-            assertEquals(0, chunk.getMaterial().getDiffuseTextureMap().getId());
+            assertTrue(chunk.isMaterialAvailable());
+            assertFalse(chunk.getMaterial().isDiffuseTextureMapAvailable());
         }
+    }
+
+    /**
+     * Checks that the JSON writer embeds the texture provided by the listener.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenTexturedAndJson_embedsTexture(final String format, @TempDir final Path dir) throws Exception {
+        final var file = writeTexturedFile(format, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var listener = createTextureListener(image, true);
+        final var json = new ByteArrayOutputStream();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterJson(loader, json, listener).write();
+        }
+
+        final var text = json.toString(StandardCharsets.UTF_8);
+        assertTrue(text.startsWith("{\"textures\":[{\"id\":0,"));
+        assertTrue(text.contains("\"data\":\"" + Base64.getEncoder().encodeToString(TEXTURE_DATA) + "\""));
+        assertTrue(text.contains(DIFFUSE_TEXTURE_KEY + "0"));
+        verify(listener).onDidValidateTexture(any(), eq(image));
+    }
+
+    /**
+     * Checks that a texture embedded by the binary writer is read back.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenTexturedAndBinary_textureIsReadBack(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeTexturedFile(format, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var binary = dir.resolve("textured.bin").toFile();
+        final var copy = dir.resolve("copy.jpg").toFile();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
+             final var out = Files.newOutputStream(binary.toPath())) {
+            new MeshWriterBinary(loader, out, createTextureListener(image, true)).write();
+        }
+
+        final var binaryListener = mock(LoaderListenerBinary.class);
+        doReturn(copy).when(binaryListener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+        doReturn(true).when(binaryListener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
+        try (final var loader = new LoaderBinary(binary, binaryListener)) {
+            final var chunk = loader.load().next();
+            assertEquals(0, chunk.getMaterial().getDiffuseTextureMap().getId());
+            assertArrayEquals(TEXTURE_DATA, Files.readAllBytes(copy.toPath()));
+        }
+    }
+
+    /**
+     * Checks that a texture is omitted when the listener provides no file, a missing file or an invalid texture.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenTextureIsNotUsable_omitsTexture(@TempDir final Path dir) throws Exception {
+        final var file = writeTexturedFile(PLYTestFileBuilder.ASCII, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var missing = dir.resolve("missing.jpg").toFile();
+
+        for (final var listener : List.of(createTextureListener(null, true), createTextureListener(missing, true),
+                createTextureListener(image, false))) {
+            final var json = new ByteArrayOutputStream();
+            try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+                new MeshWriterJson(loader, json, listener).write();
+            }
+
+            final var text = json.toString(StandardCharsets.UTF_8);
+            assertTrue(text.startsWith("{\"textures\":[],"));
+            assertFalse(text.contains(DIFFUSE_TEXTURE_KEY));
+        }
+    }
+
+    /**
+     * Checks that a file with triangle strips and no faces fails instead of being loaded as a point cloud.
+     *
+     * @param faceElement face element of the header, may be empty.
+     * @param dir         temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "element face 0\nproperty list uchar int vertex_indices\n"})
+    void load_whenTriangleStripsWithoutFaces_throwsLoaderException(final String faceElement,
+                                                                   @TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "strips.ply", stripsFile(faceElement, 1)
+                + "4 0 1 2 -1\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a file declaring 0 triangle strips is still a point cloud.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTriangleStripsElementIsEmpty_returnsPointCloud(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "noStrips.ply", stripsFile("", 0));
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        assertFalse(chunks.getFirst().isIndicesDataAvailable());
+    }
+
+    /**
+     * Builds the header and the vertices of an ASCII file with triangle strips.
+     *
+     * @param faceElement face element of the header, may be empty.
+     * @param strips      number of triangle strips declared.
+     * @return file content.
+     */
+    private static String stripsFile(final String faceElement, final int strips) {
+        return "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                + faceElement + "element tristrips " + strips + "\nproperty list int int vertex_indices\n"
+                + "end_header\n0 0 0\n1 0 0\n0 1 0\n";
+    }
+
+    /**
+     * Writes a file that has one texture and texture coordinates.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File writeTexturedFile(final String format, final Path dir) throws IOException {
+        return new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, false).write(dir, "textured.ply");
+    }
+
+    /**
+     * Creates a writer listener that provides the image of every texture.
+     *
+     * @param image image file, or null to provide none.
+     * @param valid true to mark textures as valid, false otherwise.
+     * @return listener.
+     */
+    private static MeshWriterListener createTextureListener(final File image, final boolean valid) {
+        final var listener = mock(MeshWriterListener.class);
+        doAnswer(invocation -> {
+            invocation.<Texture>getArgument(1).setValid(valid);
+            return image;
+        }).when(listener).onValidateTexture(any(), any());
+        return listener;
     }
 
     /**

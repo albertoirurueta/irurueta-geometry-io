@@ -37,6 +37,9 @@ variant a file uses. The rules are applied in this order:
 . A file that starts with `solid` is ASCII, so a corrupt ASCII file fails when it is read.
 . Anything else is not an STL file, and `isValidFile()` returns `false`.
 
+`isValidFile()` is stricter than loading in one case: a binary file that declares 0 triangles is valid only if nothing
+follows the triangle count.
+
 == Merging vertices
 
 By default every triangle has its own 3 vertices. Call `setMergeVerticesEnabled(true)` (the default is

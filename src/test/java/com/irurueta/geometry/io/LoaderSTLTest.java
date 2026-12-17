@@ -27,6 +27,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -705,6 +706,41 @@ class LoaderSTLTest {
             try (final var loader = new LoaderSTL(f)) {
                 assertFalse(loader.isValidFile());
             }
+        }
+    }
+
+    /**
+     * Checks that a file that declares no triangles is valid only when nothing follows the triangle count.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryDeclaresZeroTriangles_isValidOnlyWithoutTrailingBytes() throws Exception {
+        final var exact = tempDir.resolve("exact.stl");
+        Files.write(exact, new byte[BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE]);
+        final var zeros = tempDir.resolve("zeros.stl");
+        Files.write(zeros, new byte[BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE + ZERO_TRIANGLES_BODY_SIZE]);
+
+        try (final var loader = new LoaderSTL(exact.toFile())) {
+            assertTrue(loader.isValidFile());
+        }
+        try (final var loader = new LoaderSTL(zeros.toFile())) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a binary file with triangles and trailing bytes is valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryHasTrailingBytes_returnsTrue() throws Exception {
+        final var f = writeBinary("trailing.stl", N_BINARY_TRIANGLES, N_BINARY_TRIANGLES);
+        Files.write(f.toPath(), new byte[ZERO_TRIANGLES_BODY_SIZE], StandardOpenOption.APPEND);
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertTrue(loader.isValidFile());
         }
     }
 

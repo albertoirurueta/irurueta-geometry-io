@@ -123,6 +123,7 @@ public class MeshWriterBinary extends MeshWriter {
             dataStream.writeByte(VERSION);
 
             final var iter = loader.load();
+            writePlyTextures();
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();

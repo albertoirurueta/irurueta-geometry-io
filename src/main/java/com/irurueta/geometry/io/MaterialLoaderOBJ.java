@@ -34,6 +34,11 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     public static final short MAX_COLOR_VALUE = 255;
 
     /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final int MAX_TRANSPARENCY = 100;
+
+    /**
      * Maximum number of numeric values accepted by the -o, -s and -t texture options.
      */
     private static final int MAX_TRANSFORM_VALUES = 3;
@@ -277,7 +282,7 @@ public class MaterialLoaderOBJ extends MaterialLoader {
                 case "ns" -> requireMaterial(command).setSpecularCoefficient(
                         Float.parseFloat(tokenizer.nextToken()));
                 case "d" -> requireMaterial(command).setTransparency(
-                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                        toTransparency(1.0f - Float.parseFloat(tokenizer.nextToken())));
                 case "tr" -> requireMaterial(command).setTransparency(
                         toTransparency(Float.parseFloat(tokenizer.nextToken())));
                 case "illum" -> requireMaterial(command).setIllumination(
@@ -318,15 +323,14 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     }
 
     /**
-     * Converts a "Tr" value (0 is opaque, 1 is fully transparent) into the opacity stored by materials
-     * (0 to {@link #MAX_COLOR_VALUE}, being 255 opaque).
+     * Converts a "Tr" value (0 is opaque, 1 is fully transparent) into the transparency stored by materials
+     * (0 is opaque, {@link #MAX_TRANSPARENCY} is fully transparent).
      *
-     * @param tr value of the "Tr" command.
-     * @return opacity clamped to the valid range.
+     * @param tr value of the "Tr" command, or 1 minus the value of the "d" command.
+     * @return transparency clamped to the valid range.
      */
     private static short toTransparency(final float tr) {
-        final var value = Math.round((1.0f - tr) * MAX_COLOR_VALUE);
-        return (short) Math.max(0, Math.min(MAX_COLOR_VALUE, value));
+        return (short) Math.clamp(Math.round(tr * MAX_TRANSPARENCY), 0, MAX_TRANSPARENCY);
     }
 
     /**

@@ -19,13 +19,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -50,6 +53,16 @@ class MeshFormatDetectorTest {
      * Size in bytes of a binary STL file without facets (header and facet count).
      */
     private static final int EMPTY_BINARY_STL_SIZE = STL_HEADER_SIZE + 4;
+
+    /**
+     * Size in bytes of a file full of zeros.
+     */
+    private static final int ZEROS_SIZE = 500;
+
+    /**
+     * Maximum number of triangles of the flat meshes used in tests.
+     */
+    private static final int MAX_FLAT_TRIANGLES = 6;
 
     /**
      * Version byte of the binary format.
@@ -163,6 +176,43 @@ class MeshFormatDetectorTest {
     }
 
     /**
+     * Checks that a flat mesh saved by the binary writer is detected as binary. Its zeros can be where a binary STL
+     * file has the facet count.
+     *
+     * @param faces number of triangles of the mesh.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("flatMeshSizes")
+    void detect_whenFlatMeshWrittenAsBinary_returnsBinary(final int faces) throws Exception {
+        final var obj = new StringBuilder();
+        for (var i = 0; i < faces; i++) {
+            obj.append("v ").append(i).append(" 0 0\nv ").append(i + 1).append(" 0 0\nv ").append(i)
+                    .append(" 1 0\nf -3 -2 -1\n");
+        }
+        final var source = write("flat.obj", obj.toString().getBytes(StandardCharsets.US_ASCII));
+        final var out = new ByteArrayOutputStream();
+        try (var loader = new LoaderOBJ(source)) {
+            new MeshWriterBinary(loader, out).write();
+        }
+        final var f = write("flat.dat", out.toByteArray());
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY2, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file full of zeros is not taken as a binary STL file without facets.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOnlyZeros_returnsNull() throws IOException {
+        final var f = write("zeros.dat", new byte[ZEROS_SIZE]);
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that an OBJ file is detected by content, whatever its extension.
      *
      * @param name file name.
@@ -239,6 +289,15 @@ class MeshFormatDetectorTest {
         final var f = tempDir.resolve("missing.obj").toFile();
 
         assertThrows(IOException.class, () -> MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Provides the number of triangles of each flat mesh.
+     *
+     * @return numbers of triangles.
+     */
+    private static IntStream flatMeshSizes() {
+        return IntStream.rangeClosed(1, MAX_FLAT_TRIANGLES);
     }
 
     /**

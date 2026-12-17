@@ -162,6 +162,11 @@ public class LoaderPLY extends Loader {
     private static final String FACE_ELEMENT = "face";
 
     /**
+     * Name of the element containing triangle strips in a PLY header, which is not supported.
+     */
+    private static final String TRISTRIPS_ELEMENT = "tristrips";
+
+    /**
      * Name of the face list property containing vertex indices.
      */
     private static final String VERTEX_INDICES_PROPERTY = "vertex_indices";
@@ -937,6 +942,15 @@ public class LoaderPLY extends Loader {
 
         readFromStream();
         return loaderIterator;
+    }
+
+    /**
+     * Gets the materials created from the texture files declared in the header of the file being loaded.
+     *
+     * @return materials of the last load, empty if there are none or nothing has been loaded.
+     */
+    List<Material> getTextureMaterials() {
+        return loaderIterator != null ? loaderIterator.materials : List.of();
     }
 
     /**
@@ -1926,6 +1940,21 @@ public class LoaderPLY extends Loader {
          */
         private boolean isPointCloud() {
             return numberOfFaces == 0;
+        }
+
+        /**
+         * Indicates whether the header declares triangle strips.
+         *
+         * @return true if there is any triangle strip, false otherwise.
+         * @throws NotAvailableException if the elements of the header are not available.
+         */
+        private boolean hasTriangleStrips() throws NotAvailableException {
+            for (final var element : loader.header.getElements()) {
+                if (TRISTRIPS_ELEMENT.equals(element.getName()) && element.getNumberOfInstances() > 0) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -3111,6 +3140,10 @@ public class LoaderPLY extends Loader {
                 currentFace = 0;
                 currentVertex = 0;
                 if (isPointCloud()) {
+                    if (hasTriangleStrips()) {
+                        // do not silently drop the surface of the mesh
+                        throw new LoaderException("Triangle strips are not supported");
+                    }
                     // point clouds have no faces, so vertices are read
                     // consecutively
                     if (numberOfVertices == 0) {

@@ -74,6 +74,16 @@ class MaterialLoaderOBJTest {
     private static final int HALF_COLOR = 127;
 
     /**
+     * Transparency of a fully transparent material.
+     */
+    private static final int MAX_TRANSPARENCY = 100;
+
+    /**
+     * Transparency corresponding to 0.5.
+     */
+    private static final int HALF_TRANSPARENCY = 50;
+
+    /**
      * Expected specular coefficient set by the "Ns" directive.
      */
     private static final float SPECULAR_COEFFICIENT = 10.5f;
@@ -507,7 +517,7 @@ class MaterialLoaderOBJTest {
             assertEquals(0, material.getSpecularGreenColor());
             assertEquals(MAX_COLOR, material.getSpecularBlueColor());
             assertEquals(SPECULAR_COEFFICIENT, material.getSpecularCoefficient(), 0.0f);
-            assertEquals(HALF_COLOR, material.getTransparency());
+            assertEquals(HALF_TRANSPARENCY, material.getTransparency());
             assertEquals(Illumination.HIGHLIGHT_ON, material.getIllumination());
         }
     }
@@ -533,7 +543,7 @@ class MaterialLoaderOBJTest {
             final var one = loader.getMaterialByName("one");
             assertNotNull(one);
             assertFalse(one.isSpecularCoefficientAvailable());
-            assertEquals(0, one.getTransparency());
+            assertEquals(MAX_TRANSPARENCY, one.getTransparency());
             assertEquals(Illumination.COLOR_AND_AMBIENT_ON, one.getIllumination());
             assertTrue(loader.containsMaterial("two words"));
             assertFalse(loader.containsMaterial("three"));
@@ -586,18 +596,19 @@ class MaterialLoaderOBJTest {
     }
 
     /**
-     * Checks the opacity stored for "Tr" values, and that "d" keeps its meaning.
+     * Checks that "Tr" and "d" (which is 1 - Tr) are stored as a transparency from 0 (opaque) to 100.
      *
      * @param line     transparency directive.
-     * @param expected expected stored opacity.
+     * @param expected expected stored transparency.
      * @throws IOException       if an I/O error occurs.
      * @throws LockedException   if the loader is unexpectedly locked.
      * @throws NotReadyException if the loader is unexpectedly not ready.
      * @throws LoaderException   if the file cannot be interpreted.
      */
     @ParameterizedTest
-    @CsvSource({"Tr 0,255", "Tr 1,0", "Tr 0.3,179", "Tr 2,0", "Tr -1,255", "d 1,255", "d 0.5,127", "d 0,0"})
-    void load_whenTransparencyDirective_storesOpacity(final String line, final int expected) throws IOException,
+    @CsvSource({"Tr 0,0", "Tr 1,100", "Tr 0.3,30", "Tr 2,100", "Tr -1,0", "d 1,0", "d 0.7,30", "d 0,100",
+            "d 2,0", "d -1,100"})
+    void load_whenTransparencyDirective_storesTransparency(final String line, final int expected) throws IOException,
             LockedException, NotReadyException, LoaderException {
         final var file = writeMtl("newmtl m", line);
 

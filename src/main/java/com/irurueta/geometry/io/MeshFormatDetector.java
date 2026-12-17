@@ -70,9 +70,10 @@ final class MeshFormatDetector {
     /**
      * Detects the format of provided file.
      * Content is checked first, in this order: PLY (first line is {@code ply}),
-     * STL (before binary because the header of a binary STL file can start with
-     * any byte), binary (first byte is the supported version) and OBJ. If the
-     * content is not recognised, the file extension is used, ignoring case.
+     * binary (first byte is the supported version, unless the length is exactly
+     * the one declared by a binary STL header, which can start with any byte),
+     * STL and OBJ. If the content is not recognised, the file extension is used,
+     * ignoring case.
      *
      * @param file file to be inspected.
      * @return detected format, or null if the format is unknown.
@@ -84,11 +85,11 @@ final class MeshFormatDetector {
         if (startsWithPlyMagic(head)) {
             return MeshFormat.MESH_FORMAT_PLY;
         }
+        if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
+            return MeshFormat.MESH_FORMAT_BINARY2;
+        }
         if (isValidStl(file)) {
             return MeshFormat.MESH_FORMAT_STL;
-        }
-        if (head.length > 0 && head[0] == BINARY_VERSION) {
-            return MeshFormat.MESH_FORMAT_BINARY2;
         }
         if (isValidObj(file)) {
             return MeshFormat.MESH_FORMAT_OBJ;
@@ -126,6 +127,20 @@ final class MeshFormatDetector {
             return false;
         }
         return PLY_MAGIC.equals(new String(head, 0, end, StandardCharsets.US_ASCII).trim());
+    }
+
+    /**
+     * Indicates whether file length is exactly the one declared by a binary STL
+     * header.
+     *
+     * @param file file to be checked.
+     * @return true if length matches exactly, false otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean hasExactBinaryStlLength(final File file) throws IOException {
+        try (var loader = new LoaderSTL(file)) {
+            return loader.hasExactBinaryLength();
+        }
     }
 
     /**

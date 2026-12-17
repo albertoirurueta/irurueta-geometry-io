@@ -176,6 +176,50 @@ public abstract class MeshWriter {
     }
 
     /**
+     * Writes the textures declared in the header of a PLY file. Unlike OBJ files, they are not announced by a material
+     * loader, so they are requested here to the listener once the file has started loading.
+     * Textures that are not provided or are not valid are removed from their material, so the output never refers to a
+     * texture that it does not contain.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void writePlyTextures() throws IOException {
+        if (loader instanceof final LoaderPLY loaderPly) {
+            for (final var material : loaderPly.getTextureMaterials()) {
+                if (!writePlyTexture(material.getDiffuseTextureMap())) {
+                    material.setDiffuseTextureMap(null);
+                }
+            }
+        }
+    }
+
+    /**
+     * Requests the image of a texture to the listener and writes it.
+     *
+     * @param texture texture to be written.
+     * @return true if texture has been written, false if there is no valid image for it.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean writePlyTexture(final Texture texture) throws IOException {
+        if (listener == null || ignoreTextureValidation) {
+            return false;
+        }
+
+        final var textureFile = listener.onValidateTexture(this, texture);
+        if (textureFile == null || !texture.isValid()) {
+            return false;
+        }
+
+        final var exists = textureFile.exists();
+        if (exists) {
+            processTextureFile(texture, textureFile);
+        }
+        // notify in case that texture file needs to be removed
+        listener.onDidValidateTexture(this, textureFile);
+        return exists;
+    }
+
+    /**
      * Internal class implementing listeners for different specific loaders.
      */
     private class Listeners implements LoaderListener, LoaderListenerOBJ, LoaderListenerBinary, MaterialLoaderListener {

@@ -47,6 +47,9 @@ A file whose header has no `face` element, or whose `face` element has 0 items, 
 loaded in chunks, and the chunks have no indices: `chunk.getIndicesData()` returns `null`. Before, loading such a file
 threw `LoaderException`.
 
+Triangle strips are not supported: a file with a `tristrips` element and no faces fails with `LoaderException` instead
+of being loaded as a point cloud.
+
 == Textures and materials
 
 * Each `comment TextureFile <name>` line of the header becomes a `Material` whose diffuse texture map is that file. The
@@ -62,6 +65,9 @@ threw `LoaderException`.
 * Vertex colours are read from `red`, `green`, `blue` and `alpha`. The `diffuse_red`, `diffuse_green` and
   `diffuse_blue` properties are used when the vertex has no component of the same colour named `red`, `green` or
   `blue`.
+* When the mesh is converted with `MeshWriterBinary` or `MeshWriterJson`, the image of each texture is requested with
+  `MeshWriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
+  without a valid image is left out of the output, and so is the reference to it in its material.
 
 == Related classes
 
@@ -204,6 +210,10 @@ of keeping them.
 | Other vertex properties
 | Ignored
 | For example `intensity` or `confidence`.
+
+| `element tristrips`
+| Not supported
+| The load fails with `LoaderException` when the file has triangle strips and no faces.
 
 | Elements other than `vertex` and `face` placed before them
 | Not supported

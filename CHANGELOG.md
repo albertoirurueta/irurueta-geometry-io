@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `diffuse_green`, `diffuse_blue` and `alpha` colours.
 - `LoaderOBJ` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB), accepts tabs, indentation
   and trailing backslash continuations, and parses and drops MTL texture options.
+- `MeshWriterBinary` and `MeshWriterJson` write the textures of PLY files, requested with
+  `MeshWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
 - Documentation: a "What is read" table in each OBJ, STL and PLY page.
 
 ### Changed
@@ -40,13 +42,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The OBJ triangle order for polygon faces is now deterministic.
 - `mtllib` paths are resolved against the folder of the OBJ file instead of the working directory (absolute paths are
   used as they are). A missing library still fails with `IOException`.
-- MTL `Ni` is ignored (it used to overwrite the specular coefficient set by `Ns`), and `Tr` is converted to opacity as
-  `round((1 - Tr) * 255)` instead of being stored like `d`.
+- MTL `Ni` is ignored (it used to overwrite the specular coefficient set by `Ns`), and `d` and `Tr` are stored in
+  `Material.getTransparency()` with its documented scale, 0 (opaque) to 100 (fully transparent): `round((1 - d) * 100)`
+  and `round(Tr * 100)`. Before, both were stored as an opacity from 0 to 255. JSON and binary files written from OBJ
+  files change accordingly, and binary files written by previous versions keep the old values.
 - OBJ texture coordinate arrays have 2 values per vertex instead of 3, and when duplicate vertices are not allowed a
   vertex is reused only if position, normal and texture coordinates all match.
 - `LoaderSTL` loads every solid of an ASCII file, one chunk per solid, and `getSolidName()` returns the name of the last
   chunk read. Before, only the first solid was loaded.
 - `LoaderPLY` accepts files without faces (point clouds) instead of failing with `LoaderException`.
+  Files with triangle strips (`tristrips`) and no faces still fail.
 - `LoaderPLY` takes the face vertex indices only from the list named `vertex_indices` or `vertex_index`; a file with
   faces and no such list fails with `LoaderException`. Other face properties are read and discarded.
 - `isValidFile()` of `LoaderOBJ`, `LoaderSTL` and `LoaderPLY` checks the content (STL detection by file length and
