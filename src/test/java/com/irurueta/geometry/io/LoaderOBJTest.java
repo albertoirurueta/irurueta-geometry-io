@@ -1637,6 +1637,47 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that faces before the first usemtl have no material, also when they fill several chunks.
+     *
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {TRIANGLE_INDICES, MAX_VERTICES})
+    void next_whenFacesBeforeFirstUsemtl_haveNoMaterial(final int maxVertices) throws Exception {
+        Files.writeString(tempDir.resolve("red.mtl"), "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj("mtllib red.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3", "f 1 3 2",
+                "usemtl red", "f 2 3 1");
+
+        final var chunks = loadChunks(file, maxVertices, true);
+
+        final var last = chunks.removeLast();
+        assertEquals(MAX_COLOR, last.getMaterial().getDiffuseRedColor());
+        assertEquals(TRIANGLE_INDICES, last.getIndicesData().length);
+        assertEquals(QUAD_INDICES, chunks.stream().mapToInt(chunk -> chunk.getIndicesData().length).sum());
+        chunks.forEach(chunk -> assertNull(chunk.getMaterial()));
+    }
+
+    /**
+     * Checks that no empty chunk is returned when a material is replaced before any face uses it, or when the material
+     * changes right after a chunk is full.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMaterialChangesWithoutFaces_returnsNoEmptyChunks() throws Exception {
+        Files.writeString(tempDir.resolve("two.mtl"), "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var file = writeObj("mtllib two.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl blue", "usemtl red",
+                "f 1 2 3", "usemtl blue", "f 1 3 2");
+
+        final var chunks = loadChunks(file, TRIANGLE_INDICES, true);
+
+        assertEquals(2, chunks.size());
+        assertEquals(MAX_COLOR, chunks.getFirst().getMaterial().getDiffuseRedColor());
+        assertEquals(MAX_COLOR, chunks.getLast().getMaterial().getDiffuseBlueColor());
+    }
+
+    /**
      * Checks that non-ASCII material names are read identically by the mapped reader (limit large enough to keep
      * the file in memory) and the streaming reader (limit of zero).
      *
@@ -2357,6 +2398,34 @@ class LoaderOBJTest {
         final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
 
         assertArrayEquals(new short[]{0, 255, 128, 0, 255, 255, 0, 0, 0}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that colors in the range 0-255 are not scaled, also in vertices whose components are all 0 or 1.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenByteColors_returnsSameColors() throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 1", "v 1 0 0 128 64 2", "v 0 1 0 255 300 -5", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new short[]{1, 0, 1, 128, 64, 2, 255, 255, 0}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that an invalid color does not prevent from loading the file when no face uses its vertex.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenInvalidColorInUnusedVertex_loadsFaces() throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 0", "v 1 0 0 0 1 0", "v 0 1 0 0 0 1", "v 1 1 0 a b c", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255}, chunk.getColorData());
     }
 
     /**

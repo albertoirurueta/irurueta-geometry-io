@@ -1780,27 +1780,6 @@ class LoaderIteratorPLYTest {
     }
 
     /**
-     * Checks that unknown elements declared before the vertices are rejected, because no reader is set for
-     * their properties.
-     *
-     * @param dir temporary directory.
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void load_whenUnknownElementPrecedesVertices_throwsLoaderException(@TempDir final Path dir) throws Exception {
-        final var original = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).build(),
-                StandardCharsets.US_ASCII);
-        final var text = original.replace("element vertex",
-                        "element extra 2\nproperty float a\nproperty list uchar int b\nelement vertex")
-                .replace("end_header\n", "end_header\n1.0 2 1 7\n2.0 3 7 8 9\n");
-        final var file = PLYTestFileBuilder.writeText(dir, "extra.ply", text);
-
-        try (final var loader = new LoaderPLY(file)) {
-            assertThrows(LoaderException.class, loader::load);
-        }
-    }
-
-    /**
      * Checks that scalar and list properties of faces located before and after the list of vertex indices are
      * discarded, so the stream stays aligned in every storage mode.
      *

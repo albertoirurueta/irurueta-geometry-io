@@ -1615,11 +1615,6 @@ public class LoaderPLY extends Loader {
         private int colorComponents;
 
         /**
-         * Stores position where header of file finishes.
-         */
-        private long endHeaderStreamPosition;
-
-        /**
          * Number of vertices contained in the file.
          */
         private long numberOfVertices;
@@ -1811,7 +1806,7 @@ public class LoaderPLY extends Loader {
             index = 0;
             colorComponents = 0;
             verticesAvailable = colorsAvailable = indicesAvailable = normalsAvailable = false;
-            endHeaderStreamPosition = numberOfVertices = numberOfFaces = 0;
+            numberOfVertices = numberOfFaces = 0;
             firstVertexStreamPosition = 0;
             firstVertexStreamPositionAvailable = false;
             vertexDataSize = 0;
@@ -2753,9 +2748,6 @@ public class LoaderPLY extends Loader {
          * @throws IOException     if an I/O error occurs.
          */
         private void setUp() throws LoaderException, IOException {
-            endHeaderStreamPosition = reader.getPosition();
-            var streamPositionOffset = endHeaderStreamPosition;
-
             // read header to set up listeners
             try {
                 totalInstances = 0;
@@ -3034,15 +3026,6 @@ public class LoaderPLY extends Loader {
                             }
                         }
 
-                        if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII
-                                && !firstFaceStreamPositionAvailable) {
-
-                            firstVertexStreamPosition = streamPositionOffset;
-                            firstVertexStreamPositionAvailable = true;
-                            // update offset taking into account all vertex data
-                            streamPositionOffset += numberOfVertices * vertexDataSize;
-                        }
-
                     } else if (FACE_ELEMENT.equals(element.getName())) {
                         faceElement = element;
 
@@ -3111,19 +3094,19 @@ public class LoaderPLY extends Loader {
                         if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII) {
                             // Binary storage mode (either Little endian or Big
                             // endian)
-                            firstFaceStreamPosition = streamPositionOffset;
-                            firstFaceStreamPositionAvailable = true;
-
                             fetchVertexListener = new BinaryVertexFetcherListener();
                         } else {
                             // ASCII storage mode
                             fetchVertexListener = new AsciiVertexFetcherListener();
                         }
+                    } else {
+                        // other elements are skipped, so their values must be
+                        // read when they are located before vertices or faces
+                        setUpSkippedElement(element);
                     }
                 }
 
-                // find first vertex and face positions in stream in case it
-                // couldn't be computed
+                // find first vertex and face positions in stream
                 findFirstVertexAndFaceStreamPosition();
 
                 if (vertexElement == null || !firstVertexStreamPositionAvailable) {
@@ -3252,7 +3235,50 @@ public class LoaderPLY extends Loader {
         }
 
         /**
+         * Sets the listeners needed to read and discard the values of an element that is neither the vertices nor the
+         * faces.
+         *
+         * @param element element of the header.
+         * @throws NotAvailableException if a property of the element is not valid.
+         */
+        private void setUpSkippedElement(final ElementPLY element) throws NotAvailableException {
+            for (final var property : element.getProperties()) {
+                setReadValueFromStreamListener(property, loader.header.getStorageMode());
+                if (property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST) {
+                    setReadLengthValueFromBufferListener(property);
+                    setReadLengthValueFromStreamListener(property, loader.header.getStorageMode());
+                }
+            }
+        }
+
+        /**
+         * Gets the size in bytes of each instance of an element of a binary file.
+         *
+         * @param element element of the header.
+         * @return size in bytes, or -1 if it is not constant because the file is ASCII or the element has lists.
+         * @throws NotAvailableException if a property of the element is not valid.
+         */
+        private long fixedElementSize(final ElementPLY element) throws NotAvailableException {
+            if (loader.header.getStorageMode() == PLYStorageMode.PLY_ASCII) {
+                return -1L;
+            }
+            if (element == vertexElement) {
+                return vertexDataSize;
+            }
+            var size = 0L;
+            for (final var property : element.getProperties()) {
+                if (property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_LIST) {
+                    return -1L;
+                }
+                size += sizeForDataType(property.getValueType());
+            }
+            return size;
+        }
+
+        /**
          * Finds in file stream the location of the first vertex and face.
+         * Elements are traversed in the order of the header. The ones located before vertices and faces are skipped,
+         * without reading them when their size is constant.
          *
          * @throws LoaderException       Raised if file is corrupted and location of
          *                               first vertex or face cannot be found.
@@ -3261,12 +3287,6 @@ public class LoaderPLY extends Loader {
          * @throws IOException           if an I/O error occurs.
          */
         private void findFirstVertexAndFaceStreamPosition() throws LoaderException, NotAvailableException, IOException {
-
-            // point clouds do not need the position of the first face
-            if (firstVertexStreamPositionAvailable && (firstFaceStreamPositionAvailable || isPointCloud())) {
-                // already computed
-                return;
-            }
 
             final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
 
@@ -3287,7 +3307,8 @@ public class LoaderPLY extends Loader {
 
                     vertexElement = element;
 
-                    // stop if both 1st vertex and face are known
+                    // stop if both 1st vertex and face are known. Point clouds
+                    // do not need the position of the first face
                     stop = firstFaceStreamPositionAvailable || isPointCloud();
                 } else if (FACE_ELEMENT.equals(element.getName())) {
                     // FIRST FACE FOUND!
@@ -3305,6 +3326,13 @@ public class LoaderPLY extends Loader {
                 }
 
                 nElems = element.getNumberOfInstances();
+                final var elementSize = fixedElementSize(element);
+                if (elementSize >= 0) {
+                    reader.seek(reader.getPosition() + nElems * elementSize);
+                    counter += nElems;
+                    continue;
+                }
+
                 // repeat properties iteration for each element
                 for (var i = 0L; i < nElems; i++) {
                     if (element == vertexElement) {
@@ -8352,7 +8380,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.get(0);
+                listElems = buffer.get(0);
             }
         }
 
@@ -8373,7 +8401,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 // Because Jave doesn't support unsigned types, we use next
                 // type capable of holding all values
-                loaderIterator.listElems = buffer.getShort(0);
+                listElems = buffer.getShort(0);
             }
         }
 
@@ -8392,7 +8420,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.getShort(0);
+                listElems = buffer.getShort(0);
             }
         }
 
@@ -8413,7 +8441,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 // Because Jave doesn't support unsigned types, we use next
                 // type capable of holding all values
-                loaderIterator.listElems = buffer.getInt(0);
+                listElems = buffer.getInt(0);
             }
         }
 
@@ -8432,7 +8460,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.getInt(0);
+                listElems = buffer.getInt(0);
             }
         }
 
@@ -8455,7 +8483,7 @@ public class LoaderPLY extends Loader {
                 // type capable of holding all values
                 final var value = buffer.getLong(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
 
@@ -8476,7 +8504,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 final var value = buffer.getFloat(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
 
@@ -8497,7 +8525,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 final var value = buffer.getDouble(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
 
@@ -8516,7 +8544,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.get(0);
+                listElems = buffer.get(0);
             }
         }
 
@@ -8537,7 +8565,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 // Because Jave doesn't support unsigned types, we use next
                 // type capable of holding all values
-                loaderIterator.listElems = buffer.getShort(0);
+                listElems = buffer.getShort(0);
             }
         }
 
@@ -8556,7 +8584,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.getShort(0);
+                listElems = buffer.getShort(0);
             }
         }
 
@@ -8577,7 +8605,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 // Because Jave doesn't support unsigned types, we use next
                 // type capable of holding all values
-                loaderIterator.listElems = buffer.getInt(0);
+                listElems = buffer.getInt(0);
             }
         }
 
@@ -8596,7 +8624,7 @@ public class LoaderPLY extends Loader {
              */
             @Override
             public void readValueFromBuffer(final ByteBuffer buffer) {
-                loaderIterator.listElems = buffer.getInt(0);
+                listElems = buffer.getInt(0);
             }
         }
 
@@ -8619,7 +8647,7 @@ public class LoaderPLY extends Loader {
                 // type capable of holding all values
                 final var value = buffer.getLong(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
 
@@ -8640,7 +8668,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 final var value = buffer.getFloat(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
 
@@ -8661,7 +8689,7 @@ public class LoaderPLY extends Loader {
             public void readValueFromBuffer(final ByteBuffer buffer) {
                 final var value = buffer.getDouble(0);
 
-                loaderIterator.listElems = (int) value;
+                listElems = (int) value;
             }
         }
     }

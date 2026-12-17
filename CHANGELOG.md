@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LoaderPLY` reads face `texcoord` lists, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates,
   `TextureFile` comments as materials, the face `texnumber` (a change starts a new chunk) and `diffuse_red`,
   `diffuse_green`, `diffuse_blue` and `alpha` colours.
-- `LoaderOBJ` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB), accepts tabs, indentation
+- `LoaderOBJ` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB, or values from 0 to 255), accepts tabs, indentation
   and trailing backslash continuations, and parses and drops MTL texture options.
 - `MeshWriterBinary` and `MeshWriterJson` write the textures of PLY files, requested with
   `MeshWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
@@ -61,6 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LoaderOBJ` and `LoaderPLY` (ASCII) load files with more vertices than `maxStreamPositions` in a reasonable time when
   faces refer to vertices in any order. Before, the file could be read again from the first vertex for each face.
 - `LoaderSTL` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.
+- `LoaderPLY` loads files with elements in any order, such as faces before vertices or unknown elements before them.
+- `LoaderOBJ` does not apply the first `usemtl` to the faces before it, and does not return an empty chunk when the
+  material changes before any face is read.
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no

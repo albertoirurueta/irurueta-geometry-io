@@ -1107,6 +1107,16 @@ public class LoaderOBJ extends Loader {
         private boolean colorsAvailable;
 
         /**
+         * Indicates whether all the color components of the file are whole numbers.
+         */
+        private boolean wholeColors = true;
+
+        /**
+         * Indicates whether any color component of the file is larger than 1.
+         */
+        private boolean colorsAboveOne;
+
+        /**
          * Vertex index in the file of the latest point that has been read.
          */
         private int vertexIndex;
@@ -1564,7 +1574,9 @@ public class LoaderOBJ extends Loader {
                     final var faceArguments = TextLines.argumentsOf(line, FACE_PREFIX);
                     if (materialName != null) {
 
-                        if (currentChunkMaterialName.isEmpty()) {
+                        if (indicesInChunk == 0) {
+                            // chunk has no faces yet, so they will use this
+                            // material
                             currentChunkMaterialName = materialName;
                             // search current material on material library
                             currentMaterial = null;
@@ -1572,7 +1584,9 @@ public class LoaderOBJ extends Loader {
                                 currentMaterial = materialLoader.getMaterialByName(currentChunkMaterialName);
                             }
                         } else {
-                            // stop reading this chunk and reset position to
+                            // faces already read use another material, or none
+                            // if they are located before the first usemtl.
+                            // Stop reading this chunk and reset position to
                             // beginning of line so that usemtl is read again
                             materialChange = true;
                             reader.seek(faceStreamPos);
@@ -2017,12 +2031,13 @@ public class LoaderOBJ extends Loader {
             final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
             Arrays.fill(vertexColor, MAX_COLOR);
             if (vertexCoordinates.length >= COLORED_VERTEX_SIZE) {
-                // coordinates x, y, z followed by color r, g, b in [0, 1]
+                // coordinates x, y, z followed by color r, g, b
                 coordX = Float.parseFloat(vertexCoordinates[0]);
                 coordY = Float.parseFloat(vertexCoordinates[1]);
                 coordZ = Float.parseFloat(vertexCoordinates[2]);
+                final var scale = colorsAreBytes() ? 1 : MAX_COLOR;
                 for (var i = 0; i < COLOR_COMPONENTS; i++) {
-                    final var value = Math.round(Float.parseFloat(vertexCoordinates[COLOR_INDEX + i]) * MAX_COLOR);
+                    final var value = Math.round(Float.parseFloat(vertexCoordinates[COLOR_INDEX + i]) * scale);
                     vertexColor[i] = (short) Math.clamp(value, 0, MAX_COLOR);
                 }
             } else if (vertexCoordinates.length == HOMOGENEOUS_SIZE) {
@@ -2039,6 +2054,36 @@ public class LoaderOBJ extends Loader {
             } else {
                 // unsupported length
                 throw new LoaderException();
+            }
+        }
+
+        /**
+         * Indicates whether the colors of the file are in the range 0-255 instead of 0-1. The format does not define it,
+         * so it is decided for the whole file: colors are in the range 0-255 when all the components are whole numbers
+         * and any of them is larger than 1. Hence, floating point colors slightly above 1 are still in the range 0-1.
+         *
+         * @return true if colors are in the range 0-255, false if they are in the range 0-1.
+         */
+        private boolean colorsAreBytes() {
+            return wholeColors && colorsAboveOne;
+        }
+
+        /**
+         * Updates what is known about the range of the colors of the file. Nothing else is checked once a component that
+         * is not a whole number has been found.
+         *
+         * @param values coordinates of a vertex followed by its color.
+         */
+        private void updateColorScale(final String[] values) {
+            for (var i = COLOR_INDEX; i < COLORED_VERTEX_SIZE && wholeColors; i++) {
+                try {
+                    final var value = Float.parseFloat(values[i]);
+                    wholeColors = value == Math.rint(value);
+                    colorsAboveOne |= value > 1.0f;
+                } catch (final NumberFormatException e) {
+                    // loading fails later, only if the vertex is used by any face
+                    wholeColors = false;
+                }
             }
         }
 
@@ -2329,8 +2374,10 @@ public class LoaderOBJ extends Loader {
                     }
                     verticesStreamPositions.add(numberOfVertices, streamPosition);
                     numberOfVertices++;
-                    if (TextLines.split(TextLines.argumentsOf(str, VERTEX_PREFIX)).length >= COLORED_VERTEX_SIZE) {
+                    final var values = TextLines.split(TextLines.argumentsOf(str, VERTEX_PREFIX));
+                    if (values.length >= COLORED_VERTEX_SIZE) {
                         colorsAvailable = true;
+                        updateColorScale(values);
                     }
                 } else if (TextLines.argumentsOf(str, FACE_PREFIX) != null) {
                     // line contains face definition, so we keep its stream

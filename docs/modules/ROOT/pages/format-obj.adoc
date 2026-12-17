@@ -201,8 +201,9 @@ of keeping them.
 
 | `v x y z r g b`
 | Read
-| Vertex colour as floats from 0 to 1 (as written by MeshLab), clamped and rounded to 0-255 RGB. In a file with
-coloured vertices, a vertex without colour is white.
+| Vertex colour, either as floats from 0 to 1 (as written by MeshLab) or as values from 0 to 255, clamped and rounded to
+0-255 RGB. The range is decided for the whole file: it is 0 to 255 when all the colour components are whole numbers and
+at least one is larger than 1. In a file with coloured vertices, a vertex without colour is white.
 
 | `vt u v`, `vt u v w`
 | Read
@@ -224,7 +225,8 @@ vertices are triangulated (see <<_triangulating_polygon_faces>>).
 
 | `usemtl`
 | Read
-| Selects the material of the following faces. A change of material starts a new chunk.
+| Selects the material of the following faces. A change of material starts a new chunk. Faces before the first
+`usemtl` have no material.
 
 | `g`, `o`, `s`, `mg`, `vp`, `p`, `l`, `usemap`, `maplib` and the free-form statements (`cstype`, `curv`, `surf`, ...)
 | Ignored

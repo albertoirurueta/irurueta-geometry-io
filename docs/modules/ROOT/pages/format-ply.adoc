@@ -215,11 +215,11 @@ of keeping them.
 | Not supported
 | The load fails with `LoaderException` when the file has triangle strips and no faces.
 
-| Elements other than `vertex` and `face` placed before them
-| Not supported
-|
+| Other elements
+| Ignored
+| Elements can be in any order: `face` can be placed before `vertex`, and other elements before, between or after them.
 
-| Per-face colours, `edge` and other elements, material properties in `DataChunk`
+| Per-face colours, data of `edge` and other elements, material properties in `DataChunk`
 | Planned
 | See #46.
 |===
