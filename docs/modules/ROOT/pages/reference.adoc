@@ -58,6 +58,12 @@ A truncated ASCII body surfaces the end of the stream.
 | Negative or non-multiple-of-4 chunk sizes, texture lengths that overflow or exceed the file, and files ending inside a chunk.
 | `LoaderException`
 
+| Binary (v3)
+| Wrong magic, version or byte order, header or table entry sizes that are too small, a table of contents or section outside the file, a file length different from the declared one, offsets, sizes or counts that overflow, are not a multiple of the component size or do not match the element count, indices not lower than the vertex count, and a wrong CRC32 (when the file has them).
+All of them are checked with `long` arithmetic before allocating memory.
+Unknown sections, attributes, properties, flags and extra bytes of larger headers, entries and descriptors are skipped.
+| `LoaderException`
+
 | OBJ
 | Zero, negative or out-of-range face indices, and faces that can never fit in a chunk.
 Garbage or binary input only produces `LoaderException` or `IOException`.
@@ -69,6 +75,34 @@ A second load does not keep materials from the previous one.
 | `LoaderException` on failure
 |===
 
+=== Chunk size limits
+
+`maxVerticesInChunk` is a property of the `Loader` base class (`getMaxVerticesInChunk()` and `setMaxVerticesInChunk(int)`, which throws `LockedException` while loading and `IllegalArgumentException` below `MIN_MAX_VERTICES_IN_CHUNK`, 1). The loaders return chunks of at most that number of vertices. It has named values, chosen according to the indices that your renderer can use:
+
+[cols="2,2,4", options="header"]
+|===
+| Constant
+| Value
+| Fits
+
+| `MAX_VERTICES_16_BIT_INDICES` (also `DEFAULT_MAX_VERTICES_IN_CHUNK`)
+| 65535
+| OpenGL ES 2.0 and WebGL 1 (without the 32-bit index extension), vertex buffers with `GL_UNSIGNED_SHORT` indices, and any renderer limited to 16-bit indices.
+
+| `MAX_VERTICES_24_BIT_INDICES`
+| 16777215
+| Renderers or GPU formats that store indices in 3 bytes.
+
+| `UNLIMITED_VERTICES`
+| `Integer.MAX_VALUE`
+| OpenGL ES 3.0, WebGL 2, desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32-bit indices. Each mesh (or each material of a mesh) is returned in one chunk, as long as Java arrays allow it (at most 536870909 vertices, because a chunk has up to 4 values per vertex).
+|===
+
+* `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
+* `LoaderBinary` defaults to `UNLIMITED_VERTICES`: it returns the chunks as stored in the file, and splits them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks].
+* A high limit costs nothing for a small mesh: chunk buffers start small (at most 65535 vertices) and grow by 1.5 times when needed. With a very high limit a chunk can need a large part of the Java heap, because all of its arrays are in memory at the same time (about 12 bytes per vertex for positions, plus normals, texture coordinates, colours and 4 bytes per index), so size the heap or choose a lower limit.
+* Writing a chunk with more than 65535 vertices needs binary v3 (see xref:format-binary.adoc[]).
+
 === Memory and size limits
 
 * All loaders read and return the mesh in chunks, so the memory that they need does not depend on the number of vertices or faces of the file.
@@ -79,7 +113,3 @@ A second load does not keep materials from the previous one.
 * `skip` operations in both `FileReaderAndWriter` and `MappedFileReaderAndWriter` support counts above 2 GB.
 * OBJ reads text line by line. `readLine()` is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens load fine).
 * Several file names in one OBJ `mtllib` line are not supported.
-
-=== Known limitations
-
-* Calling `isValidFile()` and then `load()` on the same binary v2 loader instance fails; use a separate instance for each.

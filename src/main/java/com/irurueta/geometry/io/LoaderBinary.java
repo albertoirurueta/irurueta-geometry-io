@@ -18,7 +18,9 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.util.Arrays;
 
 /**
  * Loads a custom binary file implemented for this library.
@@ -38,11 +40,31 @@ public class LoaderBinary extends Loader {
     private static final byte SUPPORTED_VERSION = 2;
 
     /**
+     * Version number of the binary format that has a magic sequence of bytes.
+     */
+    private static final int VERSION_3 = BinaryV3Format.VERSION;
+
+    /**
+     * Value of the detected version when it is not recognised.
+     */
+    private static final int UNKNOWN_VERSION = 0;
+
+    /**
      * Number of bytes required to determine the bounding box of a chunk or
      * the whole 3D object (which are 2 3D points = 2x3 coordinates =
      * 6 floats * 4 bytes per float).
      */
     private static final int BOUNDING_BYTES_SIZE = 6 * Float.BYTES;
+
+    /**
+     * Number of coordinates of each vertex.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of texture coordinates of each vertex.
+     */
+    private static final int UV_COMPONENTS = 2;
 
     /**
      * Iterator to load binary data in small chunks.
@@ -52,28 +74,32 @@ public class LoaderBinary extends Loader {
     private LoaderIteratorBinary loaderIterator;
 
     /**
-     * Indicates if file has been checked to have a valid header. Notice that
-     * file might still be corrupt or incomplete at some point.
+     * Version of the format detected in the file, or {@link #UNKNOWN_VERSION}
+     * if there is no file or it is not recognised.
      */
-    private final boolean validityChecked;
+    private int version;
 
     /**
-     * Indicates if after checking validity, the file header has been found to
-     * be valid or not.
+     * Last progress notified while loading a version 3 file or splitting a chunk. The arrays of a chunk are not read
+     * in the order they are stored, so it is kept to never notify a lower value.
      */
-    private boolean validFile;
+    private float lastProgress;
 
     /**
      * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
      */
     public LoaderBinary() {
         loaderIterator = null;
-        validityChecked = false;
-        validFile = false;
+        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);
+        version = UNKNOWN_VERSION;
     }
 
     /**
      * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
      *
      * @param f file to be loaded.
      * @throws IOException if an I/O error occurs.
@@ -81,24 +107,29 @@ public class LoaderBinary extends Loader {
     public LoaderBinary(final File f) throws IOException {
         super(f);
         loaderIterator = null;
-        validityChecked = false;
-        validFile = false;
+        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);
+        version = UNKNOWN_VERSION;
+        detectVersion();
     }
 
     /**
      * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
      *
      * @param listener listener to be notified of loading progress.
      */
     public LoaderBinary(final LoaderListener listener) {
         super(listener);
         loaderIterator = null;
-        validityChecked = false;
-        validFile = false;
+        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);
+        version = UNKNOWN_VERSION;
     }
 
     /**
      * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
      *
      * @param f        file to be loaded.
      * @param listener listener to be notified of loading progress.
@@ -107,8 +138,23 @@ public class LoaderBinary extends Loader {
     public LoaderBinary(final File f, final LoaderListener listener) throws IOException {
         super(f, listener);
         loaderIterator = null;
-        validityChecked = false;
-        validFile = false;
+        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);
+        version = UNKNOWN_VERSION;
+        detectVersion();
+    }
+
+    /**
+     * Sets the file to be loaded and detects its version, which is returned
+     * by {@link #getMeshFormat()}.
+     *
+     * @param f file to be loaded.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public void setFile(final File f) throws LockedException, IOException {
+        super.setFile(f);
+        detectVersion();
     }
 
     /**
@@ -123,18 +169,26 @@ public class LoaderBinary extends Loader {
     }
 
     /**
-     * Returns mesh format supported by this class, which is MESH_FORMAT_BINARY2.
+     * Returns the mesh format of the file of this loader, which is
+     * MESH_FORMAT_BINARY3 if the file has the magic bytes of the binary
+     * version 3 or if there is no file yet, and MESH_FORMAT_BINARY2 otherwise.
      *
-     * @return mesh format supported by this class.
+     * @return mesh format of the file of this loader.
      */
     @Override
     public MeshFormat getMeshFormat() {
-        return MeshFormat.MESH_FORMAT_BINARY2;
+        return !hasFile() || version == VERSION_3
+                ? MeshFormat.MESH_FORMAT_BINARY3 : MeshFormat.MESH_FORMAT_BINARY2;
     }
 
     /**
      * Determines if provided file is a valid file that can be read by this
      * loader.
+     * For version 3 files the magic bytes, version, byte order, sizes, the
+     * table of contents and the length of the file are checked. For version 2
+     * files only the version is checked.
+     * Reading starts at the beginning of the file, so this method can be
+     * followed by {@link #load()}.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -144,13 +198,16 @@ public class LoaderBinary extends Loader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
 
-        if (!validityChecked) {
-            // check that file version is supported
-            final var version = reader.readByte();
-            validFile = (version == SUPPORTED_VERSION);
+        detectVersion();
+        if (version == VERSION_3) {
+            try {
+                createV3Reader().readHeader();
+                return true;
+            } catch (final LoaderException e) {
+                return false;
+            }
         }
-
-        return validFile;
+        return version == SUPPORTED_VERSION;
     }
 
     /**
@@ -173,12 +230,21 @@ public class LoaderBinary extends Loader {
             throw new NotReadyException();
         }
 
+        detectVersion();
+        if (version == VERSION_3) {
+            return loadV3();
+        }
+
         // check file validity by reading its version
         if (!isValidFile()) {
             throw new LoaderException();
         }
 
+        // skip version byte
+        reader.seek(Byte.BYTES);
+
         setLocked(true);
+        lastProgress = 0.0f;
         if (listener != null) {
             listener.onLoadStart(this);
         }
@@ -192,6 +258,92 @@ public class LoaderBinary extends Loader {
         loaderIterator = new LoaderIteratorBinary(this);
         loaderIterator.setListener(new LoaderIteratorListenerImpl(this));
         return loaderIterator;
+    }
+
+    /**
+     * Starts the loading process of a version 3 file.
+     *
+     * @return a loader iterator to read the file in a step-by-step process.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     */
+    private LoaderIterator loadV3() throws IOException, LoaderException {
+        final var v3Reader = createV3Reader();
+        v3Reader.readHeader();
+
+        setLocked(true);
+        lastProgress = 0.0f;
+        if (listener != null) {
+            listener.onLoadStart(this);
+        }
+
+        // do not leave this loader locked if file cannot be loaded
+        loadReleasingLockOnFailure(() -> {
+            v3Reader.readMaterials();
+            v3Reader.readTextures(this::processTexture);
+            return null;
+        });
+
+        final var iterator = new LoaderIteratorBinaryV3(v3Reader, new LoaderIteratorListenerImpl(this));
+        if (!iterator.hasNext()) {
+            // a file without chunks ends at once
+            iterator.finish();
+        }
+        return iterator;
+    }
+
+    /**
+     * Creates the reader of version 3 files for the current file.
+     *
+     * @return reader of version 3 files.
+     */
+    private BinaryV3Reader createV3Reader() {
+        return new BinaryV3Reader(reader, file.length(), this::notifyProgress);
+    }
+
+    /**
+     * Detects the version of the format of the current file, by looking at its
+     * first bytes, and leaves the reader at the start of the file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void detectVersion() throws IOException {
+        version = UNKNOWN_VERSION;
+
+        final var head = new byte[BinaryV3Format.MAGIC_LENGTH];
+        reader.seek(0);
+        final var n = reader.read(head, 0, head.length);
+        if (n == head.length && Arrays.equals(head, BinaryV3Format.MAGIC)) {
+            version = VERSION_3;
+        } else if (n >= 1 && head[0] == SUPPORTED_VERSION) {
+            version = SUPPORTED_VERSION;
+        }
+        reader.seek(0);
+    }
+
+    /**
+     * Notifies the listener of the progress of the loading, which never goes
+     * back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+        lastProgress = Math.max(lastProgress, progress);
+        if (listener != null) {
+            listener.onLoadProgressChange(this, lastProgress);
+        }
+    }
+
+    /**
+     * Notifies the listener of the progress of the loading while a stored chunk
+     * is returned in several chunks.
+     *
+     * @param offset   position of the stored chunk in the file.
+     * @param size     size of the stored chunk in bytes.
+     * @param fraction part of the stored chunk already returned, between 0 and 1.
+     */
+    private void notifySplitProgress(final long offset, final long size, final double fraction) {
+        notifyProgress((float) ((offset + size * fraction) / file.length()));
     }
 
     /**
@@ -217,56 +369,70 @@ public class LoaderBinary extends Loader {
                 throw new LoaderException();
             }
 
-            // notify that texture data is available
-            if (listener instanceof final LoaderListenerBinary loaderListener) {
+            processTexture(texId, texWidth, texHeight, texLength);
+        }
+    }
 
-                // request file where texture will be stored
-                final var texFile = loaderListener.onTextureReceived(this, texId, texWidth, texHeight);
+    /**
+     * Delivers the image of a texture to the listener, which must be a
+     * {@link LoaderListenerBinary} to receive it. The reader must be at the
+     * first byte of the image. If there is no suitable listener, or it does
+     * not provide a file, the image is skipped.
+     *
+     * @param texId     id of the texture.
+     * @param texWidth  width of the texture.
+     * @param texHeight height of the texture.
+     * @param texLength length of the image, in bytes.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the image cannot be read or the listener
+     *                         rejects it.
+     */
+    private void processTexture(final int texId, final int texWidth, final int texHeight, final long texLength)
+            throws IOException, LoaderException {
+        // notify that texture data is available
+        if (listener instanceof final LoaderListenerBinary loaderListener) {
 
-                if (texFile != null) {
-                    // write texture data at provided file
-                    final var buffer = new byte[BUFFER_SIZE];
+            // request file where texture will be stored
+            final var texFile = loaderListener.onTextureReceived(this, texId, texWidth, texHeight);
 
-                    var counter = 0;
-                    try (var outStream = Files.newOutputStream(texFile.toPath())) {
-                        int n;
-                        var len = BUFFER_SIZE;
-                        while (counter < texLength) {
-                            if (counter + len > texLength) {
-                                len = (int) texLength - counter;
-                            }
-                            n = reader.read(buffer, 0, len);
-                            outStream.write(buffer, 0, n);
-                            if (n > 0) {
-                                counter += n;
-                            } else {
-                                break;
-                            }
+            if (texFile != null) {
+                // write texture data at provided file
+                final var buffer = new byte[BUFFER_SIZE];
+
+                var counter = 0L;
+                try (var outStream = Files.newOutputStream(texFile.toPath())) {
+                    while (counter < texLength) {
+                        final var len = (int) Math.min(BUFFER_SIZE, texLength - counter);
+                        final var n = reader.read(buffer, 0, len);
+                        if (n <= 0) {
+                            break;
                         }
-
-                        outStream.flush();
+                        outStream.write(buffer, 0, n);
+                        counter += n;
                     }
 
-                    if (counter != texLength) {
-                        throw new LoaderException();
-                    }
+                    outStream.flush();
+                }
 
-                    // notify that texture data has been written to provided file
-                    final var valid = loaderListener.onTextureDataAvailable(this, texFile, texId, texWidth,
-                            texHeight);
-                    // texture processing couldn't be correctly done
-                    if (!valid) {
-                        throw new LoaderException();
-                    }
-                } else {
-                    // skip to end of texture file in case that listener
-                    // didn't provide a file to write texture data
-                    reader.skip(texLength);
+                if (counter != texLength) {
+                    throw new LoaderException();
+                }
+
+                // notify that texture data has been written to provided file
+                final var valid = loaderListener.onTextureDataAvailable(this, texFile, texId, texWidth,
+                        texHeight);
+                // texture processing couldn't be correctly done
+                if (!valid) {
+                    throw new LoaderException();
                 }
             } else {
-                // skip to end of texture file in case that there is no listener
+                // skip to end of texture file in case that listener
+                // didn't provide a file to write texture data
                 reader.skip(texLength);
             }
+        } else {
+            // skip to end of texture file in case that there is no listener
+            reader.skip(texLength);
         }
     }
 
@@ -330,6 +496,22 @@ public class LoaderBinary extends Loader {
         private LoaderIteratorListener listener;
 
         /**
+         * Splitter of the stored chunk being returned in several chunks, or
+         * null if the next chunk is read from the file as it is stored.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Position of the file after the chunk being split.
+         */
+        private long resumePosition;
+
+        /**
+         * Position of the arrays of the stored chunk being split.
+         */
+        private long splitOffset;
+
+        /**
          * Constructor.
          *
          * @param loader reference to loader loading binary file.
@@ -337,6 +519,7 @@ public class LoaderBinary extends Loader {
         LoaderIteratorBinary(final LoaderBinary loader) {
             this.loader = loader;
             listener = null;
+            splitter = null;
         }
 
         /**
@@ -356,6 +539,9 @@ public class LoaderBinary extends Loader {
          */
         @Override
         public boolean hasNext() {
+            if (splitter != null) {
+                return true;
+            }
             try {
                 return !reader.isEndOfStream();
             } catch (final IOException e) {
@@ -379,7 +565,7 @@ public class LoaderBinary extends Loader {
             }
 
             // do not leave loader locked if file cannot be read
-            return readReleasingLockOnFailure(this::readNextChunk);
+            return readReleasingLockOnFailure(splitter != null ? this::readNextPiece : this::readNextChunk);
         }
 
         /**
@@ -544,6 +730,11 @@ public class LoaderBinary extends Loader {
             // file is corrupted
             if (coordsSizeInBytes % Float.BYTES != 0) {
                 throw new LoaderException();
+            }
+
+            // a stored chunk with more vertices than the limit is returned in several chunks
+            if (coordsSizeInBytes / (XYZ_COMPONENTS * Float.BYTES) > getEffectiveMaxVerticesInChunk()) {
+                return startSplitting(chunk.getMaterial(), chunkEndPos, coordsSizeInBytes);
             }
 
             // if coords are available
@@ -778,6 +969,270 @@ public class LoaderBinary extends Loader {
             }
 
             return chunk;
+        }
+
+        /**
+         * Starts returning a stored chunk in several chunks. The reader must be
+         * placed after the size of the coordinates of the chunk.
+         *
+         * @param material         material of the stored chunk, or null.
+         * @param chunkEndPos      position of the end of the stored chunk.
+         * @param coordsSizeInBytes size of the coordinates in bytes.
+         * @return first chunk.
+         * @throws LoaderException if file data is corrupt or cannot be
+         *                         understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk startSplitting(final Material material, final long chunkEndPos,
+                                         final int coordsSizeInBytes) throws LoaderException, IOException {
+            splitOffset = reader.getPosition();
+            final var stored = readStoredLayout(material, chunkEndPos, coordsSizeInBytes);
+            resumePosition = reader.getPosition();
+            splitter = new ChunkSplitter(reader, stored, getEffectiveMaxVerticesInChunk());
+            return readNextPiece();
+        }
+
+        /**
+         * Reads the next chunk of the stored chunk being split.
+         *
+         * @return next chunk.
+         * @throws LoaderException if file data is corrupt or cannot be
+         *                         understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk readNextPiece() throws LoaderException, IOException {
+            final var piece = splitter.next();
+            final var fraction = splitter.getProgress();
+            if (!splitter.hasNext()) {
+                splitter = null;
+                reader.seek(resumePosition);
+            }
+            notifySplitProgress(splitOffset, resumePosition - splitOffset, fraction);
+
+            if (!hasNext() && listener != null) {
+                // notify iterator finished
+                listener.onIteratorFinished(this);
+            }
+            return piece;
+        }
+
+        /**
+         * Reads the location of the arrays of the stored chunk, without reading
+         * them. The reader must be placed after the size of the coordinates and
+         * is left after the bounding box of the stored chunk.
+         *
+         * @param material          material of the stored chunk, or null.
+         * @param chunkEndPos       position of the end of the stored chunk.
+         * @param coordsSizeInBytes size of the coordinates in bytes.
+         * @return location of the arrays of the stored chunk.
+         * @throws LoaderException if file data is corrupt or cannot be
+         *                         understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredChunk readStoredLayout(
+                final Material material, final long chunkEndPos, final int coordsSizeInBytes)
+                throws LoaderException, IOException {
+            if (coordsSizeInBytes % (XYZ_COMPONENTS * Float.BYTES) != 0) {
+                throw new LoaderException();
+            }
+            final long vertexCount = coordsSizeInBytes / (XYZ_COMPONENTS * Float.BYTES);
+            final var positions = skipArray(coordsSizeInBytes, Float.BYTES, XYZ_COMPONENTS, chunkEndPos);
+
+            ChunkSplitter.StoredArray colors = null;
+            final var colorsSizeInBytes = reader.readInt();
+            if (colorsSizeInBytes < 0) {
+                throw new LoaderException();
+            }
+            if (colorsSizeInBytes > 0) {
+                final var colorsStart = reader.getPosition();
+                skipArray(colorsSizeInBytes, Byte.BYTES, 1, chunkEndPos);
+                final var colorComponents = reader.readInt();
+                if (colorComponents < DataChunk.MIN_COLOR_COMPONENTS
+                        || colorsSizeInBytes != vertexCount * colorComponents) {
+                    throw new LoaderException();
+                }
+                colors = new ChunkSplitter.StoredArray(colorsStart, Byte.BYTES, colorComponents, colorsSizeInBytes);
+            }
+
+            ChunkSplitter.StoredArray indices = null;
+            final var indicesSizeInBytes = reader.readInt();
+            if (indicesSizeInBytes < 0 || indicesSizeInBytes % Short.BYTES != 0) {
+                throw new LoaderException();
+            }
+            if (indicesSizeInBytes > 0) {
+                indices = skipArray(indicesSizeInBytes, Short.BYTES, 1, chunkEndPos);
+            }
+
+            final var texCoords = skipAttribute(vertexCount, UV_COMPONENTS, chunkEndPos);
+            final var normals = skipAttribute(vertexCount, XYZ_COMPONENTS, chunkEndPos);
+
+            if (reader.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
+                throw new LoaderException();
+            }
+            reader.skip(BOUNDING_BYTES_SIZE);
+
+            // version 2 has no primitive type: a chunk without indices is made of points
+            return new ChunkSplitter.StoredChunk(material, null, vertexCount,
+                    indices != null ? indices.length() : 0, indices != null ? ChunkSplitter.TRIANGLE_SIZE : 1,
+                    ByteOrder.BIG_ENDIAN,
+                    positions, colors, indices, texCoords, normals);
+        }
+
+        /**
+         * Reads the size of an array of floats having a value per vertex, and
+         * skips the array.
+         *
+         * @param vertexCount number of vertices of the stored chunk.
+         * @param components  number of floats per vertex.
+         * @param chunkEndPos position of the end of the stored chunk.
+         * @return location of the array, or null if it is not available.
+         * @throws LoaderException if file data is corrupt or cannot be
+         *                         understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredArray skipAttribute(
+                final long vertexCount, final int components, final long chunkEndPos)
+                throws LoaderException, IOException {
+            final var sizeInBytes = reader.readInt();
+            if (sizeInBytes < 0 || (sizeInBytes > 0 && sizeInBytes != vertexCount * components * Float.BYTES)) {
+                throw new LoaderException();
+            }
+            return sizeInBytes > 0 ? skipArray(sizeInBytes, Float.BYTES, components, chunkEndPos) : null;
+        }
+
+        /**
+         * Skips an array of the stored chunk.
+         *
+         * @param sizeInBytes   size of the array in bytes.
+         * @param componentSize size of each component in bytes.
+         * @param components    number of components of each element.
+         * @param chunkEndPos   position of the end of the stored chunk.
+         * @return location of the array.
+         * @throws LoaderException if the array does not fit within the chunk.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private ChunkSplitter.StoredArray skipArray(
+                final int sizeInBytes, final int componentSize, final int components, final long chunkEndPos)
+                throws LoaderException, IOException {
+            final var start = reader.getPosition();
+            if (start + sizeInBytes > chunkEndPos) {
+                throw new LoaderException();
+            }
+            reader.seek(start + sizeInBytes);
+            return new ChunkSplitter.StoredArray(start, componentSize, components, sizeInBytes / componentSize);
+        }
+    }
+
+    /**
+     * Loader iterator in charge of loading the chunks of a version 3 file,
+     * one by one and in order.
+     */
+    private class LoaderIteratorBinaryV3 implements LoaderIterator {
+
+        /**
+         * Reader of the sections of the file.
+         */
+        private final BinaryV3Reader v3Reader;
+
+        /**
+         * Position of the next chunk to be read.
+         */
+        private long nextIndex;
+
+        /**
+         * Splitter of the stored chunk being returned in several chunks, or
+         * null if the next chunk is read from the file as it is stored.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final LoaderIteratorListener iteratorListener;
+
+        /**
+         * Constructor.
+         *
+         * @param v3Reader         reader of the sections of the file.
+         * @param iteratorListener listener to be notified when all chunks have been read.
+         */
+        LoaderIteratorBinaryV3(final BinaryV3Reader v3Reader, final LoaderIteratorListener iteratorListener) {
+            this.v3Reader = v3Reader;
+            nextIndex = 0;
+            splitter = null;
+            this.iteratorListener = iteratorListener;
+        }
+
+        /**
+         * Indicates if there is another chunk of data to be loaded.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+            return splitter != null || nextIndex < v3Reader.getChunkCount();
+        }
+
+        /**
+         * Loads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws LoaderException       if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+            if (!hasNext()) {
+                throw new NotAvailableException();
+            }
+
+            // do not leave loader locked if file cannot be read
+            final var chunk = readReleasingLockOnFailure(this::readNextChunk);
+            if (!hasNext()) {
+                finish();
+            }
+            return chunk;
+        }
+
+        /**
+         * Notifies that the iterator has finished. Materials and the table of contents are stored after the chunks
+         * and have already been read, so progress is completed here.
+         */
+        void finish() {
+            notifyProgress(1.0f);
+            iteratorListener.onIteratorFinished(this);
+        }
+
+        /**
+         * Reads next chunk, which is a part of a stored chunk when this one
+         * has more vertices than the limit.
+         *
+         * @return next chunk.
+         * @throws LoaderException if file data is corrupt or cannot be
+         *                         understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws LoaderException, IOException {
+            if (splitter == null) {
+                final var stored = v3Reader.readStoredChunk(nextIndex);
+                final var limit = getEffectiveMaxVerticesInChunk();
+                if (stored.vertexCount() <= limit) {
+                    final var chunk = v3Reader.readChunk(stored);
+                    nextIndex++;
+                    return chunk;
+                }
+                splitter = new ChunkSplitter(reader, stored, limit);
+            }
+
+            final var piece = splitter.next();
+            notifySplitProgress(v3Reader.getSectionOffset(), v3Reader.getSectionSize(), splitter.getProgress());
+            if (!splitter.hasNext()) {
+                splitter = null;
+                nextIndex++;
+            }
+            return piece;
         }
     }
 }

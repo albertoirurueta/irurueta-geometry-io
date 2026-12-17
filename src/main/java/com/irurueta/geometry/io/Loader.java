@@ -32,10 +32,59 @@ public abstract class Loader extends AbstractFileLoader {
     public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 
     /**
+     * Maximum number of vertices in a chunk whose indices fit in 16 bits
+     * (65535). Fits OpenGL ES 2.0 and WebGL 1 (without the 32 bit index
+     * extension), Vertex Buffer Objects with {@code GL_UNSIGNED_SHORT}
+     * indices, and any renderer limited to 16 bit indices.
+     */
+    public static final int MAX_VERTICES_16_BIT_INDICES = 0xffff;
+
+    /**
+     * Maximum number of vertices in a chunk whose indices fit in 24 bits
+     * (16777215). Fits renderers or GPU formats that store indices in 3 bytes.
+     */
+    public static final int MAX_VERTICES_24_BIT_INDICES = 0xffffff;
+
+    /**
+     * Value of the maximum number of vertices in a chunk that places no limit
+     * other than the one imposed by Java arrays (see
+     * {@link #getEffectiveMaxVerticesInChunk()}). Each mesh (or material of a
+     * mesh) is returned in a single chunk. Fits OpenGL ES 3.0, WebGL 2,
+     * desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32 bit
+     * indices.
+     */
+    public static final int UNLIMITED_VERTICES = Integer.MAX_VALUE;
+
+    /**
+     * Default maximum number of vertices to keep in a chunk. This is 65535,
+     * which corresponds to the maximum value allowed by graphical layers such
+     * as OpenGL when working with Vertex Buffer Objects and 16 bit indices.
+     */
+    public static final int DEFAULT_MAX_VERTICES_IN_CHUNK = MAX_VERTICES_16_BIT_INDICES;
+
+    /**
+     * Minimum allowed value for maximum number of vertices in chunk, which is
+     * one.
+     */
+    public static final int MIN_MAX_VERTICES_IN_CHUNK = 1;
+
+    /**
+     * Maximum number of vertices that a chunk can hold using Java arrays, so
+     * that {@code 4 * vertices} (the largest number of values per vertex)
+     * never exceeds the maximum length of an array.
+     */
+    static final int MAX_VERTICES_IN_ARRAYS = (Integer.MAX_VALUE - 8) / 4;
+
+    /**
      * Listener in charge of notifying when the decoding starts, ends or
      * progress events.
      */
     protected LoaderListener listener;
+
+    /**
+     * Maximum number of vertices allowed in a chunk.
+     */
+    private int maxVerticesInChunk = DEFAULT_MAX_VERTICES_IN_CHUNK;
 
     /**
      * Default Constructor.
@@ -111,7 +160,7 @@ public abstract class Loader extends AbstractFileLoader {
         return switch (format) {
             case MESH_FORMAT_PLY -> new LoaderPLY(file, listener);
             case MESH_FORMAT_STL -> new LoaderSTL(file, listener);
-            case MESH_FORMAT_BINARY2 -> new LoaderBinary(file, listener);
+            case MESH_FORMAT_BINARY2, MESH_FORMAT_BINARY3 -> new LoaderBinary(file, listener);
             case MESH_FORMAT_OBJ -> new LoaderOBJ(file, listener);
         };
     }
@@ -138,6 +187,36 @@ public abstract class Loader extends AbstractFileLoader {
             throw new LockedException();
         }
         this.listener = listener;
+    }
+
+    /**
+     * Returns maximum number of vertices allowed in a chunk.
+     * Once this value is exceeded when loading a file, a new chunk of data is
+     * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
+     * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
+     *
+     * @return maximum number of vertices allowed in a chunk.
+     */
+    public int getMaxVerticesInChunk() {
+        return maxVerticesInChunk;
+    }
+
+    /**
+     * Sets maximum number of vertices allowed in a chunk.
+     * Once this value is exceeded when loading a file, a new chunk of data is
+     * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
+     * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws LockedException          raised if this instance is already locked.
+     * @throws IllegalArgumentException if provided value is lower than
+     *                                  {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public void setMaxVerticesInChunk(final int maxVerticesInChunk) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        internalSetMaxVerticesInChunk(maxVerticesInChunk);
     }
 
     /**
@@ -236,6 +315,32 @@ public abstract class Loader extends AbstractFileLoader {
     }
 
     /**
+     * Sets maximum number of vertices allowed in a chunk without checking
+     * whether this instance is locked. Intended for constructors.
+     *
+     * @param newMaxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than
+     *                                  {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    final void internalSetMaxVerticesInChunk(final int newMaxVerticesInChunk) {
+        if (newMaxVerticesInChunk < MIN_MAX_VERTICES_IN_CHUNK) {
+            throw new IllegalArgumentException();
+        }
+        maxVerticesInChunk = newMaxVerticesInChunk;
+    }
+
+    /**
+     * Gets the maximum number of vertices allowed in a chunk that can actually
+     * be used: the minimum of the configured value and
+     * {@link #MAX_VERTICES_IN_ARRAYS}.
+     *
+     * @return effective maximum number of vertices in a chunk.
+     */
+    final int getEffectiveMaxVerticesInChunk() {
+        return Math.min(maxVerticesInChunk, MAX_VERTICES_IN_ARRAYS);
+    }
+
+    /**
      * Checks that a file has been set and that this loader is not locked, so
      * that the file can be validated.
      *
@@ -270,6 +375,20 @@ public abstract class Loader extends AbstractFileLoader {
         if (listener != null) {
             listener.onLoadStart(this);
         }
+    }
+
+    /**
+     * Abandons the loading process, if any, so that this loader can be
+     * configured and the file can be loaded again from its start, although
+     * there are chunks left to read.
+     */
+    void abandonLoading() {
+        try {
+            reader.seek(0);
+        } catch (final Exception ignored) {
+            // this is the best effort operation, if it fails it is ignored
+        }
+        setLocked(false);
     }
 
     /**

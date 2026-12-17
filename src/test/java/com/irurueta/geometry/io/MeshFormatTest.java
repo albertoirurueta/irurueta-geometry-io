@@ -35,7 +35,7 @@ class MeshFormatTest {
     /**
      * Number of constants defined by the enum.
      */
-    private static final int CONSTANTS_COUNT = 4;
+    private static final int CONSTANTS_COUNT = 5;
 
     /**
      * Expected constants in declaration order.
@@ -44,7 +44,8 @@ class MeshFormatTest {
             MeshFormat.MESH_FORMAT_PLY,
             MeshFormat.MESH_FORMAT_OBJ,
             MeshFormat.MESH_FORMAT_STL,
-            MeshFormat.MESH_FORMAT_BINARY2
+            MeshFormat.MESH_FORMAT_BINARY2,
+            MeshFormat.MESH_FORMAT_BINARY3
     };
 
     /**

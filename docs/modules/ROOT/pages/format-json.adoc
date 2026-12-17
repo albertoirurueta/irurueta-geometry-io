@@ -6,7 +6,7 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 `MeshWriterJson` re-encodes a mesh into a JSON document, intended for consumption by web/JavaScript clients.
 This is a write-only, one-way export target — there is no loader that reads this JSON back into the library.
-If you need to reload an exported mesh, write to xref:format-binary.adoc[] instead.
+If you need to reload an exported mesh, write to xref:format-binary.adoc[] instead (binary v3 stores meshes of any size).
 
 == Writing a JSON file
 

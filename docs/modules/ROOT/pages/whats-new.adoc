@@ -6,6 +6,11 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Binary v3 format, written by default by `MeshWriterBinary` and read by `LoaderBinary`: 16 or 32-bit indices chosen for each chunk (chunks can have more than 65535 vertices), little-endian by default, aligned arrays, materials and textures stored once, a table of contents and an optional CRC32 for each section. `MeshWriterBinary` can still write v2, and v2 files still load. See xref:format-binary.adoc[].
+* ✨ `maxVerticesInChunk` moves to the `Loader` base class, with the named limits `MAX_VERTICES_16_BIT_INDICES` (default), `MAX_VERTICES_24_BIT_INDICES` and `UNLIMITED_VERTICES`. `LoaderBinary` returns chunks as stored unless a lower limit is set, and then splits them with bounded memory. See xref:reference.adoc#_chunk_size_limits[Chunk size limits].
+* ♻️ The `MeshWriterBinary` constructors that took an `OutputStream` are replaced by constructors that take a `File` (source-incompatible), and the default version is now 3.
+* 🐛 Writing a binary v2 file with a chunk of more than 65535 vertices silently corrupted it, because indices were written in 16 bits. The v2 writer now throws `LoaderException`; use v3 for such meshes.
+* 🐛 `isValidFile()` followed by `load()` on the same `LoaderBinary` now works, and `MeshWriterBinary` always unlocks and closes the output after a failure.
 * ✨ `Loader.create(File)` and `Loader.create(File, LoaderListener)` pick the right loader from the file content, or from the extension when the content is not recognised. See xref:index.adoc[].
 * ✨ `LoaderSTL` can merge vertices with the same position and colour (`setMergeVerticesEnabled`), reads facet colours and the Materialise `COLOR=` and `MATERIAL=` header tokens, and loads every solid of an ASCII file, one chunk each. See xref:format-stl.adoc[].
 * ✨ `LoaderPLY` loads point clouds (files without faces, or `element face 0`), reads `texcoord` face coordinates, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates, `TextureFile` comments as materials, `texnumber`, and `diffuse_*` and `alpha` colours. See xref:format-ply.adoc[].

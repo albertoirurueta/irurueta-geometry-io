@@ -1,35 +1,148 @@
-= Binary v2 Format
-:description: How to read and write the binary v2 mesh format with LoaderBinary and MeshWriterBinary, this library's own compact, reloadable 3D mesh format.
-:keywords: binary v2 format, LoaderBinary, MeshWriterBinary, Java binary mesh format, mesh serialization, 3D mesh file conversion
+= Binary Format (v3 and v2)
+:description: How to read and write the binary v3 and v2 mesh formats with LoaderBinary and MeshWriterBinary, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.
+:keywords: binary v3 format, binary v2 format, LoaderBinary, MeshWriterBinary, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-Binary v2 is this library's own compact, proprietary mesh format (the "2" is a version tag written into every
-file — `LoaderBinary`/`MeshWriterBinary` require it to match, and reject files that don't). Unlike OBJ, STL or
-PLY, it can be both written and read back by this library, making it a good target for re-saving a mesh loaded
-from another format into a smaller, faster-to-reload file.
+The binary format is this library's own compact, proprietary mesh format. Unlike OBJ, STL or PLY, it can be both
+written and read back by this library, making it a good target for re-saving a mesh loaded from another format into a
+smaller, faster-to-reload file. There are two versions, and `MeshWriterBinary` writes *v3* by default:
 
-== Writing a binary v2 file
+[cols="1,2,2", options="header"]
+|===
+| | Binary v3 | Binary v2
+
+| Indices
+| 16 or 32 bits, chosen for each chunk. A chunk can have any number of vertices that fits in a Java array.
+| Always 16 bits. A chunk can have at most 65535 vertices.
+
+| Byte order
+| Little-endian by default, big-endian is supported. It is stored in the header.
+| Big-endian.
+
+| Materials and textures
+| Stored once, in their own sections. Chunks refer to them.
+| The material is repeated in every chunk.
+
+| Integrity
+| Magic bytes, file length, bounds checks and an optional CRC32 for each section.
+| A version byte only.
+
+| Random access
+| A table of contents gives the offset of every section.
+| The file must be read in order.
+
+| Alignment
+| Every section and array starts at a multiple of 8 bytes.
+| None.
+|===
+
+Binary v2 files still load, and a loader returns the version of its file in `getMeshFormat()`
+(`MESH_FORMAT_BINARY2` or `MESH_FORMAT_BINARY3`). `Loader.create(File)` recognises both.
+
+== Writing a binary file
 
 `MeshWriterBinary` wraps *any* `Loader` (already pointed at its own source file, in any supported format) and
-re-encodes what that loader reads into binary v2. You do not call `loader.load()` yourself — `write()` drives the
+re-encodes what that loader reads into a binary file. You do not call `loader.load()` yourself — `write()` drives the
 source loader internally:
 
 [source,java]
 ----
 final var sourceLoader = new LoaderOBJ(new File("model.obj"));
-try (final var outStream = new FileOutputStream("model.bin")) {
-    final var writer = new MeshWriterBinary(sourceLoader, outStream);
-    writer.write();
-}
+final var writer = new MeshWriterBinary(sourceLoader, new File("model.bin"));
+writer.write();
 ----
 
-`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`.
+The output is a `File`, not an `OutputStream`, because the file is a random access file: the header is completed when
+the writing ends. `write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`.
 
 Any of `LoaderOBJ`, `LoaderSTL`, `LoaderPLY` or even another `LoaderBinary` can be used as the source loader —
-this is how a mesh loaded from any supported format is converted into binary v2.
+this is how a mesh loaded from any supported format is converted into binary.
 
-== Loading a binary v2 file
+Before `write()` the writer can be configured. The setters throw `LockedException` while the writer is writing:
+
+[cols="2,3,2", options="header"]
+|===
+| Method | Meaning | Default
+
+| `setVersion(byte)`
+| `MeshWriterBinary.VERSION_3` or `MeshWriterBinary.VERSION_2`. Any other value throws `IllegalArgumentException`.
+| `VERSION_3` (`MeshWriterBinary.VERSION`)
+
+| `setEndianType(EndianType)`
+| `LITTLE_ENDIAN_TYPE` or `BIG_ENDIAN_TYPE`. Ignored by v2, which is always big-endian.
+| `DEFAULT_ENDIAN_TYPE` (little-endian)
+
+| `setChecksumEnabled(boolean)`
+| Stores a CRC32 for each section (and for the table of contents). Ignored by v2. It is off by default for speed.
+| `DEFAULT_CHECKSUM_ENABLED` (`false`)
+|===
+
+[source,java]
+----
+final var writer = new MeshWriterBinary(sourceLoader, new File("model.bin"));
+writer.setChecksumEnabled(true);
+writer.write();
+----
+
+NOTE: The constructors that took an `OutputStream` were replaced by `MeshWriterBinary(Loader, File)` and
+`MeshWriterBinary(Loader, File, MeshWriterListener)`. `getStream()` now returns `null` and `getFile()` returns the
+output file.
+
+When writing:
+
+* The existing output file is truncated. `write()` throws `IOException` before touching anything if the output file is
+  the file that the loader is reading.
+* The header is written last. If writing fails, the file is left incomplete (the header holds zeros), and loaders reject
+  it. The writer and its loader are always unlocked and the file closed, also after a failure, so you can
+  change the limit of the loader or the version of the writer and write again.
+* A chunk with 65535 vertices or less uses 16-bit indices, and a larger one uses 32-bit indices.
+* A chunk without indices (a point cloud) is stored as points, and one with indices as triangles.
+* A chunk whose indices are not lower than its number of vertices, or whose arrays do not match the number of
+  vertices, makes `write()` throw `LoaderException`.
+* Materials are stored once by content, so chunks that share a material (or have equal ones, even with a different
+  object) refer to the same section.
+* Memory does not depend on the size of the mesh: arrays are written through a 64 KB buffer. Only the table of contents
+  (24 bytes per section) and the materials are kept until the end.
+
+=== Writing binary v2
+
+[source,java]
+----
+final var writer = new MeshWriterBinary(sourceLoader, new File("model-v2.bin"));
+writer.setVersion(MeshWriterBinary.VERSION_2);
+writer.write();
+----
+
+v2 stores each index in 16 bits. Earlier releases silently truncated the indices of chunks with more than 65535
+vertices and produced a corrupt file. The v2 writer now throws `LoaderException` (naming the limit and v3) before
+writing a chunk that has more than 65535 vertices or an index over 65535. To write such a mesh as v2, load it with
+`setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES)` (the default of the OBJ, PLY and STL loaders), or write v3.
+
+=== Converting between versions
+
+A `LoaderBinary` can be the source of a `MeshWriterBinary`, so a v2 file is converted to v3 (and back) by choosing the
+version of the writer:
+
+[source,java]
+----
+final var v2Loader = new LoaderBinary(new File("old.bin"));
+new MeshWriterBinary(v2Loader, new File("new.bin")).write();                    // v3
+----
+
+A v3 file with chunks over 65535 vertices can be converted to v2 by splitting its chunks first (see
+<<_splitting_chunks>>):
+
+[source,java]
+----
+final var v3Loader = new LoaderBinary(new File("big.bin"));
+v3Loader.setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES);
+final var writer = new MeshWriterBinary(v3Loader, new File("big-v2.bin"));
+writer.setVersion(MeshWriterBinary.VERSION_2);
+writer.write();
+----
+
+== Loading a binary file
 
 Reading a file previously written by `MeshWriterBinary` uses the same `Loader`/`LoaderIterator` contract as
 every other format:
@@ -48,6 +161,322 @@ while (it.hasNext()) {
 The `LoaderBinary(File)` constructor throws `IOException`; `load()` throws `LockedException`,
 `NotReadyException`, `IOException` and `LoaderException`; `LoaderIterator.next()` throws
 `NotAvailableException`, `LoaderException` and `IOException` (omitted above for brevity).
+
+* The version is detected when the file is set. `isValidFile()` of a v3 file checks the magic bytes, version, byte
+  order, sizes, that the table of contents is inside the file, and the length of the file.
+* A v3 loader reads each chunk when `next()` is called, through its entry of the table of contents, so it never reads
+  the whole table. Offsets, sizes and counts are validated with `long` arithmetic before allocating memory, and any
+  violation (a truncated file, a wrong CRC32, an index not lower than the vertex count, an offset out of the file...)
+  throws `LoaderException`, leaving the loader unlocked.
+* The CRC32 of each section is verified before decoding it when the header says that the file has them.
+* Materials are read once and chunks share the same `Material` instance. Textures are delivered to a
+  `LoaderListenerBinary`, as in v2.
+* `isValidFile()` followed by `load()` on the same `LoaderBinary` works.
+* Unknown sections, attributes, material properties, flags, and the extra bytes of a larger header, table entry or
+  descriptor are skipped, so later extensions do not need a new version.
+
+=== Splitting chunks
+
+`LoaderBinary` returns the chunks *as stored* by default: its limit is `Loader.UNLIMITED_VERTICES`. If you set a lower
+limit with `setMaxVerticesInChunk`, every stored chunk (v2 or v3) with more vertices than the limit is returned as
+several chunks:
+
+* A chunk with indices is split taking whole triangles in order while their new vertices fit, and indices are
+  renumbered. Each resulting chunk has its own bounding box and the material of the stored one.
+* A chunk without indices is split in consecutive ranges of vertices, with whole triangles if it has triangles.
+* Memory is bounded by the limit, not by the stored chunk: the indices are read through a 64 KB buffer, and then only
+  the attributes of the vertices of each new chunk are read from the file.
+* A limit under 3 with triangles throws `LoaderException`.
+
+See xref:reference.adoc#_chunk_size_limits[Chunk size limits] to choose a limit for your renderer.
+
+== Binary v3 specification
+
+Offsets and sizes are in bytes. Every multi-byte value uses the byte order stored in the header (little-endian by
+default). Every section and every array starts at a multiple of 8, with zeros as padding, so `ByteBuffer` views
+(`asFloatBuffer`, `asIntBuffer`) of a mapped file can be used directly. In the tables, `u`, `i` and `f` mean unsigned,
+signed and floating point.
+
+=== File layout
+
+[source]
+----
++------------------------------+  offset 0
+| Header (80 bytes)            |  written last
++------------------------------+
+| Texture sections             |  as the loader delivers them
+| Chunk sections               |  in order
+| Material sections            |
+| Table of contents            |  pointed at by the header
++------------------------------+
+----
+
+Sections are padded to a multiple of 8 before they start. The size of a section does not include that padding.
+
+=== Header
+
+The header has 80 bytes at offset 0.
+
+[cols="1,2,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| 8 bytes
+| Magic `89 49 47 4D 0D 0A 1A 0A` (`\x89IGM\r\n\x1a\n`). The first byte is not ASCII and differs from `2`, so v2 files and v3 files cannot be confused.
+
+| 8
+| u8
+| Version, `3`
+
+| 9
+| u8
+| Byte order: `0` little-endian, `1` big-endian
+
+| 10
+| u16
+| Flags. Bit 0 = sections have a CRC32. Unknown bits are ignored
+
+| 12
+| u32
+| Header size, `80`. A larger one is accepted and the rest is skipped
+
+| 16
+| u64
+| Offset of the table of contents
+
+| 24
+| u64
+| Length of the file, to detect truncated files
+
+| 32
+| u32
+| Number of entries of the table of contents
+
+| 36
+| u32
+| Size of an entry, `24`. A larger one is accepted
+
+| 40
+| u32
+| Number of chunks
+
+| 44
+| u32
+| Number of materials
+
+| 48
+| u32
+| Number of textures
+
+| 52
+| u32
+| CRC32 of the table of contents, or 0 without CRC
+
+| 56
+| 6 × f32
+| Global bounding box: min x, y, z, max x, y, z
+|===
+
+=== Table of contents
+
+The table of contents has one 24-byte entry for each section, ordered as chunks, materials, textures and others, so the
+entry of chunk `i` is read directly at `tocOffset + i * entrySize`.
+
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| u32
+| Section type: `1` chunk, `2` material, `3` texture. Others are skipped
+
+| 4
+| u32
+| CRC32 of the section, or 0 without CRC
+
+| 8
+| u64
+| Offset of the section
+
+| 16
+| u64
+| Size of the section
+|===
+
+=== Chunk section
+
+A chunk section starts with a fixed 48-byte header, followed by the attribute descriptors and then the arrays.
+
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| u32
+| Vertex count
+
+| 4
+| u32
+| Index count
+
+| 8
+| u32
+| Primitive type: `0` points, `4` triangles (the values of OpenGL and glTF)
+
+| 12
+| i32
+| Material index: position among the materials of the file, `-1` without material
+
+| 16
+| 6 × f32
+| Bounding box of the chunk: min x, y, z, max x, y, z
+
+| 40
+| u32
+| Attribute count
+
+| 44
+| u32
+| Size of a descriptor, `32`. A larger one is accepted
+|===
+
+Then come the attribute descriptors (32 bytes each, from offset 48), and then the arrays, each at its own offset.
+
+.Attribute descriptor
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| u32
+| Semantic: `1` positions, `2` normals, `3` texture coordinates, `4` colours, `5` indices. Others are skipped
+
+| 4
+| u32
+| Component type: `5121` u8, `5123` u16, `5124` i32, `5125` u32, `5126` f32 (the values of OpenGL and glTF)
+
+| 8
+| u32
+| Components per element
+
+| 12
+| u32
+| Element count
+
+| 16
+| u64
+| Offset of the array from the start of the section
+
+| 24
+| u64
+| Size of the array in bytes
+|===
+
+The writer stores positions and normals as f32 with 3 components, texture coordinates as f32 with 2, colours as u8 (0
+to 255) with 3 or 4 components, and indices as u16 (up to 65535 vertices) or u32, with 1 component. The size of an
+array must be a multiple of its component size and consistent with the element count, and each index must be lower
+than the vertex count. A point cloud has no indices.
+
+=== Material section
+
+A material section starts with its id (i32) and its property count (u32), followed by the properties. Each property has
+a 16-byte header (tag u32, component type u32, component count u32, reserved u32) followed by its data padded to 8
+bytes.
+
+[cols="1,3,3", options="header"]
+|===
+| Tag | Property | Data
+
+| 1
+| Ambient colour
+| 3 × u8
+
+| 2
+| Diffuse colour
+| 3 × u8
+
+| 3
+| Specular colour
+| 3 × u8
+
+| 4
+| Specular coefficient
+| f32
+
+| 5
+| Transparency
+| u8
+
+| 6
+| Illumination
+| i32
+
+| 16
+| Ambient texture
+| 3 × i32: texture id, width, height
+
+| 17
+| Diffuse texture
+| 3 × i32: texture id, width, height
+
+| 18
+| Specular texture
+| 3 × i32: texture id, width, height
+
+| 19
+| Alpha texture
+| 3 × i32: texture id, width, height
+
+| 20
+| Bump texture
+| 3 × i32: texture id, width, height
+|===
+
+Other tags are skipped.
+
+=== Texture section
+
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 0
+| i32
+| Texture id
+
+| 4
+| i32
+| Width
+
+| 8
+| i32
+| Height
+
+| 12
+| u32
+| Size of this header, `24`
+
+| 16
+| u64
+| Length of the image in bytes
+
+| 24
+| bytes
+| The image, as supplied by the source loader
+|===
+
+=== CRC32
+
+When the CRC flag is set, the CRC32 (as computed by `java.util.zip.CRC32`) stored in the header covers the bytes of
+the table of contents (`entry count * entry size` bytes from the offset of the table), and the CRC32 of each entry
+covers the bytes of its section, from its offset up to its size. The loader verifies them before decoding.
+
+=== Binary v2
+
+Binary v2 is the previous format, kept for compatibility. Its first byte is the version `2`, followed by the textures
+(each preceded by `true`, and a final `false`), and then the chunks. Each chunk stores its size, material, coordinates,
+colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 for new files.
 
 == Related classes
 

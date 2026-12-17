@@ -247,7 +247,8 @@ coordinates all match the vertex already stored.
   a trailing backslash.
 * `isValidFile()` returns `true` when the first statement that is not a comment is a known OBJ statement and the first
   `v` line has at least 3 numeric values, and `false` when an unknown statement or a NUL character comes first.
-* Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
+* Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`, see
+  xref:reference.adoc#_chunk_size_limits[Chunk size limits] to change it) instead of being held entirely
   in memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
 * `chunk.getColorData()` is `null` unless the file has vertex lines with colour (`v x y z r g b`).
 * Text is read as UTF-8, so non-ASCII material and texture names in `mtllib`, `usemtl`, `newmtl` and `map_Kd` lines are

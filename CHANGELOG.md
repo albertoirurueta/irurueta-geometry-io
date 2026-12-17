@@ -35,6 +35,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `MeshWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
 - Documentation: a "What is read" table in each OBJ, STL and PLY page.
 
+- Binary v3 format, written by default by `MeshWriterBinary` and read by `LoaderBinary` (`MeshFormat.MESH_FORMAT_BINARY3`,
+  recognised by `MeshFormatDetector` and `Loader.create`). It chooses 16 or 32-bit indices for each chunk, so chunks can
+  have more than 65535 vertices; it is little-endian by default (big-endian is supported), aligns every array to 8
+  bytes, stores materials and textures once, has a header with the counts and the global bounding box, a table of
+  contents with random access to each section, an optional CRC32 for each section, and skips unknown sections. The
+  byte layout is specified in the binary format page of the documentation.
+- `MeshWriterBinary` can still write v2 (`setVersion(MeshWriterBinary.VERSION_2)`), and has `VERSION_2`, `VERSION_3`,
+  `getVersion`/`setVersion`, `getEndianType`/`setEndianType` (`DEFAULT_ENDIAN_TYPE`, little-endian),
+  `isChecksumEnabled`/`setChecksumEnabled` (`DEFAULT_CHECKSUM_ENABLED`, `false`), `getFile()` and `isReady()`.
+- `maxVerticesInChunk` (`getMaxVerticesInChunk`, `setMaxVerticesInChunk`, `DEFAULT_MAX_VERTICES_IN_CHUNK`,
+  `MIN_MAX_VERTICES_IN_CHUNK`) moves to the `Loader` base class, with the named limits `MAX_VERTICES_16_BIT_INDICES`
+  (65535, the default), `MAX_VERTICES_24_BIT_INDICES` (16777215) and `UNLIMITED_VERTICES` (one chunk for each mesh or
+  material, as long as Java arrays allow). The documentation tells which limit fits which renderer.
+- `LoaderBinary` supports `maxVerticesInChunk`. It returns the chunks as stored by default
+  (`UNLIMITED_VERTICES`), and splits those over a lower limit (v2 and v3) with bounded memory.
+- `LoaderBinary.getMeshFormat()` returns the version of its file.
+
 ### Changed
 
 - `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` while loading (source-incompatible, like
@@ -75,8 +92,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   named constants in tests, test naming). Checkstyle now checks most of them on main and test sources (report-only).
   There is no public API change.
 
+- **Incompatible:** the `MeshWriterBinary` constructors that took an `OutputStream` are replaced by
+  `MeshWriterBinary(Loader, File)` and `MeshWriterBinary(Loader, File, MeshWriterListener)`, because the binary file is
+  written with random access. `getStream()` returns `null`. `MeshWriterJson` and `MeshWriter` are unchanged.
+- `MeshWriterBinary.VERSION` is now `3`: binary files are written as v3 by default. Binary v2 files still load.
+- `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` build chunks in buffers that start small and grow, so a high
+  `maxVerticesInChunk` costs nothing for a small mesh. The default (65535) and the chunks returned are unchanged.
+- `LoaderBinary`: `isValidFile()` followed by `load()` on the same instance now works.
+- `MeshWriterBinary` throws `IOException` if the output file is the file that its loader reads, and always closes the
+  output and unlocks itself and its loader after a failure.
+
 ### Fixed
 
+- `MeshWriterJson` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
+  and so did the loader when there were chunks left to read. The loader can then load its file again from the start.
 - OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
 - PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
 - `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
@@ -85,6 +114,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.
 - PLY files with Windows (CRLF) line endings load correctly. Before, files under the in-memory size limit failed with
   `LoaderException`, and binary data after a CRLF header was read one byte off in larger ones.
+- Binary v2 files with chunks of more than 65535 vertices were silently corrupted because indices were written in 16
+  bits. The v2 writer now throws `LoaderException` before writing such a chunk (use v3).
 
 ## [1.7.1] - 2026-11-25
 

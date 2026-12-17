@@ -21,9 +21,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -68,6 +68,11 @@ class MeshFormatDetectorTest {
      * Version byte of the binary format.
      */
     private static final byte BINARY_VERSION = 2;
+
+    /**
+     * Magic bytes of the binary v3 format.
+     */
+    private static final byte[] BINARY3_MAGIC = {(byte) 0x89, 0x49, 0x47, 0x4D, 0x0D, 0x0A, 0x1A, 0x0A};
 
     /**
      * Content of a minimal OBJ file.
@@ -176,6 +181,73 @@ class MeshFormatDetectorTest {
     }
 
     /**
+     * Checks that a file starting with the magic bytes of binary v3 is detected as binary v3, whatever its
+     * extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.ply", "mesh.obj", "mesh.stl", "mesh"})
+    void detect_whenBinaryV3Magic_returnsBinary3(final String name) throws IOException {
+        final var f = write(name, new BinaryV3TestFileBuilder().addChunk(BinaryV3TestFileBuilder.Chunk.triangle())
+                .build());
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY3, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a big-endian binary v3 file is detected as binary v3.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBigEndianBinaryV3_returnsBinary3() throws IOException {
+        final var f = write("mesh.dat", new BinaryV3TestFileBuilder().byteOrder(ByteOrder.BIG_ENDIAN)
+                .addChunk(BinaryV3TestFileBuilder.Chunk.triangle()).build());
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY3, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that only the magic bytes are needed to detect binary v3.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOnlyBinaryV3Magic_returnsBinary3() throws IOException {
+        final var f = write("mesh.dat", BINARY3_MAGIC);
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY3, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an incomplete magic is not taken as binary v3.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryV3MagicIsTruncated_returnsNull() throws IOException {
+        final var f = write("mesh.dat", Arrays.copyOf(BINARY3_MAGIC, BINARY3_MAGIC.length - 1));
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a magic with a wrong byte is not taken as binary v3.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryV3MagicHasWrongByte_returnsNull() throws IOException {
+        final var content = BINARY3_MAGIC.clone();
+        content[content.length - 1] = 0;
+        final var f = write("mesh.dat", content);
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that a flat mesh saved by the binary writer is detected as binary. Its zeros can be where a binary STL
      * file has the facet count.
      *
@@ -191,11 +263,12 @@ class MeshFormatDetectorTest {
                     .append(" 1 0\nf -3 -2 -1\n");
         }
         final var source = write("flat.obj", obj.toString().getBytes(StandardCharsets.US_ASCII));
-        final var out = new ByteArrayOutputStream();
+        final var f = new File(tempDir.toFile(), "flat.dat");
         try (var loader = new LoaderOBJ(source)) {
-            new MeshWriterBinary(loader, out).write();
+            final var writer = new MeshWriterBinary(loader, f);
+            writer.setVersion(MeshWriterBinary.VERSION_2);
+            writer.write();
         }
-        final var f = write("flat.dat", out.toByteArray());
 
         assertEquals(MeshFormat.MESH_FORMAT_BINARY2, MeshFormatDetector.detect(f));
     }

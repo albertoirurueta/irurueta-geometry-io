@@ -171,7 +171,8 @@ chunk that was read. Solid names are not stored in `DataChunk` (planned, see #46
   count); for ASCII files it stays `0`.
 * `loader.getSolidName()` is only populated for ASCII files (read from the `solid <name>` line); binary
   STL has no name field.
-* Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
+* Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`, see
+  xref:reference.adoc#_chunk_size_limits[Chunk size limits] to change it) instead of being held entirely
   in memory.
 * ASCII STL text, including the solid name, is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are
   not supported.

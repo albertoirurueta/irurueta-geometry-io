@@ -20,17 +20,45 @@ import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 
 /**
  * Reads a 3D object and converts it into custom binary format.
+ * <p>
+ * The output is a file, because the header of version 3 is completed at the end of the writing. Version 3 (the default)
+ * chooses 16 or 32-bit indices for each chunk, stores materials and textures once and supports both byte orders.
+ * Version 2 is kept to write files for old readers, and it fails with a {@link LoaderException} when a chunk has more
+ * than {@link Loader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
+ * <p>
+ * The file can not be the one that the loader is reading.
  */
 public class MeshWriterBinary extends MeshWriter {
 
     /**
-     * Version of the binary file supported by this class.
+     * Version 2 of the binary format, with 16-bit indices and big-endian values.
      */
-    public static final byte VERSION = 2;
+    public static final byte VERSION_2 = 2;
+
+    /**
+     * Version 3 of the binary format.
+     */
+    public static final byte VERSION_3 = 3;
+
+    /**
+     * Version of the binary file written by default.
+     */
+    public static final byte VERSION = VERSION_3;
+
+    /**
+     * Default byte order of version 3.
+     */
+    public static final EndianType DEFAULT_ENDIAN_TYPE = EndianType.LITTLE_ENDIAN_TYPE;
+
+    /**
+     * Default value indicating whether a CRC32 is written for each section of version 3.
+     */
+    public static final boolean DEFAULT_CHECKSUM_ENABLED = false;
 
     /**
      * Buffer size to write data into output stream.
@@ -63,40 +91,175 @@ public class MeshWriterBinary extends MeshWriter {
     private static final int MIN_MAX_VALUES_COUNT = 6;
 
     /**
-     * Stream to write binary data to output.
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * File where trans-coded data will be written to.
+     */
+    private final File file;
+
+    /**
+     * Version of the format to write.
+     */
+    private byte version = VERSION;
+
+    /**
+     * Byte order of version 3.
+     */
+    private EndianType endianType = DEFAULT_ENDIAN_TYPE;
+
+    /**
+     * Indicates whether a CRC32 is written for each section of version 3.
+     */
+    private boolean checksumEnabled = DEFAULT_CHECKSUM_ENABLED;
+
+    /**
+     * Stream to write binary data of version 2 to output.
      */
     private DataOutputStream dataStream;
+
+    /**
+     * Writer of version 3, while writing.
+     */
+    private BinaryV3Writer v3Writer;
 
     /**
      * Constructor.
      *
      * @param loader loader to load a 3D file.
-     * @param stream stream where trans-coded data will be written to.
+     * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
-    public MeshWriterBinary(final Loader loader, final OutputStream stream) {
-        super(loader, stream);
+    public MeshWriterBinary(final Loader loader, final File file) {
+        super(loader, null);
+        this.file = file;
     }
 
     /**
      * Constructor.
      *
      * @param loader   loader to load a 3D file.
-     * @param stream   stream where trans-coded data will be written to.
+     * @param file     file where trans-coded data will be written to. It is truncated if it exists.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public MeshWriterBinary(final Loader loader, final OutputStream stream, final MeshWriterListener listener) {
-        super(loader, stream, listener);
+    public MeshWriterBinary(final Loader loader, final File file, final MeshWriterListener listener) {
+        super(loader, null, listener);
+        this.file = file;
+    }
+
+    /**
+     * Gets the file where trans-coded data will be written to.
+     *
+     * @return output file.
+     */
+    public File getFile() {
+        return file;
+    }
+
+    /**
+     * Gets the stream. This writer writes to a file, so it never has a stream.
+     *
+     * @return always null.
+     */
+    @Override
+    public OutputStream getStream() {
+        return null;
+    }
+
+    /**
+     * Indicates whether this writer has a loader and a file.
+     *
+     * @return true if ready to write, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+        return loader != null && file != null;
+    }
+
+    /**
+     * Gets the version of the format to write.
+     *
+     * @return {@link #VERSION_2} or {@link #VERSION_3}.
+     */
+    public byte getVersion() {
+        return version;
+    }
+
+    /**
+     * Sets the version of the format to write.
+     *
+     * @param version {@link #VERSION_2} or {@link #VERSION_3}.
+     * @throws LockedException          if this writer is writing.
+     * @throws IllegalArgumentException if the version is not supported.
+     */
+    public void setVersion(final byte version) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (version != VERSION_2 && version != VERSION_3) {
+            throw new IllegalArgumentException("Unsupported version " + version);
+        }
+        this.version = version;
+    }
+
+    /**
+     * Gets the byte order of version 3. Version 2 ignores it.
+     *
+     * @return byte order.
+     */
+    public EndianType getEndianType() {
+        return endianType;
+    }
+
+    /**
+     * Sets the byte order of version 3. Version 2 ignores it.
+     *
+     * @param endianType byte order.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setEndianType(final EndianType endianType) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.endianType = endianType;
+    }
+
+    /**
+     * Indicates whether a CRC32 is written for each section of version 3. Version 2 ignores it.
+     *
+     * @return true if CRC32 is written.
+     */
+    public boolean isChecksumEnabled() {
+        return checksumEnabled;
+    }
+
+    /**
+     * Sets whether a CRC32 is written for each section of version 3. Version 2 ignores it.
+     *
+     * @param checksumEnabled true to write CRC32.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setChecksumEnabled(final boolean checksumEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.checksumEnabled = checksumEnabled;
     }
 
     /**
      * Processes input file provided to loader and writes it trans-coded into
-     * output stream.
+     * the output file.
+     * <p>
+     * If writing fails, the file is left incomplete, and readers reject it.
+     * The loader is unlocked when this method ends, so it can be configured and
+     * used again also after a failure.
      *
-     * @throws LoaderException   if 3D file loading fails.
-     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if 3D file loading fails, or a chunk cannot be stored in the version to write.
+     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
      * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output stream has not been provided.
+     *                           loader has not been provided or an output file has not been provided.
      * @throws LockedException   if this mesh writer is locked processing a file.
      */
     @Override
@@ -108,19 +271,130 @@ public class MeshWriterBinary extends MeshWriter {
         if (isLocked()) {
             throw new LockedException();
         }
+        if (isLoaderFile()) {
+            throw new IOException("The output file is the file read by the loader");
+        }
 
+        locked = true;
+        var loaderUsed = false;
         try {
-            dataStream = new DataOutputStream(new BufferedOutputStream(stream));
-
-            locked = true;
+            ignoreTextureValidation = false;
             if (listener != null) {
                 listener.onWriteStart(this);
             }
 
+            // fails if the loader is being used elsewhere
             loader.setListener(getInternalListeners());
+            loaderUsed = true;
+
+            if (version == VERSION_2) {
+                writeVersion2();
+            } else {
+                writeVersion3();
+            }
+
+            if (listener != null) {
+                listener.onWriteEnd(this);
+            }
+        } catch (final LoaderException | IOException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new LoaderException(e);
+        } finally {
+            dataStream = null;
+            v3Writer = null;
+            if (loaderUsed) {
+                // a failure leaves the iterator unfinished, which would keep the loader locked
+                loader.abandonLoading();
+            }
+            locked = false;
+        }
+    }
+
+    /**
+     * Processes texture file. By reading provided texture file that has been
+     * created in a temporal location and embedding it into resulting output
+     * file.
+     *
+     * @param texture     reference to texture that uses texture image.
+     * @param textureFile file containing texture image. File will usually be
+     *                    created in a temporal location.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        if (!textureFile.exists()) {
+            return;
+        }
+
+        if (v3Writer != null) {
+            v3Writer.writeTexture(texture.getId(), texture.getWidth(), texture.getHeight(), textureFile);
+            return;
+        }
+
+        processTextureFileVersion2(texture, textureFile);
+    }
+
+    /**
+     * Indicates whether the output file is the one read by the loader.
+     *
+     * @return true if both are the same file.
+     * @throws IOException if files cannot be compared.
+     */
+    private boolean isLoaderFile() throws IOException {
+        final var source = loader.file;
+        return source != null && file.exists() && source.exists()
+                && Files.isSameFile(source.toPath(), file.toPath());
+    }
+
+    /**
+     * Writes version 3.
+     *
+     * @throws GeometryIOException if loading or writing a chunk fails, or the loader is locked.
+     * @throws IOException        if an I/O error occurs.
+     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeVersion3() throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+        final var order = endianType == EndianType.BIG_ENDIAN_TYPE ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        try (var writer = new BinaryV3Writer(file, order, checksumEnabled)) {
+            v3Writer = writer;
+
+            final var iter = loader.load();
+            writePlyTextures();
+
+            while (iter.hasNext()) {
+                final var chunk = iter.next();
+                if (listener != null) {
+                    listener.onChunkAvailable(this, chunk);
+                }
+
+                // so that no more textures are written
+                ignoreTextureValidation = true;
+
+                writer.writeChunk(chunk);
+            }
+
+            writer.finish();
+        }
+    }
+
+    /**
+     * Writes version 2.
+     *
+     * @throws GeometryIOException if loading fails, a chunk does not fit in version 2, or the loader is locked.
+     * @throws IOException        if an I/O error occurs.
+     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeVersion2() throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+        try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file.toPath())))) {
+            dataStream = output;
 
             // write version
-            dataStream.writeByte(VERSION);
+            dataStream.writeByte(VERSION_2);
 
             final var iter = loader.load();
             writePlyTextures();
@@ -137,6 +411,8 @@ public class MeshWriterBinary extends MeshWriter {
                 final var textureCoords = chunk.getTextureCoordinatesData();
                 final var normals = chunk.getNormalsData();
                 final var colorComponents = chunk.getColorComponents();
+
+                checkFitsVersion2(coords, indices);
 
                 final var coordsAvailable = coords != null;
                 final var colorsAvailable = colors != null;
@@ -495,31 +771,40 @@ public class MeshWriterBinary extends MeshWriter {
 
                 dataStream.flush();
             }
-
-            if (listener != null) {
-                listener.onWriteEnd(this);
-            }
-            locked = false;
-
-        } catch (final LoaderException | IOException e) {
-            throw e;
-        } catch (final Exception e) {
-            throw new LoaderException(e);
         }
     }
 
     /**
-     * Processes texture file. By reading provided texture file that has been
-     * created in a temporal location and embedding it into resulting output
-     * stream.
+     * Checks that a chunk can be stored with 16-bit indices.
+     *
+     * @param coords  coordinates of the chunk, or null.
+     * @param indices indices of the chunk, or null.
+     * @throws LoaderException if the chunk has more vertices than 16-bit indices can address, or an index does not
+     *                         fit in 16 bits.
+     */
+    private static void checkFitsVersion2(final float[] coords, final int[] indices) throws LoaderException {
+        if (coords != null && coords.length / XYZ > Loader.MAX_VERTICES_16_BIT_INDICES) {
+            throw new LoaderException("Binary version 2 stores indices in 16 bits, so a chunk cannot have more than "
+                    + Loader.MAX_VERTICES_16_BIT_INDICES + " vertices; write version 3 instead");
+        }
+        if (indices != null) {
+            for (final var index : indices) {
+                if (index < 0 || index > Loader.MAX_VERTICES_16_BIT_INDICES) {
+                    throw new LoaderException("Binary version 2 stores indices in 16 bits, so an index cannot "
+                            + "exceed " + Loader.MAX_VERTICES_16_BIT_INDICES + "; write version 3 instead");
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes a texture of version 2.
      *
      * @param texture     reference to texture that uses texture image.
-     * @param textureFile file containing texture image. File will usually be
-     *                    created in a temporal location.
+     * @param textureFile file containing texture image.
      * @throws IOException if an I/O error occurs.
      */
-    @Override
-    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+    private void processTextureFileVersion2(final Texture texture, final File textureFile) throws IOException {
         if (!textureFile.exists()) {
             return;
         }

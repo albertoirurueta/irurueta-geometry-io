@@ -15,9 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -33,7 +35,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Random;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -92,6 +96,26 @@ class LoaderSTLTest {
      * Number of coordinates of a vertex or normal.
      */
     private static final int COMPONENTS = 3;
+
+    /**
+     * Seed of the randomiser that generates meshes.
+     */
+    private static final long SEED = 123456L;
+
+    /**
+     * Number of triangles of the generated meshes, so that they have more vertices than the default limit.
+     */
+    private static final int LARGE_MESH_TRIANGLES = 22000;
+
+    /**
+     * Number of triangles of the generated small mesh.
+     */
+    private static final int SMALL_MESH_TRIANGLES = 5;
+
+    /**
+     * Range of the random coordinates of the generated meshes.
+     */
+    private static final float COORDINATE_RANGE = 1000.0f;
 
     /**
      * Path of a binary STL file.
@@ -2040,6 +2064,49 @@ class LoaderSTLTest {
     }
 
     /**
+     * Checks that a mesh with more vertices than the default limit is loaded in one chunk with high limits, with
+     * the same geometry as with the default limit.
+     *
+     * @param ascii true to use an ASCII file, false for a binary one.
+     * @param merge true to merge vertices.
+     * @param limit maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("largeMeshCases")
+    void next_whenMoreVerticesThanDefaultLimit_loadsOneChunkWithSameGeometry(
+            final boolean ascii, final boolean merge, final int limit) throws Exception {
+        final var f = writeRandomMesh("large.stl", ascii, LARGE_MESH_TRIANGLES);
+
+        final var expected = loadChunks(f, merge, Loader.DEFAULT_MAX_VERTICES_IN_CHUNK);
+        final var chunks = loadChunks(f, merge, limit);
+
+        assertTrue(expected.size() > 1);
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertEquals(LARGE_MESH_TRIANGLES * COMPONENTS, chunk.getIndicesData().length);
+        assertTrue(chunk.getVerticesCoordinatesData().length / COMPONENTS > Loader.MAX_VERTICES_16_BIT_INDICES);
+        assertArrayEquals(trianglePositions(expected), trianglePositions(chunks), (float) ERROR);
+    }
+
+    /**
+     * Checks that a small mesh is loaded with an unlimited number of vertices in a chunk.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenSmallMeshAndUnlimitedVertices_loadsOneChunk() throws Exception {
+        final var f = writeRandomMesh("small.stl", false, SMALL_MESH_TRIANGLES);
+
+        final var chunks = loadChunks(f, false, Loader.UNLIMITED_VERTICES);
+
+        assertEquals(1, chunks.size());
+        assertEquals(SMALL_MESH_TRIANGLES * COMPONENTS, chunks.get(0).getIndicesData().length);
+        assertEquals(SMALL_MESH_TRIANGLES * COMPONENTS * COMPONENTS,
+                chunks.get(0).getVerticesCoordinatesData().length);
+    }
+
+    /**
      * Asserts the initial state of a loader.
      *
      * @param loader                  loader to be checked.
@@ -2351,6 +2418,77 @@ class LoaderSTLTest {
      */
     private static IntStream smallChunkSizes() {
         return IntStream.rangeClosed(1, MAX_SMALL_CHUNK_SIZE);
+    }
+
+    /**
+     * Provides combinations of file format, vertex merging and high limits.
+     *
+     * @return arguments: ascii, merge and limit.
+     */
+    private static Stream<Arguments> largeMeshCases() {
+        final var builder = Stream.<Arguments>builder();
+        for (final var ascii : new boolean[]{true, false}) {
+            for (final var merge : new boolean[]{true, false}) {
+                builder.add(Arguments.of(ascii, merge, Loader.UNLIMITED_VERTICES));
+                builder.add(Arguments.of(ascii, merge, Loader.MAX_VERTICES_24_BIT_INDICES));
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Gets the coordinates of the triangles of some chunks, following their indices.
+     *
+     * @param chunks loaded chunks.
+     * @return coordinates of the vertices of every triangle, in file order.
+     */
+    private static float[] trianglePositions(final List<DataChunk> chunks) {
+        final var result = new ArrayList<Float>();
+        for (final var chunk : chunks) {
+            final var coords = chunk.getVerticesCoordinatesData();
+            for (final var index : chunk.getIndicesData()) {
+                for (var i = 0; i < COMPONENTS; i++) {
+                    result.add(coords[index * COMPONENTS + i]);
+                }
+            }
+        }
+        final var array = new float[result.size()];
+        for (var i = 0; i < array.length; i++) {
+            array[i] = result.get(i);
+        }
+        return array;
+    }
+
+    /**
+     * Writes an STL file with triangles that have random vertices.
+     *
+     * @param name      file name.
+     * @param ascii     true to write an ASCII file, false for a binary one.
+     * @param triangles number of triangles.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File writeRandomMesh(final String name, final boolean ascii, final int triangles) throws IOException {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var list = new ArrayList<float[]>();
+        for (var i = 0; i < triangles; i++) {
+            final var values = new float[]{0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+            for (var j = COMPONENTS; j < values.length; j++) {
+                values[j] = randomizer.nextFloat(-COORDINATE_RANGE, COORDINATE_RANGE);
+            }
+            list.add(values);
+        }
+
+        if (!ascii) {
+            return writeBinaryTriangles(name, new byte[BINARY_HEADER_SIZE], list, new int[triangles]);
+        }
+
+        final var sb = new StringBuilder("solid mesh\n");
+        for (final var values : list) {
+            sb.append(facet(values));
+        }
+        sb.append("endsolid mesh\n");
+        return writeAscii(name, sb.toString());
     }
 
     /**

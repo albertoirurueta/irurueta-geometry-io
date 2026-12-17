@@ -1,11 +1,12 @@
 = Overview
-:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary v2 and JSON formats.
-:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v2 format, JSON mesh export, mesh converter, Loader, MeshWriter, 3D file format conversion
+:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2) and JSON formats.
+:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, Loader, MeshWriter, 3D file format conversion
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 irurueta-geometry-io is a Java library that reads, writes and converts 3D mesh files between different formats.
-It supports the OBJ, STL and PLY formats, plus a custom binary format (binary v2) and JSON output, and is built
+It supports the OBJ, STL and PLY formats, plus a custom binary format (binary v3, which
+also loads v2) and JSON output, and is built
 so that a large 3D file can be processed a small chunk at a time instead of being held entirely in memory.
 
 == Why it exists
@@ -22,18 +23,20 @@ Two abstractions carry the whole library:
 An abstract class with one concrete subclass per supported format (`LoaderOBJ`, `LoaderSTL`, `LoaderPLY`, and the
 binary format's `LoaderBinary`). A loader is pointed at a `File`, validated, and then driven through a
 `LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
-larger than available memory can still be processed. `Loader` memory-maps files of any size by default
+larger than available memory can still be processed. The size of each chunk is limited by `maxVerticesInChunk` (65535 by default, see
+xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `Loader` memory-maps files of any size by default
 (`MappedFileReaderAndWriter`). Files that reach the limit set with `setFileSizeLimitToKeepInMemory` are streamed
 instead (`FileReaderAndWriter`), which is much slower.
 
 `MeshWriter`::
-An abstract class that pairs a `Loader` with an `OutputStream` and re-encodes whatever the loader reads into a
-different format — `MeshWriterBinary` for the library's own binary format, `MeshWriterJson` for JSON. Progress and
+An abstract class that pairs a `Loader` with an output (an `OutputStream` for `MeshWriterJson`, a `File` for
+`MeshWriterBinary`) and re-encodes whatever the loader reads into a different format — `MeshWriterBinary` for the
+library's own binary format (v3 by default, v2 on request), `MeshWriterJson` for JSON. Progress and
 lifecycle are reported through `MeshWriterListener` / `LoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
 Instead of choosing the loader class yourself, `Loader.create(File)` and `Loader.create(File, LoaderListener)` return
-the right one for a file. The format is taken from the file content (PLY, then STL, then binary v2, then OBJ) and, when
+the right one for a file. The format is taken from the file content (PLY, then STL, then binary v3 or v2, then OBJ) and, when
 the content is not recognised, from the file extension (`.ply`, `.stl` or `.obj`, ignoring case). They throw
 `IOException` when the file does not exist and `LoaderException` when neither the content nor the extension identify the
 format. Close the returned loader when it is no longer needed.
@@ -50,15 +53,15 @@ try (final var loader = Loader.create(new File("model.stl"))) {
 ----
 
 The format a `Loader` or `MeshWriter` targets is identified by the `MeshFormat` enum
-(`MESH_FORMAT_OBJ`, `MESH_FORMAT_STL`, `MESH_FORMAT_PLY`, `MESH_FORMAT_BINARY2`).
+(`MESH_FORMAT_OBJ`, `MESH_FORMAT_STL`, `MESH_FORMAT_PLY`, `MESH_FORMAT_BINARY2`, `MESH_FORMAT_BINARY3`).
 
 [mermaid]
 ....
 flowchart LR
-    F[3D file<br/>OBJ / STL / PLY / binary] --> L(Loader)
+    F[3D file<br/>OBJ / STL / PLY / binary v3, v2] --> L(Loader)
     L -->|LoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
     C --> W(MeshWriter)
-    W --> O[Output stream<br/>binary v2 / JSON]
+    W --> O[Output file or stream<br/>binary v3, v2 / JSON]
 ....
 
 Supporting types round out the model: `DataChunk`/`Chunk3DS` carry decoded geometry data, `Material`/`Texture`
