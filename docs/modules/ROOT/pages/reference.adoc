@@ -71,10 +71,14 @@ A second load does not keep materials from the previous one.
 
 === Memory and size limits
 
-* Binary STL, PLY and binary v2 loaders use `MappedFileReaderAndWriter`, which cannot map files larger than `Integer.MAX_VALUE` bytes (2 GB). Larger files are rejected with an `IOException` that suggests using `FileReaderAndWriter`, which streams files beyond 2 GB.
+* All loaders read and return the mesh in chunks, so the memory that they need does not depend on the number of vertices or faces of the file.
+* Files of any size are memory-mapped by default with `MappedFileReaderAndWriter`, in sections of 1 GB. Mapped data does not use the Java heap: the operating system loads the portions of the file that are used and discards them when memory is needed.
+* `setFileSizeLimitToKeepInMemory` makes the loader stream the files whose size is equal to or larger than the limit with `FileReaderAndWriter`. It is much slower because each value is requested to the operating system, so use it only if files cannot be mapped. Call it before `setFile`.
+* On Windows, a mapped file may not be deleted or replaced for a while after closing the loader, until the garbage collector releases it.
+* Faces of OBJ and ASCII PLY files refer to vertices located anywhere in the file. Loaders keep up to `maxStreamPositions` positions evenly spaced along the file (at most 1048576), plus the latest ones (at most 262144), so a vertex is reached by reading only a few lines, whatever the order of the faces. OBJ files keep them separately for vertices, texture coordinates and normals.
 * `skip` operations in both `FileReaderAndWriter` and `MappedFileReaderAndWriter` support counts above 2 GB.
 * OBJ reads text line by line. `readLine()` is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens load fine).
-* Negative (relative) OBJ indices are not supported.
+* Several file names in one OBJ `mtllib` line are not supported.
 
 === Known limitations
 

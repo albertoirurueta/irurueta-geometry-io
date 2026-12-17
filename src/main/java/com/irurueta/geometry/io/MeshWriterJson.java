@@ -298,6 +298,7 @@ public class MeshWriterJson extends MeshWriter {
 
             writer.write("{\"textures\":[");
             final var iter = loader.load();
+            writePlyTextures();
 
             final var boundingBox = new BoundingBox();
 

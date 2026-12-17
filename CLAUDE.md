@@ -33,7 +33,7 @@ commit it.
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 1659, line coverage 98.1%, branch coverage 89.2%.
+Keep them at 0. Tests: 2329, line coverage 98.57%, branch coverage 92.05%.
 
 ## Relaxed rules
 
@@ -120,6 +120,23 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
 - **Temporary files** use JUnit `@TempDir`; a test run must not write anything under `src/test/java`.
 - **One `*Test` per public type** (interfaces excepted). Exception: test classes that use fixture files under
   `src/test/java` keep the `*Test` suffix instead of `*IT`.
+
+## Very large files
+
+The library is meant for very large 3D files obtained from high quality 3D reconstructions, with several GB and millions
+of vertices and faces (`pilar*.ply` in the tests is a good large example). Loaders and writers must handle them, even if
+they are slightly slower, but with the best performance that can be achieved. Take it into account in every change:
+
+- **Bounded memory**: never keep data in the heap in proportion to the number of vertices, faces or bytes of the file.
+  Data is read and written in chunks (`maxVerticesInChunk`), and caches have a maximum size (e.g. `StreamPositionIndex`).
+- **No quadratic time**: faces can refer to vertices in any order, so reaching a vertex must not require reading the file
+  from the start.
+- **Files over 2 GB**: positions, lengths and counts are `long`; check any cast to `int`.
+- **In-memory readers**: files of any size are read with `MappedFileReaderAndWriter`, which maps them in sections out of
+  the heap. `FileReaderAndWriter` makes a system call for each value, so it is only used when the user sets a limit. Avoid
+  system calls (e.g. the length of the file) in methods called for each value.
+- **Measure**: when a reader, a loader or a writer changes, compare times and memory with `develop` using generated files
+  (over 2 GB for readers), with a small heap (e.g. `-Xmx200m`) and also with faces in random order.
 
 ## Text encoding
 

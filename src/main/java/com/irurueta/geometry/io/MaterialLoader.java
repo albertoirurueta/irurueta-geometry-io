@@ -27,7 +27,7 @@ public abstract class MaterialLoader extends AbstractFileLoader {
 
     /**
      * Maximum allowed file size to keep cached in memory. Files exceeding this
-     * size will just be streamed.
+     * size will just be streamed. By default, all files are mapped.
      */
     public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 

@@ -41,6 +41,34 @@ texture coordinates are populated depends entirely on what the *source file's* h
 `chunk.getColorData()`, `chunk.getNormalsData()` and `chunk.getTextureCoordinatesData()` return `null` when the
 corresponding vertex property isn't present in that particular file.
 
+== Point clouds
+
+A file whose header has no `face` element, or whose `face` element has 0 items, is a point cloud. Its vertices are
+loaded in chunks, and the chunks have no indices: `chunk.getIndicesData()` returns `null`. Before, loading such a file
+threw `LoaderException`.
+
+Triangle strips are not supported: a file with a `tristrips` element and no faces fails with `LoaderException` instead
+of being loaded as a point cloud.
+
+== Textures and materials
+
+* Each `comment TextureFile <name>` line of the header becomes a `Material` whose diffuse texture map is that file. The
+  materials are identified by their position in the file and are returned as `chunk.getMaterial()`.
+* Texture coordinates are read from the vertex properties `u`/`v`, `s`/`t` or `texture_u`/`texture_v` (first complete
+  pair found, in that order), or from the face list property `texcoord` (one `u v` pair per face corner, as written by
+  MeshLab). When a file has both, the face coordinates win, because they keep the seams of the texture. A `texcoord`
+  list that does not have one pair per corner is replaced by `0 0`.
+* When the file has several textures, the scalar face property `texnumber` selects the material of each face and a
+  change of `texnumber` starts a new chunk, like `usemtl` in OBJ. A `texnumber` outside the range of the textures gives
+  a face without material. A file with several textures but without `texnumber` uses material 0 for every face, and a
+  file with a single texture uses it for every face.
+* Vertex colours are read from `red`, `green`, `blue` and `alpha`. The `diffuse_red`, `diffuse_green` and
+  `diffuse_blue` properties are used when the vertex has no component of the same colour named `red`, `green` or
+  `blue`.
+* When the mesh is converted with `MeshWriterBinary` or `MeshWriterJson`, the image of each texture is requested with
+  `MeshWriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
+  without a valid image is left out of the output, and so is the reference to it in its material.
+
 == Related classes
 
 [cols="1,1,1", options="header"]
@@ -128,12 +156,80 @@ final long skipped = loader.getSkippedFaces();
 NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
 of keeping them.
 
+== What is read
+
+[cols="1,1,3", options="header"]
+|===
+| Header item | Status | Notes
+
+| `element vertex`: `x`, `y`, `z`
+| Read
+| Position.
+
+| `element vertex`: `nx`, `ny`, `nz`
+| Read
+| Normal.
+
+| `element vertex`: `red`, `green`, `blue`, `alpha`
+| Read
+| Colour.
+
+| `element vertex`: `diffuse_red`, `diffuse_green`, `diffuse_blue`
+| Read
+| Colour, only when `red`, `green` or `blue` is missing.
+
+| `element vertex`: `u`/`v`, `s`/`t`, `texture_u`/`texture_v`
+| Read
+| Texture coordinates.
+
+| `element face`: `vertex_indices` or `vertex_index` (list)
+| Read
+| Face vertices. This is the only list used as the index list: with faces but without it, the load fails with
+`LoaderException`. Polygons are triangulated.
+
+| `element face`: `texcoord` (list)
+| Read
+| Texture coordinates of each face corner.
+
+| `element face`: `texnumber`
+| Read
+| Material of the face.
+
+| Other `face` properties
+| Ignored
+| Read and discarded wherever they are placed (before or after the index list).
+
+| `comment TextureFile <name>`
+| Read
+| Creates a material with that diffuse texture.
+
+| Other comments and `obj_info`
+| Ignored
+|
+
+| Other vertex properties
+| Ignored
+| For example `intensity` or `confidence`.
+
+| `element tristrips`
+| Not supported
+| The load fails with `LoaderException` when the file has triangle strips and no faces.
+
+| Other elements
+| Ignored
+| Elements can be in any order: `face` can be placed before `vertex`, and other elements before, between or after them.
+
+| Per-face colours, data of `edge` and other elements, material properties in `DataChunk`
+| Planned
+| See #46.
+|===
+
 == Notes
 
 * `loader.isValidFile()` only parses the header (a cheap check) — actual per-vertex/per-face data errors
   surface as a `LoaderException` during `load()`/iteration.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
-  in memory.
+  in memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
 * Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are not
   supported. Keywords and separators are expected to be ASCII.
 * Lines can end in LF or CRLF, also in the header of binary files.

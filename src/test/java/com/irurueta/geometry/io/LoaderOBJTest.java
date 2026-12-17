@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.Stream;
@@ -51,6 +52,7 @@ import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests {@link LoaderOBJ}.
@@ -61,6 +63,16 @@ class LoaderOBJTest {
      * Seed of the random generator used to create binary garbage.
      */
     private static final long SEED = 1234L;
+
+    /**
+     * Number of random bytes of the binary file used to check file validation.
+     */
+    private static final int BINARY_FILE_SIZE = 256;
+
+    /**
+     * Number of color components stored for each vertex.
+     */
+    private static final int COLORS_PER_VERTEX = 3;
 
     /**
      * Absolute error tolerated when comparing coordinates.
@@ -266,6 +278,36 @@ class LoaderOBJTest {
      * Number of indices of a triangle, a triangulated quad and a triangulated concave hexagon.
      */
     private static final int TRIANGLE_QUAD_AND_HEXAGON_INDICES = 21;
+
+    /**
+     * Number of chunks expected when each face needs its own chunk and materials change.
+     */
+    private static final int FIVE_CHUNKS = 5;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int TEXTURE_COORDS_PER_VERTEX = 2;
+
+    /**
+     * Number of vertices of two triangles that share two vertices but differ in one.
+     */
+    private static final int FOUR_VERTICES = 4;
+
+    /**
+     * Number of vertices of two triangles that share only one vertex.
+     */
+    private static final int FIVE_VERTICES = 5;
+
+    /**
+     * Number of indices of two triangles.
+     */
+    private static final int TWO_TRIANGLES_INDICES = 6;
+
+    /**
+     * Texture coordinate of a vertex that uses the fourth texture.
+     */
+    private static final float TEXTURE_HALF = 0.5f;
 
     /**
      * Temporary folder where generated files are stored.
@@ -807,6 +849,145 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that blank lines, comments and other known statements before the first vertex are skipped.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenCommentsAndStatementsBeforeVertex_returnsTrue() throws Exception {
+        final var file = writeObj("", "# comment", "   ", "mtllib missing.mtl", "o name", "g group", "v 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertTrue(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a vertex with color is recognized.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenVertexWithColor_returnsTrue() throws Exception {
+        final var file = writeObj("v 1 2 3 0.5 0.5 0.5");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertTrue(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that text which is not OBJ is not valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenRandomText_returnsFalse() throws Exception {
+        final var file = writeObj("hello world", "this is not a mesh", "v 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a binary file is not valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryFile_returnsFalse() throws Exception {
+        final var bytes = new byte[BINARY_FILE_SIZE];
+        new Random(SEED).nextBytes(bytes);
+        bytes[0] = 0;
+        final var path = tempDir.resolve("binary.obj");
+        Files.write(path, bytes);
+
+        try (final var loader = new LoaderOBJ(path.toFile(), MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a NUL character makes the file not valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenNulCharacterBeforeVertex_returnsFalse() throws Exception {
+        final var file = writeObj("# comment \u0000", "v 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that an empty file is not valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenEmptyFile_returnsFalse() throws Exception {
+        final var file = writeObj();
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a file without any vertex is not valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenOnlyCommentsAndFaces_returnsFalse() throws Exception {
+        final var file = writeObj("# comment", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a first vertex with less than 3 values or non numeric values is not valid.
+     *
+     * @param line vertex line.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"v 1 2", "v", "v a b c"})
+    void isValidFile_whenFirstVertexIsMalformed_returnsFalse(final String line) throws Exception {
+        final var file = writeObj(line);
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that the file can be loaded after validating it, because the reader is left at the beginning.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenFollowedByLoad_loadsWholeFile() throws Exception {
+        final var file = writeObj("# comment", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertTrue(loader.isValidFile());
+
+            final var iterator = loader.load();
+            final var chunk = iterator.next();
+
+            assertEquals(1, loader.getComments().size());
+            assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+            assertEquals(TRIANGLE_INDICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        }
+    }
+
+    /**
      * Checks that checking the validity of a loader without file throws an IOException.
      *
      * @throws IOException if an I/O error occurs.
@@ -894,6 +1075,7 @@ class LoaderOBJTest {
      * @param allowDuplicates true to allow duplicate vertices in a chunk.
      * @param compareNormals  true to compare normals of both files.
      * @param hasTexture      true if OBJ data must contain texture coordinates.
+     * @param hasColors       true if OBJ data must contain vertex colors.
      * @throws LockedException       if the loader is unexpectedly locked.
      * @throws NotReadyException     if the loader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
@@ -904,7 +1086,8 @@ class LoaderOBJTest {
     @MethodSource("meshesWithPlyEquivalent")
     void load_whenCompareWithPly_chunksAreEquivalent(final String objFileName, final String plyFileName,
                                                      final int maxVertices, final boolean allowDuplicates,
-                                                     final boolean compareNormals, final boolean hasTexture)
+                                                     final boolean compareNormals, final boolean hasTexture,
+                                                     final boolean hasColors)
             throws LockedException, NotReadyException, IOException, LoaderException, NotAvailableException {
         final var fileObj = new File(FOLDER + objFileName);
         final var filePly = new File(FOLDER + plyFileName);
@@ -945,7 +1128,11 @@ class LoaderOBJTest {
                 } else {
                     assertNull(objTexture);
                 }
-                assertNull(objColors);
+                if (hasColors) {
+                    assertEquals(objVertices.length, objColors.length);
+                } else {
+                    assertNull(objColors);
+                }
                 assertEquals(plyVertices.length, plyNormals.length);
                 assertNull(plyTexture);
                 assertNotNull(plyColors);
@@ -1450,6 +1637,47 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that faces before the first usemtl have no material, also when they fill several chunks.
+     *
+     * @param maxVertices maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {TRIANGLE_INDICES, MAX_VERTICES})
+    void next_whenFacesBeforeFirstUsemtl_haveNoMaterial(final int maxVertices) throws Exception {
+        Files.writeString(tempDir.resolve("red.mtl"), "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj("mtllib red.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3", "f 1 3 2",
+                "usemtl red", "f 2 3 1");
+
+        final var chunks = loadChunks(file, maxVertices, true);
+
+        final var last = chunks.removeLast();
+        assertEquals(MAX_COLOR, last.getMaterial().getDiffuseRedColor());
+        assertEquals(TRIANGLE_INDICES, last.getIndicesData().length);
+        assertEquals(QUAD_INDICES, chunks.stream().mapToInt(chunk -> chunk.getIndicesData().length).sum());
+        chunks.forEach(chunk -> assertNull(chunk.getMaterial()));
+    }
+
+    /**
+     * Checks that no empty chunk is returned when a material is replaced before any face uses it, or when the material
+     * changes right after a chunk is full.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMaterialChangesWithoutFaces_returnsNoEmptyChunks() throws Exception {
+        Files.writeString(tempDir.resolve("two.mtl"), "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var file = writeObj("mtllib two.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl blue", "usemtl red",
+                "f 1 2 3", "usemtl blue", "f 1 3 2");
+
+        final var chunks = loadChunks(file, TRIANGLE_INDICES, true);
+
+        assertEquals(2, chunks.size());
+        assertEquals(MAX_COLOR, chunks.getFirst().getMaterial().getDiffuseRedColor());
+        assertEquals(MAX_COLOR, chunks.getLast().getMaterial().getDiffuseBlueColor());
+    }
+
+    /**
      * Checks that non-ASCII material names are read identically by the mapped reader (limit large enough to keep
      * the file in memory) and the streaming reader (limit of zero).
      *
@@ -1828,6 +2056,511 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that tabs, repeated spaces and leading blanks are accepted in every statement.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenStatementsUseTabsAndRepeatedSpaces_loadsSameDataAsPlainFile() throws Exception {
+        final var plain = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1", "vn 0 0 1",
+                "vn 0 0 1", "vn 0 0 1", "f 1/1/1 2/2/2 3/3/3");
+        final var blanks = writeObj("  v\t0   0 0", "\tv 1\t0 0  ", " v 0 1\t 0", "  vt 0   0", "vt\t1 0",
+                " \t vt 0 1", "vn  0 0   1", "\tvn 0 0 1", "vn\t\t0 0 1", "  f\t1/1/1   2/2/2\t3/3/3  ");
+
+        final var expected = expandedData(loadChunks(plain, MAX_VERTICES, true));
+        final var actual = expandedData(loadChunks(blanks, MAX_VERTICES, true));
+
+        assertEquals(TRIANGLE_INDICES * (COORDS_PER_VERTEX + TEXTURE_COORDS_PER_VERTEX + COORDS_PER_VERTEX),
+                actual.size());
+        assertEquals(expected, actual);
+    }
+
+    /**
+     * Checks that tabs, repeated spaces and leading blanks are accepted in comments, usemtl and mtllib.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMaterialStatementsUseTabsAndRepeatedSpaces_loadsMaterial() throws Exception {
+        final var mtl = tempDir.resolve("blanks.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj(" \t# a comment", "  mtllib \t " + mtl.toAbsolutePath() + "  ", "v 0 0 0", "v 1 0 0",
+                "v 0 1 0", "\tusemtl \t red  ", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            final var chunk = loader.load().next();
+
+            assertEquals(List.of("a comment"), loader.getComments());
+            assertEquals(1, loader.getMaterials().size());
+            assertEquals(MAX_COLOR, chunk.getMaterial().getDiffuseRedColor());
+        }
+    }
+
+    /**
+     * Checks that vertex and face lines can be continued on the next line.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenVertexAndFaceLinesAreContinued_loadsSameDataAsPlainFile() throws Exception {
+        final var plain = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
+        final var continued = writeObj("v 0 \\", "0 0", "v 1 0 \\  ", "0", "v 0 1 \\", "0", "f 1 \\", "2 \\", "3");
+
+        final var expected = expandedData(loadChunks(plain, MAX_VERTICES, true));
+        final var actual = expandedData(loadChunks(continued, MAX_VERTICES, true));
+
+        assertEquals(TRIANGLE_INDICES * COORDS_PER_VERTEX, actual.size());
+        assertEquals(expected, actual);
+    }
+
+    /**
+     * Checks that relative indices of triangles resolve to the same data as absolute indices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndicesInTriangles_loadsSameDataAsAbsoluteIndices() throws Exception {
+        final var absolute = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3", "f 3 2 1");
+        final var relative = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f -3 -2 -1", "f -1 -2 -3");
+
+        assertEquals(expandedData(loadChunks(absolute, MAX_VERTICES, true)),
+                expandedData(loadChunks(relative, MAX_VERTICES, true)));
+    }
+
+    /**
+     * Checks that relative vertex, texture and normal indices resolve to the same data as absolute indices, in the
+     * v/vt/vn, v//vn and v/vt forms.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndicesInAllForms_loadsSameDataAsAbsoluteIndices() throws Exception {
+        final var absolute = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1", "vn 0 0 1",
+                "vn 0 1 0", "vn 1 0 0", "f 1/1/1 2/2/2 3/3/3", "f 1//1 2//2 3//3", "f 1/1 2/2 3/3");
+        final var relative = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1", "vn 0 0 1",
+                "vn 0 1 0", "vn 1 0 0", "f -3/-3/-3 -2/-2/-2 -1/-1/-1", "f -3//-3 -2//-2 -1//-1",
+                "f -3/-3 -2/-2 -1/-1");
+
+        assertEquals(expandedData(loadChunks(absolute, MAX_VERTICES, true)),
+                expandedData(loadChunks(relative, MAX_VERTICES, true)));
+    }
+
+    /**
+     * Checks that relative indices of polygons resolve to the same data as absolute indices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndicesInPolygons_loadsSameDataAsAbsoluteIndices() throws Exception {
+        final var absolute = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 1 1",
+                "vt 0 1", "f 1/1 2/2 3/3 4/4");
+        final var relative = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 1 1",
+                "vt 0 1", "f -4/-4 -3/-3 -2/-2 -1/-1");
+
+        final var actual = expandedData(loadChunks(relative, MAX_VERTICES, true));
+
+        assertEquals(QUAD_INDICES * (COORDS_PER_VERTEX + TEXTURE_COORDS_PER_VERTEX), actual.size());
+        assertEquals(expandedData(loadChunks(absolute, MAX_VERTICES, true)), actual);
+    }
+
+    /**
+     * Checks that relative indices only count the data declared before each face when vertices, textures and
+     * normals are interleaved between faces.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndicesAndInterleavedDeclarations_resolvesAgainstDeclaredBeforeFace() throws Exception {
+        final var absolute = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vn 0 0 1",
+                "f 1/1/1 2/1/1 3/1/1", "v 1 1 0", "vt 1 1", "vn 0 1 0", "f 2/1/1 4/2/2 3/2/2", "v 2 2 2",
+                "f 5/2/2 4/1/1 3/2/2", "f 2 3 4");
+        final var relative = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vn 0 0 1",
+                "f -3/-1/-1 -2/-1/-1 -1/-1/-1", "v 1 1 0", "vt 1 1", "vn 0 1 0",
+                "f -3/-2/-2 -1/-1/-1 -2/-1/-1", "v 2 2 2", "f -1/-1/-1 -2/-2/-2 -3/-1/-1", "f -4 -3 -2");
+
+        assertEquals(expandedData(loadChunks(absolute, MAX_VERTICES, true)),
+                expandedData(loadChunks(relative, MAX_VERTICES, true)));
+    }
+
+    /**
+     * Checks that relative indices are resolved across chunks and material changes, for both settings of
+     * duplicate vertices.
+     *
+     * @param allowDuplicates true to allow duplicate vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenRelativeIndicesAcrossChunksAndMaterials_loadsSameDataAsAbsoluteIndices(final boolean allowDuplicates)
+            throws Exception {
+        final var mtl = tempDir.resolve("chunks.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var header = "mtllib " + mtl.toAbsolutePath();
+        final var absolute = writeObj(header, "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red", "f 1 2 3", "v 1 1 0",
+                "f 2 4 3", "usemtl blue", "v 2 2 2", "f 3 4 5", "f 1 2 5", "v 3 3 3", "f 6 5 4");
+        final var relative = writeObj(header, "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red", "f -3 -2 -1", "v 1 1 0",
+                "f -3 -1 -2", "usemtl blue", "v 2 2 2", "f -3 -2 -1", "f -5 -4 -1", "v 3 3 3", "f -1 -2 -3");
+
+        final var expectedChunks = loadChunks(absolute, SMALL_MAX_VERTICES, allowDuplicates);
+        final var actualChunks = loadChunks(relative, SMALL_MAX_VERTICES, allowDuplicates);
+
+        assertEquals(FIVE_CHUNKS, actualChunks.size());
+        assertEquals(expandedData(expectedChunks), expandedData(actualChunks));
+    }
+
+    /**
+     * Checks that a relative index cannot refer to data declared after the face.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndexReferencesDataDeclaredAfterFace_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "f -3 -2 -1", "v 0 1 0");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertThrows(LoaderException.class, () -> consume(loader));
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that relative indices of polygons cannot refer to data declared after the polygon.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenRelativeIndexOfPolygonReferencesDataDeclaredAfterFace_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "f -4 -3 -2 -1", "v 0 1 0");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertThrows(LoaderException.class, () -> consume(loader));
+        }
+    }
+
+    /**
+     * Checks that a vertex is reused only if vertex, texture and normal indices all match when duplicate vertices
+     * are not allowed, and that coordinates are read again for a vertex whose texture is new.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDuplicatesNotAllowedAndTextureDiffers_addsNewVertexWithItsOwnData() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1", "vt 0.5 0.5",
+                "f 1/1 2/2 3/3", "f 1/4 2/2 3/3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 3, 1, 2}, chunk.getIndicesData());
+        assertEquals(FOUR_VERTICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertEquals(FOUR_VERTICES * TEXTURE_COORDS_PER_VERTEX, chunk.getTextureCoordinatesData().length);
+        // fourth vertex shares coordinates with the first one, not with the previously read vertex
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f}, Arrays.copyOfRange(chunk.getVerticesCoordinatesData(),
+                3 * COORDS_PER_VERTEX, FOUR_VERTICES * COORDS_PER_VERTEX));
+        assertArrayEquals(new float[]{TEXTURE_HALF, TEXTURE_HALF},
+                Arrays.copyOfRange(chunk.getTextureCoordinatesData(), 3 * TEXTURE_COORDS_PER_VERTEX,
+                        FOUR_VERTICES * TEXTURE_COORDS_PER_VERTEX));
+    }
+
+    /**
+     * Checks that texture indices are not mistaken with vertex indices when looking for vertices to reuse.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDuplicatesNotAllowedAndTexturesSwapped_doesNotReuseVertices() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1",
+                "f 1/1 2/2 3/3", "f 1/2 2/1 3/3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 2}, chunk.getIndicesData());
+        assertEquals(FIVE_VERTICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertEquals(FIVE_VERTICES * TEXTURE_COORDS_PER_VERTEX, chunk.getTextureCoordinatesData().length);
+    }
+
+    /**
+     * Checks that normal indices are not mistaken with vertex indices when looking for vertices to reuse.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDuplicatesNotAllowedAndNormalDiffers_addsNewVertexWithItsOwnNormal() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vn 0 0 1", "vn 0 1 0",
+                "f 1//1 2//1 3//1", "f 1//2 2//1 3//1");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 3, 1, 2}, chunk.getIndicesData());
+        assertEquals(FOUR_VERTICES * COORDS_PER_VERTEX, chunk.getNormalsData().length);
+        assertArrayEquals(new float[]{0.0f, 1.0f, 0.0f}, Arrays.copyOfRange(chunk.getNormalsData(),
+                3 * COORDS_PER_VERTEX, FOUR_VERTICES * COORDS_PER_VERTEX));
+    }
+
+    /**
+     * Checks that vertices with identical vertex, texture and normal indices are reused when duplicate vertices
+     * are not allowed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDuplicatesNotAllowedAndAllIndicesMatch_reusesVertices() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1", "vn 0 0 1",
+                "f 1/1/1 2/2/1 3/3/1", "f 3/3/1 2/2/1 1/1/1");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 2, 1, 0}, chunk.getIndicesData());
+        assertEquals(TRIANGLE_INDICES * COORDS_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+    }
+
+    /**
+     * Checks that the texture array has two values per vertex, whether duplicates are allowed or not.
+     *
+     * @param allowDuplicates true to allow duplicate vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenTextureCoordinates_textureArrayHasTwoValuesPerVertex(final boolean allowDuplicates)
+            throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "vt 1 0", "vt 0 1",
+                "f 1/1 2/2 3/3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, allowDuplicates).getFirst();
+
+        assertEquals(TRIANGLE_INDICES * TEXTURE_COORDS_PER_VERTEX, chunk.getTextureCoordinatesData().length);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f}, chunk.getTextureCoordinatesData());
+    }
+
+    /**
+     * Checks that vertex colors are read as 0-255 RGB values and set with 3 components, whether duplicates are
+     * allowed or not.
+     *
+     * @param allowDuplicates true to allow duplicate vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenVertexColors_setsColorData(final boolean allowDuplicates) throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 0", "v 1 0 0 0 1 0", "v 0 1 0 0 0 1", "f 1 2 3", "f 3 2 1");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, allowDuplicates).getFirst();
+
+        assertEquals(COLORS_PER_VERTEX, chunk.getColorComponents());
+        assertArrayEquals(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255}, Arrays.copyOf(chunk.getColorData(),
+                TRIANGLE_INDICES * COLORS_PER_VERTEX));
+        assertEquals(chunk.getVerticesCoordinatesData().length, chunk.getColorData().length);
+    }
+
+    /**
+     * Checks that every chunk has colors when the file has them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenVertexColorsAcrossChunks_everyChunkHasColors() throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 0", "v 1 0 0 0 1 0", "v 0 1 0 0 0 1", "v 1 1 0", "f 1 2 3",
+                "f 2 3 4");
+
+        final var chunks = loadChunks(file, TRIANGLE_INDICES, true);
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255}, chunks.get(0).getColorData());
+        assertArrayEquals(new short[]{0, 255, 0, 0, 0, 255, 255, 255, 255}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Checks that vertices without color are white when other vertices have colors, even if the first chunk
+     * contains no colored vertex.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMixedVertices_verticesWithoutColorAreWhite() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0 0.2 0.4 0.6", "f 1 2 3", "f 2 3 4");
+
+        final var chunks = loadChunks(file, TRIANGLE_INDICES, true);
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new short[]{255, 255, 255, 255, 255, 255, 255, 255, 255}, chunks.get(0).getColorData());
+        assertArrayEquals(new short[]{255, 255, 255, 255, 255, 255, 51, 102, 153}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Checks that colors out of range are clamped and values are rounded.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenColorsOutOfRange_clampsAndRoundsColors() throws Exception {
+        final var file = writeObj("v 0 0 0 -0.5 1.5 0.5", "v 1 0 0 0.001 0.999 2", "v 0 1 0 0 0 0", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new short[]{0, 255, 128, 0, 255, 255, 0, 0, 0}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that colors in the range 0-255 are not scaled, also in vertices whose components are all 0 or 1.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenByteColors_returnsSameColors() throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 1", "v 1 0 0 128 64 2", "v 0 1 0 255 300 -5", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new short[]{1, 0, 1, 128, 64, 2, 255, 255, 0}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that an invalid color does not prevent from loading the file when no face uses its vertex.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenInvalidColorInUnusedVertex_loadsFaces() throws Exception {
+        final var file = writeObj("v 0 0 0 1 0 0", "v 1 0 0 0 1 0", "v 0 1 0 0 0 1", "v 1 1 0 a b c", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that a vertex line with 4 values is homogeneous coordinates and not a color.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHomogeneousVertices_hasNoColorData() throws Exception {
+        final var file = writeObj("v 0 0 0 1", "v 2 0 0 2", "v 0 2 0 2", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertNull(chunk.getColorData());
+        assertFalse(chunk.isColorDataAvailable());
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that a vertex without texture nor normal does not keep the values of the previous vertex.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceElementWithoutTextureAndNormal_resetsTextureAndNormal() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0.25 0.75", "vn 0 0 1",
+                "f 1/1/1 2/1/1 3/1/1", "f 1 2 3");
+
+        final var chunk = loadChunks(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+                Arrays.copyOfRange(chunk.getNormalsData(), 0, TRIANGLE_INDICES * COORDS_PER_VERTEX));
+        assertArrayEquals(new float[]{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f},
+                Arrays.copyOfRange(chunk.getNormalsData(), 3 * COORDS_PER_VERTEX, 6 * COORDS_PER_VERTEX));
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+                Arrays.copyOfRange(chunk.getTextureCoordinatesData(), 3 * TEXTURE_COORDS_PER_VERTEX,
+                        6 * TEXTURE_COORDS_PER_VERTEX));
+    }
+
+    /**
+     * Checks that a relative material library is found next to the OBJ file regardless of the working directory.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenRelativeMaterialLibraryNextToFile_loadsMaterials() throws Exception {
+        Files.writeString(tempDir.resolve("next.mtl"), "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj("mtllib next.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            final var chunk = loader.load().next();
+
+            assertEquals(1, loader.getMaterials().size());
+            assertEquals(MAX_COLOR, chunk.getMaterial().getDiffuseRedColor());
+        }
+    }
+
+    /**
+     * Checks that a relative material library in a subfolder of the OBJ file is found.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenRelativeMaterialLibraryInSubfolder_loadsMaterials() throws Exception {
+        final var folder = Files.createDirectory(tempDir.resolve("materials"));
+        Files.writeString(folder.resolve("sub.mtl"), "newmtl blue\nKd 0 0 1\n");
+        final var file = writeObj("mtllib materials/sub.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl blue",
+                "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            final var chunk = loader.load().next();
+
+            assertEquals(1, loader.getMaterials().size());
+            assertEquals(MAX_COLOR, chunk.getMaterial().getDiffuseBlueColor());
+        }
+    }
+
+    /**
+     * Checks that an absolute material library path is used as it is, even if the OBJ file is in another folder.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAbsoluteMaterialLibraryInOtherFolder_loadsMaterials() throws Exception {
+        final var folder = Files.createDirectory(tempDir.resolve("other"));
+        final var mtl = folder.resolve("abs.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj("mtllib " + mtl.toAbsolutePath(), "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red",
+                "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            final var chunk = loader.load().next();
+
+            assertEquals(1, loader.getMaterials().size());
+            assertEquals(MAX_COLOR, chunk.getMaterial().getDiffuseRedColor());
+        }
+    }
+
+    /**
+     * Checks that a listener overrides the default resolution of a relative material library, and receives the path
+     * as written in the file.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenListenerAndRelativeMaterialLibrary_listenerOverridesDefaultResolution() throws Exception {
+        Files.writeString(tempDir.resolve("next.mtl"), "newmtl red\nKd 1 0 0\n");
+        final var file = writeObj("mtllib next.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red", "f 1 2 3");
+        final var listener = mock(LoaderListenerOBJ.class);
+
+        try (final var loader = new LoaderOBJ(file, listener, MAX_VERTICES)) {
+            final var chunk = loader.load().next();
+
+            verify(listener).onMaterialLoaderRequested(loader, "next.mtl");
+            assertNull(chunk.getMaterial());
+            assertNull(loader.getMaterials());
+        }
+    }
+
+    /**
+     * Checks that a missing relative material library still raises an IOException.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenRelativeMaterialLibraryMissing_throwsIOException() throws Exception {
+        final var file = writeObj("mtllib missing.mtl", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            assertThrows(IOException.class, loader::load);
+        }
+    }
+
+    /**
      * Checks the state of a loader.
      *
      * @param loader                  loader to be checked.
@@ -1951,13 +2684,13 @@ class LoaderOBJTest {
     private static Stream<Arguments> meshesWithPlyEquivalent() {
         return Stream.of(
                 // books: vertex duplicates disabled
-                Arguments.of("books.obj", "booksBinary.ply", BOOKS_MAX_VERTICES, false, true, false),
+                Arguments.of("books.obj", "booksBinary.ply", BOOKS_MAX_VERTICES, false, true, false, false),
                 // macbook: vertex duplicates enabled
-                Arguments.of("macbook.obj", "macbook.ply", LARGE_MAX_VERTICES, true, false, false),
+                Arguments.of("macbook.obj", "macbook.ply", LARGE_MAX_VERTICES, true, false, false, false),
                 // macbook2: vertex duplicates disabled
-                Arguments.of("macbook2.obj", "macbook.ply", LARGE_MAX_VERTICES, false, true, false),
+                Arguments.of("macbook2.obj", "macbook.ply", LARGE_MAX_VERTICES, false, true, false, true),
                 // pitcher: vertex duplicates enabled
-                Arguments.of("pitcher.obj", "pitcher.ply", LARGE_MAX_VERTICES, true, false, true));
+                Arguments.of("pitcher.obj", "pitcher.ply", LARGE_MAX_VERTICES, true, false, true, true));
     }
 
     /**
@@ -1980,18 +2713,18 @@ class LoaderOBJTest {
      */
     private static Stream<Arguments> hostileIndexObjs() {
         return Stream.of(
-                Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f -3 -2 -1"}),
+                Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f -4 -2 -1"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 0 1 2"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 2147483647"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 -2147483648"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 99999999999"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3.5"}),
-                Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "f 1/1 2/1 3/-1"}),
+                Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "f 1/1 2/1 3/-2"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0", "f 1/1 2/1 3/0"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0",
                         "f 1/1 2/1 3/2147483647"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vn 0 0 1",
-                        "f 1//1 2//1 3//-1"}),
+                        "f 1//1 2//1 3//-2"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "vn 0 0 1",
                         "f 1//1 2//1 3//99999999999"}),
                 Arguments.of((Object) new String[]{"v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1/2/3/4 2 3"}));
@@ -2056,7 +2789,7 @@ class LoaderOBJTest {
         return Stream.of(
                 Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 4"}),
                 Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 99"}),
-                Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f -3 -2 -1"}),
+                Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f -4 -2 -1"}),
                 Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 0 1 2"}),
                 Arguments.of((Object) new String[]{"# header", "v 0 0 0", "v 1 0 0", "v 0 1 0", "vt 0 0",
                         "f 1/2 2/2 3/2"}),
@@ -2083,6 +2816,43 @@ class LoaderOBJTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Expands the data of all chunks, so that all values (coordinates, texture coordinates and normals when
+     * available) of each index are listed in index order.
+     *
+     * @param chunks chunks to be expanded.
+     * @return expanded values.
+     */
+    private static List<Float> expandedData(final List<DataChunk> chunks) {
+        final var result = new ArrayList<Float>();
+        for (final var chunk : chunks) {
+            for (final var index : chunk.getIndicesData()) {
+                append(result, chunk.getVerticesCoordinatesData(), index, COORDS_PER_VERTEX);
+                if (chunk.isTextureCoordinatesDataAvailable()) {
+                    append(result, chunk.getTextureCoordinatesData(), index, TEXTURE_COORDS_PER_VERTEX);
+                }
+                if (chunk.isNormalsDataAvailable()) {
+                    append(result, chunk.getNormalsData(), index, COORDS_PER_VERTEX);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Appends the values of a vertex to a list.
+     *
+     * @param result list to append to.
+     * @param data   array of values of all the vertices.
+     * @param index  index of the vertex.
+     * @param size   number of values per vertex.
+     */
+    private static void append(final List<Float> result, final float[] data, final int index, final int size) {
+        for (var i = 0; i < size; i++) {
+            result.add(data[index * size + i]);
+        }
     }
 
     /**

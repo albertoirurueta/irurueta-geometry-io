@@ -16,13 +16,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   when `continueIfTriangulationError` is `false`.
 - `getSkippedFaces()` on `LoaderOBJ` and `LoaderPLY` reports the polygon faces skipped by the last load.
 - `LoaderPLY` has `continueIfTriangulationError`, with the same semantics as `LoaderOBJ`.
+- `Loader.create(File)` and `Loader.create(File, LoaderListener)` choose the loader from the file content (PLY, STL,
+  binary v2, OBJ) and, if it is not recognised, from the extension. They throw `LoaderException` when the format cannot
+  be determined.
+- `LoaderSTL` option to merge vertices with the same position and facet colour (`setMergeVerticesEnabled`,
+  `isMergeVerticesEnabled`, `DEFAULT_MERGE_VERTICES_ENABLED`, default `false`); the normals of merged vertices are
+  averaged.
+- `LoaderSTL` reads binary facet colours (RGB vertex colours) and the Materialise `COLOR=` and `MATERIAL=` header
+  tokens, which become the `Material` of the chunks. The alpha of `COLOR=` becomes a transparency of
+  `round((255 - alpha) * 100 / 255)`.
+- `LoaderPLY` loads point clouds (no `face` element, or `element face 0`); their chunks have no indices.
+- `LoaderPLY` reads face `texcoord` lists, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates,
+  `TextureFile` comments as materials, the face `texnumber` (a change starts a new chunk) and `diffuse_red`,
+  `diffuse_green`, `diffuse_blue` and `alpha` colours.
+- `LoaderOBJ` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB, or values from 0 to 255), accepts tabs, indentation
+  and trailing backslash continuations, and parses and drops MTL texture options.
+- `MeshWriterBinary` and `MeshWriterJson` write the textures of PLY files, requested with
+  `MeshWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
+- Documentation: a "What is read" table in each OBJ, STL and PLY page.
 
 ### Changed
 
 - `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` while loading (source-incompatible, like
   the other setters).
 - The OBJ triangle order for polygon faces is now deterministic.
-
+- `mtllib` paths are resolved against the folder of the OBJ file instead of the working directory (absolute paths are
+  used as they are). A missing library still fails with `IOException`.
+- MTL `Ni` is ignored (it used to overwrite the specular coefficient set by `Ns`), and `d` and `Tr` are stored in
+  `Material.getTransparency()` with its documented scale, 0 (opaque) to 100 (fully transparent): `round((1 - d) * 100)`
+  and `round(Tr * 100)`. Before, both were stored as an opacity from 0 to 255. JSON and binary files written from OBJ
+  files change accordingly, and binary files written by previous versions keep the old values.
+- OBJ texture coordinate arrays have 2 values per vertex instead of 3, and when duplicate vertices are not allowed a
+  vertex is reused only if position, normal and texture coordinates all match.
+- `LoaderSTL` loads every solid of an ASCII file, one chunk per solid, and `getSolidName()` returns the name of the last
+  chunk read. Before, only the first solid was loaded.
+- `LoaderPLY` accepts files without faces (point clouds) instead of failing with `LoaderException`.
+  Files with triangle strips (`tristrips`) and no faces still fail.
+- `LoaderPLY` takes the face vertex indices only from the list named `vertex_indices` or `vertex_index`; a file with
+  faces and no such list fails with `LoaderException`. Other face properties are read and discarded.
+- `isValidFile()` of `LoaderOBJ` and `LoaderSTL` checks the content (STL detection by file length and
+  `facet` / `endsolid`, OBJ first statements) and returns `false` for files of other formats.
+- Files of any size are memory-mapped by default, which makes loading large files much faster:
+  `DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY` is now `Long.MAX_VALUE` instead of 50 MB. Files that reach a lower limit
+  set with `setFileSizeLimitToKeepInMemory` are still streamed.
+- `MappedFileReaderAndWriter` supports files larger than 2 GB, which are mapped in sections, does not load the whole file
+  when it is opened, and is faster because it does not request the length of the file after reading each value.
+- `LoaderOBJ` and `LoaderPLY` (ASCII) load files with more vertices than `maxStreamPositions` in a reasonable time when
+  faces refer to vertices in any order. Before, the file could be read again from the first vertex for each face.
+- `LoaderSTL` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.
+- `LoaderPLY` loads files with elements in any order, such as faces before vertices or unknown elements before them.
+- `LoaderOBJ` does not apply the first `usemtl` to the faces before it, and does not return an empty chunk when the
+  material changes before any face is read.
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
@@ -33,6 +77,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
 - PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
 - `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
   instead.

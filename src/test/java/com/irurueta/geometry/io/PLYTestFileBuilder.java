@@ -74,6 +74,21 @@ final class PLYTestFileBuilder {
     static final int ALPHA = 40;
 
     /**
+     * Value written for the diffuse red component. Green and blue are written 10 and 20 above.
+     */
+    static final int DIFFUSE_RED = 110;
+
+    /**
+     * Value written for the diffuse green component.
+     */
+    static final int DIFFUSE_GREEN = 120;
+
+    /**
+     * Value written for the diffuse blue component.
+     */
+    static final int DIFFUSE_BLUE = 130;
+
+    /**
      * Default vertices (x, y, z): a planar square plus an apex.
      */
     private static final double[][] DEFAULT_VERTICES = {
@@ -103,6 +118,11 @@ final class PLYTestFileBuilder {
      * Size in bytes of the buffer used to write the data of a single vertex.
      */
     private static final int VERTEX_BUFFER_SIZE = 256;
+
+    /**
+     * Value written for the first extra vertex scalar. Following ones increase by one.
+     */
+    private static final int EXTRA_VALUE = 7;
 
     /**
      * Size in bytes of the buffer used to write the data of a single face.
@@ -145,6 +165,21 @@ final class PLYTestFileBuilder {
     private String textureType;
 
     /**
+     * Data type of diffuse colors or null if there are none.
+     */
+    private String diffuseColorType;
+
+    /**
+     * Name of the horizontal texture coordinate of vertices.
+     */
+    private String textureUName = "s";
+
+    /**
+     * Name of the vertical texture coordinate of vertices.
+     */
+    private String textureVName = "t";
+
+    /**
      * Data type of the number of indices of each face.
      */
     private String faceLengthType = "uchar";
@@ -163,6 +198,31 @@ final class PLYTestFileBuilder {
      * Faces to be written.
      */
     private int[][] faces = DEFAULT_FACES;
+
+    /**
+     * Name of the face list containing vertex indices.
+     */
+    private String indexListName = "vertex_indices";
+
+    /**
+     * Data type of the extra vertex scalar properties.
+     */
+    private String extraVertexType = "float";
+
+    /**
+     * Names of extra vertex scalar properties, which the loader does not interpret.
+     */
+    private final List<String> extraVertexNames = new ArrayList<>();
+
+    /**
+     * Extra face properties written before the list of vertex indices.
+     */
+    private final List<ExtraFaceProperty> leadingFaceProperties = new ArrayList<>();
+
+    /**
+     * Extra face properties written after the list of vertex indices.
+     */
+    private final List<ExtraFaceProperty> trailingFaceProperties = new ArrayList<>();
 
     /**
      * Constructor.
@@ -209,13 +269,39 @@ final class PLYTestFileBuilder {
     }
 
     /**
-     * Enables texture coordinates (s, t), which the loader does not interpret.
+     * Enables texture coordinates (named s, t unless changed with {@link #textureNames(String, String)}), with
+     * values 1 and 2 on every vertex.
      *
      * @param type data type name.
      * @return this instance.
      */
     PLYTestFileBuilder texture(final String type) {
         textureType = type;
+        return this;
+    }
+
+    /**
+     * Sets the names of the vertex texture coordinates.
+     *
+     * @param u name of the horizontal coordinate.
+     * @param v name of the vertical coordinate.
+     * @return this instance.
+     */
+    PLYTestFileBuilder textureNames(final String u, final String v) {
+        textureUName = u;
+        textureVName = v;
+        return this;
+    }
+
+    /**
+     * Enables diffuse colors ({@code diffuse_red}, {@code diffuse_green} and {@code diffuse_blue}), written
+     * after the colors.
+     *
+     * @param type data type name.
+     * @return this instance.
+     */
+    PLYTestFileBuilder diffuseColors(final String type) {
+        diffuseColorType = type;
         return this;
     }
 
@@ -240,6 +326,111 @@ final class PLYTestFileBuilder {
      */
     PLYTestFileBuilder faces(final int[][] faces) {
         this.faces = faces;
+        return this;
+    }
+
+    /**
+     * Removes the face element, so that the file is a point cloud.
+     *
+     * @return this instance.
+     */
+    PLYTestFileBuilder withoutFaceElement() {
+        faces = null;
+        return this;
+    }
+
+    /**
+     * Sets the name of the face list containing vertex indices.
+     *
+     * @param name list name.
+     * @return this instance.
+     */
+    PLYTestFileBuilder indexListName(final String name) {
+        indexListName = name;
+        return this;
+    }
+
+    /**
+     * Adds scalar vertex properties that the loader does not interpret.
+     *
+     * @param type  data type name.
+     * @param names property names.
+     * @return this instance.
+     */
+    PLYTestFileBuilder extraVertexScalars(final String type, final String... names) {
+        extraVertexType = type;
+        extraVertexNames.addAll(List.of(names));
+        return this;
+    }
+
+    /**
+     * Adds a scalar face property before the list of vertex indices.
+     *
+     * @param name property name.
+     * @param type data type name.
+     * @return this instance.
+     */
+    PLYTestFileBuilder leadingFaceScalar(final String name, final String type) {
+        leadingFaceProperties.add(new ExtraFaceProperty(name, null, type, 1, null));
+        return this;
+    }
+
+    /**
+     * Adds a scalar face property after the list of vertex indices.
+     *
+     * @param name property name.
+     * @param type data type name.
+     * @return this instance.
+     */
+    PLYTestFileBuilder trailingFaceScalar(final String name, final String type) {
+        trailingFaceProperties.add(new ExtraFaceProperty(name, null, type, 1, null));
+        return this;
+    }
+
+    /**
+     * Adds a list face property before the list of vertex indices.
+     *
+     * @param name       property name.
+     * @param lengthType data type of list length.
+     * @param type       data type of list values.
+     * @param count      number of values in the list.
+     * @return this instance.
+     */
+    PLYTestFileBuilder leadingFaceList(final String name, final String lengthType, final String type,
+                                       final int count) {
+        leadingFaceProperties.add(new ExtraFaceProperty(name, lengthType, type, count, null));
+        return this;
+    }
+
+    /**
+     * Adds a list face property after the list of vertex indices.
+     *
+     * @param name       property name.
+     * @param lengthType data type of list length.
+     * @param type       data type of list values.
+     * @param count      number of values in the list.
+     * @return this instance.
+     */
+    PLYTestFileBuilder trailingFaceList(final String name, final String lengthType, final String type,
+                                        final int count) {
+        trailingFaceProperties.add(new ExtraFaceProperty(name, lengthType, type, count, null));
+        return this;
+    }
+
+    /**
+     * Adds a face property whose values are given for each face, before or after the list of vertex indices.
+     *
+     * @param name       property name.
+     * @param lengthType data type of list length, or null for a scalar property.
+     * @param type       data type of values.
+     * @param values     values of each face (one value for a scalar), in the order of the faces.
+     * @param leading    true to write it before the list of vertex indices, false to write it after.
+     * @return this instance.
+     */
+    PLYTestFileBuilder faceValues(final String name, final String lengthType, final String type,
+                                  final double[][] values, final boolean leading) {
+        final var property = new ExtraFaceProperty(name, lengthType, type, 0, values);
+        (leading ? leadingFaceProperties : trailingFaceProperties).add(property);
         return this;
     }
 
@@ -287,9 +478,17 @@ final class PLYTestFileBuilder {
                     put(ascii, values, buffer, colorType, ALPHA);
                 }
             }
+            if (diffuseColorType != null) {
+                put(ascii, values, buffer, diffuseColorType, DIFFUSE_RED);
+                put(ascii, values, buffer, diffuseColorType, DIFFUSE_GREEN);
+                put(ascii, values, buffer, diffuseColorType, DIFFUSE_BLUE);
+            }
             if (textureType != null) {
                 put(ascii, values, buffer, textureType, 1);
                 put(ascii, values, buffer, textureType, 2);
+            }
+            for (var i = 0; i < extraVertexNames.size(); i++) {
+                put(ascii, values, buffer, extraVertexType, EXTRA_VALUE + i);
             }
             if (ascii) {
                 text.append(String.join(" ", values)).append("\n");
@@ -298,12 +497,19 @@ final class PLYTestFileBuilder {
             }
         }
 
-        for (final var face : faces) {
+        for (var faceNumber = 0; faceNumber < (faces == null ? 0 : faces.length); faceNumber++) {
+            final var face = faces[faceNumber];
             final var values = new ArrayList<String>();
             final var buffer = ByteBuffer.allocate(FACE_BUFFER_SIZE).order(order);
+            for (final var extra : leadingFaceProperties) {
+                extra.put(ascii, values, buffer, faceNumber);
+            }
             put(ascii, values, buffer, faceLengthType, face.length);
             for (final var index : face) {
                 put(ascii, values, buffer, faceIndexType, index);
+            }
+            for (final var extra : trailingFaceProperties) {
+                extra.put(ascii, values, buffer, faceNumber);
             }
             if (ascii) {
                 text.append(String.join(" ", values)).append("\n");
@@ -385,13 +591,29 @@ final class PLYTestFileBuilder {
                 b.append("property ").append(colorType).append(" ").append(name).append("\n");
             }
         }
-        if (textureType != null) {
-            b.append("property ").append(textureType).append(" s\n");
-            b.append("property ").append(textureType).append(" t\n");
+        if (diffuseColorType != null) {
+            for (final var name : new String[]{"diffuse_red", "diffuse_green", "diffuse_blue"}) {
+                b.append("property ").append(diffuseColorType).append(" ").append(name).append("\n");
+            }
         }
-        b.append("element face ").append(faces.length).append("\n");
-        b.append("property list ").append(faceLengthType).append(" ").append(faceIndexType)
-                .append(" vertex_indices\n");
+        if (textureType != null) {
+            b.append("property ").append(textureType).append(" ").append(textureUName).append("\n");
+            b.append("property ").append(textureType).append(" ").append(textureVName).append("\n");
+        }
+        for (final var name : extraVertexNames) {
+            b.append("property ").append(extraVertexType).append(" ").append(name).append("\n");
+        }
+        if (faces != null) {
+            b.append("element face ").append(faces.length).append("\n");
+            for (final var extra : leadingFaceProperties) {
+                extra.appendHeader(b);
+            }
+            b.append("property list ").append(faceLengthType).append(" ").append(faceIndexType)
+                    .append(" ").append(indexListName).append("\n");
+            for (final var extra : trailingFaceProperties) {
+                extra.appendHeader(b);
+            }
+        }
         b.append("end_header\n");
         return b.toString();
     }
@@ -419,6 +641,50 @@ final class PLYTestFileBuilder {
             case "int", "uint", "int32", "uint32" -> buffer.putInt((int) value);
             case "float", "float32" -> buffer.putFloat((float) value);
             default -> buffer.putDouble(value);
+        }
+    }
+
+    /**
+     * Extra face property that the loader does not interpret, either scalar or list.
+     *
+     * @param name       property name.
+     * @param lengthType data type of list length, or null for a scalar.
+     * @param type       data type of values.
+     * @param count      number of values written (1 for a scalar).
+     * @param perFace    values written for each face, or null to write {@code count} values 1, 2, 3...
+     */
+    private record ExtraFaceProperty(String name, String lengthType, String type, int count, double[][] perFace) {
+
+        /**
+         * Appends the header declaration of this property.
+         *
+         * @param header header being built.
+         */
+        void appendHeader(final StringBuilder header) {
+            header.append("property ");
+            if (lengthType != null) {
+                header.append("list ").append(lengthType).append(" ");
+            }
+            header.append(type).append(" ").append(name).append("\n");
+        }
+
+        /**
+         * Appends the values of this property for a face.
+         *
+         * @param ascii  true to write text.
+         * @param values text values.
+         * @param buffer binary buffer.
+         * @param face   number of the face being written.
+         */
+        void put(final boolean ascii, final List<String> values, final ByteBuffer buffer, final int face) {
+            final var faceValues = perFace != null ? perFace[face] : null;
+            final var n = faceValues != null ? faceValues.length : count;
+            if (lengthType != null) {
+                PLYTestFileBuilder.put(ascii, values, buffer, lengthType, n);
+            }
+            for (var i = 0; i < n; i++) {
+                PLYTestFileBuilder.put(ascii, values, buffer, type, faceValues != null ? faceValues[i] : i + 1);
+            }
         }
     }
 }

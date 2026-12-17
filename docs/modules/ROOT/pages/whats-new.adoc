@@ -6,6 +6,15 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ `Loader.create(File)` and `Loader.create(File, LoaderListener)` pick the right loader from the file content, or from the extension when the content is not recognised. See xref:index.adoc[].
+* ✨ `LoaderSTL` can merge vertices with the same position and colour (`setMergeVerticesEnabled`), reads facet colours and the Materialise `COLOR=` and `MATERIAL=` header tokens, and loads every solid of an ASCII file, one chunk each. See xref:format-stl.adoc[].
+* ✨ `LoaderPLY` loads point clouds (files without faces, or `element face 0`), reads `texcoord` face coordinates, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates, `TextureFile` comments as materials, `texnumber`, and `diffuse_*` and `alpha` colours. See xref:format-ply.adoc[].
+* ✨ `LoaderOBJ` reads vertex colours (`v x y z r g b`), resolves `mtllib` against the folder of the OBJ file and handles tabs, indentation and line continuations. Each format page now has a "What is read" table. See xref:format-obj.adoc[].
+* ♻️ `Ni` in MTL files is ignored (it used to overwrite `Ns`) and `d` and `Tr` are stored as a transparency from 0 (opaque) to 100, like in STL files (`d` was stored as an opacity from 0 to 255). OBJ texture coordinate arrays have 2 values per vertex, and vertex reuse with duplicates disallowed now compares position, normal and texture coordinates.
+* ⚡ Files of any size are memory-mapped by default, so large files load much faster, also OBJ and ASCII PLY files with millions of vertices whose faces are in any order, with bounded memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
+* 🐛 `LoaderSTL` no longer returns an empty chunk when the last facet of an ASCII solid fills a chunk.
+* 🐛 `LoaderPLY` loads files with elements in any order, and OBJ faces before the first `usemtl` no longer get its material. OBJ vertex colours from 0 to 255 are supported. See xref:format-ply.adoc[] and xref:format-obj.adoc[].
+* ♻️ PLY faces use only the `vertex_indices` or `vertex_index` list, and `isValidFile()` of the OBJ, STL and PLY loaders is stricter and checks the content. See xref:format-stl.adoc[].
 * ✨ `LoaderOBJ` and `LoaderPLY` can choose the `TriangulatorMethod` used for polygon faces (`setTriangulatorMethod`), including `AUTOMATIC_TRIANGULATOR`, and can turn triangulation off (`setTriangulationEnabled`). `getSkippedFaces()` reports skipped faces and `LoaderPLY` gets `continueIfTriangulationError`. The default behaviour is unchanged. See xref:format-obj.adoc[] and xref:format-ply.adoc[].
 * ♻️ `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` (source-incompatible), and the OBJ triangle order is now deterministic.
 * 🐛 PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` was on.

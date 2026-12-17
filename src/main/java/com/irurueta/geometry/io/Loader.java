@@ -26,7 +26,8 @@ import java.nio.BufferUnderflowException;
 public abstract class Loader extends AbstractFileLoader {
 
     /**
-     * Default limit of bytes to keep mapped in memory.
+     * Default limit of bytes to keep mapped in memory. By default, all files are
+     * mapped.
      */
     public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 
@@ -75,6 +76,44 @@ public abstract class Loader extends AbstractFileLoader {
     protected Loader(final File f, final LoaderListener listener) throws IOException {
         super(f);
         this.listener = listener;
+    }
+
+    /**
+     * Creates a loader for provided file, choosing its format from the file
+     * content and, if the content is not recognised, from the file extension.
+     * The caller must close the returned loader once it is no longer needed.
+     *
+     * @param file file to be loaded.
+     * @return a loader ready to load provided file.
+     * @throws IOException     if file does not exist or an I/O error occurs.
+     * @throws LoaderException if the file format cannot be determined.
+     */
+    public static Loader create(final File file) throws IOException, LoaderException {
+        return create(file, null);
+    }
+
+    /**
+     * Creates a loader for provided file, choosing its format from the file
+     * content and, if the content is not recognised, from the file extension.
+     * The caller must close the returned loader once it is no longer needed.
+     *
+     * @param file     file to be loaded.
+     * @param listener listener to notify start, end and progress events.
+     * @return a loader ready to load provided file.
+     * @throws IOException     if file does not exist or an I/O error occurs.
+     * @throws LoaderException if the file format cannot be determined.
+     */
+    public static Loader create(final File file, final LoaderListener listener) throws IOException, LoaderException {
+        final var format = MeshFormatDetector.detect(file);
+        if (format == null) {
+            throw new LoaderException("Unknown mesh format of file " + file.getName());
+        }
+        return switch (format) {
+            case MESH_FORMAT_PLY -> new LoaderPLY(file, listener);
+            case MESH_FORMAT_STL -> new LoaderSTL(file, listener);
+            case MESH_FORMAT_BINARY2 -> new LoaderBinary(file, listener);
+            case MESH_FORMAT_OBJ -> new LoaderOBJ(file, listener);
+        };
     }
 
     /**

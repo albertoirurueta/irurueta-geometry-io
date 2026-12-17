@@ -28,9 +28,11 @@ import java.nio.channels.FileChannel;
 abstract class AbstractFileLoader implements Closeable {
 
     /**
-     * Default limit of bytes to keep mapped in memory.
+     * Default limit of bytes to keep mapped in memory. By default, all files are
+     * mapped, since it is much faster than streaming them and mapped data does
+     * not use the Java heap.
      */
-    static final long DEFAULT_FILE_SIZE_LIMIT = 50000000;
+    static final long DEFAULT_FILE_SIZE_LIMIT = Long.MAX_VALUE;
 
     /**
      * Instance in charge of reading data from file.

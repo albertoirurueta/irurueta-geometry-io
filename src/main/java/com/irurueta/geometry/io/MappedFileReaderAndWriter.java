@@ -26,9 +26,25 @@ import java.nio.charset.StandardCharsets;
 /**
  * This class provides methods to access file data at random positions using
  * memory mapping for faster data access.
+ * Files of any size are supported. Since a memory mapped buffer is limited to
+ * 2 GB, files are mapped in sections. Mapped data is not stored in the Java
+ * heap: the operating system loads the portions of the file that are used and
+ * discards them when memory is needed.
  */
 @SuppressWarnings("DuplicatedCode")
 public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
+
+    /**
+     * Default size in bytes of each section of the file.
+     */
+    static final int DEFAULT_SECTION_SIZE = 0x40000000;
+
+    /**
+     * Additional bytes mapped at the end of each section, which are the first
+     * ones of the next section, so that any value that starts in a section can
+     * be read from it.
+     */
+    private static final int SECTION_OVERLAP = Long.BYTES;
 
     /**
      * Underlying input file.
@@ -36,9 +52,34 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     private final RandomAccessFile randomAccessFile;
 
     /**
-     * Buffer where data is stored.
+     * Sections of the file.
      */
-    private final MappedByteBuffer buffer;
+    private final MappedByteBuffer[] sections;
+
+    /**
+     * Size in bytes of each section, without the overlap.
+     */
+    private final int sectionSize;
+
+    /**
+     * Length in bytes of the mapped file.
+     */
+    private final long mappedLength;
+
+    /**
+     * Indicates whether the file can only be read, so its length is constant.
+     */
+    private final boolean readOnly;
+
+    /**
+     * Section containing the current read position.
+     */
+    private MappedByteBuffer buffer;
+
+    /**
+     * Index of the section containing the current read position.
+     */
+    private int sectionIndex;
 
     /**
      * Internal value indicating if read has been produced.
@@ -50,29 +91,35 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      *
      * @param f    file to read from or write to.
      * @param mode file opening mode (read only or read write).
-     * @throws IOException if an I/O error occurs or the file is larger than
-     *                     2 GB (the maximum size that can be memory
-     *                     mapped). Use {@link FileReaderAndWriter} to
-     *                     stream larger files.
+     * @throws IOException if an I/O error occurs.
      */
     public MappedFileReaderAndWriter(final File f, final FileChannel.MapMode mode) throws IOException {
-        if (mode == FileChannel.MapMode.READ_ONLY) {
-            randomAccessFile = new RandomAccessFile(f, "r");
-        } else {
-            randomAccessFile = new RandomAccessFile(f, "rw");
-        }
-        final var length = randomAccessFile.length();
-        if (length > Integer.MAX_VALUE) {
-            // memory mapped buffers are limited to 2 GB
-            randomAccessFile.close();
-            throw new IOException("File is too large to be memory mapped "
-                    + "(limit is " + Integer.MAX_VALUE
-                    + " bytes). Use FileReaderAndWriter to stream it "
-                    + "instead");
-        }
+        this(f, mode, DEFAULT_SECTION_SIZE);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param f           file to read from or write to.
+     * @param mode        file opening mode (read only or read write).
+     * @param sectionSize size in bytes of each mapped section.
+     * @throws IOException if an I/O error occurs.
+     */
+    MappedFileReaderAndWriter(final File f, final FileChannel.MapMode mode, final int sectionSize)
+            throws IOException {
+        readOnly = mode == FileChannel.MapMode.READ_ONLY;
+        this.sectionSize = sectionSize;
+        randomAccessFile = new RandomAccessFile(f, readOnly ? "r" : "rw");
         try {
-            buffer = randomAccessFile.getChannel().map(mode, 0, length);
-            buffer.load();
+            mappedLength = randomAccessFile.length();
+            // an empty file has a single empty section
+            sections = new MappedByteBuffer[(int) Math.max(1L, Math.ceilDiv(mappedLength, sectionSize))];
+            for (var i = 0; i < sections.length; i++) {
+                final var start = (long) i * sectionSize;
+                sections[i] = randomAccessFile.getChannel().map(mode, start,
+                        Math.min((long) sectionSize + SECTION_OVERLAP, mappedLength - start));
+            }
+            buffer = sections[0];
         } catch (final IOException | RuntimeException e) {
             // do not leak file descriptor if file cannot be mapped
             randomAccessFile.close();
@@ -93,7 +140,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
             return -1;
         }
         read = true;
-        return Byte.toUnsignedInt(buffer.get());
+        return Byte.toUnsignedInt(current().get());
     }
 
     /**
@@ -112,12 +159,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
         if (isEndOfStream()) {
             return -1;
         }
-        final var length = Math.min(buffer.remaining(), b.length);
-        if (length > 0) {
-            buffer.get(b, 0, length);
-        }
-        read = true;
-        return length;
+        return readArray(b, 0, b.length);
     }
 
     /**
@@ -140,12 +182,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
         if (isEndOfStream()) {
             return -1;
         }
-        final var length = Math.min(buffer.remaining(), len);
-        if (length > 0) {
-            buffer.get(b, off, length);
-        }
-        read = true;
-        return length;
+        return readArray(b, off, len);
     }
 
     /**
@@ -165,10 +202,9 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
             return 0;
         }
 
-        final var skipped = (int) Math.min(buffer.remaining(), n);
-        final var newPos = buffer.position() + skipped;
-        buffer.position(newPos);
-        read = true;
+        final var position = mappedPosition();
+        final var skipped = Math.min(mappedLength - position, n);
+        seek(position + skipped);
         return skipped;
     }
 
@@ -223,7 +259,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public long getPosition() throws IOException {
         if (read) {
-            return buffer.position();
+            return mappedPosition();
         } else {
             return randomAccessFile.getFilePointer();
         }
@@ -238,20 +274,27 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public boolean isEndOfStream() throws IOException {
-        return getPosition() >= randomAccessFile.length();
+        // loaders call this method after reading each value, so the length of
+        // the file is not requested to the operating system when it is constant
+        return getPosition() >= (readOnly ? mappedLength : randomAccessFile.length());
     }
 
     /**
      * Sets the file-pointer offset, measured from the beginning of this file,
      * at which the next read or write occurs. Setting the offset beyond the end
-     * of the file will raise an exception.
+     * of the file will raise an {@link IllegalArgumentException}.
      *
      * @param pos the offset position, measured in bytes from the beginning of
      *            the file, at which to set the file pointer.
      */
     @Override
     public void seek(final long pos) {
-        buffer.position((int) pos);
+        if (pos < 0 || pos > mappedLength) {
+            throw new IllegalArgumentException();
+        }
+        sectionIndex = (int) Math.min(pos / sectionSize, sections.length - 1L);
+        buffer = sections[sectionIndex];
+        buffer.position((int) (pos - (long) sectionIndex * sectionSize));
         read = true;
     }
 
@@ -266,7 +309,11 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     @Override
     public void close() throws IOException {
-        buffer.force();
+        if (!readOnly) {
+            for (final var section : sections) {
+                section.force();
+            }
+        }
         randomAccessFile.close();
     }
 
@@ -281,7 +328,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public boolean readBoolean() {
         read = true;
-        return buffer.get() != 0;
+        return current().get() != 0;
     }
 
     /**
@@ -296,7 +343,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public byte readByte() {
         read = true;
-        return buffer.get();
+        return current().get();
     }
 
     /**
@@ -312,7 +359,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public short readUnsignedByte() {
         read = true;
-        return (short) Byte.toUnsignedInt(buffer.get());
+        return (short) Byte.toUnsignedInt(current().get());
     }
 
     /**
@@ -330,7 +377,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public short readShort() {
         read = true;
-        return buffer.getShort();
+        return current().getShort();
     }
 
     /**
@@ -348,7 +395,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public short readShort(final EndianType endianType) {
         read = true;
-        return Util.fromEndianType(endianType, buffer.getShort());
+        return Util.fromEndianType(endianType, current().getShort());
     }
 
     /**
@@ -365,7 +412,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public int readUnsignedShort() {
         read = true;
-        final var value = buffer.getShort();
+        final var value = current().getShort();
 
         return Short.toUnsignedInt(value);
     }
@@ -386,7 +433,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public int readUnsignedShort(final EndianType endianType) {
         read = true;
-        final var streamValue = buffer.getShort();
+        final var streamValue = current().getShort();
         final var value = Util.fromEndianType(endianType, streamValue);
 
         return Short.toUnsignedInt(value);
@@ -406,7 +453,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public int readInt() {
         read = true;
-        return buffer.getInt();
+        return current().getInt();
     }
 
     /**
@@ -424,7 +471,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public int readInt(final EndianType endianType) {
         read = true;
-        return Util.fromEndianType(endianType, buffer.getInt());
+        return Util.fromEndianType(endianType, current().getInt());
     }
 
     /**
@@ -441,7 +488,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public long readUnsignedInt() {
         read = true;
-        final var value = buffer.getInt();
+        final var value = current().getInt();
 
         return Integer.toUnsignedLong(value);
     }
@@ -461,7 +508,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public long readUnsignedInt(final EndianType endianType) {
         read = true;
-        final var streamValue = buffer.getInt();
+        final var streamValue = current().getInt();
         final var value = Util.fromEndianType(endianType, streamValue);
 
         return Integer.toUnsignedLong(value);
@@ -485,7 +532,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public long readLong() {
         read = true;
-        return buffer.getLong();
+        return current().getLong();
     }
 
     /**
@@ -503,7 +550,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public long readLong(final EndianType endianType) {
         read = true;
-        return Util.fromEndianType(endianType, buffer.getLong());
+        return Util.fromEndianType(endianType, current().getLong());
     }
 
     /**
@@ -518,7 +565,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public float readFloat() {
         read = true;
-        return buffer.getFloat();
+        return current().getFloat();
     }
 
     /**
@@ -535,7 +582,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public float readFloat(final EndianType endianType) {
         read = true;
-        return Util.fromEndianType(endianType, buffer.getFloat());
+        return Util.fromEndianType(endianType, current().getFloat());
     }
 
     /**
@@ -551,7 +598,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public double readDouble() {
         read = true;
-        return buffer.getDouble();
+        return current().getDouble();
     }
 
     /**
@@ -568,7 +615,7 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public double readDouble(final EndianType endianType) {
         read = true;
-        return Util.fromEndianType(endianType, buffer.getDouble());
+        return Util.fromEndianType(endianType, current().getDouble());
     }
 
     /**
@@ -592,20 +639,20 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     @Override
     public String readLine() {
         read = true;
-        if (!buffer.hasRemaining()) {
+        if (!current().hasRemaining()) {
             return null;
         }
 
         final var bytes = new ByteArrayOutputStream();
-        while (buffer.hasRemaining()) {
-            final var value = buffer.get();
+        while (current().hasRemaining()) {
+            final var value = current().get();
             if (value == '\n') {
                 break;
             }
             if (value == '\r') {
                 // a line feed right after a carriage return belongs to the same terminator
-                if (buffer.hasRemaining() && buffer.get(buffer.position()) == '\n') {
-                    buffer.get();
+                if (current().hasRemaining() && buffer.get(buffer.position()) == '\n') {
+                    current().get();
                 }
                 break;
             }
@@ -638,8 +685,8 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
         read = true;
 
         final var bytes = new ByteArrayOutputStream();
-        while (buffer.hasRemaining()) {
-            final var value = buffer.get();
+        while (current().hasRemaining()) {
+            final var value = current().get();
             if (value >= 0 && pattern.indexOf(value) >= 0) {
                 // ASCII stop character found
                 break;
@@ -958,5 +1005,47 @@ public class MappedFileReaderAndWriter extends AbstractFileReaderAndWriter {
     public void writeASCII(final String s) throws IOException {
         randomAccessFile.writeBytes(s);
         read = false;
+    }
+
+    /**
+     * Gets the section where the next value must be read, which is the next one
+     * when the current position has reached the overlap of the current section.
+     *
+     * @return section where the next value must be read.
+     */
+    private MappedByteBuffer current() {
+        if (buffer.position() >= sectionSize && sectionIndex < sections.length - 1) {
+            seek(mappedPosition());
+        }
+        return buffer;
+    }
+
+    /**
+     * Gets the position in the file of the next value to be read.
+     *
+     * @return position in the file.
+     */
+    private long mappedPosition() {
+        return (long) sectionIndex * sectionSize + buffer.position();
+    }
+
+    /**
+     * Reads up to {@code len} bytes, which can belong to several sections. Less
+     * bytes are only read at the end of the file.
+     *
+     * @param b   array where data is stored.
+     * @param off position of the array where the first byte is stored.
+     * @param len maximum number of bytes to be read.
+     * @return number of bytes read.
+     */
+    private int readArray(final byte[] b, final int off, final int len) {
+        read = true;
+        var count = 0;
+        while (count < len && current().hasRemaining()) {
+            final var length = Math.min(buffer.remaining(), len - count);
+            buffer.get(b, off + count, length);
+            count += length;
+        }
+        return count;
     }
 }

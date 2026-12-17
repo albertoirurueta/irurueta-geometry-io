@@ -31,9 +31,11 @@ and `IOException` (omitted above for brevity).
 == Materials (`mtllib`)
 
 If the OBJ file references a `.mtl` material library, `LoaderOBJ` resolves and loads it automatically while
-scanning the file. By default the referenced path is resolved as-is (relative to the working directory, not the
-OBJ file's own directory). To control resolution yourself, implement `LoaderListenerOBJ` and set it on the
-loader before calling `load()`:
+scanning the file. Without a listener, an absolute path is used as written and a relative path is resolved against
+the folder that contains the OBJ file (not the working directory). A library that does not exist still fails the load
+with `IOException`. Only one file name per `mtllib` line is supported. To control resolution yourself, implement
+`LoaderListenerOBJ` and set it on the loader before calling `load()`. The listener receives the path exactly as it is
+written in the `mtllib` statement and is responsible for resolving it:
 
 [source,java]
 ----
@@ -62,6 +64,43 @@ loader.setListener(new LoaderListenerOBJ() {
 
 Once loaded, materials are available through `loader.getMaterials()`, and any chunk whose faces reference a
 material exposes it via `chunk.getMaterial()` / `chunk.isMaterialAvailable()`.
+
+=== MTL statements
+
+[cols="1,3", options="header"]
+|===
+| Statement | How it is read
+
+| `newmtl`
+| Starts a material. Any other statement before the first `newmtl` fails the load with `LoaderException`.
+
+| `Ka`, `Kd`, `Ks`
+| Ambient, diffuse and specular colours (0 to 1 scaled to 0-255).
+
+| `Ns`
+| Specular coefficient.
+
+| `d`
+| Opacity (1 is opaque, 0 is fully transparent). It is stored as the material transparency `round((1 - d) * 100)`,
+clamped to 0-100, so 0 is opaque, as in STL files.
+
+| `Tr`
+| Inverse of `d` (0 is opaque, 1 is fully transparent). It is stored as the material transparency `round(Tr * 100)`,
+clamped to 0-100.
+
+| `illum`
+| Illumination model.
+
+| `map_Kd`, `map_Ka`, `map_Ks`, `map_d`, `map_bump` / `bump`
+| Diffuse, ambient, specular, alpha and bump texture maps. Texture options (such as `-s` or `-o`) are parsed and
+dropped, because `Texture` has no field to keep them (planned, see #46).
+
+| `Ni`
+| Ignored. Before, it overwrote the specular coefficient set by `Ns`.
+
+| Any other statement
+| Ignored.
+|===
 
 == Related classes
 
@@ -146,12 +185,70 @@ final long skipped = loader.getSkippedFaces();
 NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
 of keeping them.
 
+== What is read
+
+[cols="1,1,3", options="header"]
+|===
+| Statement | Status | Notes
+
+| `v x y z`
+| Read
+| Vertex position.
+
+| `v x y z w`
+| Read
+| A line with exactly 4 values is homogeneous: the coordinates are divided by `w`.
+
+| `v x y z r g b`
+| Read
+| Vertex colour, either as floats from 0 to 1 (as written by MeshLab) or as values from 0 to 255, clamped and rounded to
+0-255 RGB. The range is decided for the whole file: it is 0 to 255 when all the colour components are whole numbers and
+at least one is larger than 1. In a file with coloured vertices, a vertex without colour is white.
+
+| `vt u v`, `vt u v w`
+| Read
+| Texture coordinates. The texture coordinate array has 2 values per vertex; with 3 values the coordinates are divided
+by `w`.
+
+| `vn`
+| Read
+| Vertex normal.
+
+| `f`
+| Read
+| Positive and negative (relative) indices, with `v`, `v/vt`, `v//vn` and `v/vt/vn` elements. Faces with more than 3
+vertices are triangulated (see <<_triangulating_polygon_faces>>).
+
+| `mtllib`
+| Read
+| See <<_materials_mtllib>>.
+
+| `usemtl`
+| Read
+| Selects the material of the following faces. A change of material starts a new chunk. Faces before the first
+`usemtl` have no material.
+
+| `g`, `o`, `s`, `mg`, `vp`, `p`, `l`, `usemap`, `maplib` and the free-form statements (`cstype`, `curv`, `surf`, ...)
+| Ignored
+| Names and groups are not kept: they need new `DataChunk` fields (planned, see #46).
+
+| Unknown statements
+| Ignored
+|
+|===
+
+When duplicate vertices are not allowed in a chunk, a vertex is reused only when its position, normal and texture
+coordinates all match the vertex already stored.
+
 == Notes
 
 * Faces with more than 3 vertices are triangulated by default (see <<_triangulating_polygon_faces>>).
-* Both 3-component (`x y z`) and homogeneous 4-component (`x y z w`) vertex lines are supported.
+* Statements can be separated by any run of blanks or tabs, can be indented and can be continued on the next line with
+  a trailing backslash.
+* `isValidFile()` returns `true` when the first statement that is not a comment is a known OBJ statement and the first
+  `v` line has at least 3 numeric values, and `false` when an unknown statement or a NUL character comes first.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
-  in memory.
-* `chunk.getColorData()` is always `null` for OBJ — this format has no vertex-color data.
+  in memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
+* `chunk.getColorData()` is `null` unless the file has vertex lines with colour (`v x y z r g b`).
 * Text is read as UTF-8, so non-ASCII material and texture names in `mtllib`, `usemtl`, `newmtl` and `map_Kd` lines are
   decoded correctly. Malformed bytes become `U+FFFD`, and other encodings are not supported.

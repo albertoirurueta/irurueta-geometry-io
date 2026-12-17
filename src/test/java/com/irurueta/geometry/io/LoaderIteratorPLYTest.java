@@ -23,8 +23,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -35,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,8 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -119,6 +125,16 @@ class LoaderIteratorPLYTest {
      * Number of skipped faces when only the last face is a polygon and triangulation is disabled.
      */
     private static final long LAST_FACE_SKIPPED_FACES = 1;
+
+    /**
+     * JSON key of the identifier of a diffuse texture.
+     */
+    private static final String DIFFUSE_TEXTURE_KEY = "\"diffuseTextureId\":";
+
+    /**
+     * Content of a texture file.
+     */
+    private static final byte[] TEXTURE_DATA = {1, 2, 3, 4, 5, 6};
 
     /**
      * Seconds after which a test on a corrupt file fails instead of hanging.
@@ -309,6 +325,100 @@ class LoaderIteratorPLYTest {
     private static final int BYTES_TO_TRUNCATE = 3;
 
     /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int TEXTURE_COORDS_PER_VERTEX = 2;
+
+    /**
+     * Texture coordinates of the vertices of the default faces without UV seams (u, v of vertices 0 to 4).
+     */
+    private static final float[] DEFAULT_TEXTURE_COORDS = {0, 0, 1, 0, 1, 1, 0, 1, 0.5f, 0.5f};
+
+    /**
+     * Texture coordinates of the corners of the default faces, as written in the {@code texcoord} lists, where the
+     * first vertex of the last face has a different pair than in the other faces (a UV seam).
+     */
+    private static final double[][] SEAM_TEXCOORDS = {{0, 0, 1, 0, 1, 1}, {0, 0, 1, 1, 0, 1},
+            {1, 1, 1, 0, 0.5, 0.5}};
+
+    /**
+     * Texture coordinates of the corners of the default faces without UV seams.
+     */
+    private static final double[][] NO_SEAM_TEXCOORDS = {{0, 0, 1, 0, 1, 1}, {0, 0, 1, 1, 0, 1},
+            {0, 0, 1, 0, 0.5, 0.5}};
+
+    /**
+     * Texture coordinates of the corners of the default faces where the second face has a wrong length.
+     */
+    private static final double[][] WRONG_LENGTH_TEXCOORDS = {{0, 0, 1, 0, 1, 1}, {0, 0, 1, 1, 0},
+            {0, 0, 1, 0, 0.5, 0.5}};
+
+    /**
+     * Texture coordinates of the corners of a quad.
+     */
+    private static final double[][] QUAD_TEXCOORDS = {{0, 0, 1, 0, 1, 1, 0, 1}};
+
+    /**
+     * Quad formed by the vertices of the planar square of the default vertices.
+     */
+    private static final int[][] QUAD_FACE = {{0, 1, 2, 3}};
+
+    /**
+     * Number of vertices of a chunk of the default faces when the first vertex is repeated on a UV seam.
+     */
+    private static final int SEAM_VERTICES = 6;
+
+    /**
+     * Name of the first texture file.
+     */
+    private static final String FIRST_TEXTURE = "first.png";
+
+    /**
+     * Name of the second texture file.
+     */
+    private static final String SECOND_TEXTURE = "second texture.png";
+
+    /**
+     * Header comment declaring the first texture file.
+     */
+    private static final String FIRST_TEXTURE_COMMENT = "TextureFile " + FIRST_TEXTURE;
+
+    /**
+     * Header comment declaring the second texture file, whose name has spaces.
+     */
+    private static final String SECOND_TEXTURE_COMMENT = "TextureFile " + SECOND_TEXTURE;
+
+    /**
+     * Texture numbers of the default faces, where the last one uses the second texture.
+     */
+    private static final double[][] TEXTURE_NUMBERS = {{0}, {0}, {1}};
+
+    /**
+     * Value used as an invalid texture number.
+     */
+    private static final int INVALID_TEXTURE_NUMBER = 7;
+
+    /**
+     * Number of vertices of the first chunk when the default faces are split by texture.
+     */
+    private static final int FIRST_TEXTURE_CHUNK_VERTICES = 4;
+
+    /**
+     * Number of vertices of the second chunk when the default faces are split by texture.
+     */
+    private static final int SECOND_TEXTURE_CHUNK_VERTICES = 3;
+
+    /**
+     * Value of the vertex texture coordinates written by {@link PLYTestFileBuilder#texture(String)}.
+     */
+    private static final float VERTEX_TEXTURE_U = 1.0f;
+
+    /**
+     * Value of the vertical vertex texture coordinates written by {@link PLYTestFileBuilder#texture(String)}.
+     */
+    private static final float VERTEX_TEXTURE_V = 2.0f;
+
+    /**
      * Coordinates of the default vertices generated by {@link PLYTestFileBuilder}.
      */
     private static final float[] DEFAULT_COORDS = {0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 5, 5, 10};
@@ -322,6 +432,31 @@ class LoaderIteratorPLYTest {
      * Number of default vertices generated by {@link PLYTestFileBuilder}.
      */
     private static final int N_DEFAULT_VERTICES = 5;
+
+    /**
+     * Number of values of the short extra list property of faces.
+     */
+    private static final int SHORT_LIST_LENGTH = 2;
+
+    /**
+     * Number of values of the long extra list property of faces.
+     */
+    private static final int LONG_LIST_LENGTH = 6;
+
+    /**
+     * Maximum number of vertices in a chunk when a point cloud must be split.
+     */
+    private static final int POINT_CLOUD_CHUNK_VERTICES = 2;
+
+    /**
+     * Number of chunks of the default point cloud when split in chunks of two vertices.
+     */
+    private static final int POINT_CLOUD_CHUNKS = 3;
+
+    /**
+     * Minimum x coordinate of the last chunk of the default point cloud split in chunks of two vertices.
+     */
+    private static final float POINT_CLOUD_LAST_MIN_X = 5.0f;
 
     /**
      * Default maximum number of vertices in a chunk.
@@ -1645,20 +1780,341 @@ class LoaderIteratorPLYTest {
     }
 
     /**
-     * Checks that unknown elements declared before the vertices are rejected, because no reader is set for
-     * their properties.
+     * Checks that scalar and list properties of faces located before and after the list of vertex indices are
+     * discarded, so the stream stays aligned in every storage mode.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceHasExtraPropertiesAroundIndexList_returnsExpectedChunk(final String format,
+                                                                              @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .leadingFaceScalar("flags", "uchar")
+                .leadingFaceList("short_list", "uchar", "short", SHORT_LIST_LENGTH)
+                .trailingFaceScalar("red", "uchar")
+                .trailingFaceScalar("green", "uchar")
+                .trailingFaceScalar("blue", "uchar")
+                .trailingFaceList("long_list", "ushort", "float", LONG_LIST_LENGTH)
+                .write(dir, "face-extras.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        assertArrayEquals(DEFAULT_COORDS, chunks.getFirst().getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(DEFAULT_INDICES, chunks.getFirst().getIndicesData());
+    }
+
+    /**
+     * Checks that polygons having extra face properties are triangulated.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceWithExtraPropertiesIsQuad_triangulatesFace(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .faces(new int[][]{{0, 1, 2, 3}, {0, 1, 4}})
+                .leadingFaceScalar("flags", "uchar")
+                .trailingFaceList("long_list", "uchar", "int", LONG_LIST_LENGTH)
+                .write(dir, "quad-extras.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertEquals(QUAD_INDICES + TRIANGLE_INDICES, chunk.getIndicesData().length);
+    }
+
+    /**
+     * Checks that a face that does not fit in the chunk is read again in the next chunk when it has extra
+     * properties before the list of vertex indices.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceWithExtraPropertiesDoesNotFit_returnsSeveralChunks(final String format,
+                                                                          @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .leadingFaceScalar("flags", "uchar")
+                .leadingFaceList("short_list", "uchar", "short", SHORT_LIST_LENGTH)
+                .trailingFaceScalar("flags2", "short")
+                .write(dir, "small-extras.ply");
+
+        final var chunks = loadAll(file, SMALL_CHUNK_VERTICES, false);
+
+        assertEquals(DEFAULT_INDICES.length / TRIANGLE_INDICES, chunks.size());
+        for (final var chunk : chunks) {
+            assertEquals(TRIANGLE_INDICES, chunk.getIndicesData().length);
+        }
+    }
+
+    /**
+     * Checks that polygons are skipped keeping the stream aligned when triangulation is disabled and faces have
+     * extra properties after the list of vertex indices.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTriangulationIsDisabledAndFaceHasExtraProperties_skipsPolygons(final String format,
+                                                                                  @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .faces(new int[][]{{0, 1, 2, 3}, {0, 1, 4}, {0, 1, 2, 3, 4}, {0, 2, 3}})
+                .leadingFaceScalar("flags", "uchar")
+                .trailingFaceList("long_list", "uchar", "int", LONG_LIST_LENGTH)
+                .write(dir, "skip-extras.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            loader.setTriangulationEnabled(false);
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new int[]{0, 1, 2, 0, 3, 4}, chunk.getIndicesData());
+            assertEquals(MIXED_SKIPPED_FACES, loader.getSkippedFaces());
+        }
+    }
+
+    /**
+     * Checks that a list of vertex indices named {@code vertex_index} is also supported.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenIndexListIsNamedVertexIndex_returnsExpectedChunk(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).indexListName("vertex_index").write(dir, "index.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(DEFAULT_INDICES, chunk.getIndicesData());
+    }
+
+    /**
+     * Checks that faces without a list of vertex indices cannot be loaded.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void load_whenFacesHaveNoIndexList_throwsLoaderException(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).indexListName("something").write(dir, "noindex.ply");
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            assertThrows(LoaderException.class, loader::load);
+        }
+    }
+
+    /**
+     * Checks that vertex scalar properties that are not interpreted are skipped, so the interpreted ones are
+     * still read properly.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenVertexHasUnknownScalars_skipsThem(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).colors("uchar", RGB_COMPONENTS).normals("float")
+                .extraVertexScalars("float", "confidence", "intensity", "quality", "scalar_x")
+                .write(dir, "scalars.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        checkDefaultChunk(chunks.getFirst(), RGB_COMPONENTS, true);
+    }
+
+    /**
+     * Checks that a file without a face element is loaded as a point cloud.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenThereIsNoFaceElement_returnsPointCloud(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).withoutFaceElement().write(dir, "cloud.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertNull(chunk.getIndicesData());
+        assertFalse(chunk.isIndicesDataAvailable());
+        assertFalse(chunk.isColorDataAvailable());
+        assertEquals(0.0f, chunk.getMinX(), 0.0f);
+        assertEquals(0.0f, chunk.getMinZ(), 0.0f);
+        assertEquals(APEX_HEIGHT, chunk.getMaxX(), 0.0f);
+        assertEquals(APEX_HEIGHT, chunk.getMaxY(), 0.0f);
+        assertEquals(APEX_HEIGHT, chunk.getMaxZ(), 0.0f);
+    }
+
+    /**
+     * Checks that a file whose face element has no instances is loaded as a point cloud.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceElementIsEmpty_returnsPointCloud(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(new int[0][]).write(dir, "empty-faces.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        assertArrayEquals(DEFAULT_COORDS, chunks.getFirst().getVerticesCoordinatesData(), 0.0f);
+        assertNull(chunks.getFirst().getIndicesData());
+    }
+
+    /**
+     * Checks that a point cloud having colors, normals and unknown properties is loaded.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPointCloudHasColorsAndNormals_returnsThem(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).colors("uchar", RGBA_COMPONENTS).normals("float")
+                .extraVertexScalars("float", "confidence").withoutFaceElement().write(dir, "cloud-data.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        checkPointCloudChunk(chunks.getFirst(), RGBA_COMPONENTS);
+    }
+
+    /**
+     * Checks that a point cloud is split into several chunks of consecutive vertices.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPointCloudDoesNotFitInChunk_returnsSeveralChunks(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).colors("uchar", RGB_COMPONENTS).normals("float")
+                .withoutFaceElement().write(dir, "cloud-chunks.ply");
+
+        final var chunks = loadAll(file, POINT_CLOUD_CHUNK_VERTICES, false);
+
+        assertEquals(POINT_CLOUD_CHUNKS, chunks.size());
+        final var coords = new ArrayList<Float>();
+        for (final var chunk : chunks) {
+            assertNull(chunk.getIndicesData());
+            assertEquals(chunk.getVerticesCoordinatesData().length, chunk.getNormalsData().length);
+            assertEquals(chunk.getVerticesCoordinatesData().length, chunk.getColorData().length);
+            for (final var coord : chunk.getVerticesCoordinatesData()) {
+                coords.add(coord);
+            }
+        }
+        assertEquals(N_DEFAULT_VERTICES * COORDINATES_PER_VERTEX, coords.size());
+        for (var i = 0; i < DEFAULT_COORDS.length; i++) {
+            assertEquals(DEFAULT_COORDS[i], coords.get(i), 0.0f);
+        }
+
+        // bounding box of the chunks only takes into account their own vertices
+        assertEquals(APEX_HEIGHT, chunks.getFirst().getMaxX(), 0.0f);
+        assertEquals(0.0f, chunks.getFirst().getMaxY(), 0.0f);
+        assertEquals(APEX_HEIGHT, chunks.getLast().getMaxZ(), 0.0f);
+        assertEquals(POINT_CLOUD_LAST_MIN_X, chunks.getLast().getMinX(), 0.0f);
+    }
+
+    /**
+     * Checks that loading a point cloud notifies the end once, reports valid progress and unlocks the loader.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPointCloudIsListened_notifiesEndOnceAndUnlocks(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).withoutFaceElement().write(dir, "cloud-listener.ply");
+        final var listener = createLockCheckingListener();
+
+        try (final var loader = new LoaderPLY(file, POINT_CLOUD_CHUNK_VERTICES, false)) {
+            loader.setListener(listener);
+
+            final var it = loader.load();
+            var count = 0;
+            while (it.hasNext()) {
+                it.next();
+                count++;
+            }
+
+            assertEquals(POINT_CLOUD_CHUNKS, count);
+            assertFalse(it.hasNext());
+            verify(listener, times(1)).onLoadStart(loader);
+            verify(listener, times(1)).onLoadEnd(loader);
+            verify(listener, atLeastOnce()).onLoadProgressChange(any(), anyFloat());
+            assertFalse(loader.isLocked());
+            assertThrows(NotAvailableException.class, it::next);
+        }
+    }
+
+    /**
+     * Checks that a point cloud truncated inside its vertices cannot be loaded and the loader is unlocked.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenPointCloudIsTruncated_throwsException(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var bytes = new PLYTestFileBuilder(format).withoutFaceElement().build();
+        final var file = PLYTestFileBuilder.writeBytes(dir, "cloud-truncated.ply",
+                Arrays.copyOf(bytes, bytes.length - BYTES_TO_TRUNCATE * 2));
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            final var it = loader.load();
+            assertThrows(Exception.class, it::next);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a file without vertices cannot be loaded.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenUnknownElementPrecedesVertices_throwsLoaderException(@TempDir final Path dir) throws Exception {
-        final var original = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).build(),
-                StandardCharsets.US_ASCII);
-        final var text = original.replace("element vertex",
-                        "element extra 2\nproperty float a\nproperty list uchar int b\nelement vertex")
-                .replace("end_header\n", "end_header\n1.0 2 1 7\n2.0 3 7 8 9\n");
-        final var file = PLYTestFileBuilder.writeText(dir, "extra.ply", text);
+    void load_whenThereAreNoVertices_throwsLoaderException(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "novertices.ply", "ply\nformat ascii 1.0\n"
+                + "element vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n");
 
         try (final var loader = new LoaderPLY(file)) {
             assertThrows(LoaderException.class, loader::load);
@@ -1666,20 +2122,698 @@ class LoaderIteratorPLYTest {
     }
 
     /**
-     * Checks that a file without face element cannot be iterated.
+     * Checks that a file without vertex element cannot be loaded.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenThereAreNoFaces_throwsLoaderException(@TempDir final Path dir) throws Exception {
-        final var file = PLYTestFileBuilder.writeText(dir, "nofaces.ply", "ply\nformat ascii 1.0\n"
-                + "element vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n"
-                + "0 0 0\n");
+    void load_whenThereIsNoVertexElement_throwsLoaderException(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "novertexelement.ply", "ply\nformat ascii 1.0\n"
+                + "element face 0\nproperty list uchar int vertex_indices\nend_header\n");
 
         try (final var loader = new LoaderPLY(file)) {
             assertThrows(LoaderException.class, loader::load);
         }
+    }
+
+    /**
+     * Checks that a point cloud is read after other elements located before the vertices.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenPointCloudHasEmptyFaceElementBeforeVertices_returnsPointCloud(@TempDir final Path dir)
+            throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "facefirst.ply", "ply\nformat ascii 1.0\n"
+                + "element face 0\nproperty list uchar int vertex_indices\n"
+                + "element vertex 2\nproperty float x\nproperty float y\nproperty float z\nend_header\n"
+                + "1 2 3\n4 5 6\n");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6}, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertNull(chunk.getIndicesData());
+    }
+
+    /**
+     * Checks that a point cloud can be written with the binary writer and read back.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenPointCloudIsWrittenAsBinary_canBeReadBack(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).colors("uchar", RGB_COMPONENTS).normals("float")
+                .withoutFaceElement().write(dir, "cloud-source.ply");
+        final var binary = dir.resolve("cloud.bin").toFile();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
+             final var out = Files.newOutputStream(binary.toPath())) {
+            new MeshWriterBinary(loader, out).write();
+        }
+
+        final var chunks = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderBinary(binary)) {
+            final var it = loader.load();
+            while (it.hasNext()) {
+                chunks.add(it.next());
+            }
+        }
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertNull(chunk.getIndicesData());
+        assertEquals(RGB_COMPONENTS, chunk.getColorComponents());
+        assertEquals(N_DEFAULT_VERTICES * RGB_COMPONENTS, chunk.getColorData().length);
+        assertEquals(N_DEFAULT_VERTICES * COORDINATES_PER_VERTEX, chunk.getNormalsData().length);
+    }
+
+    /**
+     * Checks that every supported pair of vertex property names is read as texture coordinates.
+     *
+     * @param format storage format name.
+     * @param u      name of the horizontal coordinate.
+     * @param v      name of the vertical coordinate.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndTextureNames")
+    void next_whenVertexTextureNamesAreAPair_returnsTextureCoordinates(final String format, final String u,
+                                                                        final String v, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).texture("float").textureNames(u, v)
+                .write(dir, "texture.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        final var expected = new float[N_DEFAULT_VERTICES * TEXTURE_COORDS_PER_VERTEX];
+        for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
+            expected[TEXTURE_COORDS_PER_VERTEX * i] = VERTEX_TEXTURE_U;
+            expected[TEXTURE_COORDS_PER_VERTEX * i + 1] = VERTEX_TEXTURE_V;
+        }
+        assertArrayEquals(expected, chunk.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that vertex texture coordinates are ignored when only one name of a pair is present.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenVertexTextureNamesAreNotAPair_returnsNoTextureCoordinates(final String format,
+                                                                             @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).texture("float").textureNames("u", "t")
+                .write(dir, "unpaired.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertFalse(chunk.isTextureCoordinatesDataAvailable());
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that {@code diffuse_*} properties are read as colors when there are no {@code red}, {@code green} and
+     * {@code blue} properties.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenOnlyDiffuseColorsArePresent_returnsDiffuseColors(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).diffuseColors("uchar").write(dir, "diffuse.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertEquals(RGB_COMPONENTS, chunk.getColorComponents());
+        final var colors = chunk.getColorData();
+        assertEquals(N_DEFAULT_VERTICES * RGB_COMPONENTS, colors.length);
+        for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
+            assertEquals(PLYTestFileBuilder.DIFFUSE_RED, colors[RGB_COMPONENTS * i]);
+            assertEquals(PLYTestFileBuilder.DIFFUSE_GREEN, colors[RGB_COMPONENTS * i + 1]);
+            assertEquals(PLYTestFileBuilder.DIFFUSE_BLUE, colors[RGB_COMPONENTS * i + 2]);
+        }
+    }
+
+    /**
+     * Checks that {@code red}, {@code green} and {@code blue} win over {@code diffuse_*} properties, and that
+     * color components are counted once.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenDiffuseAndPlainColorsArePresent_returnsPlainColors(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).colors("uchar", RGB_COMPONENTS).diffuseColors("float")
+                .write(dir, "both.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertEquals(RGB_COMPONENTS, chunk.getColorComponents());
+        final var colors = chunk.getColorData();
+        assertEquals(N_DEFAULT_VERTICES * RGB_COMPONENTS, colors.length);
+        for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
+            assertEquals(PLYTestFileBuilder.RED, colors[RGB_COMPONENTS * i]);
+            assertEquals(PLYTestFileBuilder.GREEN, colors[RGB_COMPONENTS * i + 1]);
+            assertEquals(PLYTestFileBuilder.BLUE, colors[RGB_COMPONENTS * i + 2]);
+        }
+    }
+
+    /**
+     * Checks that face texture coordinates without UV seams share vertices, win over the vertex texture
+     * coordinates, and can be placed before or after the list of vertex indices.
+     *
+     * @param format  storage format name.
+     * @param leading true if the texture coordinates are before the list of vertex indices.
+     * @param dir     temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndPositions")
+    void next_whenFaceTexcoordsHaveNoSeam_sharesVertices(final String format, final boolean leading,
+                                                          @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format).texture("float")
+                .faceValues("texcoord", "uchar", "float", NO_SEAM_TEXCOORDS, leading).write(dir, "no-seam.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(DEFAULT_INDICES, chunk.getIndicesData());
+        assertArrayEquals(DEFAULT_TEXTURE_COORDS, chunk.getTextureCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that a vertex is repeated when it has different face texture coordinates (a UV seam).
+     *
+     * @param format  storage format name.
+     * @param leading true if the texture coordinates are before the list of vertex indices.
+     * @param dir     temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndPositions")
+    void next_whenFaceTexcoordsHaveUvSeam_repeatsSeamVertex(final String format, final boolean leading,
+                                                             @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, leading).write(dir, "seam.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new float[]{0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, 0, 0, 0, 5, 5, 10},
+                chunk.getVerticesCoordinatesData(), 0.0f);
+        assertEquals(SEAM_VERTICES * COORDINATES_PER_VERTEX, chunk.getVerticesCoordinatesData().length);
+        assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3, 4, 1, 5}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0.5f, 0.5f},
+                chunk.getTextureCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that every corner gets its own vertex when duplicates are allowed.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceTexcoordsAndDuplicatesAreAllowed_keepsOneVertexPerCorner(final String format,
+                                                                                @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format)
+                .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, false).write(dir, "dup-seam.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, true).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0.5f, 0.5f},
+                chunk.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 0, 0, 10, 10, 0, 0, 10, 0, 0, 0, 0,
+                10, 0, 0, 5, 5, 10}, chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that a face whose texture coordinate list has a wrong length gets 0, 0 on its corners.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenFaceTexcoordsHaveWrongLength_usesZeroTextureCoordinates(final String format,
+                                                                           @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).texture("float")
+                .faceValues("texcoord", "uchar", "float", WRONG_LENGTH_TEXCOORDS, false)
+                .write(dir, "wrong-length.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertArrayEquals(new int[]{0, 1, 2, 0, 3, 4, 0, 1, 5}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0.5f, 0.5f},
+                chunk.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0, 0, 0, 10, 0, 0, 10, 10, 0, 10, 10, 0, 0, 10, 0, 5, 5, 10},
+                chunk.getVerticesCoordinatesData(), 0.0f);
+    }
+
+    /**
+     * Checks that the corners of a triangulated quad keep their face texture coordinates.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenQuadHasFaceTexcoords_keepsTextureCoordinatesOfEachCorner(final String format,
+                                                                            @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(QUAD_FACE)
+                .faceValues("texcoord", "uchar", "float", QUAD_TEXCOORDS, true).write(dir, "quad.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, false).getFirst();
+
+        assertEquals(QUAD_INDICES, chunk.getIndicesData().length);
+        final var coords = chunk.getVerticesCoordinatesData();
+        final var texture = chunk.getTextureCoordinatesData();
+        assertEquals(QUAD_FACE[0].length * TEXTURE_COORDS_PER_VERTEX, texture.length);
+        for (var i = 0; i < QUAD_FACE[0].length; i++) {
+            // the planar square has its corners at 0 and 10, which are the texture coordinates 0 and 1
+            assertEquals(coords[COORDINATES_PER_VERTEX * i] / 10.0f, texture[TEXTURE_COORDS_PER_VERTEX * i], 0.0f);
+            assertEquals(coords[COORDINATES_PER_VERTEX * i + 1] / 10.0f,
+                    texture[TEXTURE_COORDS_PER_VERTEX * i + 1], 0.0f);
+        }
+    }
+
+    /**
+     * Checks that a triangulated quad has a vertex for each corner of its triangles when duplicates are allowed.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenQuadHasFaceTexcoordsAndDuplicatesAreAllowed_keepsTextureCoordinatesOfEachCorner(
+            final String format, @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format).faces(QUAD_FACE)
+                .faceValues("texcoord", "uchar", "float", QUAD_TEXCOORDS, false).write(dir, "quad-dup.ply");
+
+        final var chunk = loadAll(file, MAX_VERTICES, true).getFirst();
+
+        assertEquals(QUAD_INDICES, chunk.getIndicesData().length);
+        final var coords = chunk.getVerticesCoordinatesData();
+        final var texture = chunk.getTextureCoordinatesData();
+        assertEquals(QUAD_INDICES * TEXTURE_COORDS_PER_VERTEX, texture.length);
+        for (var i = 0; i < QUAD_INDICES; i++) {
+            assertEquals(coords[COORDINATES_PER_VERTEX * i] / 10.0f, texture[TEXTURE_COORDS_PER_VERTEX * i], 0.0f);
+            assertEquals(coords[COORDINATES_PER_VERTEX * i + 1] / 10.0f,
+                    texture[TEXTURE_COORDS_PER_VERTEX * i + 1], 0.0f);
+        }
+    }
+
+    /**
+     * Checks that a {@code TextureFile} comment becomes the diffuse texture map of the material of the chunk.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenOneTextureFileComment_setsMaterialWithDiffuseTexture(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment("something else").comment(FIRST_TEXTURE_COMMENT)
+                .write(dir, "one-texture.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        final var material = chunks.getFirst().getMaterial();
+        assertEquals(0, material.getId());
+        assertTrue(material.isDiffuseTextureMapAvailable());
+        assertEquals(FIRST_TEXTURE, material.getDiffuseTextureMap().getFileName());
+        assertEquals(0, material.getDiffuseTextureMap().getId());
+    }
+
+    /**
+     * Checks that a file without {@code TextureFile} comments has no material.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenThereIsNoTextureFileComment_setsNoMaterial(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment("TextureFileNot a texture")
+                .write(dir, "no-texture.ply");
+
+        assertFalse(loadAll(file, MAX_VERTICES, false).getFirst().isMaterialAvailable());
+    }
+
+    /**
+     * Checks that the name of a texture file can have spaces.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTextureFileNameHasSpaces_keepsWholeName(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment(SECOND_TEXTURE_COMMENT)
+                .write(dir, "spaces.ply");
+
+        final var material = loadAll(file, MAX_VERTICES, false).getFirst().getMaterial();
+
+        assertEquals(SECOND_TEXTURE, material.getDiffuseTextureMap().getFileName());
+    }
+
+    /**
+     * Checks that a change of the face {@code texnumber} starts a new chunk with the material of the texture.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenSeveralTexturesAndTextureNumberChanges_startsNewChunk(final String format,
+                                                                         @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .comment(SECOND_TEXTURE_COMMENT).faceValues("texnumber", null, "int", TEXTURE_NUMBERS, true)
+                .write(dir, "two-textures.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(2, chunks.size());
+        final var first = chunks.get(0);
+        final var second = chunks.get(1);
+        assertEquals(FIRST_TEXTURE_CHUNK_VERTICES * COORDINATES_PER_VERTEX,
+                first.getVerticesCoordinatesData().length);
+        assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, first.getIndicesData());
+        assertEquals(SECOND_TEXTURE_CHUNK_VERTICES * COORDINATES_PER_VERTEX,
+                second.getVerticesCoordinatesData().length);
+        assertArrayEquals(new int[]{0, 1, 2}, second.getIndicesData());
+        assertEquals(0, first.getMaterial().getId());
+        assertEquals(FIRST_TEXTURE, first.getMaterial().getDiffuseTextureMap().getFileName());
+        assertEquals(1, second.getMaterial().getId());
+        assertEquals(SECOND_TEXTURE, second.getMaterial().getDiffuseTextureMap().getFileName());
+        assertEquals(1, second.getMaterial().getDiffuseTextureMap().getId());
+    }
+
+    /**
+     * Checks that the texture number can be placed after the list of vertex indices.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void next_whenTextureNumberIsAfterIndices_startsNewChunk(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .comment(SECOND_TEXTURE_COMMENT).faceValues("texnumber", null, "uchar", TEXTURE_NUMBERS, false)
+                .write(dir, "two-textures-after.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunks.get(0).getIndicesData());
+        assertArrayEquals(new int[]{0, 1, 2}, chunks.get(1).getIndicesData());
+        assertEquals(0, chunks.get(0).getMaterial().getId());
+        assertEquals(1, chunks.get(1).getMaterial().getId());
+    }
+
+    /**
+     * Checks that an invalid texture number gives a chunk without material.
+     *
+     * @param format        storage format name.
+     * @param textureNumber invalid texture number.
+     * @param dir           temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndInvalidTextureNumbers")
+    void next_whenTextureNumberIsInvalid_setsChunkWithoutMaterial(final String format, final int textureNumber,
+                                                                   @TempDir final Path dir) throws Exception {
+        final var numbers = new double[][]{{0}, {0}, {textureNumber}};
+        final var file = new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .comment(SECOND_TEXTURE_COMMENT).faceValues("texnumber", null, "int", numbers, true)
+                .write(dir, "invalid-number.ply");
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(2, chunks.size());
+        assertEquals(0, chunks.get(0).getMaterial().getId());
+        assertFalse(chunks.get(1).isMaterialAvailable());
+    }
+
+    /**
+     * Checks that a textured file written without a listener does not refer to a texture that is not in the output.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenTexturedAndNoListener_omitsTextureReference(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, false).write(dir, "textured.ply");
+        final var binary = dir.resolve("textured.bin").toFile();
+        final var json = new ByteArrayOutputStream();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
+             final var out = Files.newOutputStream(binary.toPath())) {
+            new MeshWriterBinary(loader, out).write();
+        }
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterJson(loader, json).write();
+        }
+
+        assertTrue(json.size() > 0);
+        assertFalse(json.toString(StandardCharsets.UTF_8).contains(DIFFUSE_TEXTURE_KEY));
+        try (final var loader = new LoaderBinary(binary)) {
+            final var chunk = loader.load().next();
+            assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 0.5f, 0.5f},
+                    chunk.getTextureCoordinatesData(), 0.0f);
+            assertTrue(chunk.isMaterialAvailable());
+            assertFalse(chunk.getMaterial().isDiffuseTextureMapAvailable());
+        }
+    }
+
+    /**
+     * Checks that the JSON writer embeds the texture provided by the listener.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenTexturedAndJson_embedsTexture(final String format, @TempDir final Path dir) throws Exception {
+        final var file = writeTexturedFile(format, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var listener = createTextureListener(image, true);
+        final var json = new ByteArrayOutputStream();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+            new MeshWriterJson(loader, json, listener).write();
+        }
+
+        final var text = json.toString(StandardCharsets.UTF_8);
+        assertTrue(text.startsWith("{\"textures\":[{\"id\":0,"));
+        assertTrue(text.contains("\"data\":\"" + Base64.getEncoder().encodeToString(TEXTURE_DATA) + "\""));
+        assertTrue(text.contains(DIFFUSE_TEXTURE_KEY + "0"));
+        verify(listener).onDidValidateTexture(any(), eq(image));
+    }
+
+    /**
+     * Checks that a texture embedded by the binary writer is read back.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formats")
+    void write_whenTexturedAndBinary_textureIsReadBack(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeTexturedFile(format, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var binary = dir.resolve("textured.bin").toFile();
+        final var copy = dir.resolve("copy.jpg").toFile();
+
+        try (final var loader = new LoaderPLY(file, MAX_VERTICES, false);
+             final var out = Files.newOutputStream(binary.toPath())) {
+            new MeshWriterBinary(loader, out, createTextureListener(image, true)).write();
+        }
+
+        final var binaryListener = mock(LoaderListenerBinary.class);
+        doReturn(copy).when(binaryListener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+        doReturn(true).when(binaryListener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
+        try (final var loader = new LoaderBinary(binary, binaryListener)) {
+            final var chunk = loader.load().next();
+            assertEquals(0, chunk.getMaterial().getDiffuseTextureMap().getId());
+            assertArrayEquals(TEXTURE_DATA, Files.readAllBytes(copy.toPath()));
+        }
+    }
+
+    /**
+     * Checks that a texture is omitted when the listener provides no file, a missing file or an invalid texture.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenTextureIsNotUsable_omitsTexture(@TempDir final Path dir) throws Exception {
+        final var file = writeTexturedFile(PLYTestFileBuilder.ASCII, dir);
+        final var image = PLYTestFileBuilder.writeBytes(dir, FIRST_TEXTURE, TEXTURE_DATA);
+        final var missing = dir.resolve("missing.jpg").toFile();
+
+        for (final var listener : List.of(createTextureListener(null, true), createTextureListener(missing, true),
+                createTextureListener(image, false))) {
+            final var json = new ByteArrayOutputStream();
+            try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
+                new MeshWriterJson(loader, json, listener).write();
+            }
+
+            final var text = json.toString(StandardCharsets.UTF_8);
+            assertTrue(text.startsWith("{\"textures\":[],"));
+            assertFalse(text.contains(DIFFUSE_TEXTURE_KEY));
+        }
+    }
+
+    /**
+     * Checks that a file with triangle strips and no faces fails instead of being loaded as a point cloud.
+     *
+     * @param faceElement face element of the header, may be empty.
+     * @param dir         temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "element face 0\nproperty list uchar int vertex_indices\n"})
+    void load_whenTriangleStripsWithoutFaces_throwsLoaderException(final String faceElement,
+                                                                   @TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "strips.ply", stripsFile(faceElement, 1)
+                + "4 0 1 2 -1\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a file declaring 0 triangle strips is still a point cloud.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenTriangleStripsElementIsEmpty_returnsPointCloud(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "noStrips.ply", stripsFile("", 0));
+
+        final var chunks = loadAll(file, MAX_VERTICES, false);
+
+        assertEquals(1, chunks.size());
+        assertFalse(chunks.getFirst().isIndicesDataAvailable());
+    }
+
+    /**
+     * Builds the header and the vertices of an ASCII file with triangle strips.
+     *
+     * @param faceElement face element of the header, may be empty.
+     * @param strips      number of triangle strips declared.
+     * @return file content.
+     */
+    private static String stripsFile(final String faceElement, final int strips) {
+        return "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                + faceElement + "element tristrips " + strips + "\nproperty list int int vertex_indices\n"
+                + "end_header\n0 0 0\n1 0 0\n0 1 0\n";
+    }
+
+    /**
+     * Writes a file that has one texture and texture coordinates.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File writeTexturedFile(final String format, final Path dir) throws IOException {
+        return new PLYTestFileBuilder(format).comment(FIRST_TEXTURE_COMMENT)
+                .faceValues("texcoord", "uchar", "float", SEAM_TEXCOORDS, false).write(dir, "textured.ply");
+    }
+
+    /**
+     * Creates a writer listener that provides the image of every texture.
+     *
+     * @param image image file, or null to provide none.
+     * @param valid true to mark textures as valid, false otherwise.
+     * @return listener.
+     */
+    private static MeshWriterListener createTextureListener(final File image, final boolean valid) {
+        final var listener = mock(MeshWriterListener.class);
+        doAnswer(invocation -> {
+            invocation.<Texture>getArgument(1).setValid(valid);
+            return image;
+        }).when(listener).onValidateTexture(any(), any());
+        return listener;
+    }
+
+    /**
+     * Provides all combinations of storage format and pair of names of vertex texture coordinates.
+     *
+     * @return arguments.
+     */
+    private static Stream<Arguments> formatsAndTextureNames() {
+        return formats().flatMap(format -> Stream.of(Arguments.of(format, "u", "v"),
+                Arguments.of(format, "s", "t"), Arguments.of(format, "texture_u", "texture_v")));
+    }
+
+    /**
+     * Provides all combinations of storage format and position of a face property relative to the list of vertex
+     * indices.
+     *
+     * @return arguments, where the second one is true for a property before the list.
+     */
+    private static Stream<Arguments> formatsAndPositions() {
+        return formats().flatMap(format -> Stream.of(Arguments.of(format, true), Arguments.of(format, false)));
+    }
+
+    /**
+     * Provides all combinations of storage format and invalid texture number.
+     *
+     * @return arguments.
+     */
+    private static Stream<Arguments> formatsAndInvalidTextureNumbers() {
+        return formats().flatMap(format -> Stream.of(Arguments.of(format, INVALID_TEXTURE_NUMBER),
+                Arguments.of(format, -1)));
     }
 
     /**
@@ -1878,6 +3012,38 @@ class LoaderIteratorPLYTest {
 
         assertEquals(0.0f, chunk.getMinX(), 0.0f);
         assertEquals(APEX_HEIGHT, chunk.getMaxZ(), 0.0f);
+    }
+
+    /**
+     * Checks that a chunk contains the point cloud generated by default by {@link PLYTestFileBuilder}, with
+     * normals and colors but without indices.
+     *
+     * @param chunk      chunk to be checked.
+     * @param components number of color components.
+     */
+    private static void checkPointCloudChunk(final DataChunk chunk, final int components) {
+        assertArrayEquals(DEFAULT_COORDS, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertNull(chunk.getIndicesData());
+
+        final var normals = chunk.getNormalsData();
+        assertEquals(N_DEFAULT_VERTICES * COORDINATES_PER_VERTEX, normals.length);
+        for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
+            assertEquals(0.0f, normals[3 * i], 0.0f);
+            assertEquals(0.0f, normals[3 * i + 1], 0.0f);
+            assertEquals(1.0f, normals[3 * i + 2], 0.0f);
+        }
+
+        assertEquals(components, chunk.getColorComponents());
+        final var colors = chunk.getColorData();
+        assertEquals(N_DEFAULT_VERTICES * components, colors.length);
+        for (var i = 0; i < N_DEFAULT_VERTICES; i++) {
+            assertEquals(PLYTestFileBuilder.RED, colors[components * i]);
+            assertEquals(PLYTestFileBuilder.GREEN, colors[components * i + 1]);
+            assertEquals(PLYTestFileBuilder.BLUE, colors[components * i + 2]);
+            if (components == RGBA_COMPONENTS) {
+                assertEquals(PLYTestFileBuilder.ALPHA, colors[components * i + 3]);
+            }
+        }
     }
 
     /**

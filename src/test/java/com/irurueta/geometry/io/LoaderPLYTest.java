@@ -71,7 +71,7 @@ class LoaderPLYTest {
     /**
      * Expected default size limit to keep files in memory.
      */
-    private static final long EXPECTED_FILE_SIZE_LIMIT = 50000000L;
+    private static final long EXPECTED_FILE_SIZE_LIMIT = Long.MAX_VALUE;
 
     /**
      * Expected size of the buffer used by the loader.

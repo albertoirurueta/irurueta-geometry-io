@@ -18,6 +18,9 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,8 +29,12 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -114,6 +121,21 @@ class MappedFileReaderAndWriterTest {
      * Int value written across the 2 GB boundary.
      */
     private static final int CROSSING_INT = 0xCAFEBABE;
+
+    /**
+     * Seed of the random contents of the files that are mapped in several sections.
+     */
+    private static final long SEED = 1234L;
+
+    /**
+     * Length of the files that are mapped in several sections.
+     */
+    private static final int SECTIONS_FILE_LENGTH = 100;
+
+    /**
+     * Largest size of the sections used in tests, for which a single section is needed.
+     */
+    private static final int MAX_SECTION_SIZE = SECTIONS_FILE_LENGTH + 1;
 
     /**
      * Byte value used by the single byte tests.
@@ -961,27 +983,139 @@ class MappedFileReaderAndWriterTest {
     }
 
     /**
-     * Checks that files exceeding the 2 GB mapping limit are rejected with a clear IOException.
+     * Checks that a file larger than 2 GB can be mapped, and that its data can be read at any position.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenFileExceedsMappingLimit_throwsIOException() throws IOException {
-        final var f = createSparseFile("toolarge.bin", Integer.MAX_VALUE + 1L);
+    void seek_whenFileLargerThan2Gb_readsData() throws IOException {
+        final var crossing = Integer.MAX_VALUE - 2L;
+        final var offset = Integer.MAX_VALUE + 16L;
+        final var f = createSparseFile("large.bin", offset + Integer.BYTES);
+        try (final var writer = new FileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE)) {
+            writer.seek(crossing);
+            writer.writeInt(CROSSING_INT);
+            writer.seek(offset);
+            writer.writeInt(SPARSE_INT);
+        }
 
-        final var ex = assertThrows(IOException.class,
-                () -> new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY));
-        assertTrue(ex.getMessage().contains("FileReaderAndWriter"));
+        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            reader.seek(crossing);
+            assertEquals(CROSSING_INT, reader.readInt());
+            assertEquals(crossing + Integer.BYTES, reader.getPosition());
 
-        final var ex2 = assertThrows(IOException.class,
-                () -> new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_WRITE));
-        assertTrue(ex2.getMessage().contains("FileReaderAndWriter"));
+            reader.seek(0);
+            assertEquals(offset, reader.skip(offset));
+            assertFalse(reader.isEndOfStream());
+            assertEquals(SPARSE_INT, reader.readInt());
+            assertTrue(reader.isEndOfStream());
+            assertEquals(-1, reader.read());
+        }
+    }
 
-        // the file is still usable through the streaming alternative
-        try (final var readerWriter = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
-            readerWriter.seek(Integer.MAX_VALUE);
-            assertEquals(0, readerWriter.read());
-            assertEquals(-1, readerWriter.read());
+    /**
+     * Checks that values of any type that start at any position are the same when the file is mapped in small sections.
+     *
+     * @param sectionSize size of each section.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sectionSizes")
+    void read_whenSeveralSections_returnsSameValuesAsStreaming(final int sectionSize) throws IOException {
+        final var f = createRandomFile();
+
+        try (final var expected = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
+             final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+            for (var position = 0; position <= SECTIONS_FILE_LENGTH - 2 * Long.BYTES; position++) {
+                expected.seek(position);
+                reader.seek(position);
+
+                // the second value starts at the position where the first one ends
+                assertEquals(expected.readLong(), reader.readLong());
+                assertEquals(expected.readUnsignedByte(), reader.readUnsignedByte());
+                assertEquals(expected.readShort(), reader.readShort());
+                assertEquals(expected.readInt(), reader.readInt());
+                assertEquals(expected.getPosition(), reader.getPosition());
+            }
+        }
+    }
+
+    /**
+     * Checks that arrays and single bytes are read until the end of a file that is mapped in small sections.
+     *
+     * @param sectionSize size of each section.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sectionSizes")
+    void read_whenSeveralSectionsAndArrays_returnsContents(final int sectionSize) throws IOException {
+        final var f = createRandomFile();
+        final var contents = Files.readAllBytes(f.toPath());
+
+        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+            final var result = new byte[SECTIONS_FILE_LENGTH + 1];
+            assertEquals(contents[0], (byte) reader.read());
+            assertEquals(SECTIONS_FILE_LENGTH - 1, reader.read(result, 1, SECTIONS_FILE_LENGTH));
+            result[0] = contents[0];
+            assertArrayEquals(contents, Arrays.copyOf(result, SECTIONS_FILE_LENGTH));
+            assertTrue(reader.isEndOfStream());
+            assertEquals(-1, reader.read());
+
+            reader.seek(0);
+            assertEquals(SECTIONS_FILE_LENGTH, reader.read(result));
+            assertEquals(SECTIONS_FILE_LENGTH, reader.getPosition());
+        }
+    }
+
+    /**
+     * Checks that lines are read correctly when a line or its terminator belong to several sections.
+     *
+     * @param sectionSize size of each section.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sectionSizes")
+    void readLine_whenSeveralSections_returnsLines(final int sectionSize) throws IOException {
+        final var f = tempDir.resolve("lines.txt").toFile();
+        Files.writeString(f.toPath(), UTF8_LINES + "\r\n\r\n" + UTF8_LINES + "\r" + TWO_LINES);
+
+        try (final var expected = new FileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
+             final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY, sectionSize)) {
+            String line;
+            do {
+                line = expected.readLine();
+                assertEquals(line, reader.readLine());
+                assertEquals(expected.getPosition(), reader.getPosition());
+            } while (line != null);
+        }
+    }
+
+    /**
+     * Checks that an empty file can be mapped.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void isEndOfStream_whenEmptyFile_returnsTrue() throws IOException {
+        final var f = Files.createFile(tempDir.resolve("empty.bin")).toFile();
+
+        try (final var reader = new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY)) {
+            assertTrue(reader.isEndOfStream());
+            assertNull(reader.readLine());
+        }
+    }
+
+    /**
+     * Checks that positions outside the file are rejected.
+     *
+     * @param position position outside the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(longs = {-1L, SECTIONS_FILE_LENGTH + 1L, Long.MAX_VALUE})
+    void seek_whenOutsideFile_throwsIllegalArgumentException(final long position) throws IOException {
+        try (final var reader = new MappedFileReaderAndWriter(createRandomFile(), FileChannel.MapMode.READ_ONLY)) {
+            assertThrows(IllegalArgumentException.class, () -> reader.seek(position));
         }
     }
 
@@ -1271,5 +1405,26 @@ class MappedFileReaderAndWriterTest {
         Assumptions.assumeTrue(f.length() == length);
         Assumptions.assumeTrue(Files.getFileStore(f.toPath()).getUsableSpace() > length);
         return f;
+    }
+
+    /**
+     * Creates a file with random contents.
+     *
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File createRandomFile() throws IOException {
+        final var contents = new byte[SECTIONS_FILE_LENGTH];
+        new Random(SEED).nextBytes(contents);
+        return Files.write(tempDir.resolve("sections.bin"), contents).toFile();
+    }
+
+    /**
+     * Provides sizes of sections.
+     *
+     * @return sizes of sections.
+     */
+    private static IntStream sectionSizes() {
+        return IntStream.rangeClosed(1, MAX_SECTION_SIZE);
     }
 }

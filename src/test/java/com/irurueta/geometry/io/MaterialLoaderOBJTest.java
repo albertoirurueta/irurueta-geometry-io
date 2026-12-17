@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -73,14 +74,19 @@ class MaterialLoaderOBJTest {
     private static final int HALF_COLOR = 127;
 
     /**
+     * Transparency of a fully transparent material.
+     */
+    private static final int MAX_TRANSPARENCY = 100;
+
+    /**
+     * Transparency corresponding to 0.5.
+     */
+    private static final int HALF_TRANSPARENCY = 50;
+
+    /**
      * Expected specular coefficient set by the "Ns" directive.
      */
     private static final float SPECULAR_COEFFICIENT = 10.5f;
-
-    /**
-     * Expected specular coefficient set by the "Ni" directive.
-     */
-    private static final float ALIAS_SPECULAR_COEFFICIENT = 3.0f;
 
     /**
      * Illumination value that does not match any model.
@@ -511,13 +517,13 @@ class MaterialLoaderOBJTest {
             assertEquals(0, material.getSpecularGreenColor());
             assertEquals(MAX_COLOR, material.getSpecularBlueColor());
             assertEquals(SPECULAR_COEFFICIENT, material.getSpecularCoefficient(), 0.0f);
-            assertEquals(HALF_COLOR, material.getTransparency());
+            assertEquals(HALF_TRANSPARENCY, material.getTransparency());
             assertEquals(Illumination.HIGHLIGHT_ON, material.getIllumination());
         }
     }
 
     /**
-     * Checks alias directives (Ni, Tr), mixed case commands and several materials.
+     * Checks alias directives (Tr), ignored directives (Ni), mixed case commands and several materials.
      *
      * @throws IOException       if an I/O error occurs.
      * @throws LockedException   if the loader is unexpectedly locked.
@@ -536,13 +542,221 @@ class MaterialLoaderOBJTest {
             assertEquals(2, materials.size());
             final var one = loader.getMaterialByName("one");
             assertNotNull(one);
-            assertEquals(ALIAS_SPECULAR_COEFFICIENT, one.getSpecularCoefficient(), 0.0f);
-            assertEquals(MAX_COLOR, one.getTransparency());
+            assertFalse(one.isSpecularCoefficientAvailable());
+            assertEquals(MAX_TRANSPARENCY, one.getTransparency());
             assertEquals(Illumination.COLOR_AND_AMBIENT_ON, one.getIllumination());
             assertTrue(loader.containsMaterial("two words"));
             assertFalse(loader.containsMaterial("three"));
             assertNull(loader.getMaterialByName(null));
             assertNull(loader.getMaterialByTextureMapName(null));
+        }
+    }
+
+    /**
+     * Checks that "Ni" does not modify the specular coefficient, before or after "Ns".
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenNiDirective_doesNotChangeSpecularCoefficient() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl before", "Ni 3.0", "newmtl after", "Ns 10.5", "Ni 3.0", "newmtl bad",
+                "Ni nope");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            assertFalse(loader.getMaterialByName("before").isSpecularCoefficientAvailable());
+            assertEquals(SPECULAR_COEFFICIENT, loader.getMaterialByName("after").getSpecularCoefficient(), 0.0f);
+            assertTrue(loader.containsMaterial("bad"));
+        }
+    }
+
+    /**
+     * Checks that "Ni" before any material is ignored like any unknown directive.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenNiBeforeMaterial_isIgnored() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var file = writeMtl("Ni 1.0", "newmtl late");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            assertTrue(loader.containsMaterial("late"));
+        }
+    }
+
+    /**
+     * Checks that "Tr" and "d" (which is 1 - Tr) are stored as a transparency from 0 (opaque) to 100.
+     *
+     * @param line     transparency directive.
+     * @param expected expected stored transparency.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @ParameterizedTest
+    @CsvSource({"Tr 0,0", "Tr 1,100", "Tr 0.3,30", "Tr 2,100", "Tr -1,0", "d 1,0", "d 0.7,30", "d 0,100",
+            "d 2,0", "d -1,100"})
+    void load_whenTransparencyDirective_storesTransparency(final String line, final int expected) throws IOException,
+            LockedException, NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", line);
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            assertEquals(expected, loader.getMaterialByName("m").getTransparency());
+        }
+    }
+
+    /**
+     * Checks that texture options are dropped and the file name is kept.
+     *
+     * @param arguments texture command arguments.
+     * @param expected  expected file name.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "tex.png|tex.png",
+            "my texture.png|my texture.png",
+            "-blendu on tex.png|tex.png",
+            "-blendv off tex.png|tex.png",
+            "-cc on tex.png|tex.png",
+            "-clamp on tex.png|tex.png",
+            "-boost 1.5 tex.png|tex.png",
+            "-bm 0.5 tex.png|tex.png",
+            "-texres 256 tex.png|tex.png",
+            "-imfchan m_ tex.png|tex.png",
+            "-type sphere tex.png|tex.png",
+            "-mm 0 1 tex.png|tex.png",
+            "-o 1 tex.png|tex.png",
+            "-o 1 2 tex.png|tex.png",
+            "-o 1 2 3 tex.png|tex.png",
+            "-s 1 2 3 tex.png|tex.png",
+            "-t 1 2 tex.png|tex.png",
+            "-bm 1 -clamp on -o 0 0 0 -mm 0 1 my texture.png|my texture.png",
+            "-s 1 2 my texture.png|my texture.png",
+            "-weird.png|-weird.png",
+            "-unknown option.png|-unknown option.png",
+            "-bm|-bm",
+            "-bm 0.5|-bm 0.5",
+            "-o|-o",
+            "-o 1|-o 1"})
+    void load_whenTextureOptions_keepsOnlyFileName(final String arguments, final String expected)
+            throws IOException, LockedException, NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", "map_Kd " + arguments);
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            assertEquals(expected, loader.getMaterialByName("m").getDiffuseTextureMap().getFileName());
+        }
+    }
+
+    /**
+     * Checks that texture options are dropped for the bump directive.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenBumpWithBmOption_keepsOnlyFileName() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var file = writeMtl("newmtl m", "bump -bm 0.8 bump map.png");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            assertEquals("bump map.png", loader.getMaterialByName("m").getBumpTextureMap().getFileName());
+        }
+    }
+
+    /**
+     * Checks that a texture command before any material raises a descriptive LoaderException without wrapping
+     * a NullPointerException.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void load_whenMapKdBeforeMaterial_throwsDescriptiveLoaderException() throws IOException {
+        final var file = writeMtl("map_Kd a.png", "newmtl late");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            final var exception = assertThrows(LoaderException.class, loader::load);
+
+            assertTrue(exception.getMessage().contains("map_Kd"));
+            assertTrue(exception.getMessage().contains("before any newmtl"));
+            Throwable cause = exception;
+            while (cause != null) {
+                assertFalse(cause instanceof NullPointerException);
+                cause = cause.getCause();
+            }
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that a continued line is joined with the following one.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenContinuedLine_joinsLines() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var file = writeMtl("newmtl m", "Kd 1.0 \\", "0.5 0.0", "map_Kd -bm 1 \\", "tex.png");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertEquals(MAX_COLOR, material.getDiffuseRedColor());
+            assertEquals(HALF_COLOR, material.getDiffuseGreenColor());
+            assertEquals(0, material.getDiffuseBlueColor());
+            assertEquals("tex.png", material.getDiffuseTextureMap().getFileName());
+        }
+    }
+
+    /**
+     * Checks that unsupported directives are ignored and the rest of the file is loaded.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenUnsupportedDirectives_ignoresThemAndLoadsRest() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", "Ke 1 1 1", "map_Ns spec.png", "norm normal.png", "disp disp.png",
+                "Ns 10.5");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertEquals(SPECULAR_COEFFICIENT, material.getSpecularCoefficient(), 0.0f);
+            assertNull(material.getBumpTextureMap());
+            assertNull(material.getSpecularTextureMap());
+            assertNull(material.getAlphaTextureMap());
         }
     }
 
@@ -675,7 +889,7 @@ class MaterialLoaderOBJTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"Ka 1.0 0.5", "Ka a b c", "Kd 1.0", "Kd x y z", "Ks", "Ks 1 2 q", "Ns", "Ns abc", "d",
-            "d xyz", "Tr", "illum", "illum abc", "Ni nope"})
+            "d xyz", "Tr", "illum", "illum abc"})
     void load_whenMalformedDirective_throwsLoaderException(final String line) throws IOException {
         final var file = writeMtl("newmtl broken", line);
 
@@ -691,7 +905,7 @@ class MaterialLoaderOBJTest {
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"Ka 1 1 1", "Kd 1 1 1", "Ks 1 1 1", "Ns 1", "Ni 1", "d 1", "Tr 1", "illum 1",
+    @ValueSource(strings = {"Ka 1 1 1", "Kd 1 1 1", "Ks 1 1 1", "Ns 1", "d 1", "Tr 1", "illum 1",
             "map_Kd a.png", "map_Ka a.png", "map_Ks a.png", "map_d a.png", "map_bump a.png"})
     void load_whenPropertyBeforeMaterial_throwsLoaderException(final String line) throws IOException {
         final var file = writeMtl(line, "newmtl late");

@@ -34,6 +34,16 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     public static final short MAX_COLOR_VALUE = 255;
 
     /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final int MAX_TRANSPARENCY = 100;
+
+    /**
+     * Maximum number of numeric values accepted by the -o, -s and -t texture options.
+     */
+    private static final int MAX_TRANSFORM_VALUES = 3;
+
+    /**
      * Set of materials loaded in MTL file.
      */
     private final Set<Material> materials = new HashSet<>();
@@ -134,7 +144,7 @@ public class MaterialLoaderOBJ extends MaterialLoader {
         loadReleasingLockOnFailure(() -> {
             String line;
             do {
-                line = reader.readLine();
+                line = TextLines.readLogicalLine(reader);
                 if (line != null) {
                     parseLine(line);
                 }
@@ -257,69 +267,70 @@ public class MaterialLoaderOBJ extends MaterialLoader {
                     final var name = line.substring(commandPos + command.length()).trim();
                     currentMaterial = new MaterialOBJ(name);
                 }
-                case "ka" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setAmbientColor(
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-                }
-                case "kd" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setDiffuseColor(
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-                }
-                case "ks" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setSpecularColor(
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-                }
-                case "ns", "ni" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setSpecularCoefficient(Float.parseFloat(tokenizer.nextToken()));
-                }
-                case "d", "tr" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setTransparency(
-                            (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
-                }
-                case "illum" -> {
-                    if (currentMaterial == null) {
-                        throw new LoaderException();
-                    }
-                    currentMaterial.setIllumination(Illumination.forValue(Integer.parseInt(tokenizer.nextToken())));
-                }
+                case "ka" -> requireMaterial(command).setAmbientColor(
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                case "kd" -> requireMaterial(command).setDiffuseColor(
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                case "ks" -> requireMaterial(command).setSpecularColor(
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),
+                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));
+                case "ns" -> requireMaterial(command).setSpecularCoefficient(
+                        Float.parseFloat(tokenizer.nextToken()));
+                case "d" -> requireMaterial(command).setTransparency(
+                        toTransparency(1.0f - Float.parseFloat(tokenizer.nextToken())));
+                case "tr" -> requireMaterial(command).setTransparency(
+                        toTransparency(Float.parseFloat(tokenizer.nextToken())));
+                case "illum" -> requireMaterial(command).setIllumination(
+                        Illumination.forValue(Integer.parseInt(tokenizer.nextToken())));
                 case "map_kd" ->
-                    currentMaterial.setDiffuseTextureMap(parseTexture(line, commandPos, command));
+                    requireMaterial(command).setDiffuseTextureMap(parseTexture(line, commandPos, command));
                 case "map_ka" ->
-                    currentMaterial.setAmbientTextureMap(parseTexture(line, commandPos, command));
+                    requireMaterial(command).setAmbientTextureMap(parseTexture(line, commandPos, command));
                 case "map_ks" ->
-                    currentMaterial.setSpecularTextureMap(parseTexture(line, commandPos, command));
+                    requireMaterial(command).setSpecularTextureMap(parseTexture(line, commandPos, command));
                 case "map_d" ->
-                    currentMaterial.setAlphaTextureMap(parseTexture(line, commandPos, command));
+                    requireMaterial(command).setAlphaTextureMap(parseTexture(line, commandPos, command));
                 case "map_bump", "bump" ->
-                    currentMaterial.setBumpTextureMap(parseTexture(line, commandPos, command));
+                    requireMaterial(command).setBumpTextureMap(parseTexture(line, commandPos, command));
                 default -> {
                     // unknown commands are ignored
                 }
             }
-        } catch (final LoaderException | RuntimeException t) {
-            throw new LoaderException(t);
+        } catch (final LoaderException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            throw new LoaderException(e);
         }
+    }
+
+    /**
+     * Gets the material being loaded, which must have been declared by a previous "newmtl" command.
+     *
+     * @param command command that needs a material.
+     * @return current material.
+     * @throws LoaderException if no material has been declared yet.
+     */
+    private MaterialOBJ requireMaterial(final String command) throws LoaderException {
+        if (currentMaterial == null) {
+            throw new LoaderException("Command '" + command + "' found before any newmtl");
+        }
+        return currentMaterial;
+    }
+
+    /**
+     * Converts a "Tr" value (0 is opaque, 1 is fully transparent) into the transparency stored by materials
+     * (0 is opaque, {@link #MAX_TRANSPARENCY} is fully transparent).
+     *
+     * @param tr value of the "Tr" command, or 1 minus the value of the "d" command.
+     * @return transparency clamped to the valid range.
+     */
+    private static short toTransparency(final float tr) {
+        return (short) Math.clamp(Math.round(tr * MAX_TRANSPARENCY), 0, MAX_TRANSPARENCY);
     }
 
     /**
@@ -345,7 +356,7 @@ public class MaterialLoaderOBJ extends MaterialLoader {
      */
     private Texture parseTexture(final String line, final int commandPos, final String command)
             throws InvalidTextureException {
-        final var textureName = line.substring(commandPos + command.length()).trim();
+        final var textureName = removeTextureOptions(line.substring(commandPos + command.length()));
         final var tex = new Texture(textureName, textureCounter);
         textureCounter++;
 
@@ -357,5 +368,80 @@ public class MaterialLoaderOBJ extends MaterialLoader {
             throw new InvalidTextureException();
         }
         return tex;
+    }
+
+    /**
+     * Removes the leading options (such as "-bm 0.5" or "-o 0 0 0") of a texture command, returning the
+     * file name. At least one token is always kept as name, and a name starting with an unknown
+     * "-word" is kept whole. Inner spaces of the name are preserved.
+     *
+     * @param arguments text following the texture command.
+     * @return file name of the texture.
+     */
+    private static String removeTextureOptions(final String arguments) {
+        final var tokens = TextLines.split(arguments);
+        var index = 0;
+        while (index < tokens.length - 1) {
+            final var values = optionValues(tokens, index);
+            if (values < 0) {
+                break;
+            }
+            index += 1 + values;
+        }
+
+        var rest = arguments.strip();
+        for (var i = 0; i < index; i++) {
+            var end = 0;
+            while (end < rest.length() && !Character.isWhitespace(rest.charAt(end))) {
+                end++;
+            }
+            rest = rest.substring(end).stripLeading();
+        }
+        return rest;
+    }
+
+    /**
+     * Gets the number of values of the option at given position, always leaving at least one token after them
+     * to be used as name.
+     *
+     * @param tokens tokens of the texture command arguments.
+     * @param index  position of the candidate option.
+     * @return number of values following the option, or -1 if the token is not a known option.
+     */
+    private static int optionValues(final String[] tokens, final int index) {
+        final var available = tokens.length - 2 - index;
+        final var option = tokens[index];
+        final int expected;
+        switch (option) {
+            case "-blendu", "-blendv", "-cc", "-clamp", "-boost", "-bm", "-texres", "-imfchan", "-type" ->
+                expected = 1;
+            case "-mm" -> expected = 2;
+            case "-o", "-s", "-t" -> {
+                var count = 0;
+                while (count < MAX_TRANSFORM_VALUES && count < available && isNumber(tokens[index + 1 + count])) {
+                    count++;
+                }
+                return count == 0 ? -1 : count;
+            }
+            default -> {
+                return -1;
+            }
+        }
+        return available >= expected ? expected : -1;
+    }
+
+    /**
+     * Indicates whether a token is a number.
+     *
+     * @param token token to be checked.
+     * @return true if token can be parsed as a number, false otherwise.
+     */
+    private static boolean isNumber(final String token) {
+        try {
+            Float.parseFloat(token);
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
     }
 }

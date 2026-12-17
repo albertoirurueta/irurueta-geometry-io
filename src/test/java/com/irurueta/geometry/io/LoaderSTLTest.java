@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
@@ -27,9 +28,12 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -48,6 +52,31 @@ class LoaderSTLTest {
      * Error tolerance when comparing floating point values.
      */
     private static final double ERROR = 1e-4;
+
+    /**
+     * Number of float values of the 3 corners of a triangle.
+     */
+    private static final int TRIANGLE_VALUES = 9;
+
+    /**
+     * Diffuse, specular and ambient RGBA bytes written after the MATERIAL= token.
+     */
+    private static final int[] MATERIAL_BYTES = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+
+    /**
+     * Expected diffuse RGB values of {@link #MATERIAL_BYTES}.
+     */
+    private static final int[] EXPECTED_DIFFUSE = {1, 2, 3};
+
+    /**
+     * Expected specular RGB values of {@link #MATERIAL_BYTES}.
+     */
+    private static final int[] EXPECTED_SPECULAR = {5, 6, 7};
+
+    /**
+     * Expected ambient RGB values of {@link #MATERIAL_BYTES}.
+     */
+    private static final int[] EXPECTED_AMBIENT = {9, 10, 11};
 
     /**
      * Size in bytes of the header of a binary STL file.
@@ -110,6 +139,11 @@ class LoaderSTLTest {
     private static final int N_FACETS = 5;
 
     /**
+     * Largest chunk size used to check that no empty chunks are returned.
+     */
+    private static final int MAX_SMALL_CHUNK_SIZE = 16;
+
+    /**
      * Number of triangles of the binary file with several triangles.
      */
     private static final int N_BINARY_TRIANGLES = 3;
@@ -128,6 +162,11 @@ class LoaderSTLTest {
      * Number of vertices of the binary file with several triangles.
      */
     private static final int N_BINARY_VERTICES = N_BINARY_TRIANGLES * VERTICES_PER_TRIANGLE;
+
+    /**
+     * Bytes appended after the triangles of a binary file.
+     */
+    private static final byte[] TRAILING_BYTES = {1, 2, 3, 4, 5, 6, 7};
 
     /**
      * Number of vertices of the ASCII file with several facets.
@@ -203,6 +242,121 @@ class LoaderSTLTest {
      * Largest unsigned 32 bit integer, as a number of declared triangles.
      */
     private static final long MAX_UNSIGNED_INT = 0xFFFFFFFFL;
+
+    /**
+     * Number of vertices of a cube.
+     */
+    private static final int CUBE_VERTICES = 8;
+
+    /**
+     * Number of indices of a cube (12 triangles).
+     */
+    private static final int CUBE_INDICES = 36;
+
+    /**
+     * Maximum number of vertices in a chunk used to split a cube in several chunks.
+     */
+    private static final int CUBE_MAX_VERTICES_IN_CHUNK = 10;
+
+    /**
+     * Number of vertices of two triangles sharing an edge, once merged.
+     */
+    private static final int MERGED_EDGE_VERTICES = 4;
+
+    /**
+     * Number of vertices of two triangles that share no vertex.
+     */
+    private static final int UNMERGED_EDGE_VERTICES = 6;
+
+    /**
+     * Number of values (normal and 3 vertices) of a triangle.
+     */
+    private static final int VALUES_PER_TRIANGLE = 12;
+
+    /**
+     * Largest value of a 5 bit colour channel.
+     */
+    private static final int MAX_5_BITS = 31;
+
+    /**
+     * Middle value of a 5 bit colour channel.
+     */
+    private static final int MIDDLE_5_BITS = 16;
+
+    /**
+     * Value of a middle 5 bit colour channel scaled to 8 bits.
+     */
+    private static final short MIDDLE_SCALED = 132;
+
+    /**
+     * Largest value of a colour channel.
+     */
+    private static final short MAX_COLOR = 255;
+
+    /**
+     * Bit of the attribute of a facet that tells if it has a colour.
+     */
+    private static final int COLOR_FLAG = 0x8000;
+
+    /**
+     * Number of bits of a colour channel in the attribute of a facet.
+     */
+    private static final int CHANNEL_BITS = 5;
+
+    /**
+     * Red channel of the object colour of the header.
+     */
+    private static final byte OBJECT_RED = 10;
+
+    /**
+     * Green channel of the object colour of the header.
+     */
+    private static final byte OBJECT_GREEN = 20;
+
+    /**
+     * Blue channel of the object colour of the header.
+     */
+    private static final byte OBJECT_BLUE = 30;
+
+    /**
+     * Alpha channel of the object colour of the header (opaque).
+     */
+    private static final byte OBJECT_ALPHA = (byte) 255;
+
+    /**
+     * Number of bytes of the colour token of the header.
+     */
+    private static final int COLOR_TOKEN_SIZE = 6;
+
+    /**
+     * Number of bytes of an RGBA colour of the header.
+     */
+    private static final int RGBA_SIZE = 4;
+
+    /**
+     * Offset of a colour token that does not fit in the header.
+     */
+    private static final int LATE_TOKEN_OFFSET = 72;
+
+    /**
+     * Offset of a material token whose value does not fit in the header.
+     */
+    private static final int LATE_MATERIAL_OFFSET = 66;
+
+    /**
+     * Offset of the colour token in the header used by the tests.
+     */
+    private static final int HEADER_TOKEN_OFFSET = 10;
+
+    /**
+     * Maximum transparency of a material.
+     */
+    private static final short MAX_TRANSPARENCY = 100;
+
+    /**
+     * Maximum number of vertices in a chunk that never splits the test files.
+     */
+    private static final int DEFAULT_CHUNK = LoaderSTL.DEFAULT_MAX_VERTICES_IN_CHUNK;
 
     /**
      * Folder where temporary files are created.
@@ -505,19 +659,133 @@ class LoaderSTLTest {
     }
 
     /**
-     * Checks that a file is considered valid.
+     * Checks that valid ASCII and binary STL files are considered valid.
      *
      * @throws LockedException if the loader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
-    void isValidFile_whenFileProvided_returnsTrue() throws LockedException, IOException {
-        final var f = new File(OBJ_PATH);
-        assertTrue(f.exists());
-        assertTrue(f.isFile());
+    void isValidFile_whenAsciiAndBinaryFiles_returnsTrue() throws LockedException, IOException {
+        for (final var f : List.of(new File(ASCII_STL_PATH), new File(BINARY_STL_PATH), writeSingleSolid(),
+                writeBinary("valid.stl", N_BINARY_TRIANGLES, N_BINARY_TRIANGLES))) {
+            assertTrue(f.isFile());
+
+            try (final var loader = new LoaderSTL(f)) {
+                assertTrue(loader.isValidFile());
+            }
+        }
+    }
+
+    /**
+     * Checks that a binary file whose header starts with {@code solid} is valid, with and without trailing bytes.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if any unexpected I/O error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryWithSolidHeader_returnsTrue() throws LockedException, IOException {
+        final var exact = writeBinaryWithSolidHeader("exact.stl", new byte[0]);
+        final var trailing = writeBinaryWithSolidHeader("trailing.stl", TRAILING_BYTES);
+
+        try (final var loader = new LoaderSTL(exact)) {
+            assertTrue(loader.isValidFile());
+        }
+        try (final var loader = new LoaderSTL(trailing)) {
+            assertTrue(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that files that are not STL files are not valid.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if any unexpected I/O error occurs.
+     */
+    @Test
+    void isValidFile_whenNotStl_returnsFalse() throws LockedException, IOException {
+        final var obj = new File(OBJ_PATH);
+        assertTrue(obj.isFile());
+        final var text = writeAscii("text.txt", "this is not an stl file\n");
+        final var truncated = writeBinary("truncated.stl", N_DECLARED_TRIANGLES, 1);
+        final var empty = writeAscii("empty.stl", "");
+
+        for (final var f : List.of(obj, text, truncated, empty)) {
+            try (final var loader = new LoaderSTL(f)) {
+                assertFalse(loader.isValidFile());
+            }
+        }
+    }
+
+    /**
+     * Checks that a file that declares no triangles is valid only when nothing follows the triangle count.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryDeclaresZeroTriangles_isValidOnlyWithoutTrailingBytes() throws Exception {
+        final var exact = tempDir.resolve("exact.stl");
+        Files.write(exact, new byte[BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE]);
+        final var zeros = tempDir.resolve("zeros.stl");
+        Files.write(zeros, new byte[BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE + ZERO_TRIANGLES_BODY_SIZE]);
+
+        try (final var loader = new LoaderSTL(exact.toFile())) {
+            assertTrue(loader.isValidFile());
+        }
+        try (final var loader = new LoaderSTL(zeros.toFile())) {
+            assertFalse(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a binary file with triangles and trailing bytes is valid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenBinaryHasTrailingBytes_returnsTrue() throws Exception {
+        final var f = writeBinary("trailing.stl", N_BINARY_TRIANGLES, N_BINARY_TRIANGLES);
+        Files.write(f.toPath(), new byte[ZERO_TRIANGLES_BODY_SIZE], StandardOpenOption.APPEND);
 
         try (final var loader = new LoaderSTL(f)) {
             assertTrue(loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a file that is validated twice can still be loaded afterwards.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenCalledTwice_leavesFileReadyToLoad() throws Exception {
+        for (final var f : List.of(writeSingleSolid(), writeBinary("twice.stl", N_BINARY_TRIANGLES,
+                N_BINARY_TRIANGLES))) {
+            try (final var loader = new LoaderSTL(f)) {
+                assertTrue(loader.isValidFile());
+                assertTrue(loader.isValidFile());
+                assertFalse(loader.isLocked());
+
+                final var chunks = readChunks(loader);
+                assertEquals(1, chunks.size());
+                assertTrue(chunks.getFirst().vertices() > 0);
+            }
+        }
+    }
+
+    /**
+     * Checks that validating a locked loader or one without file fails.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isValidFile_whenLockedOrWithoutFile_throwsException() throws Exception {
+        try (final var loader = new LoaderSTL()) {
+            assertThrows(IOException.class, loader::isValidFile);
+        }
+
+        try (final var loader = new LoaderSTL(writeSingleSolid())) {
+            loader.load();
+            assertThrows(LockedException.class, loader::isValidFile);
         }
     }
 
@@ -750,6 +1018,38 @@ class LoaderSTLTest {
     }
 
     /**
+     * Checks that no chunk without vertices is returned when the last facet of a solid fills a chunk, also when another
+     * solid follows.
+     *
+     * @param maxVerticesInChunk maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("smallChunkSizes")
+    void load_whenAsciiAndLastFacetFillsChunk_returnsNoEmptyChunks(final int maxVerticesInChunk) throws Exception {
+        final var sb = new StringBuilder();
+        for (final var name : List.of("a", "b")) {
+            sb.append("solid ").append(name).append('\n');
+            for (var i = 0; i < N_FACETS; i++) {
+                sb.append(facet(0, 0, 1, i, 0, 0, i, 1, 0, i, 0, 1));
+            }
+            sb.append("endsolid ").append(name).append('\n');
+        }
+        final var f = writeAscii("full.stl", sb.toString());
+
+        try (final var loader = new LoaderSTL(f, maxVerticesInChunk)) {
+            final var it = loader.load();
+            var vertices = 0;
+            while (it.hasNext()) {
+                final var coordinates = it.next().getVerticesCoordinatesData();
+                assertNotNull(coordinates);
+                vertices += coordinates.length / COMPONENTS;
+            }
+            assertEquals(2 * N_FACETS_VERTICES, vertices);
+        }
+    }
+
+    /**
      * Checks that an ASCII solid without facets yields an empty chunk.
      *
      * @throws Exception if any unexpected error occurs.
@@ -769,20 +1069,184 @@ class LoaderSTLTest {
     }
 
     /**
-     * Checks that after the first solid ends, a second solid in the same file is not loaded.
+     * Checks that a binary file whose header starts with {@code solid} is loaded as binary, with and without
+     * trailing bytes.
      *
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenAsciiMultipleSolids_loadsOnlyFirstSolid() throws Exception {
-        final var f = writeAscii("multi.stl", "solid a\n" + facet(0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0)
-                + "endsolid a\nsolid b\n" + facet(0, 0, 1, 5, 5, 5, 6, 5, 5, 5, 6, 5) + "endsolid b\n");
+    void load_whenBinaryWithSolidHeader_loadsBinaryData() throws Exception {
+        for (final var f : List.of(writeBinaryWithSolidHeader("exact.stl", new byte[0]),
+                writeBinaryWithSolidHeader("trailing.stl", TRAILING_BYTES))) {
+            try (final var loader = new LoaderSTL(f)) {
+                final var chunks = readChunks(loader);
+
+                assertEquals(1, chunks.size());
+                assertEquals(N_BINARY_VERTICES, chunks.getFirst().vertices());
+                assertNull(chunks.getFirst().name());
+            }
+        }
+    }
+
+    /**
+     * Checks that each solid of an ASCII file is read in its own chunk, and that the solid name follows the last
+     * chunk read.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiTwoSolids_returnsOneChunkPerSolid() throws Exception {
+        final var f = writeAscii("two.stl", asciiSolid("a", 1) + asciiSolid("b", 2));
 
         try (final var loader = new LoaderSTL(f)) {
             final var it = loader.load();
-            final var chunk = it.next();
-            assertEquals(VERTICES_PER_TRIANGLE, chunk.getVerticesCoordinatesData().length / COMPONENTS);
+            assertEquals("a", loader.getSolidName());
+            assertTrue(it.hasNext());
+
+            final var first = it.next();
+            assertEquals(VERTICES_PER_TRIANGLE, first.getVerticesCoordinatesData().length / COMPONENTS);
+            assertEquals("a", loader.getSolidName());
+            assertTrue(it.hasNext());
+
+            final var second = it.next();
+            assertEquals(2 * VERTICES_PER_TRIANGLE, second.getVerticesCoordinatesData().length / COMPONENTS);
+            assertEquals("b", loader.getSolidName());
             assertFalse(it.hasNext());
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that three solids are read in three chunks.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiThreeSolids_returnsThreeChunks() throws Exception {
+        final var f = writeAscii("three.stl", asciiSolid("a", 1) + asciiSolid("b", 2) + asciiSolid("c", 3));
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(List.of(new SolidChunk("a", VERTICES_PER_TRIANGLE),
+                    new SolidChunk("b", 2 * VERTICES_PER_TRIANGLE),
+                    new SolidChunk("c", 3 * VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that solids are read with any kind of line ending.
+     *
+     * @param eol line ending.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\r\n", "\r"})
+    void load_whenAsciiSolidsWithLineEnding_returnsOneChunkPerSolid(final String eol) throws Exception {
+        final var f = writeAscii("eol.stl", (asciiSolid("a", 1) + asciiSolid("b", 2)).replace("\n", eol));
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(List.of(new SolidChunk("a", VERTICES_PER_TRIANGLE),
+                    new SolidChunk("b", 2 * VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that unnamed solids are read and have an empty name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiUnnamedSolids_returnsChunksWithEmptyName() throws Exception {
+        final var f = writeAscii("unnamed.stl", asciiSolid("", 1) + asciiSolid("", 2));
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(List.of(new SolidChunk("", VERTICES_PER_TRIANGLE),
+                    new SolidChunk("", 2 * VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that solids whose {@code endsolid} has no name are separated correctly.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiEndsolidWithoutName_returnsOneChunkPerSolid() throws Exception {
+        final var f = writeAscii("endnoname.stl", asciiSolid("a", 1).replace("endsolid a", "endsolid")
+                + asciiSolid("b", 2).replace("endsolid b", "endsolid"));
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(List.of(new SolidChunk("a", VERTICES_PER_TRIANGLE),
+                    new SolidChunk("b", 2 * VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that an empty solid between other solids is skipped.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiEmptySolidInTheMiddle_skipsEmptySolid() throws Exception {
+        final var f = writeAscii("middle.stl", asciiSolid("a", 1) + asciiSolid("empty", 0) + asciiSolid("c", 2));
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(List.of(new SolidChunk("a", VERTICES_PER_TRIANGLE),
+                    new SolidChunk("c", 2 * VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that an empty solid at the start or at the end of a file with other solids is skipped.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiEmptySolidAtStartOrEnd_skipsEmptySolid() throws Exception {
+        final var first = writeAscii("first.stl", asciiSolid("empty", 0) + asciiSolid("b", 1));
+        final var last = writeAscii("last.stl", asciiSolid("a", 1) + asciiSolid("empty", 0));
+
+        try (final var loader = new LoaderSTL(first)) {
+            assertEquals(List.of(new SolidChunk("b", VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+        try (final var loader = new LoaderSTL(last)) {
+            assertEquals(List.of(new SolidChunk("a", VERTICES_PER_TRIANGLE)), readChunks(loader));
+        }
+    }
+
+    /**
+     * Checks that solids split by the maximum number of vertices in a chunk keep their own chunks and names.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiSolidsAndSmallChunkSize_splitsEachSolidInItsOwnChunks() throws Exception {
+        final var f = writeAscii("split.stl", asciiSolid("a", N_FACETS) + asciiSolid("b", N_FACETS));
+
+        try (final var loader = new LoaderSTL(f, SMALL_MAX_VERTICES_IN_CHUNK)) {
+            final var chunks = readChunks(loader);
+
+            var vertices = 0;
+            var aChunks = 0;
+            var bChunks = 0;
+            var bStarted = false;
+            for (final var chunk : chunks) {
+                if (chunk.vertices() == 0) {
+                    continue;
+                }
+                if ("b".equals(chunk.name())) {
+                    bStarted = true;
+                    bChunks++;
+                } else {
+                    assertEquals("a", chunk.name());
+                    // all chunks of "a" come before the ones of "b"
+                    assertFalse(bStarted);
+                    aChunks++;
+                }
+                vertices += chunk.vertices();
+            }
+            assertTrue(aChunks > 1);
+            assertTrue(bChunks > 1);
+            assertEquals(2 * N_FACETS_VERTICES, vertices);
         }
     }
 
@@ -1085,6 +1549,497 @@ class LoaderSTLTest {
     }
 
     /**
+     * Checks that VisCAM / SolidView facet colours are decoded (bit 15 set, blue in the lowest bits).
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryWithoutHeaderColorAndColoredFacet_returnsDecodedColors() throws Exception {
+        final var attribute = visCamAttribute(MAX_5_BITS, MIDDLE_5_BITS, 0);
+        final var f = writeBinaryTriangles("viscam.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0), triangle(1)), new int[]{attribute, attribute});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertTrue(chunk.isColorDataAvailable());
+            assertEquals(COMPONENTS, chunk.getColorComponents());
+            assertArrayEquals(new short[]{MAX_COLOR, MIDDLE_SCALED, 0, MAX_COLOR, MIDDLE_SCALED, 0,
+                    MAX_COLOR, MIDDLE_SCALED, 0, MAX_COLOR, MIDDLE_SCALED, 0, MAX_COLOR, MIDDLE_SCALED, 0,
+                    MAX_COLOR, MIDDLE_SCALED, 0, }, chunk.getColorData());
+            assertFalse(chunk.isMaterialAvailable());
+        }
+    }
+
+    /**
+     * Checks that VisCAM / SolidView facet blue channel is read from the lowest bits.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryWithoutHeaderColorAndBlueFacet_returnsBlueInThirdComponent() throws Exception {
+        final var f = writeBinaryTriangles("viscamblue.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0)), new int[]{visCamAttribute(0, 0, MAX_5_BITS)});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new short[]{0, 0, MAX_COLOR, 0, 0, MAX_COLOR, 0, 0, MAX_COLOR}, chunk.getColorData());
+        }
+    }
+
+    /**
+     * Checks that Materialise facet colours are decoded (bit 15 clear, red in the lowest bits) and that facets
+     * using the object colour get the colour of the header.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryWithHeaderColor_returnsDecodedAndObjectColors() throws Exception {
+        final var f = writeBinaryTriangles("materialise.stl", colorHeader(),
+                List.of(triangle(0), triangle(1)),
+                new int[]{materialiseAttribute(MAX_5_BITS, MIDDLE_5_BITS, 0), COLOR_FLAG});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new short[]{MAX_COLOR, MIDDLE_SCALED, 0, MAX_COLOR, MIDDLE_SCALED, 0,
+                    MAX_COLOR, MIDDLE_SCALED, 0, OBJECT_RED, OBJECT_GREEN, OBJECT_BLUE,
+                    OBJECT_RED, OBJECT_GREEN, OBJECT_BLUE, OBJECT_RED, OBJECT_GREEN, OBJECT_BLUE},
+                    chunk.getColorData());
+        }
+    }
+
+    /**
+     * Checks that Materialise blue channel is read from bits 10 to 14.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryWithHeaderColorAndBlueFacet_returnsBlueInThirdComponent() throws Exception {
+        final var f = writeBinaryTriangles("materialiseblue.stl", colorHeader(),
+                List.of(triangle(0)), new int[]{materialiseAttribute(0, 0, MAX_5_BITS)});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new short[]{0, 0, MAX_COLOR, 0, 0, MAX_COLOR, 0, 0, MAX_COLOR}, chunk.getColorData());
+        }
+    }
+
+    /**
+     * Checks that facets without colour get white after a coloured facet in files without header colour.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryMixedFacets_fillsEarlierAndLaterFacetsWithWhite() throws Exception {
+        final var colored = visCamAttribute(MAX_5_BITS, 0, 0);
+        final var f = writeBinaryTriangles("mixed.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0), triangle(1), triangle(2)), new int[]{0, colored, 0});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new short[]{MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR,
+                    MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR, 0, 0, MAX_COLOR, 0, 0, MAX_COLOR, 0, 0,
+                    MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR, MAX_COLOR,
+                    MAX_COLOR, MAX_COLOR, MAX_COLOR}, chunk.getColorData());
+        }
+    }
+
+    /**
+     * Checks that a chunk without coloured facets keeps colour data unavailable, while a later chunk with colours
+     * has them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenOnlySomeChunksHaveColors_leavesOthersWithoutColorData() throws Exception {
+        final var f = writeBinaryTriangles("colorchunks.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0), triangle(1)), new int[]{0, visCamAttribute(MAX_5_BITS, 0, 0)});
+
+        try (final var loader = new LoaderSTL(f, SMALL_MAX_VERTICES_IN_CHUNK)) {
+            final var it = loader.load();
+            assertNull(it.next().getColorData());
+            assertNotNull(it.next().getColorData());
+        }
+    }
+
+    /**
+     * Checks that files without colours return no colour data, in binary and ASCII formats.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenNoColors_returnsNullColorData() throws Exception {
+        final var binary = writeBinaryTriangles("nocolor.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0)), new int[]{0});
+        final var ascii = writeSingleSolid();
+
+        for (final var f : List.of(binary, ascii)) {
+            try (final var loader = new LoaderSTL(f)) {
+                final var chunk = loader.load().next();
+
+                assertNull(chunk.getColorData());
+                assertFalse(chunk.isColorDataAvailable());
+            }
+        }
+    }
+
+    /**
+     * Checks that facets using the object colour are not coloured when the header colour is not present and the
+     * colour bit is clear.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderColorAndNoColoredFacets_returnsNullColorDataButMaterial() throws Exception {
+        final var f = writeBinaryTriangles("objectcolor.stl", colorHeader(),
+                List.of(triangle(0)), new int[]{COLOR_FLAG});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertNull(chunk.getColorData());
+            assertTrue(chunk.isMaterialAvailable());
+        }
+    }
+
+    /**
+     * Checks that the colour of the header is returned as a material shared by all chunks.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderColor_returnsSharedMaterialWithDiffuseColorAndTransparency() throws Exception {
+        final var header = colorHeader();
+        // alpha 0 is fully transparent
+        header[HEADER_TOKEN_OFFSET + COLOR_TOKEN_SIZE + COMPONENTS] = 0;
+        final var f = writeBinaryTriangles("headercolor.stl", header,
+                List.of(triangle(0), triangle(1)), new int[]{0, 0});
+
+        try (final var loader = new LoaderSTL(f, SMALL_MAX_VERTICES_IN_CHUNK)) {
+            final var it = loader.load();
+            final var first = it.next();
+            final var second = it.next();
+
+            final var material = first.getMaterial();
+            assertSame(material, second.getMaterial());
+            assertEquals(OBJECT_RED, material.getDiffuseRedColor());
+            assertEquals(OBJECT_GREEN, material.getDiffuseGreenColor());
+            assertEquals(OBJECT_BLUE, material.getDiffuseBlueColor());
+            assertEquals(MAX_TRANSPARENCY, material.getTransparency());
+            assertFalse(material.isSpecularColorAvailable());
+        }
+    }
+
+    /**
+     * Checks that an opaque header colour gives a material without transparency.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderColorIsOpaque_returnsMaterialWithZeroTransparency() throws Exception {
+        final var f = writeBinaryTriangles("opaque.stl", colorHeader(), List.of(triangle(0)), new int[]{0});
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(0, loader.load().next().getMaterial().getTransparency());
+        }
+    }
+
+    /**
+     * Checks that the material of the header is returned with diffuse, specular and ambient colours.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderMaterial_returnsDiffuseSpecularAndAmbientColors() throws Exception {
+        final var header = new byte[BINARY_HEADER_SIZE];
+        putToken(header, HEADER_TOKEN_OFFSET, "MATERIAL=", MATERIAL_BYTES);
+        final var f = writeBinaryTriangles("headermaterial.stl", header,
+                List.of(triangle(0)), new int[]{0});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            final var material = chunk.getMaterial();
+            assertEquals(EXPECTED_DIFFUSE[0], material.getDiffuseRedColor());
+            assertEquals(EXPECTED_DIFFUSE[1], material.getDiffuseGreenColor());
+            assertEquals(EXPECTED_DIFFUSE[2], material.getDiffuseBlueColor());
+            assertEquals(EXPECTED_SPECULAR[0], material.getSpecularRedColor());
+            assertEquals(EXPECTED_SPECULAR[1], material.getSpecularGreenColor());
+            assertEquals(EXPECTED_SPECULAR[2], material.getSpecularBlueColor());
+            assertEquals(EXPECTED_AMBIENT[0], material.getAmbientRedColor());
+            assertEquals(EXPECTED_AMBIENT[1], material.getAmbientGreenColor());
+            assertEquals(EXPECTED_AMBIENT[2], material.getAmbientBlueColor());
+            assertFalse(material.isTransparencyAvailable());
+            // without COLOR= the facet attribute uses the VisCAM layout
+            assertNull(chunk.getColorData());
+        }
+    }
+
+    /**
+     * Checks that a header without tokens gives no material.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderWithoutTokens_returnsNoMaterial() throws Exception {
+        final var f = writeBinaryTriangles("plainheader.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(triangle(0)), new int[]{0});
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertFalse(loader.load().next().isMaterialAvailable());
+        }
+    }
+
+    /**
+     * Checks that header tokens whose values do not fit in the header are ignored.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHeaderTokensAreTruncated_ignoresThem() throws Exception {
+        final var header = new byte[BINARY_HEADER_SIZE];
+        putToken(header, LATE_TOKEN_OFFSET, "COLOR=");
+        final var f = writeBinaryTriangles("truncatedcolor.stl", header,
+                List.of(triangle(0)), new int[]{COLOR_FLAG});
+
+        try (final var loader = new LoaderSTL(f)) {
+            final var chunk = loader.load().next();
+
+            assertFalse(chunk.isMaterialAvailable());
+            // VisCAM layout: bit 15 set means the facet has a colour
+            assertNotNull(chunk.getColorData());
+        }
+
+        final var materialHeader = new byte[BINARY_HEADER_SIZE];
+        putToken(materialHeader, LATE_MATERIAL_OFFSET, "MATERIAL=",
+                Arrays.copyOf(MATERIAL_BYTES, MATERIAL_BYTES.length - 1));
+        final var g = writeBinaryTriangles("truncatedmaterial.stl", materialHeader,
+                List.of(triangle(0)), new int[]{0});
+
+        try (final var loader = new LoaderSTL(g)) {
+            assertFalse(loader.load().next().isMaterialAvailable());
+        }
+    }
+
+    /**
+     * Checks that a color token that fits exactly at the end of the header is read.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenColorTokenEndsAtHeaderEnd_readsColor() throws Exception {
+        final var header = new byte[BINARY_HEADER_SIZE];
+        putToken(header, BINARY_HEADER_SIZE - COLOR_TOKEN_SIZE - RGBA_SIZE, "COLOR=",
+                OBJECT_RED, OBJECT_GREEN, OBJECT_BLUE, OBJECT_ALPHA);
+        final var f = writeBinaryTriangles("endcolor.stl", header, List.of(triangle(0)), new int[]{0});
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertEquals(OBJECT_BLUE, loader.load().next().getMaterial().getDiffuseBlueColor());
+        }
+    }
+
+    /**
+     * Checks that vertices are not merged by default.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void isMergeVerticesEnabled_whenDefault_isFalseAndVerticesAreNotMerged() throws Exception {
+        final var f = writeBinaryTriangles("unmerged.stl", new byte[BINARY_HEADER_SIZE],
+                cubeTriangles(), new int[CUBE_INDICES / COMPONENTS]);
+
+        try (final var loader = new LoaderSTL(f)) {
+            assertFalse(LoaderSTL.DEFAULT_MERGE_VERTICES_ENABLED);
+            assertFalse(loader.isMergeVerticesEnabled());
+
+            final var chunk = loader.load().next();
+
+            assertEquals(CUBE_INDICES, chunk.getVerticesCoordinatesData().length / COMPONENTS);
+            assertEquals(CUBE_INDICES, chunk.getIndicesData().length);
+        }
+    }
+
+    /**
+     * Checks that the option to merge vertices can be changed, and not while loading.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setMergeVerticesEnabled_whenLocked_throwsLockedException() throws Exception {
+        try (final var loader = new LoaderSTL(writeSingleSolid())) {
+            loader.setMergeVerticesEnabled(true);
+            assertTrue(loader.isMergeVerticesEnabled());
+            loader.setMergeVerticesEnabled(false);
+            assertFalse(loader.isMergeVerticesEnabled());
+
+            loader.setMergeVerticesEnabled(true);
+            loader.load();
+            assertThrows(LockedException.class, () -> loader.setMergeVerticesEnabled(false));
+            assertTrue(loader.isMergeVerticesEnabled());
+        }
+    }
+
+    /**
+     * Checks that a binary cube is loaded with 8 vertices, 36 indices and averaged normals.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenBinaryCubeAndMergeEnabled_returnsEightVerticesWithAveragedNormals() throws Exception {
+        final var f = writeBinaryTriangles("cube.stl", new byte[BINARY_HEADER_SIZE],
+                cubeTriangles(), new int[CUBE_INDICES / COMPONENTS]);
+
+        try (final var loader = new LoaderSTL(f)) {
+            loader.setMergeVerticesEnabled(true);
+
+            final var chunk = loader.load().next();
+
+            assertMergedCube(chunk);
+        }
+    }
+
+    /**
+     * Checks that an ASCII cube is loaded with 8 vertices, 36 indices and averaged normals.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenAsciiCubeAndMergeEnabled_returnsEightVerticesWithAveragedNormals() throws Exception {
+        final var sb = new StringBuilder("solid cube\n");
+        for (final var triangle : cubeTriangles()) {
+            sb.append(facet(triangle));
+        }
+        final var f = writeAscii("cube-ascii.stl", sb.append("endsolid cube\n").toString());
+
+        try (final var loader = new LoaderSTL(f)) {
+            loader.setMergeVerticesEnabled(true);
+
+            final var chunk = loader.load().next();
+
+            assertMergedCube(chunk);
+        }
+    }
+
+    /**
+     * Checks that every triangle of a merged load equals the one of the unmerged load, in both formats.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMergeEnabled_returnsSameTrianglesAsUnmergedLoad() throws Exception {
+        final var binary = writeBinaryTriangles("same.stl", new byte[BINARY_HEADER_SIZE],
+                cubeTriangles(), new int[CUBE_INDICES / COMPONENTS]);
+
+        final var unmerged = loadChunks(binary, false, DEFAULT_CHUNK).getFirst();
+        final var merged = loadChunks(binary, true, DEFAULT_CHUNK).getFirst();
+
+        assertEquals(CUBE_INDICES, unmerged.getIndicesData().length);
+        for (var i = 0; i < CUBE_INDICES; i++) {
+            assertEquals(i, unmerged.getIndicesData()[i]);
+            for (var j = 0; j < COMPONENTS; j++) {
+                assertEquals(unmerged.getVerticesCoordinatesData()[COMPONENTS * i + j],
+                        merged.getVerticesCoordinatesData()[COMPONENTS * merged.getIndicesData()[i] + j], 0.0f);
+            }
+        }
+    }
+
+    /**
+     * Checks that vertices with the same position but different colours are not merged, and that they are merged
+     * when colours are equal.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMergeEnabledAndDifferentColors_doesNotMergeVertices() throws Exception {
+        final var triangles = List.of(new float[]{0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0},
+                new float[]{0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+        final var different = writeBinaryTriangles("diffcolor.stl", new byte[BINARY_HEADER_SIZE], triangles,
+                new int[]{visCamAttribute(MAX_5_BITS, 0, 0), 0});
+        final var same = writeBinaryTriangles("samecolor.stl", new byte[BINARY_HEADER_SIZE], triangles,
+                new int[]{0, 0});
+
+        final var differentChunk = loadChunks(different, true, DEFAULT_CHUNK).getFirst();
+        final var sameChunk = loadChunks(same, true, DEFAULT_CHUNK).getFirst();
+
+        assertEquals(UNMERGED_EDGE_VERTICES, differentChunk.getVerticesCoordinatesData().length / COMPONENTS);
+        assertEquals(UNMERGED_EDGE_VERTICES * COMPONENTS, differentChunk.getColorData().length);
+        assertEquals(MERGED_EDGE_VERTICES, sameChunk.getVerticesCoordinatesData().length / COMPONENTS);
+    }
+
+    /**
+     * Checks that a negative zero is merged with a zero.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMergeEnabledAndNegativeZero_mergesWithZero() throws Exception {
+        final var f = writeAscii("negzero.stl", "solid z\n"
+                + facet(0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0)
+                + facet(0, 0, 1, -0.0f, -0.0f, 0, 1, 0, 0, 0, 0, 1) + "endsolid z\n");
+
+        final var chunk = loadChunks(f, true, DEFAULT_CHUNK).getFirst();
+
+        assertEquals(MERGED_EDGE_VERTICES, chunk.getVerticesCoordinatesData().length / COMPONENTS);
+    }
+
+    /**
+     * Checks that opposite normals of a merged vertex keep the normal of the first facet.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMergeEnabledAndOppositeNormals_keepsFirstNormal() throws Exception {
+        final var f = writeBinaryTriangles("opposite.stl", new byte[BINARY_HEADER_SIZE],
+                List.of(new float[]{0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0},
+                        new float[]{0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 1, 0}),
+                new int[]{0, 0});
+
+        final var chunk = loadChunks(f, true, DEFAULT_CHUNK).getFirst();
+
+        assertEquals(COMPONENTS, chunk.getVerticesCoordinatesData().length / COMPONENTS);
+        assertEquals(UNMERGED_EDGE_VERTICES, chunk.getIndicesData().length);
+        final var normals = chunk.getNormalsData();
+        for (var i = 0; i < COMPONENTS; i++) {
+            assertEquals(0.0f, normals[COMPONENTS * i], 0.0f);
+            assertEquals(0.0f, normals[COMPONENTS * i + 1], 0.0f);
+            assertEquals(1.0f, normals[COMPONENTS * i + 2], 0.0f);
+        }
+    }
+
+    /**
+     * Checks that vertices are only merged within each chunk.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMergeEnabledAndSeveralChunks_mergesWithinEachChunk() throws Exception {
+        final var f = writeBinaryTriangles("cubechunks.stl", new byte[BINARY_HEADER_SIZE],
+                cubeTriangles(), new int[CUBE_INDICES / COMPONENTS]);
+
+        final var chunks = loadChunks(f, true, CUBE_MAX_VERTICES_IN_CHUNK);
+
+        var vertices = 0;
+        var indices = 0;
+        for (final var chunk : chunks) {
+            final var chunkVertices = chunk.getVerticesCoordinatesData().length / COMPONENTS;
+            assertTrue(chunkVertices <= CUBE_MAX_VERTICES_IN_CHUNK);
+            for (final var index : chunk.getIndicesData()) {
+                assertTrue(index >= 0 && index < chunkVertices);
+            }
+            vertices += chunkVertices;
+            indices += chunk.getIndicesData().length;
+        }
+        assertTrue(chunks.size() > 1);
+        assertEquals(CUBE_INDICES, indices);
+        assertTrue(vertices > CUBE_VERTICES);
+        assertTrue(vertices < CUBE_INDICES);
+    }
+
+    /**
      * Asserts the initial state of a loader.
      *
      * @param loader                  loader to be checked.
@@ -1311,5 +2266,276 @@ class LoaderSTLTest {
         final var f = tempDir.resolve(name).toFile();
         Files.write(f.toPath(), buffer.array());
         return f;
+    }
+
+    /**
+     * Writes a binary STL file with three triangles whose header starts with {@code solid}.
+     *
+     * @param name     file name.
+     * @param trailing bytes appended after the triangles.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File writeBinaryWithSolidHeader(final String name, final byte[] trailing) throws IOException {
+        final var f = writeBinary(name, N_BINARY_TRIANGLES, N_BINARY_TRIANGLES);
+        final var data = Files.readAllBytes(f.toPath());
+        final var magic = "solid".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(magic, 0, data, 0, magic.length);
+
+        final var bytes = Arrays.copyOf(data, data.length + trailing.length);
+        System.arraycopy(trailing, 0, bytes, data.length, trailing.length);
+        Files.write(f.toPath(), bytes);
+        return f;
+    }
+
+    /**
+     * Gets the text of an ASCII solid.
+     *
+     * @param name   name of the solid (can be empty).
+     * @param facets number of facets.
+     * @return solid text.
+     */
+    private static String asciiSolid(final String name, final int facets) {
+        final var suffix = name.isEmpty() ? "" : " " + name;
+        final var sb = new StringBuilder("solid").append(suffix).append('\n');
+        for (var i = 0; i < facets; i++) {
+            sb.append(facet(0, 0, 1, i, 0, 0, i, 1, 0, i, 0, 1));
+        }
+        return sb.append("endsolid").append(suffix).append('\n').toString();
+    }
+
+    /**
+     * Loads a file and reads all its chunks, recording the solid name after reading each one.
+     *
+     * @param loader loader to be used.
+     * @return chunks that have been read.
+     * @throws Exception if loading or iterating fails.
+     */
+    private static List<SolidChunk> readChunks(final LoaderSTL loader) throws Exception {
+        final var result = new ArrayList<SolidChunk>();
+        final var it = loader.load();
+        while (it.hasNext()) {
+            final var chunk = it.next();
+            final var data = chunk.getVerticesCoordinatesData();
+            result.add(new SolidChunk(loader.getSolidName(), data != null ? data.length / COMPONENTS : 0));
+        }
+        return result;
+    }
+
+    /**
+     * Loads all the chunks of a file.
+     *
+     * @param f                  file to be loaded.
+     * @param merge              true to merge vertices.
+     * @param maxVerticesInChunk maximum number of vertices in a chunk.
+     * @return chunks of the file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static List<DataChunk> loadChunks(final File f, final boolean merge, final int maxVerticesInChunk)
+            throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderSTL(f, maxVerticesInChunk)) {
+            loader.setMergeVerticesEnabled(merge);
+            final var it = loader.load();
+            while (it.hasNext()) {
+                result.add(it.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Provides chunk sizes, some of which are filled by the last facet of a solid.
+     *
+     * @return chunk sizes.
+     */
+    private static IntStream smallChunkSizes() {
+        return IntStream.rangeClosed(1, MAX_SMALL_CHUNK_SIZE);
+    }
+
+    /**
+     * Checks that a chunk is a cube with merged vertices and averaged normals.
+     *
+     * @param chunk chunk to be checked.
+     */
+    private static void assertMergedCube(final DataChunk chunk) {
+        final var coords = chunk.getVerticesCoordinatesData();
+        final var normals = chunk.getNormalsData();
+        assertEquals(CUBE_VERTICES * COMPONENTS, coords.length);
+        assertEquals(CUBE_VERTICES * COMPONENTS, normals.length);
+        assertEquals(CUBE_INDICES, chunk.getIndicesData().length);
+
+        // expected normals are the normalised sum of the normals of the triangles using each position
+        final var sums = new HashMap<String, double[]>();
+        for (final var triangle : cubeTriangles()) {
+            for (var i = 0; i < VERTICES_PER_TRIANGLE; i++) {
+                final var sum = sums.computeIfAbsent(positionKey(triangle, COMPONENTS * (i + 1)),
+                        key -> new double[COMPONENTS]);
+                for (var j = 0; j < COMPONENTS; j++) {
+                    sum[j] += triangle[j];
+                }
+            }
+        }
+        assertEquals(CUBE_VERTICES, sums.size());
+
+        for (var v = 0; v < CUBE_VERTICES; v++) {
+            final var sum = sums.get(positionKey(coords, COMPONENTS * v));
+            assertNotNull(sum);
+            final var length = Math.sqrt(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]);
+            for (var j = 0; j < COMPONENTS; j++) {
+                assertEquals(sum[j] / length, normals[COMPONENTS * v + j], ERROR);
+            }
+        }
+    }
+
+    /**
+     * Gets a text key for a position.
+     *
+     * @param values array containing the position.
+     * @param offset offset of the first coordinate of the position.
+     * @return key.
+     */
+    private static String positionKey(final float[] values, final int offset) {
+        return values[offset] + "," + values[offset + 1] + "," + values[offset + 2];
+    }
+
+    /**
+     * Gets the 12 triangles of a unit cube, with outward normals.
+     *
+     * @return triangles, each as 3 normal values followed by 9 coordinates.
+     */
+    private static List<float[]> cubeTriangles() {
+        final var faces = new float[][]{
+                {0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0},
+                {0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1},
+                {0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1},
+                {0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0},
+                {-1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0},
+                {1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1}
+        };
+        final var result = new ArrayList<float[]>();
+        for (final var face : faces) {
+            // face: normal followed by 4 corners
+            final var corners = Arrays.copyOfRange(face, COMPONENTS, face.length);
+            result.add(concat(Arrays.copyOfRange(face, 0, COMPONENTS),
+                    Arrays.copyOfRange(corners, 0, TRIANGLE_VALUES)));
+            final var second = new float[TRIANGLE_VALUES];
+            System.arraycopy(corners, 0, second, 0, COMPONENTS);
+            System.arraycopy(corners, 2 * COMPONENTS, second, COMPONENTS, 2 * COMPONENTS);
+            result.add(concat(Arrays.copyOfRange(face, 0, COMPONENTS), second));
+        }
+        return result;
+    }
+
+    /**
+     * Concatenates two arrays.
+     *
+     * @param first  first array.
+     * @param second second array.
+     * @return concatenated array.
+     */
+    private static float[] concat(final float[] first, final float[] second) {
+        final var result = Arrays.copyOf(first, first.length + second.length);
+        System.arraycopy(second, 0, result, first.length, second.length);
+        return result;
+    }
+
+    /**
+     * Gets a triangle with a fixed normal and vertices that depend on a seed.
+     *
+     * @param seed value used to move the vertices along the z axis.
+     * @return triangle as 3 normal values followed by 9 coordinates.
+     */
+    private static float[] triangle(final int seed) {
+        return new float[]{0, 0, 1, 0, 0, seed, 1, 0, seed, 0, 1, seed};
+    }
+
+    /**
+     * Gets the attribute of a VisCAM / SolidView facet with colour.
+     *
+     * @param red   5 bit red value.
+     * @param green 5 bit green value.
+     * @param blue  5 bit blue value.
+     * @return attribute.
+     */
+    private static int visCamAttribute(final int red, final int green, final int blue) {
+        return COLOR_FLAG | (red << (2 * CHANNEL_BITS)) | (green << CHANNEL_BITS) | blue;
+    }
+
+    /**
+     * Gets the attribute of a Materialise facet with colour.
+     *
+     * @param red   5 bit red value.
+     * @param green 5 bit green value.
+     * @param blue  5 bit blue value.
+     * @return attribute.
+     */
+    private static int materialiseAttribute(final int red, final int green, final int blue) {
+        return (blue << (2 * CHANNEL_BITS)) | (green << CHANNEL_BITS) | red;
+    }
+
+    /**
+     * Gets a header with the object colour of Materialise files.
+     *
+     * @return header bytes.
+     */
+    private static byte[] colorHeader() {
+        final var header = new byte[BINARY_HEADER_SIZE];
+        putToken(header, HEADER_TOKEN_OFFSET, "COLOR=", OBJECT_RED, OBJECT_GREEN, OBJECT_BLUE, OBJECT_ALPHA);
+        return header;
+    }
+
+    /**
+     * Writes a token followed by values into a header.
+     *
+     * @param header header to be modified.
+     * @param offset offset where the token starts.
+     * @param token  token text.
+     * @param values values following the token. They are truncated if they do not fit.
+     */
+    private static void putToken(final byte[] header, final int offset, final String token, final int... values) {
+        final var bytes = token.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(bytes, 0, header, offset, bytes.length);
+        for (var i = 0; i < values.length && offset + bytes.length + i < header.length; i++) {
+            header[offset + bytes.length + i] = (byte) values[i];
+        }
+    }
+
+    /**
+     * Writes a binary STL file with given triangles.
+     *
+     * @param name       file name.
+     * @param header     80 bytes header.
+     * @param triangles  triangles, each as 3 normal values followed by 9 coordinates.
+     * @param attributes attribute of each triangle.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File writeBinaryTriangles(
+            final String name, final byte[] header, final List<float[]> triangles, final int[] attributes)
+            throws IOException {
+        final var buffer = ByteBuffer.allocate(
+                BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE + triangles.size() * BINARY_TRIANGLE_SIZE)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put(header);
+        buffer.putInt(triangles.size());
+        for (var i = 0; i < triangles.size(); i++) {
+            for (final var value : triangles.get(i)) {
+                buffer.putFloat(value);
+            }
+            buffer.putShort((short) attributes[i]);
+        }
+        final var f = tempDir.resolve(name).toFile();
+        Files.write(f.toPath(), buffer.array());
+        return f;
+    }
+
+    /**
+     * Name of the solid and number of vertices of a chunk that has been read.
+     *
+     * @param name     name of the solid reported by the loader after reading the chunk.
+     * @param vertices number of vertices in the chunk.
+     */
+    private record SolidChunk(String name, int vertices) {
     }
 }

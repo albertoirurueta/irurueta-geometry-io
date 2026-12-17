@@ -1,0 +1,330 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * Tests {@link MeshFormatDetector}.
+ */
+class MeshFormatDetectorTest {
+
+    /**
+     * Folder containing the fixture files.
+     */
+    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
+
+    /**
+     * Size in bytes of a binary STL header.
+     */
+    private static final int STL_HEADER_SIZE = 80;
+
+    /**
+     * Size in bytes of a binary STL file without facets (header and facet count).
+     */
+    private static final int EMPTY_BINARY_STL_SIZE = STL_HEADER_SIZE + 4;
+
+    /**
+     * Size in bytes of a file full of zeros.
+     */
+    private static final int ZEROS_SIZE = 500;
+
+    /**
+     * Maximum number of triangles of the flat meshes used in tests.
+     */
+    private static final int MAX_FLAT_TRIANGLES = 6;
+
+    /**
+     * Version byte of the binary format.
+     */
+    private static final byte BINARY_VERSION = 2;
+
+    /**
+     * Content of a minimal OBJ file.
+     */
+    private static final String OBJ_CONTENT = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+
+    /**
+     * Temporary folder where generated files are stored.
+     */
+    @TempDir
+    Path tempDir;
+
+    /**
+     * Checks that a PLY file is detected by content, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
+    void detect_whenPlyContent_returnsPly(final String name) throws IOException {
+        final var f = copyFixture("pilarAscii.ply", name);
+
+        assertEquals(MeshFormat.MESH_FORMAT_PLY, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a PLY header ending in CRLF is detected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenPlyHeaderEndsInCrLf_returnsPly() throws IOException {
+        final var f = write("crlf.dat", "ply\r\nformat ascii 1.0\r\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(MeshFormat.MESH_FORMAT_PLY, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an ASCII STL file is detected by content, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
+    void detect_whenAsciiStlContent_returnsStl(final String name) throws IOException {
+        final var f = copyFixture("pitcher-ascii.stl", name);
+
+        assertEquals(MeshFormat.MESH_FORMAT_STL, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a binary STL file is detected by content, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
+    void detect_whenBinaryStlContent_returnsStl(final String name) throws IOException {
+        final var f = copyFixture("pitcher-bin.stl", name);
+
+        assertEquals(MeshFormat.MESH_FORMAT_STL, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a binary STL file whose header starts with {@code solid} is detected as STL.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryStlWithSolidHeader_returnsStl() throws IOException {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE];
+        final var header = "solid exported by a tool".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(header, 0, content, 0, header.length);
+        final var f = write("solid.dat", content);
+
+        assertEquals(MeshFormat.MESH_FORMAT_STL, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a binary STL file whose header starts with the binary version byte is still STL.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryStlHeaderStartsWithBinaryVersion_returnsStl() throws IOException {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE];
+        content[0] = BINARY_VERSION;
+        final var f = write("version.dat", content);
+
+        assertEquals(MeshFormat.MESH_FORMAT_STL, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file starting with the binary version byte is detected as binary.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryContent_returnsBinary() throws IOException {
+        final var f = write("mesh.ply", new byte[]{BINARY_VERSION, 1, 2, 3});
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY2, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a flat mesh saved by the binary writer is detected as binary. Its zeros can be where a binary STL
+     * file has the facet count.
+     *
+     * @param faces number of triangles of the mesh.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("flatMeshSizes")
+    void detect_whenFlatMeshWrittenAsBinary_returnsBinary(final int faces) throws Exception {
+        final var obj = new StringBuilder();
+        for (var i = 0; i < faces; i++) {
+            obj.append("v ").append(i).append(" 0 0\nv ").append(i + 1).append(" 0 0\nv ").append(i)
+                    .append(" 1 0\nf -3 -2 -1\n");
+        }
+        final var source = write("flat.obj", obj.toString().getBytes(StandardCharsets.US_ASCII));
+        final var out = new ByteArrayOutputStream();
+        try (var loader = new LoaderOBJ(source)) {
+            new MeshWriterBinary(loader, out).write();
+        }
+        final var f = write("flat.dat", out.toByteArray());
+
+        assertEquals(MeshFormat.MESH_FORMAT_BINARY2, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file full of zeros is not taken as a binary STL file without facets.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOnlyZeros_returnsNull() throws IOException {
+        final var f = write("zeros.dat", new byte[ZEROS_SIZE]);
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an OBJ file is detected by content, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.ply", "mesh.dat", "mesh"})
+    void detect_whenObjContent_returnsObj(final String name) throws IOException {
+        final var f = write(name, OBJ_CONTENT.getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(MeshFormat.MESH_FORMAT_OBJ, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extension is used, ignoring case, when content is not recognised.
+     *
+     * @param name   file name.
+     * @param format expected format.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.PLY,MESH_FORMAT_PLY", "a.Ply,MESH_FORMAT_PLY", "a.STL,MESH_FORMAT_STL", "a.sTl,MESH_FORMAT_STL",
+            "a.OBJ,MESH_FORMAT_OBJ", "a.Obj,MESH_FORMAT_OBJ"})
+    void detect_whenUnrecognisedContent_usesExtensionIgnoringCase(final String name, final MeshFormat format)
+            throws IOException {
+        final var f = write(name, "not a mesh\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(format, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an empty file is resolved by its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenEmptyFileWithExtension_usesExtension() throws IOException {
+        final var f = write("empty.obj", new byte[0]);
+
+        assertEquals(MeshFormat.MESH_FORMAT_OBJ, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file with unknown content and extension has no format.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenUnknownContentAndExtension_returnsNull() throws IOException {
+        final var f = write("unknown.txt", "not a mesh\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a long first line is not taken as the PLY magic word.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenLongFirstLine_returnsNull() throws IOException {
+        final var content = new byte[STL_HEADER_SIZE];
+        Arrays.fill(content, (byte) 'p');
+        final var f = write("long.txt", content);
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a missing file raises an I/O exception.
+     */
+    @Test
+    void detect_whenMissingFile_throwsIOException() {
+        final var f = tempDir.resolve("missing.obj").toFile();
+
+        assertThrows(IOException.class, () -> MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Provides the number of triangles of each flat mesh.
+     *
+     * @return numbers of triangles.
+     */
+    private static IntStream flatMeshSizes() {
+        return IntStream.rangeClosed(1, MAX_FLAT_TRIANGLES);
+    }
+
+    /**
+     * Copies a fixture file into the temporary folder.
+     *
+     * @param fixture name of the fixture.
+     * @param name    name of the copy.
+     * @return copied file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File copyFixture(final String fixture, final String name) throws IOException {
+        final var target = tempDir.resolve(name);
+        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
+        return target.toFile();
+    }
+
+    /**
+     * Writes a file into the temporary folder.
+     *
+     * @param name    file name.
+     * @param content file content.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File write(final String name, final byte[] content) throws IOException {
+        final var target = tempDir.resolve(name);
+        Files.write(target, content);
+        return target.toFile();
+    }
+}
