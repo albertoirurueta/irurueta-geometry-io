@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -135,6 +137,11 @@ class LoaderSTLTest {
      * Number of facets of the several chunks ASCII file.
      */
     private static final int N_FACETS = 5;
+
+    /**
+     * Largest chunk size used to check that no empty chunks are returned.
+     */
+    private static final int MAX_SMALL_CHUNK_SIZE = 16;
 
     /**
      * Number of triangles of the binary file with several triangles.
@@ -1007,6 +1014,38 @@ class LoaderSTLTest {
             }
             assertTrue(count > 1);
             assertEquals(N_FACETS_VERTICES, vertices);
+        }
+    }
+
+    /**
+     * Checks that no chunk without vertices is returned when the last facet of a solid fills a chunk, also when another
+     * solid follows.
+     *
+     * @param maxVerticesInChunk maximum number of vertices in a chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("smallChunkSizes")
+    void load_whenAsciiAndLastFacetFillsChunk_returnsNoEmptyChunks(final int maxVerticesInChunk) throws Exception {
+        final var sb = new StringBuilder();
+        for (final var name : List.of("a", "b")) {
+            sb.append("solid ").append(name).append('\n');
+            for (var i = 0; i < N_FACETS; i++) {
+                sb.append(facet(0, 0, 1, i, 0, 0, i, 1, 0, i, 0, 1));
+            }
+            sb.append("endsolid ").append(name).append('\n');
+        }
+        final var f = writeAscii("full.stl", sb.toString());
+
+        try (final var loader = new LoaderSTL(f, maxVerticesInChunk)) {
+            final var it = loader.load();
+            var vertices = 0;
+            while (it.hasNext()) {
+                final var coordinates = it.next().getVerticesCoordinatesData();
+                assertNotNull(coordinates);
+                vertices += coordinates.length / COMPONENTS;
+            }
+            assertEquals(2 * N_FACETS_VERTICES, vertices);
         }
     }
 
@@ -2303,6 +2342,15 @@ class LoaderSTLTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Provides chunk sizes, some of which are filled by the last facet of a solid.
+     *
+     * @return chunk sizes.
+     */
+    private static IntStream smallChunkSizes() {
+        return IntStream.rangeClosed(1, MAX_SMALL_CHUNK_SIZE);
     }
 
     /**

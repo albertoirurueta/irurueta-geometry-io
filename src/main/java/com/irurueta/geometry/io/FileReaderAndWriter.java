@@ -42,7 +42,8 @@ public class FileReaderAndWriter extends AbstractFileReaderAndWriter {
      */
     public FileReaderAndWriter(final File f, final FileChannel.MapMode mode) throws IOException {
         if (mode == FileChannel.MapMode.READ_ONLY) {
-            randomAccessFile = new RandomAccessFile(f, "r");
+            // loaders read value by value, which is too slow without a buffer
+            randomAccessFile = new BufferedRandomAccessFile(f);
         } else {
             randomAccessFile = new RandomAccessFile(f, "rw");
         }

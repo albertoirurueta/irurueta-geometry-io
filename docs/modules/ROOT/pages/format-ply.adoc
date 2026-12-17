@@ -229,7 +229,7 @@ of keeping them.
 * `loader.isValidFile()` only parses the header (a cheap check) — actual per-vertex/per-face data errors
   surface as a `LoaderException` during `load()`/iteration.
 * Large files are read a chunk at a time (`maxVerticesInChunk`, default `65535`) instead of being held entirely
-  in memory.
+  in memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
 * Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are not
   supported. Keywords and separators are expected to be ASCII.
 * Lines can end in LF or CRLF, also in the header of binary files.

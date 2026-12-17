@@ -29,7 +29,6 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * Loads an OBJ file.
@@ -176,6 +175,11 @@ public class LoaderOBJ extends Loader {
      * Maximum value of a color component.
      */
     private static final short MAX_COLOR = 255;
+
+    /**
+     * Number of leading bytes checked to discard binary files.
+     */
+    private static final int PROBE_SIZE = 8192;
 
     /**
      * Character that never appears in a text file.
@@ -906,6 +910,16 @@ public class LoaderOBJ extends Loader {
      */
     private boolean startsWithKnownStatements() throws IOException {
         reader.seek(0);
+        // discard binary files before reading lines, since a large one might be a single line
+        final var head = new byte[PROBE_SIZE];
+        final var length = reader.read(head);
+        for (var i = 0; i < length; i++) {
+            if (head[i] == NUL) {
+                return false;
+            }
+        }
+
+        reader.seek(0);
         String line;
         while ((line = TextLines.readLogicalLine(reader)) != null) {
             if (line.indexOf(NUL) >= 0) {
@@ -1327,19 +1341,19 @@ public class LoaderOBJ extends Loader {
         private long declaredNormals;
 
         /**
-         * Map to cache vertex positions in a file.
+         * Known vertex positions in a file.
          */
-        private final TreeMap<Long, Long> verticesStreamPositionMap;
+        private final StreamPositionIndex verticesStreamPositions;
 
         /**
-         * Map to cache texture coordinates positions in a file.
+         * Known texture coordinates positions in a file.
          */
-        private final TreeMap<Long, Long> textureCoordsStreamPositionMap;
+        private final StreamPositionIndex textureCoordsStreamPositions;
 
         /**
-         * Map to cache normals coordinates positions in a file.
+         * Known normals coordinates positions in a file.
          */
-        private final TreeMap<Long, Long> normalsStreamPositionMap;
+        private final StreamPositionIndex normalsStreamPositions;
 
         /**
          * Number of vertices stored in chunk.
@@ -1414,9 +1428,9 @@ public class LoaderOBJ extends Loader {
             vertexKeysInChunk = new HashMap<>();
             declaredVertices = declaredTextureCoords = declaredNormals = 0;
 
-            verticesStreamPositionMap = new TreeMap<>();
-            textureCoordsStreamPositionMap = new TreeMap<>();
-            normalsStreamPositionMap = new TreeMap<>();
+            verticesStreamPositions = new StreamPositionIndex(loader.maxStreamPositions);
+            textureCoordsStreamPositions = new StreamPositionIndex(loader.maxStreamPositions);
+            normalsStreamPositions = new StreamPositionIndex(loader.maxStreamPositions);
 
             verticesInChunk = indicesInChunk = 0;
             indicesInChunkSize = 0;
@@ -1483,7 +1497,7 @@ public class LoaderOBJ extends Loader {
          * @throws IOException     if an I/O error occurs.
          */
         public void fetchVertex(final long index) throws LoaderException, IOException {
-            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositionMap, VERTEX_PREFIX);
+            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositions, VERTEX_PREFIX);
         }
 
         /**
@@ -1496,7 +1510,7 @@ public class LoaderOBJ extends Loader {
          */
         public void fetchTexture(final long index) throws LoaderException, IOException {
             fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,
-                    textureCoordsStreamPositionMap, TEXTURE_PREFIX);
+                    textureCoordsStreamPositions, TEXTURE_PREFIX);
         }
 
         /**
@@ -1508,7 +1522,7 @@ public class LoaderOBJ extends Loader {
          * @throws IOException     if an I/O error occurs.
          */
         public void fetchNormal(final long index) throws LoaderException, IOException {
-            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositionMap, NORMAL_PREFIX);
+            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositions, NORMAL_PREFIX);
         }
 
         /**
@@ -1732,7 +1746,7 @@ public class LoaderOBJ extends Loader {
          * @throws IOException     if an I/O error occurs.
          */
         private void fetch(final long index, final long count, final long firstStreamPosition,
-                           final TreeMap<Long, Long> positions, final String prefix)
+                           final StreamPositionIndex positions, final String prefix)
                 throws LoaderException, IOException {
             if (index >= count) {
                 throw new LoaderException();
@@ -1741,18 +1755,10 @@ public class LoaderOBJ extends Loader {
             var startStreamPos = firstStreamPosition;
             var startIndex = 0L;
 
-            if (!positions.isEmpty()) {
-                // with floorEntry, we will pick element immediately
-                // before or equal to index if any exists
-                final var entry = positions.floorEntry(index);
-                if (entry != null) {
-                    final var origIndex = entry.getKey();
-                    final var pos = entry.getValue();
-                    if ((origIndex <= index) && (pos >= 0)) {
-                        startIndex = origIndex;
-                        startStreamPos = pos;
-                    }
-                }
+            if (positions.find(index)) {
+                // closest known item before or equal to index
+                startIndex = positions.getFoundItem();
+                startStreamPos = positions.getFoundPosition();
             }
 
             // if we need to read next item, don't do anything, otherwise
@@ -1780,9 +1786,8 @@ public class LoaderOBJ extends Loader {
 
                     if (TextLines.argumentsOf(str, prefix) != null) {
                         // line contains data of this kind, so we store
-                        // stream position into corresponding map and exit
-                        // while loop
-                        addPositionToMap(positions, i, streamPosition);
+                        // stream position and exit while loop
+                        positions.add(i, streamPosition);
                         break;
                     }
                 } while (true);
@@ -2123,24 +2128,6 @@ public class LoaderOBJ extends Loader {
         }
 
         /**
-         * Add position to cache of file positions.
-         *
-         * @param positions      cache of stream positions to add to.
-         * @param originalIndex  index used in OBJ file.
-         * @param streamPosition stream position where data is located.
-         */
-        private void addPositionToMap(final TreeMap<Long, Long> positions, final long originalIndex,
-                                      final long streamPosition) {
-            if (positions.size() > loader.maxStreamPositions) {
-                // Map is full. Remove 1st item before adding a new one
-                final var origIndex = positions.firstKey();
-                positions.remove(origIndex);
-            }
-            // add new item
-            positions.put(originalIndex, streamPosition);
-        }
-
-        /**
          * Adds data of last vertex being loaded to current chunk of data as a
          * new vertex.
          */
@@ -2319,6 +2306,7 @@ public class LoaderOBJ extends Loader {
                         firstTextureCoordStreamPositionAvailable = true;
                         textureAvailable = true;
                     }
+                    textureCoordsStreamPositions.add(numberOfTextureCoords, streamPosition);
                     numberOfTextureCoords++;
                 } else if (TextLines.argumentsOf(str, NORMAL_PREFIX) != null) {
                     // line contains normal, so we keep its stream position and
@@ -2328,6 +2316,7 @@ public class LoaderOBJ extends Loader {
                         firstNormalStreamPositionAvailable = true;
                         normalsAvailable = true;
                     }
+                    normalsStreamPositions.add(numberOfNormals, streamPosition);
                     numberOfNormals++;
                 } else if (TextLines.argumentsOf(str, VERTEX_PREFIX) != null) {
                     // line contains vertex coordinates, so we keep its stream
@@ -2338,6 +2327,7 @@ public class LoaderOBJ extends Loader {
                         firstVertexStreamPositionAvailable = true;
                         verticesAvailable = true;
                     }
+                    verticesStreamPositions.add(numberOfVertices, streamPosition);
                     numberOfVertices++;
                     if (TextLines.split(TextLines.argumentsOf(str, VERTEX_PREFIX)).length >= COLORED_VERTEX_SIZE) {
                         colorsAvailable = true;

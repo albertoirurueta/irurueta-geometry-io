@@ -1790,10 +1790,9 @@ public class LoaderPLY extends Loader {
         private final TreeMap<Long, Integer> indicesMap;
 
         /**
-         * Map relating original indices in stream (key) and stream positions
-         * (value).
+         * Known stream positions of vertices. Only used for ASCII files.
          */
-        private final TreeMap<Long, Long> verticesStreamPositionsMap;
+        private final StreamPositionIndex verticesStreamPositions;
 
         /**
          * Constructor.
@@ -1838,7 +1837,7 @@ public class LoaderPLY extends Loader {
             indicesInChunkSize = 0;
             vertexStreamPosition = 0;
             indicesMap = new TreeMap<>();
-            verticesStreamPositionsMap = new TreeMap<>();
+            verticesStreamPositions = new StreamPositionIndex(loader.maxStreamPositions);
 
             minX = minY = minZ = Float.MAX_VALUE;
             maxX = maxY = maxZ = -Float.MAX_VALUE;
@@ -2559,15 +2558,9 @@ public class LoaderPLY extends Loader {
          * @param originalIndex  Vertex index in original stream of data.
          * @param streamPosition Stream position where vertex is found.
          */
-        private void addVertexPositionToMap(final long originalIndex, final long streamPosition) {
+        private void addVertexPosition(final long originalIndex, final long streamPosition) {
             if (loader.header.getStorageMode() == PLYStorageMode.PLY_ASCII) {
-                if (verticesStreamPositionsMap.size() > loader.maxStreamPositions) {
-                    // Map is full. Remove 1st item before adding a new one
-                    final var origIndex = verticesStreamPositionsMap.firstKey();
-                    verticesStreamPositionsMap.remove(origIndex);
-                }
-                // add new item
-                verticesStreamPositionsMap.put(originalIndex, streamPosition);
+                verticesStreamPositions.add(originalIndex, streamPosition);
             }
         }
 
@@ -2592,7 +2585,7 @@ public class LoaderPLY extends Loader {
             }
 
             // store vertex stream position in ascii mode
-            addVertexPositionToMap(index, vertexStreamPosition);
+            addVertexPosition(index, vertexStreamPosition);
 
             verticesInChunk++;
             indicesInChunk++;
@@ -3314,6 +3307,10 @@ public class LoaderPLY extends Loader {
                 nElems = element.getNumberOfInstances();
                 // repeat properties iteration for each element
                 for (var i = 0L; i < nElems; i++) {
+                    if (element == vertexElement) {
+                        // vertices are read here to find the faces, so their positions are kept
+                        addVertexPosition(i, reader.getPosition());
+                    }
 
                     PLYReadValueFromStreamListener readLengthValueFromStreamListener;
                     PLYReadValueFromBufferListener readLengthValueFromBufferListener;
@@ -3687,18 +3684,10 @@ public class LoaderPLY extends Loader {
                 var startStreamPos = firstVertexStreamPosition;
                 var startIndex = 0L;
 
-                if (!verticesStreamPositionsMap.isEmpty()) {
-                    // with floorEntry, we will pick element immediately
-                    // before or equal to vertexIndex if any exists
-                    final var entry = verticesStreamPositionsMap.floorEntry(vertexIndex);
-                    if (entry != null) {
-                        final var origIndex = entry.getKey();
-                        final var pos = entry.getValue();
-                        if ((origIndex <= vertexIndex) && (pos >= 0)) {
-                            startIndex = origIndex;
-                            startStreamPos = pos;
-                        }
-                    }
+                if (verticesStreamPositions.find(vertexIndex)) {
+                    // closest known vertex before or equal to vertexIndex
+                    startIndex = verticesStreamPositions.getFoundItem();
+                    startStreamPos = verticesStreamPositions.getFoundPosition();
                 }
 
                 // if we need to read next vertex, don't do anything, otherwise
@@ -3715,7 +3704,7 @@ public class LoaderPLY extends Loader {
                     // when traversing stream of data until reaching desired
                     // vertexIndex, we add all vertex positions into map
                     final var streamPosition = reader.getPosition();
-                    addVertexPositionToMap(i, streamPosition);
+                    addVertexPosition(i, streamPosition);
 
                     PLYReadValueFromStreamListener readValueFromStreamListener;
 

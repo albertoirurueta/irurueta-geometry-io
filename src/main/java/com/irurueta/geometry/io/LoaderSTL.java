@@ -1032,6 +1032,7 @@ public class LoaderSTL extends Loader {
                                 // check if chunk is full
                                 if (verticesInChunk == loader.maxVerticesInChunk) {
                                     // no more vertices can be added to this chunk
+                                    skipEndOfFacet();
                                     break asciiLoop;
                                 }
                             }
@@ -1040,19 +1041,12 @@ public class LoaderSTL extends Loader {
                                 if (verticesInChunk + VERTICES_PER_TRIANGLE >= loader.maxVerticesInChunk) {
                                     // no more triangles vertices can be added to
                                     // this chunk
+                                    skipEndOfFacet();
                                     break asciiLoop;
                                 }
                             }
                             case ASCII_END -> {
-                                // solid ended: look for another solid, which
-                                // will be read in a new chunk
-                                skipRestOfLine();
-                                final var next = readSolidName();
-                                if (next == null) {
-                                    endOfFileReached = true;
-                                } else {
-                                    openSolid(next, false);
-                                }
+                                endSolid();
                                 break asciiLoop;
                             }
                             default -> {
@@ -1160,6 +1154,44 @@ public class LoaderSTL extends Loader {
             }
 
             return dataChunk;
+        }
+
+        /**
+         * Ends the solid whose {@code endsolid} word has just been read: looks for another solid, which will be read in
+         * a new chunk, or flags the end of the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void endSolid() throws IOException {
+            skipRestOfLine();
+            final var next = readSolidName();
+            if (next == null) {
+                endOfFileReached = true;
+            } else {
+                openSolid(next, false);
+            }
+        }
+
+        /**
+         * Skips the words that end a facet once the chunk is full. If no more facets follow, the solid is also ended, so
+         * that no chunk without vertices is returned afterwards.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void skipEndOfFacet() throws IOException {
+            long wordPosition;
+            String word;
+            do {
+                wordPosition = reader.getPosition();
+                word = readNonEmptyWord();
+            } while (ASCII_END_LOOP.equalsIgnoreCase(word) || ASCII_END_FACET.equalsIgnoreCase(word));
+
+            if (ASCII_END.equalsIgnoreCase(word)) {
+                endSolid();
+            } else {
+                // word belongs to the next chunk (or file is truncated, which will be detected when reading it)
+                reader.seek(wordPosition);
+            }
         }
 
         /**

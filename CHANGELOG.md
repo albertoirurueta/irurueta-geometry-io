@@ -54,9 +54,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Files with triangle strips (`tristrips`) and no faces still fail.
 - `LoaderPLY` takes the face vertex indices only from the list named `vertex_indices` or `vertex_index`; a file with
   faces and no such list fails with `LoaderException`. Other face properties are read and discarded.
-- `isValidFile()` of `LoaderOBJ`, `LoaderSTL` and `LoaderPLY` checks the content (STL detection by file length and
+- `isValidFile()` of `LoaderOBJ` and `LoaderSTL` checks the content (STL detection by file length and
   `facet` / `endsolid`, OBJ first statements) and returns `false` for files of other formats.
-
+- Files larger than `getFileSizeLimitToKeepInMemory()` (50 MB by default) are streamed through a buffer instead of one
+  value at a time, which makes loading them much faster.
+- `LoaderOBJ` and `LoaderPLY` (ASCII) load files with more vertices than `maxStreamPositions` in a reasonable time when
+  faces refer to vertices in any order. Before, the file could be read again from the first vertex for each face.
+- `LoaderSTL` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
