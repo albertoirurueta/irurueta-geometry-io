@@ -263,6 +263,9 @@ public class MeshWriterJson extends MeshWriter {
     /**
      * Processes input file provided to loader and writes it trans-coded into
      * output stream.
+     * <p>
+     * This writer and its loader are unlocked when this method ends, also after
+     * a failure.
      *
      * @throws LoaderException   if 3D file loading fails.
      * @throws IOException       if an I/O error occurs.
@@ -279,6 +282,8 @@ public class MeshWriterJson extends MeshWriter {
             throw new LockedException();
         }
 
+        locked = true;
+        var loaderUsed = false;
         try {
             if (charset == null) {
                 // use default charset
@@ -288,13 +293,14 @@ public class MeshWriterJson extends MeshWriter {
                 writer = new BufferedWriter(new OutputStreamWriter(stream, charset));
             }
 
-            locked = true;
             textureCounter = 0;
             if (listener != null) {
                 listener.onWriteStart(this);
             }
 
+            // fails if the loader is being used elsewhere
             loader.setListener(getInternalListeners());
+            loaderUsed = true;
 
             writer.write("{\"textures\":[");
             final var iter = loader.load();
@@ -482,14 +488,17 @@ public class MeshWriterJson extends MeshWriter {
             if (listener != null) {
                 listener.onWriteEnd(this);
             }
-            locked = false;
-
         } catch (final LoaderException | IOException e) {
             throw e;
         } catch (final Exception e) {
             throw new LoaderException(e);
+        } finally {
+            if (loaderUsed) {
+                // a failure leaves the iterator unfinished, which would keep the loader locked
+                loader.abandonLoading();
+            }
+            locked = false;
         }
-
     }
 
     /**

@@ -1530,6 +1530,36 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks that a loader of any format loads the whole file again after a failure that leaves chunks without reading.
+     *
+     * @param extension extension of the file to be loaded.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"obj", "ply", "stl", "bin"})
+    void write_whenRetriedAfterFailureWithPendingChunks_writesWholeFile(final String extension) throws Exception {
+        final var source = TwoTrianglesTestFiles.create(tempDir, extension);
+        final var expected = tempDir.resolve("expected.bin").toFile();
+        try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
+            new MeshWriterBinary(loader, expected).write();
+        }
+        final var retried = tempDir.resolve("retried.bin").toFile();
+        final var listener = mock(MeshWriterListener.class);
+        doThrow(new IllegalStateException()).when(listener).onChunkAvailable(any(), any());
+
+        try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
+            final var writer = new MeshWriterBinary(loader, retried, listener);
+            assertThrows(LoaderException.class, writer::write);
+
+            writer.setListener(null);
+            writer.write();
+        }
+
+        assertEquals(2, readAll(retried).size());
+        assertArrayEquals(Files.readAllBytes(expected.toPath()), Files.readAllBytes(retried.toPath()));
+    }
+
+    /**
      * Checks that a loader that is being used elsewhere is not unlocked.
      *
      * @throws Exception if any unexpected error occurs.

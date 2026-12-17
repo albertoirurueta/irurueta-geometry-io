@@ -305,7 +305,7 @@ public class MeshWriterBinary extends MeshWriter {
             v3Writer = null;
             if (loaderUsed) {
                 // a failure leaves the iterator unfinished, which would keep the loader locked
-                loader.setLocked(false);
+                loader.abandonLoading();
             }
             locked = false;
         }

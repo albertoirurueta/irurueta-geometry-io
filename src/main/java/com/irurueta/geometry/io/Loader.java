@@ -378,6 +378,20 @@ public abstract class Loader extends AbstractFileLoader {
     }
 
     /**
+     * Abandons the loading process, if any, so that this loader can be
+     * configured and the file can be loaded again from its start, although
+     * there are chunks left to read.
+     */
+    void abandonLoading() {
+        try {
+            reader.seek(0);
+        } catch (final Exception ignored) {
+            // this is the best effort operation, if it fails it is ignored
+        }
+        setLocked(false);
+    }
+
+    /**
      * Creates a listener that restarts the stream and unlocks this loader
      * once an iterator finishes.
      *

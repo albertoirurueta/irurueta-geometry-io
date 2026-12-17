@@ -895,6 +895,16 @@ public class LoaderPLY extends Loader {
     }
 
     /**
+     * Abandons the loading process, if any. The header must be read again in
+     * the next loading, because the stream is restarted.
+     */
+    @Override
+    void abandonLoading() {
+        validityChecked = false;
+        super.abandonLoading();
+    }
+
+    /**
      * Internal method to set whether duplicate vertices in a chunk are allowed.
      * By allowing duplicate vertices, PLY loading can be speed up a little bit
      * at the expense of getting larger sets of data which will contain

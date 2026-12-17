@@ -104,6 +104,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `MeshWriterJson` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
+  and so did the loader when there were chunks left to read. The loader can then load its file again from the start.
 - OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
 - PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
 - `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier

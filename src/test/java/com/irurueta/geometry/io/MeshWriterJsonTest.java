@@ -659,6 +659,66 @@ class MeshWriterJsonTest {
     }
 
     /**
+     * Checks that the writer and its loader are unlocked after a failure that leaves chunks without reading, and that
+     * the loader loads the whole file again.
+     *
+     * @param extension extension of the file to be loaded.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   never, as nothing is locked after the failure.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException never, as the writer is ready.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"obj", "ply", "stl", "bin"})
+    void write_whenFailsWithPendingChunks_unlocksWriterAndLoader(final String extension) throws IOException,
+            LockedException, LoaderException, NotReadyException {
+        final var file = TwoTrianglesTestFiles.create(tempDir, extension);
+        final var expected = new ByteArrayOutputStream();
+        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
+            new MeshWriterJson(loader, expected).write();
+        }
+        final var failingStream = mock(OutputStream.class);
+        doThrow(new IOException()).when(failingStream).write(any(byte[].class), anyInt(), anyInt());
+
+        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
+            final var writer = new MeshWriterJson(loader, failingStream);
+            assertThrows(IOException.class, writer::write);
+            assertFalse(writer.isLocked());
+            assertFalse(loader.isLocked());
+
+            final var stream = new ByteArrayOutputStream();
+            new MeshWriterJson(loader, stream).write();
+
+            final var json = stream.toString(StandardCharsets.UTF_8);
+            assertEquals(expected.toString(StandardCharsets.UTF_8), json);
+            assertEquals(2, json.split("\"indices\"", -1).length - 1);
+        }
+    }
+
+    /**
+     * Checks that a loader that is being used elsewhere is not unlocked, but the writer is.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   never, as the loader is not locked when it starts loading.
+     * @throws LoaderException   if the mesh cannot be loaded.
+     * @throws NotReadyException never, as the loader is ready.
+     */
+    @Test
+    void write_whenLoaderIsLocked_keepsItLockedAndUnlocksWriter() throws IOException, LockedException,
+            LoaderException, NotReadyException {
+        final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
+        try (final var loader = new LoaderOBJ(file)) {
+            loader.load();
+            final var writer = new MeshWriterJson(loader, new ByteArrayOutputStream());
+
+            assertThrows(LoaderException.class, writer::write);
+
+            assertFalse(writer.isLocked());
+            assertTrue(loader.isLocked());
+        }
+    }
+
+    /**
      * Checks that malformed mesh content makes the writer fail.
      *
      * @throws IOException if an I/O error occurs.
