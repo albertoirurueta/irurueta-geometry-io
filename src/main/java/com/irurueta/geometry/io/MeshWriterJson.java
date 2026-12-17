@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
@@ -64,6 +65,16 @@ public class MeshWriterJson extends MeshWriter {
     private static final String CLOSE_BRACKET_COMMA = "],";
 
     /**
+     * Opening bracket of a JSON array.
+     */
+    private static final String OPEN_BRACKET = "[";
+
+    /**
+     * Comma followed by the opening quote of a key.
+     */
+    private static final String COMMA_QUOTE = ",\"";
+
+    /**
      * JSON object closing token.
      */
     private static final String CLOSE_BRACE = "}";
@@ -72,6 +83,16 @@ public class MeshWriterJson extends MeshWriter {
      * JSON string delimiter.
      */
     private static final String QUOTE = "\"";
+
+    /**
+     * JSON key of the number of color components, followed by its value separator.
+     */
+    private static final String COLOR_COMPONENTS_KEY = "\"colorComponents\": ";
+
+    /**
+     * Number of rows and columns of the node transformation matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
 
     /**
      * JSON key of the minimum corner of a bounding box, followed by the array opening.
@@ -348,13 +369,7 @@ public class MeshWriterJson extends MeshWriter {
 
                     // write indices opening
                     writer.write("\"indices\":[");
-                    for (var i = 0; i < indices.length; i++) {
-                        writer.write(Integer.toString(indices[i]));
-                        // write separator if more elements in array
-                        if (i < indices.length - 1) {
-                            writer.write(COMMA);
-                        }
-                    }
+                    writeInts(indices);
                     // write indices closing
                     writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
@@ -367,17 +382,7 @@ public class MeshWriterJson extends MeshWriter {
 
                     // write normals opening
                     writer.write("\"vertexNormals\":[");
-                    for (var i = 0; i < normals.length; i++) {
-                        if (Float.isInfinite(normals[i]) || Float.isNaN(normals[i])) {
-                            writer.write(Float.toString(Float.MAX_VALUE));
-                        } else {
-                            writer.write(Float.toString(normals[i]));
-                        }
-                        // write separator if more elements in array
-                        if (i < normals.length - 1) {
-                            writer.write(COMMA);
-                        }
-                    }
+                    writeFloats(normals);
                     // write normals closing
                     writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
@@ -390,17 +395,7 @@ public class MeshWriterJson extends MeshWriter {
 
                     // write coords opening
                     writer.write("\"vertexPositions\":[");
-                    for (var i = 0; i < coords.length; i++) {
-                        if (Float.isInfinite(coords[i]) || Float.isNaN(coords[i])) {
-                            writer.write(Float.toString(Float.MAX_VALUE));
-                        } else {
-                            writer.write(Float.toString(coords[i]));
-                        }
-                        // write separator if more elements in array
-                        if (i < coords.length - 1) {
-                            writer.write(COMMA);
-                        }
-                    }
+                    writeFloats(coords);
                     // write coords closing
                     writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
@@ -413,17 +408,7 @@ public class MeshWriterJson extends MeshWriter {
 
                     // write texture coords opening
                     writer.write("\"vertexTextureCoords\":[");
-                    for (var i = 0; i < textureCoords.length; i++) {
-                        if (Float.isInfinite(textureCoords[i]) || Float.isNaN(textureCoords[i])) {
-                            writer.write(Float.toString(Float.MAX_VALUE));
-                        } else {
-                            writer.write(Float.toString(textureCoords[i]));
-                        }
-                        // write separator if more elements in array
-                        if (i < textureCoords.length - 1) {
-                            writer.write(COMMA);
-                        }
-                    }
+                    writeFloats(textureCoords);
                     // write texture coords closing
                     writer.write(CLOSE_BRACKET);
                     hasPreviousContent = true;
@@ -448,17 +433,13 @@ public class MeshWriterJson extends MeshWriter {
 
                     // write colors opening
                     writer.write("\"vertexColors\":[");
-                    for (var i = 0; i < colors.length; i++) {
-                        writer.write(Short.toString(colors[i]));
-
-                        if (i < colors.length - 1) {
-                            writer.write(COMMA);
-                        }
-                    }
+                    writeShorts(colors);
 
                     // write colors closing and color components
-                    writer.write("],\"colorComponents\": " + chunk.getColorComponents());
+                    writer.write(CLOSE_BRACKET_COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());
+                    hasPreviousContent = true;
                 }
+                writeExtraChunkFields(chunk, hasPreviousContent);
 
                 // write chunk closing
                 writer.write(CLOSE_BRACE);
@@ -584,32 +565,247 @@ public class MeshWriterJson extends MeshWriter {
         if (material.isSpecularCoefficientAvailable()) {
             writer.write(",\"specularCoefficient\":" + material.getSpecularCoefficient());
         }
-        if (material.isAmbientTextureMapAvailable()) {
-            final var tex = material.getAmbientTextureMap();
-            writer.write(",\"ambientTextureId\":" + tex.getId());
-        }
-        if (material.isDiffuseTextureMapAvailable()) {
-            final var tex = material.getDiffuseTextureMap();
-            writer.write(",\"diffuseTextureId\":" + tex.getId());
-        }
-        if (material.isSpecularTextureMapAvailable()) {
-            final var tex = material.getSpecularTextureMap();
-            writer.write(",\"specularTextureId\":" + tex.getId());
-        }
-        if (material.isAlphaTextureMapAvailable()) {
-            final var tex = material.getAlphaTextureMap();
-            writer.write(",\"alphaTextureId\":" + tex.getId());
-        }
-        if (material.isBumpTextureMapAvailable()) {
-            final var tex = material.getBumpTextureMap();
-            writer.write(",\"bumpTextureId\":" + tex.getId());
-        }
+        writeTextureMap("ambient", material.getAmbientTextureMap());
+        writeTextureMap("diffuse", material.getDiffuseTextureMap());
+        writeTextureMap("specular", material.getSpecularTextureMap());
+        writeTextureMap("alpha", material.getAlphaTextureMap());
+        writeTextureMap("bump", material.getBumpTextureMap());
         if (material.isTransparencyAvailable()) {
             writer.write(",\"transparency\":" + material.getTransparency());
         }
         if (material.isIlluminationAvailable()) {
             writer.write(",\"illumination\":\"" + material.getIllumination().name() + QUOTE);
         }
+        writePbrMaterial(material);
         writer.write(CLOSE_BRACE);
+    }
+
+    /**
+     * Writes the physically based properties of a material, only when available.
+     *
+     * @param material material to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writePbrMaterial(final Material material) throws IOException {
+        if (material.isBaseColorAvailable()) {
+            writer.write(",\"baseColor\":[");
+            writeFloats(new float[]{material.getBaseColorRed(), material.getBaseColorGreen(),
+                    material.getBaseColorBlue(), material.getBaseColorAlpha()});
+            writer.write(CLOSE_BRACKET);
+        }
+        if (material.isMetallicFactorAvailable()) {
+            writer.write(",\"metallic\":" + finiteFloat(material.getMetallicFactor()));
+        }
+        if (material.isRoughnessFactorAvailable()) {
+            writer.write(",\"roughness\":" + finiteFloat(material.getRoughnessFactor()));
+        }
+        if (material.isEmissiveColorAvailable()) {
+            writer.write(",\"emissiveColor\":[");
+            writeFloats(new float[]{material.getEmissiveColorRed(), material.getEmissiveColorGreen(),
+                    material.getEmissiveColorBlue()});
+            writer.write(CLOSE_BRACKET);
+        }
+        if (material.isAlphaModeAvailable()) {
+            writer.write(",\"alphaMode\":\"" + material.getAlphaMode().name() + QUOTE);
+        }
+        if (material.isAlphaCutoffAvailable()) {
+            writer.write(",\"alphaCutoff\":" + finiteFloat(material.getAlphaCutoff()));
+        }
+        if (material.isDoubleSided()) {
+            writer.write(",\"doubleSided\":true");
+        }
+        writeTextureMap("baseColor", material.getBaseColorTextureMap());
+        writeTextureMap("metallic", material.getMetallicTextureMap());
+        writeTextureMap("roughness", material.getRoughnessTextureMap());
+        writeTextureMap("emissive", material.getEmissiveTextureMap());
+        writeTextureMap("normal", material.getNormalTextureMap());
+        writeTextureMap("occlusion", material.getOcclusionTextureMap());
+    }
+
+    /**
+     * Writes the id of a texture map and, if its sampling is not the default one, its sampling parameters.
+     * Nothing is written when the texture is null.
+     *
+     * @param prefix  prefix of the JSON keys (e.g. "normal" for "normalTextureId").
+     * @param texture texture map, or null.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTextureMap(final String prefix, final Texture texture) throws IOException {
+        if (texture == null) {
+            return;
+        }
+        writer.write(COMMA_QUOTE + prefix + "TextureId\":" + texture.getId());
+        if (!texture.isSamplingDefault()) {
+            writer.write(COMMA_QUOTE + prefix + "TextureSampling\":{\"scale\":[" + finiteFloat(texture.getScaleU())
+                    + COMMA + finiteFloat(texture.getScaleV()) + "],\"offset\":[" + finiteFloat(texture.getOffsetU())
+                    + COMMA + finiteFloat(texture.getOffsetV()) + "],\"wrap\":[\"" + texture.getWrapModeU().name()
+                    + "\",\"" + texture.getWrapModeV().name() + "\"],\"textureCoordinatesSet\":"
+                    + texture.getTextureCoordinatesSet() + CLOSE_BRACE);
+        }
+    }
+
+    /**
+     * Writes the fields added after the original format, only when available: name, primitive type, second
+     * texture coordinates, float colors, extra vertex attributes and node transformation.
+     *
+     * @param chunk              chunk being written.
+     * @param hasPreviousContent true if the chunk already contains fields.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeExtraChunkFields(final DataChunk chunk, final boolean hasPreviousContent)
+            throws IOException {
+        var hasContent = hasPreviousContent;
+        if (chunk.isNameAvailable()) {
+            writeFieldStart(hasContent, "name");
+            writer.write(JsonText.quote(chunk.getName()));
+            hasContent = true;
+        }
+        final var primitiveType = chunk.getPrimitiveType();
+        if (chunk.isPrimitiveTypeAvailable() && primitiveType != PrimitiveType.TRIANGLES) {
+            writeFieldStart(hasContent, "primitiveType");
+            writer.write(QUOTE + primitiveType.name() + QUOTE);
+            hasContent = true;
+        }
+        if (chunk.isSecondTextureCoordinatesDataAvailable()) {
+            writeFieldStart(hasContent, "vertexTextureCoords2");
+            writer.write(OPEN_BRACKET);
+            writeFloats(chunk.getSecondTextureCoordinatesData());
+            writer.write(CLOSE_BRACKET);
+            hasContent = true;
+        }
+        if (chunk.isFloatColorDataAvailable()) {
+            writeFieldStart(hasContent, "vertexFloatColors");
+            writer.write(OPEN_BRACKET);
+            writeFloats(chunk.getFloatColorData());
+            writer.write(CLOSE_BRACKET);
+            if (!chunk.isColorDataAvailable()) {
+                writer.write(COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());
+            }
+            hasContent = true;
+        }
+        if (chunk.areVertexAttributesAvailable()) {
+            writeFieldStart(hasContent, "attributes");
+            writeAttributes(chunk);
+            hasContent = true;
+        }
+        if (chunk.isTransformAvailable()) {
+            writeFieldStart(hasContent, "transform");
+            writeTransform(chunk.getTransform());
+        }
+    }
+
+    /**
+     * Writes the extra vertex attributes of a chunk as an array of objects.
+     *
+     * @param chunk chunk being written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeAttributes(final DataChunk chunk) throws IOException {
+        writer.write(OPEN_BRACKET);
+        var first = true;
+        for (final var attribute : chunk.getVertexAttributes()) {
+            if (!first) {
+                writer.write(COMMA);
+            }
+            first = false;
+            writer.write("{\"name\":" + JsonText.quote(attribute.getName()) + ",\"components\":"
+                    + attribute.getComponents() + ",\"values\":[");
+            writeFloats(attribute.getValues());
+            writer.write(CLOSE_BRACKET + CLOSE_BRACE);
+        }
+        writer.write(CLOSE_BRACKET);
+    }
+
+    /**
+     * Writes a node transformation as 16 numbers in column-major order.
+     *
+     * @param transform transformation to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTransform(final ProjectiveTransformation3D transform) throws IOException {
+        final var matrix = transform.asMatrix();
+        writer.write(OPEN_BRACKET);
+        for (var column = 0; column < MATRIX_SIZE; column++) {
+            for (var row = 0; row < MATRIX_SIZE; row++) {
+                final var value = matrix.getElementAt(row, column);
+                writer.write(Double.isInfinite(value) || Double.isNaN(value) ? Double.toString(Double.MAX_VALUE)
+                        : Double.toString(value));
+                if (column < MATRIX_SIZE - 1 || row < MATRIX_SIZE - 1) {
+                    writer.write(COMMA);
+                }
+            }
+        }
+        writer.write(CLOSE_BRACKET);
+    }
+
+    /**
+     * Writes the separator (if needed) and the key of a field.
+     *
+     * @param hasPreviousContent true if a field precedes this one.
+     * @param key                JSON key (plain ASCII, not escaped).
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFieldStart(final boolean hasPreviousContent, final String key) throws IOException {
+        if (hasPreviousContent) {
+            writer.write(COMMA);
+        }
+        writer.write(QUOTE + key + "\":");
+    }
+
+    /**
+     * Writes the elements of an array separated by commas. Non-finite values are written as the maximum float.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloats(final float[] values) throws IOException {
+        for (var i = 0; i < values.length; i++) {
+            writer.write(finiteFloat(values[i]));
+            // write separator if more elements in array
+            if (i < values.length - 1) {
+                writer.write(COMMA);
+            }
+        }
+    }
+
+    /**
+     * Writes the elements of an array separated by commas.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeShorts(final short[] values) throws IOException {
+        for (var i = 0; i < values.length; i++) {
+            writer.write(Short.toString(values[i]));
+            if (i < values.length - 1) {
+                writer.write(COMMA);
+            }
+        }
+    }
+
+    /**
+     * Writes the elements of an array separated by commas.
+     *
+     * @param values values to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeInts(final int[] values) throws IOException {
+        for (var i = 0; i < values.length; i++) {
+            writer.write(Integer.toString(values[i]));
+            // write separator if more elements in array
+            if (i < values.length - 1) {
+                writer.write(COMMA);
+            }
+        }
+    }
+
+    /**
+     * Converts a float into its JSON text, replacing non-finite values by the maximum float.
+     *
+     * @param value value to be converted.
+     * @return text of the value.
+     */
+    private static String finiteFloat(final float value) {
+        return Float.toString(Float.isInfinite(value) || Float.isNaN(value) ? Float.MAX_VALUE : value);
     }
 }

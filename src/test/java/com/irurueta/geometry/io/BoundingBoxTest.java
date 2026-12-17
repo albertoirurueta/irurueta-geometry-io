@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.algebra.AlgebraException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -106,6 +107,56 @@ class BoundingBoxTest {
         box.add(chunk(NEGATIVE_SECOND));
 
         assertLimits(NEGATIVE_RESULT, box);
+    }
+
+    /**
+     * Checks that the transformed corners are used when a chunk has a transform.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void add_whenChunkHasTransform_usesTransformedCorners() throws AlgebraException {
+        final var box = new BoundingBox();
+        final var chunk = chunk(FIRST);
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
+        box.add(chunk);
+
+        // x' = -y, y' = x
+        assertLimits(new Limits(-5.0f, 1.0f, 3.0f, -2.0f, 4.0f, 6.0f), box);
+    }
+
+    /**
+     * Checks that a translation moves the limits of a chunk, also with a large offset.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void add_whenTranslationWithLargeOffset_movesLimits() throws AlgebraException {
+        final var box = new BoundingBox();
+        final var chunk = chunk(FIRST);
+        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, 4_500_000,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1}));
+        box.add(chunk);
+
+        assertLimits(new Limits(4_500_001.0f, 2.0f, 3.0f, 4_500_004.0f, 5.0f, 6.0f), box);
+    }
+
+    /**
+     * Checks that a chunk without a valid box is not changed by its transform.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void add_whenTransformAndNoBox_keepsEmptyBox() throws AlgebraException {
+        final var box = new BoundingBox();
+        final var chunk = new DataChunk();
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
+        box.add(chunk);
+
+        assertLimits(new Limits(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE,
+                -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE), box);
     }
 
     /**

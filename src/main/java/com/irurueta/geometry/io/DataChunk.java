@@ -15,6 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * Class containing a piece of 3D data loaded from a file.
  * This class is used along with a LoaderIterator so that very large 3D files
@@ -32,6 +37,12 @@ public class DataChunk {
      * Constant defining default number of color components for RGB.
      */
     public static final int DEFAULT_COLOR_COMPONENTS = 3;
+
+    /**
+     * Number of vertices of a triangle, and number of values of a coordinate
+     * or normal.
+     */
+    private static final int TRIANGLE_SIZE = 3;
 
     /**
      * Array containing 3D coordinates for all points in a chunk in consecutive
@@ -53,8 +64,8 @@ public class DataChunk {
     /**
      * Array containing indices of vertices to build the triangles forming
      * the 3D shape on this chunk. Indices will be stored consecutively in sets
-     * of 3, indicating the 3 vertices of each triangle, that is: p1a, p2a, p3a,
-     * p1b, p2b, p3b, etc...
+     * of 1, 2 or 3 depending on the primitive type (points, lines or
+     * triangles), that is, for triangles: p1a, p2a, p3a, p1b, p2b, p3b, etc...
      * The indices will be used to pick appropriate point coordinates, texture
      * coordinates, normals or colors from their corresponding arrays.
      */
@@ -126,6 +137,37 @@ public class DataChunk {
      * textures etc. for this chunk.
      */
     private Material material;
+
+    /**
+     * Primitive type explicitly set, or null to derive it.
+     */
+    private PrimitiveType primitiveType;
+
+    /**
+     * Name of this chunk (e.g. object or group name), or null.
+     */
+    private String name;
+
+    /**
+     * Second set of texture coordinates, stored as u0, v0, u1, v1, etc.
+     */
+    private float[] secondTextureCoords;
+
+    /**
+     * Linear float colors from 0 to 1, with {@link #colorComponents} values
+     * per vertex. Independent from {@link #colors}.
+     */
+    private float[] floatColors;
+
+    /**
+     * Extra named per-vertex attributes, in insertion order.
+     */
+    private final List<VertexAttribute> vertexAttributes = new ArrayList<>();
+
+    /**
+     * Transformation of the node containing this chunk, or null for identity.
+     */
+    private ProjectiveTransformation3D transform;
 
     /**
      * Default Constructor.
@@ -214,8 +256,9 @@ public class DataChunk {
     /**
      * Sets array that contains indices of vertices to build the triangles
      * forming the 3D shape on this chunk. Indices need to be stored
-     * consecutively in sets of 3, indicating the 3 vertices of each triangle,
-     * that is: p1a, p2a, p3a, p1b, p2b, p3b, etc.
+     * consecutively in sets of 1, 2 or 3 depending on the primitive type
+     * (points, lines or triangles), that is, for triangles: p1a, p2a, p3a,
+     * p1b, p2b, p3b, etc.
      * Provided indices will be used to pick appropriate point coordinates,
      * texture coordinates, normals or colors from their corresponding arrays
      *
@@ -228,8 +271,8 @@ public class DataChunk {
     /**
      * Returns array containing indices of vertices to build the triangles
      * forming the 3D shape on this chunk. Indices will be stored consecutively
-     * in sets of 3, indicating the 3 vertices of each triangle, that is: p1a,
-     * p2a, p3a, p1b, p2b, p3b, etc.
+     * in sets of 1, 2 or 3 depending on the primitive type (points, lines or
+     * triangles), that is, for triangles: p1a, p2a, p3a, p1b, p2b, p3b, etc.
      * Provided indices will be used to pick appropriate point coordinates,
      * texture coordinates, normals or colors from their corresponding arrays.
      *
@@ -498,5 +541,314 @@ public class DataChunk {
      */
     public boolean isMaterialAvailable() {
         return material != null;
+    }
+
+    /**
+     * Returns the primitive type of the indices of this chunk. When none has
+     * been set explicitly, it is derived: points if there are coordinates and
+     * no indices, triangles otherwise.
+     *
+     * @return primitive type.
+     */
+    public PrimitiveType getPrimitiveType() {
+        if (primitiveType != null) {
+            return primitiveType;
+        }
+        return coords != null && indices == null ? PrimitiveType.POINTS : PrimitiveType.TRIANGLES;
+    }
+
+    /**
+     * Sets the primitive type of the indices of this chunk.
+     *
+     * @param primitiveType primitive type, or null to restore the derived
+     *                      value.
+     */
+    public void setPrimitiveType(final PrimitiveType primitiveType) {
+        this.primitiveType = primitiveType;
+    }
+
+    /**
+     * Indicates if the primitive type has been set explicitly.
+     *
+     * @return true if set explicitly, false if it is derived.
+     */
+    public boolean isPrimitiveTypeAvailable() {
+        return primitiveType != null;
+    }
+
+    /**
+     * Returns the name of this chunk (e.g. object or group name).
+     *
+     * @return name of this chunk, or null.
+     */
+    public String getName() {
+        return name;
+    }
+
+    /**
+     * Sets the name of this chunk.
+     *
+     * @param name name of this chunk.
+     */
+    public void setName(final String name) {
+        this.name = name;
+    }
+
+    /**
+     * Indicates if a name has been provided for this chunk.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isNameAvailable() {
+        return name != null;
+    }
+
+    /**
+     * Sets the second set of texture coordinates, stored consecutively as
+     * u0, v0, u1, v1, etc.
+     *
+     * @param newSecondTextureCoords second set of texture coordinates.
+     */
+    public void setSecondTextureCoordinatesData(final float[] newSecondTextureCoords) {
+        secondTextureCoords = newSecondTextureCoords;
+    }
+
+    /**
+     * Returns the second set of texture coordinates, stored consecutively as
+     * u0, v0, u1, v1, etc.
+     *
+     * @return second set of texture coordinates, or null.
+     */
+    public float[] getSecondTextureCoordinatesData() {
+        return secondTextureCoords;
+    }
+
+    /**
+     * Indicates if the second set of texture coordinates is available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isSecondTextureCoordinatesDataAvailable() {
+        return secondTextureCoords != null;
+    }
+
+    /**
+     * Sets float colors, linear and from 0 to 1, with
+     * {@link #getColorComponents()} values per vertex. They are independent
+     * from the short colors: neither is computed from the other.
+     *
+     * @param newFloatColors float colors.
+     */
+    public void setFloatColorData(final float[] newFloatColors) {
+        floatColors = newFloatColors;
+    }
+
+    /**
+     * Returns float colors, linear and from 0 to 1, with
+     * {@link #getColorComponents()} values per vertex.
+     *
+     * @return float colors, or null.
+     */
+    public float[] getFloatColorData() {
+        return floatColors;
+    }
+
+    /**
+     * Indicates if float colors are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isFloatColorDataAvailable() {
+        return floatColors != null;
+    }
+
+    /**
+     * Adds an extra per-vertex attribute, replacing any existing one with the
+     * same name.
+     *
+     * @param attribute attribute to add.
+     */
+    public void addVertexAttribute(final VertexAttribute attribute) {
+        for (var i = 0; i < vertexAttributes.size(); i++) {
+            if (vertexAttributes.get(i).getName().equals(attribute.getName())) {
+                vertexAttributes.set(i, attribute);
+                return;
+            }
+        }
+        vertexAttributes.add(attribute);
+    }
+
+    /**
+     * Returns the extra per-vertex attributes in insertion order.
+     *
+     * @return unmodifiable list of attributes, never null.
+     */
+    public List<VertexAttribute> getVertexAttributes() {
+        return Collections.unmodifiableList(vertexAttributes);
+    }
+
+    /**
+     * Returns the attribute with given name.
+     *
+     * @param attributeName name of the attribute.
+     * @return the attribute, or null if missing.
+     */
+    public VertexAttribute getVertexAttribute(final String attributeName) {
+        return vertexAttributes.stream().filter(a -> a.getName().equals(attributeName)).findFirst().orElse(null);
+    }
+
+    /**
+     * Removes the attribute with given name.
+     *
+     * @param attributeName name of the attribute.
+     * @return true if an attribute was removed, false otherwise.
+     */
+    public boolean removeVertexAttribute(final String attributeName) {
+        return vertexAttributes.removeIf(a -> a.getName().equals(attributeName));
+    }
+
+    /**
+     * Indicates if any extra per-vertex attribute is available.
+     *
+     * @return true if there is at least one attribute.
+     */
+    public boolean areVertexAttributesAvailable() {
+        return !vertexAttributes.isEmpty();
+    }
+
+    /**
+     * Returns the node transformation of this chunk. A null value means the
+     * identity. When there is a transform, coordinates, normals and the
+     * bounding box are local and the transform has <b>not</b> been applied.
+     * The transformation is kept by reference and is never modified by this
+     * library.
+     *
+     * @return node transformation, or null.
+     */
+    public ProjectiveTransformation3D getTransform() {
+        return transform;
+    }
+
+    /**
+     * Sets the node transformation of this chunk. A null value means the
+     * identity. When there is a transform, coordinates, normals and the
+     * bounding box are local and the transform has <b>not</b> been applied.
+     *
+     * @param transform node transformation, or null.
+     */
+    public void setTransform(final ProjectiveTransformation3D transform) {
+        this.transform = transform;
+    }
+
+    /**
+     * Indicates if a node transformation has been set.
+     *
+     * @return true if a transform is available, false if it is the identity.
+     */
+    public boolean isTransformAvailable() {
+        return transform != null;
+    }
+
+    /**
+     * Applies the node transformation to the data of this chunk, for loaders
+     * that flatten a hierarchy. Coordinates and normals are transformed in
+     * place (arrays are modified, not replaced), the bounding box is computed
+     * again from the vertices, and the transform is cleared. If the
+     * transformation inverts the orientation (negative determinant), the last
+     * two indices of each triangle are swapped so that the winding keeps
+     * matching the normals; triangles without indices swap their vertices in
+     * every per-vertex array instead. If the transformation is degenerate,
+     * normals are set to null. Nothing is done if there is no transform.
+     */
+    public void applyTransform() {
+        if (transform == null) {
+            return;
+        }
+        final var transformer = new ChunkTransformer(transform);
+        transform = null;
+
+        if (normals != null) {
+            if (transformer.isDegenerate()) {
+                normals = null;
+            } else {
+                transformer.transformNormals(normals, coords);
+            }
+        }
+        if (coords != null) {
+            transformer.transformCoordinates(coords);
+            updateBoundingBox();
+        }
+        if (transformer.isReflection() && !transformer.isDegenerate()
+                && getPrimitiveType() == PrimitiveType.TRIANGLES) {
+            flipWinding();
+        }
+    }
+
+    /**
+     * Computes the bounding box from the coordinates of the vertices.
+     */
+    private void updateBoundingBox() {
+        minX = minY = minZ = Float.MAX_VALUE;
+        maxX = maxY = maxZ = -Float.MAX_VALUE;
+        for (var i = 0; i + 2 < coords.length; i += TRIANGLE_SIZE) {
+            minX = Math.min(minX, coords[i]);
+            maxX = Math.max(maxX, coords[i]);
+            minY = Math.min(minY, coords[i + 1]);
+            maxY = Math.max(maxY, coords[i + 1]);
+            minZ = Math.min(minZ, coords[i + 2]);
+            maxZ = Math.max(maxZ, coords[i + 2]);
+        }
+    }
+
+    /**
+     * Swaps the last two vertices of every triangle.
+     */
+    private void flipWinding() {
+        if (indices != null) {
+            for (var i = 0; i + 2 < indices.length; i += TRIANGLE_SIZE) {
+                final var tmp = indices[i + 1];
+                indices[i + 1] = indices[i + 2];
+                indices[i + 2] = tmp;
+            }
+            return;
+        }
+        swapVertices(coords, TRIANGLE_SIZE);
+        swapVertices(normals, TRIANGLE_SIZE);
+        swapVertices(textureCoords, 2);
+        swapVertices(secondTextureCoords, 2);
+        swapVertices(floatColors, colorComponents);
+        for (final var attribute : vertexAttributes) {
+            swapVertices(attribute.getValues(), attribute.getComponents());
+        }
+        if (colors != null) {
+            final var stride = TRIANGLE_SIZE * colorComponents;
+            for (var i = 0; i + stride <= colors.length; i += stride) {
+                for (var k = 0; k < colorComponents; k++) {
+                    final var tmp = colors[i + colorComponents + k];
+                    colors[i + colorComponents + k] = colors[i + 2 * colorComponents + k];
+                    colors[i + 2 * colorComponents + k] = tmp;
+                }
+            }
+        }
+    }
+
+    /**
+     * Swaps the second and third vertex of each consecutive triangle in a
+     * per-vertex array.
+     *
+     * @param values     array to be modified, or null to do nothing.
+     * @param components number of values per vertex.
+     */
+    private static void swapVertices(final float[] values, final int components) {
+        if (values == null) {
+            return;
+        }
+        for (var i = 0; i + TRIANGLE_SIZE * components <= values.length; i += TRIANGLE_SIZE * components) {
+            for (var k = 0; k < components; k++) {
+                final var tmp = values[i + components + k];
+                values[i + components + k] = values[i + 2 * components + k];
+                values[i + 2 * components + k] = tmp;
+            }
+        }
     }
 }

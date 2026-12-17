@@ -50,6 +50,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -138,6 +140,31 @@ class LoaderOBJTest {
      * Maximum number of vertices in a chunk that is too small to fit a triangle.
      */
     private static final int TINY_MAX_VERTICES = 2;
+
+    /**
+     * Name of the first object or group used by the name tests.
+     */
+    private static final String NAME_A = "first";
+
+    /**
+     * Name of the second object or group used by the name tests.
+     */
+    private static final String NAME_B = "second";
+
+    /**
+     * Maximum number of vertices in a chunk that holds two segments of lines.
+     */
+    private static final int TWO_SEGMENTS_MAX_VERTICES = 4;
+
+    /**
+     * Maximum number of vertices in a chunk that cannot hold a segment of a line.
+     */
+    private static final int ONE_VERTEX_MAX_VERTICES = 1;
+
+    /**
+     * Number of chunks of the file with faces, lines and points.
+     */
+    private static final int CHUNKS_OF_FACES_LINES_AND_POINTS = 3;
 
     /**
      * Maximum number of vertices in a chunk used to check that data is split in several chunks.
@@ -335,6 +362,17 @@ class LoaderOBJTest {
     private static final int MIN_DEFAULT_LIMIT_CHUNKS = 2;
 
     /**
+     * Number of faces of the small files that end exactly after their last face.
+     */
+    private static final int END_OF_FILE_FACES = 2;
+
+    /**
+     * Number of vertices of the chunk read from the small files that end exactly after their last face, where each of
+     * the two triangles has its own three vertices.
+     */
+    private static final int END_OF_FILE_VERTICES = 6;
+
+    /**
      * Temporary folder where generated files are stored.
      */
     @TempDir
@@ -374,6 +412,34 @@ class LoaderOBJTest {
      * Last progress notified.
      */
     private float previousProgress;
+
+    /**
+     * Checks that, with default settings, files whose last face has no line terminator, or whose last line is the
+     * last face, are read completely and without errors.
+     *
+     * @param content content of the file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4",
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n",
+            "v 0 0 0\r\nv 1 0 0\r\nv 1 1 0\r\nv 0 1 0\r\nf 1 2 3\r\nf 1 3 4",
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n# comment\n"})
+    void load_whenFileEndsAfterLastFace_readsAllFacesWithDefaultSettings(final String content) throws Exception {
+        final var file = tempDir.resolve("endOfFile.obj");
+        Files.writeString(file, content);
+
+        try (final var loader = new LoaderOBJ(file.toFile())) {
+            final var it = loader.load();
+            assertTrue(it.hasNext());
+            final var chunk = it.next();
+            assertFalse(it.hasNext());
+
+            assertEquals(END_OF_FILE_VERTICES, chunk.getVerticesCoordinatesData().length / 3);
+            assertEquals(END_OF_FILE_FACES * 3, chunk.getIndicesData().length);
+            assertFalse(chunk.isNameAvailable());
+        }
+    }
 
     /**
      * Checks that constants are consistent with the ones of {@link LoaderPLY}.
@@ -2647,6 +2713,476 @@ class LoaderOBJTest {
     }
 
     /**
+     * Checks that names, lines and points are disabled by default.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void constructor_whenDefault_disablesSplittingByNameAndLinesAndPoints() throws IOException {
+        try (final var loader = new LoaderOBJ()) {
+            assertFalse(LoaderOBJ.DEFAULT_SPLIT_BY_NAME_ENABLED);
+            assertFalse(LoaderOBJ.DEFAULT_LINES_AND_POINTS_ENABLED);
+            assertEquals(LoaderOBJ.DEFAULT_SPLIT_BY_NAME_ENABLED, loader.isSplitByNameEnabled());
+            assertEquals(LoaderOBJ.DEFAULT_LINES_AND_POINTS_ENABLED, loader.isLinesAndPointsEnabled());
+        }
+    }
+
+    /**
+     * Checks that splitting by name and reading lines and points can be enabled.
+     *
+     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Test
+    void setSplitByNameEnabledAndSetLinesAndPointsEnabled_whenTrue_storeValues() throws LockedException, IOException {
+        try (final var loader = new LoaderOBJ()) {
+            loader.setSplitByNameEnabled(true);
+            loader.setLinesAndPointsEnabled(true);
+
+            assertTrue(loader.isSplitByNameEnabled());
+            assertTrue(loader.isLinesAndPointsEnabled());
+        }
+    }
+
+    /**
+     * Checks that the new settings cannot be changed while loading.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setSplitByNameEnabledAndSetLinesAndPointsEnabled_whenLocked_throwLockedException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.load();
+            assertTrue(loader.isLocked());
+
+            assertThrows(LockedException.class, () -> loader.setSplitByNameEnabled(true));
+            assertThrows(LockedException.class, () -> loader.setLinesAndPointsEnabled(true));
+        }
+    }
+
+    /**
+     * Checks that with default settings lines, points and splitting give the same chunks as a file without them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenDefaultSettingsAndObjectsGroupsLinesAndPoints_returnsSameChunksAsFacesOnly() throws Exception {
+        final var plain = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0", "f 1 2 3", "f 2 4 3");
+        final var full = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "v 1 1 0", "o " + NAME_A, "f 1 2 3",
+                "g " + NAME_B, "f 2 4 3", "l 1 2 3", "p 4");
+
+        final var expected = loadChunks(plain, MAX_VERTICES, true);
+        final var chunks = loadChunks(full, MAX_VERTICES, true);
+
+        assertEquals(1, chunks.size());
+        assertEquals(expandedData(expected), expandedData(chunks));
+        assertArrayEquals(expected.getFirst().getIndicesData(), chunks.getFirst().getIndicesData());
+        assertEquals(PrimitiveType.TRIANGLES, chunks.getFirst().getPrimitiveType());
+        assertFalse(chunks.getFirst().isPrimitiveTypeAvailable());
+        assertNull(chunks.getFirst().getName());
+    }
+
+    /**
+     * Checks that a chunk takes the name of its faces when they all share it.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesShareObjectName_setsName() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "f 1 2 3", "f 1 3 2");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true);
+
+        assertEquals(1, chunks.size());
+        assertEquals(NAME_A, chunks.getFirst().getName());
+    }
+
+    /**
+     * Checks that a group name overrides the object name until a group without arguments goes back to the object.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenGroupWithoutArguments_goesBackToObjectName() throws Exception {
+        final var group = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "f 1 2 3");
+        final var back = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "g", "f 1 2 3");
+        final var none = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_B, "g", "f 1 2 3");
+        final var several = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_A + " " + NAME_B, "f 1 2 3");
+
+        assertEquals(NAME_B, loadChunks(group, MAX_VERTICES, true).getFirst().getName());
+        assertEquals(NAME_A, loadChunks(back, MAX_VERTICES, true).getFirst().getName());
+        assertNull(loadChunks(none, MAX_VERTICES, true).getFirst().getName());
+        assertEquals(NAME_A + " " + NAME_B, loadChunks(several, MAX_VERTICES, true).getFirst().getName());
+    }
+
+    /**
+     * Checks that the name in force where reading starts is recorded, also when reading starts at a material.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenNameDeclaredBeforeFirstMaterial_usesThatName() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "usemtl ghost", "f 1 2 3");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true);
+
+        assertEquals(NAME_A, chunks.getFirst().getName());
+    }
+
+    /**
+     * Checks that a chunk gets no name when its faces have different names and chunks are not split by name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesHaveDifferentNamesAndNotSplitting_leavesNameNull() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "f 1 2 3", "o " + NAME_B, "f 1 3 2");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true);
+
+        assertEquals(1, chunks.size());
+        assertNull(chunks.getFirst().getName());
+    }
+
+    /**
+     * Checks that a face with another name starts a new chunk when splitting by name is enabled.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenSplittingByName_startsChunkOnNameChange() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "f 1 2 3", "f 1 3 2", "g " + NAME_B,
+                "f 1 2 3", "g", "f 2 3 1");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true, true, false);
+
+        assertEquals(THREE_CHUNKS, chunks.size());
+        assertEquals(NAME_A, chunks.get(0).getName());
+        assertEquals(2 * TRIANGLE_INDICES, chunks.get(0).getIndicesData().length);
+        assertEquals(NAME_B, chunks.get(1).getName());
+        assertEquals(TRIANGLE_INDICES, chunks.get(1).getIndicesData().length);
+        assertEquals(NAME_A, chunks.get(2).getName());
+    }
+
+    /**
+     * Checks that chunks are split by name and by material.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenSplittingByNameAndMaterialChanges_splitsOnBoth() throws Exception {
+        final var mtl = tempDir.resolve("names.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var file = writeObj("mtllib " + mtl.toAbsolutePath(), "v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A,
+                "usemtl red", "f 1 2 3", "o " + NAME_B, "f 1 3 2", "usemtl blue", "f 1 2 3", "f 2 3 1");
+
+        final var split = loadChunks(file, MAX_VERTICES, true, true, false);
+        final var notSplit = loadChunks(file, MAX_VERTICES, true, false, false);
+
+        assertEquals(THREE_CHUNKS, split.size());
+        assertEquals(NAME_A, split.get(0).getName());
+        assertEquals(MAX_COLOR, split.get(0).getMaterial().getDiffuseRedColor());
+        assertEquals(NAME_B, split.get(1).getName());
+        assertEquals(MAX_COLOR, split.get(1).getMaterial().getDiffuseRedColor());
+        assertEquals(NAME_B, split.get(2).getName());
+        assertEquals(MAX_COLOR, split.get(2).getMaterial().getDiffuseBlueColor());
+
+        assertEquals(2, notSplit.size());
+        assertNull(notSplit.get(0).getName());
+        assertEquals(NAME_B, notSplit.get(1).getName());
+    }
+
+    /**
+     * Checks that a polyline becomes segments with their own vertices when duplicates are allowed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenPolylineAndDuplicatesAllowed_returnsSegmentsWithDuplicatedVertices() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "v 3 0 0", "l 1 2 3 4");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true, false, true);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertEquals(PrimitiveType.LINES, chunk.getPrimitiveType());
+        assertTrue(chunk.isPrimitiveTypeAvailable());
+        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 0, 0, 2, 0, 0, 2, 0, 0, 3, 0, 0},
+                chunk.getVerticesCoordinatesData());
+        assertFalse(chunk.isNormalsDataAvailable());
+        assertFalse(chunk.isTextureCoordinatesDataAvailable());
+    }
+
+    /**
+     * Checks that a polyline shares its vertices when duplicates are not allowed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenPolylineAndDuplicatesNotAllowed_sharesVertices() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "v 3 0 0", "l 1 2 3 4");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, false, false, true);
+
+        assertEquals(1, chunks.size());
+        assertArrayEquals(new int[]{0, 1, 1, 2, 2, 3}, chunks.getFirst().getIndicesData());
+        assertEquals(TWO_SEGMENTS_MAX_VERTICES * COORDS_PER_VERTEX,
+                chunks.getFirst().getVerticesCoordinatesData().length);
+    }
+
+    /**
+     * Checks that a polyline longer than the limit continues in the next chunk from the same vertex.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenPolylineExceedsLimit_continuesInNextChunkFromSameVertex() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "v 3 0 0", "v 4 0 0", "l 1 2 3 4 5");
+
+        final var chunks = loadChunks(file, TWO_SEGMENTS_MAX_VERTICES, true, false, true);
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 0, 0, 2, 0, 0},
+                chunks.get(0).getVerticesCoordinatesData());
+        assertArrayEquals(new float[]{2, 0, 0, 3, 0, 0, 3, 0, 0, 4, 0, 0},
+                chunks.get(1).getVerticesCoordinatesData());
+        assertEquals(PrimitiveType.LINES, chunks.get(1).getPrimitiveType());
+    }
+
+    /**
+     * Checks that relative indices of lines are resolved with the counts at their position, also when faces
+     * were read before.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLinesUseRelativeIndices_resolvesThemAtTheirPosition() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "f -3 -2 -1", "v 3 0 0", "l -4 -1", "v 4 0 0",
+                "l -2 -1");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true, false, true);
+
+        assertEquals(2, chunks.size());
+        assertEquals(PrimitiveType.TRIANGLES, chunks.get(0).getPrimitiveType());
+        assertArrayEquals(new float[]{0, 0, 0, 3, 0, 0, 3, 0, 0, 4, 0, 0},
+                chunks.get(1).getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that a line with a single vertex makes loading fail.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLineHasLessThanTwoVertices_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "l 1");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.setLinesAndPointsEnabled(true);
+            final var iterator = loader.load();
+
+            assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that a limit below two vertices makes loading lines fail.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLimitIsBelowTwoAndFileHasLines_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "l 1 2");
+
+        try (final var loader = new LoaderOBJ(file, ONE_VERTEX_MAX_VERTICES)) {
+            loader.setLinesAndPointsEnabled(true);
+            final var iterator = loader.load();
+
+            assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that a line element without vertex index makes loading fail.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLineElementHasNoVertexIndex_throwsLoaderException() throws Exception {
+        final var file = writeObj("v 0 0 0", "vt 0 0", "l 1 /1");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.setLinesAndPointsEnabled(true);
+            final var iterator = loader.load();
+
+            assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that a file with only lines is valid when lines are enabled.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFileHasOnlyLines_returnsLinesChunk() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "l 1 2");
+
+        try (final var loader = new LoaderOBJ(file, MAX_VERTICES)) {
+            loader.setLinesAndPointsEnabled(true);
+            final var iterator = loader.load();
+            final var chunk = iterator.next();
+
+            assertFalse(iterator.hasNext());
+            assertEquals(PrimitiveType.LINES, chunk.getPrimitiveType());
+            assertArrayEquals(new int[]{0, 1}, chunk.getIndicesData());
+        }
+    }
+
+    /**
+     * Checks that a file with only points is valid when points are enabled.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFileHasOnlyPoints_returnsPointsChunk() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "p 3 1", "p 2");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true, false, true);
+
+        assertEquals(1, chunks.size());
+        assertEquals(PrimitiveType.POINTS, chunks.getFirst().getPrimitiveType());
+        assertArrayEquals(new int[]{0, 1, 2}, chunks.getFirst().getIndicesData());
+        assertArrayEquals(new float[]{2, 0, 0, 0, 0, 0, 1, 0, 0}, chunks.getFirst().getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that points are split in chunks of at most the limit.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenPointsExceedLimit_splitsInChunks() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "p 1 2 3");
+
+        final var chunks = loadChunks(file, TINY_MAX_VERTICES, true, false, true);
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new int[]{0, 1}, chunks.get(0).getIndicesData());
+        assertArrayEquals(new int[]{0}, chunks.get(1).getIndicesData());
+    }
+
+    /**
+     * Checks that a file without faces, lines and points is not valid, and that lines are not enough when they are
+     * disabled.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenNoFacesAndNoEnabledLinesOrPoints_throwsLoaderException() throws Exception {
+        final var onlyLines = writeObj("v 0 0 0", "v 1 0 0", "l 1 2");
+        final var nothing = writeObj("v 0 0 0", "v 1 0 0");
+
+        try (final var disabled = new LoaderOBJ(onlyLines, MAX_VERTICES);
+             final var enabled = new LoaderOBJ(nothing, MAX_VERTICES)) {
+            enabled.setLinesAndPointsEnabled(true);
+
+            assertThrows(LoaderException.class, disabled::load);
+            assertThrows(LoaderException.class, enabled::load);
+        }
+    }
+
+    /**
+     * Checks that chunks of lines and then points follow those of faces, and that progress counts all statements.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesLinesAndPoints_returnsFacesThenLinesThenPointsAndFinishesProgress() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "p 1", "l 1 2", "f 1 2 3");
+        final var listener = mock(LoaderListener.class);
+
+        try (final var loader = new LoaderOBJ(file, listener, MAX_VERTICES)) {
+            loader.setLinesAndPointsEnabled(true);
+            final var iterator = loader.load();
+            final var chunks = new ArrayList<DataChunk>();
+            while (iterator.hasNext()) {
+                chunks.add(iterator.next());
+            }
+
+            assertEquals(CHUNKS_OF_FACES_LINES_AND_POINTS, chunks.size());
+            assertEquals(PrimitiveType.TRIANGLES, chunks.get(0).getPrimitiveType());
+            assertEquals(PrimitiveType.LINES, chunks.get(1).getPrimitiveType());
+            assertEquals(PrimitiveType.POINTS, chunks.get(2).getPrimitiveType());
+        }
+        verify(listener, atLeastOnce()).onLoadProgressChange(any(), eq(1.0f));
+    }
+
+    /**
+     * Checks that texture coordinates are set only when the statements of the chunk have them, and that normals are
+     * never set.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLinesHaveTextureCoordinates_setsThemButNoNormals() throws Exception {
+        final var textured = writeObj("v 0 0 0", "v 1 0 0", "vt 0.25 0.5", "vn 0 0 1", "l 1/1/1 2/1/1");
+        final var plain = writeObj("v 0 0 0", "v 1 0 0", "vt 0.25 0.5", "vn 0 0 1", "l 1//1 2//1");
+
+        final var withTexture = loadChunks(textured, MAX_VERTICES, true, false, true).getFirst();
+        final var withoutTexture = loadChunks(plain, MAX_VERTICES, true, false, true).getFirst();
+
+        assertArrayEquals(new float[]{0.25f, 0.5f, 0.25f, 0.5f}, withTexture.getTextureCoordinatesData());
+        assertFalse(withTexture.isNormalsDataAvailable());
+        assertFalse(withoutTexture.isTextureCoordinatesDataAvailable());
+        assertFalse(withoutTexture.isNormalsDataAvailable());
+    }
+
+    /**
+     * Checks that the material in force where lines start is kept, and that a material change splits chunks of lines.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenMaterialsChangeBetweenStatements_splitsLinesAndPointsByMaterial() throws Exception {
+        final var mtl = tempDir.resolve("lines.mtl");
+        Files.writeString(mtl, "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        final var file = writeObj("mtllib " + mtl.toAbsolutePath(), "v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl red",
+                "f 1 2 3", "usemtl blue", "l 1 2", "usemtl red", "l 2 3", "p 1");
+
+        final var chunks = loadChunks(file, MAX_VERTICES, true, false, true);
+
+        assertEquals(CHUNKS_OF_FACES_LINES_AND_POINTS + 1, chunks.size());
+        assertEquals(MAX_COLOR, chunks.get(0).getMaterial().getDiffuseRedColor());
+        assertEquals(MAX_COLOR, chunks.get(1).getMaterial().getDiffuseBlueColor());
+        assertEquals(MAX_COLOR, chunks.get(2).getMaterial().getDiffuseRedColor());
+        assertEquals(PrimitiveType.POINTS, chunks.getLast().getPrimitiveType());
+        assertEquals(MAX_COLOR, chunks.getLast().getMaterial().getDiffuseRedColor());
+    }
+
+    /**
+     * Checks that lines are split by name when enabled, and joined (without name) otherwise.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenLinesHaveDifferentNames_splitsOnlyWhenEnabled() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "o " + NAME_A, "l 1 2", "o " + NAME_B, "l 2 3");
+
+        final var split = loadChunks(file, MAX_VERTICES, true, true, true);
+        final var joined = loadChunks(file, MAX_VERTICES, true, false, true);
+
+        assertEquals(2, split.size());
+        assertEquals(NAME_A, split.get(0).getName());
+        assertEquals(NAME_B, split.get(1).getName());
+        assertEquals(1, joined.size());
+        assertNull(joined.getFirst().getName());
+    }
+
+    /**
      * Checks the state of a loader.
      *
      * @param loader                  loader to be checked.
@@ -2896,6 +3432,32 @@ class LoaderOBJTest {
             throws Exception {
         final var result = new ArrayList<DataChunk>();
         try (final var loader = new LoaderOBJ(file, maxVertices, allowDuplicates)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Loads a file with the given settings and iterates over all its chunks.
+     *
+     * @param file            file to be loaded.
+     * @param maxVertices     maximum number of vertices in a chunk.
+     * @param allowDuplicates true to allow duplicate vertices in a chunk.
+     * @param splitByName     true to split chunks by name.
+     * @param linesAndPoints  true to read lines and points.
+     * @return list of loaded chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> loadChunks(final File file, final int maxVertices, final boolean allowDuplicates,
+                                              final boolean splitByName, final boolean linesAndPoints)
+            throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderOBJ(file, maxVertices, allowDuplicates)) {
+            loader.setSplitByNameEnabled(splitByName);
+            loader.setLinesAndPointsEnabled(linesAndPoints);
             final var iterator = loader.load();
             while (iterator.hasNext()) {
                 result.add(iterator.next());

@@ -30,6 +30,8 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -86,6 +88,46 @@ class MaterialTest {
      * Identifier of textures used in tests.
      */
     private static final int TEXTURE_ID = 0;
+
+    /**
+     * Value of PBR factors when they are not available.
+     */
+    private static final float PBR_UNAVAILABLE = -1.0f;
+
+    /**
+     * Delta used to compare float values.
+     */
+    private static final float DELTA = 1e-6f;
+
+    /**
+     * Red value used in PBR tests.
+     */
+    private static final float RED = 0.1f;
+
+    /**
+     * Green value used in PBR tests.
+     */
+    private static final float GREEN = 0.2f;
+
+    /**
+     * Blue value used in PBR tests.
+     */
+    private static final float BLUE = 0.3f;
+
+    /**
+     * Alpha value used in PBR tests.
+     */
+    private static final float ALPHA = 0.4f;
+
+    /**
+     * Emissive component over 1 used in PBR tests.
+     */
+    private static final float EMISSIVE_OVER_ONE = 4.5f;
+
+    /**
+     * Metallic, roughness and alpha cutoff value used in PBR tests.
+     */
+    private static final float FACTOR = 0.75f;
 
     /**
      * Verifies that a new material is created.
@@ -193,6 +235,229 @@ class MaterialTest {
         assertEquals(blue, group.blue().apply(material));
         assertTrue(group.blueAvailable().test(material));
         assertTrue(group.available().test(material));
+    }
+
+    /**
+     * Verifies that a new material has no PBR property available.
+     */
+    @Test
+    void isPbrAvailable_whenNew_returnsFalse() {
+        final var material = new Material();
+
+        assertFalse(material.isPbrAvailable());
+        assertFalse(material.isBaseColorAvailable());
+        assertFalse(material.isEmissiveColorAvailable());
+        assertFalse(material.isAlphaModeAvailable());
+        assertFalse(material.isDoubleSided());
+        assertNull(material.getAlphaMode());
+        assertEquals(PBR_UNAVAILABLE, material.getBaseColorRed());
+        assertEquals(PBR_UNAVAILABLE, material.getMetallicFactor());
+        assertEquals(PBR_UNAVAILABLE, material.getRoughnessFactor());
+        assertEquals(PBR_UNAVAILABLE, material.getAlphaCutoff());
+        assertEquals(PBR_UNAVAILABLE, material.getEmissiveColorRed());
+        assertFalse(material.isMetallicFactorAvailable());
+        assertFalse(material.isRoughnessFactorAvailable());
+        assertFalse(material.isAlphaCutoffAvailable());
+    }
+
+    /**
+     * Verifies that base color components are stored and made available.
+     */
+    @Test
+    void setBaseColor_whenComponents_storesComponentsAndMakesColorAvailable() {
+        final var material = new Material();
+
+        material.setBaseColor(RED, GREEN, BLUE, ALPHA);
+
+        assertEquals(RED, material.getBaseColorRed(), DELTA);
+        assertEquals(GREEN, material.getBaseColorGreen(), DELTA);
+        assertEquals(BLUE, material.getBaseColorBlue(), DELTA);
+        assertEquals(ALPHA, material.getBaseColorAlpha(), DELTA);
+        assertTrue(material.isBaseColorRedAvailable());
+        assertTrue(material.isBaseColorGreenAvailable());
+        assertTrue(material.isBaseColorBlueAvailable());
+        assertTrue(material.isBaseColorAlphaAvailable());
+        assertTrue(material.isBaseColorAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that base color is not available when one component is not.
+     */
+    @Test
+    void isBaseColorAvailable_whenAlphaNotAvailable_returnsFalse() {
+        final var material = new Material();
+        material.setBaseColor(RED, GREEN, BLUE, PBR_UNAVAILABLE);
+
+        assertFalse(material.isBaseColorAlphaAvailable());
+        assertFalse(material.isBaseColorAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that single base color components can be set.
+     */
+    @Test
+    void setBaseColorComponents_whenValues_storesValues() {
+        final var material = new Material();
+
+        material.setBaseColorRed(RED);
+        material.setBaseColorGreen(GREEN);
+        material.setBaseColorBlue(BLUE);
+        material.setBaseColorAlpha(ALPHA);
+
+        assertEquals(RED, material.getBaseColorRed(), DELTA);
+        assertEquals(GREEN, material.getBaseColorGreen(), DELTA);
+        assertEquals(BLUE, material.getBaseColorBlue(), DELTA);
+        assertEquals(ALPHA, material.getBaseColorAlpha(), DELTA);
+        assertTrue(material.isBaseColorAvailable());
+    }
+
+    /**
+     * Verifies that metallic factor is stored and makes PBR available.
+     */
+    @Test
+    void setMetallicFactor_whenValue_storesValueAndMakesPbrAvailable() {
+        final var material = new Material();
+
+        material.setMetallicFactor(FACTOR);
+
+        assertEquals(FACTOR, material.getMetallicFactor(), DELTA);
+        assertTrue(material.isMetallicFactorAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that roughness factor is stored and makes PBR available.
+     */
+    @Test
+    void setRoughnessFactor_whenValue_storesValueAndMakesPbrAvailable() {
+        final var material = new Material();
+
+        material.setRoughnessFactor(FACTOR);
+
+        assertEquals(FACTOR, material.getRoughnessFactor(), DELTA);
+        assertTrue(material.isRoughnessFactorAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that alpha cutoff is stored and makes PBR available.
+     */
+    @Test
+    void setAlphaCutoff_whenValue_storesValueAndMakesPbrAvailable() {
+        final var material = new Material();
+
+        material.setAlphaCutoff(FACTOR);
+
+        assertEquals(FACTOR, material.getAlphaCutoff(), DELTA);
+        assertTrue(material.isAlphaCutoffAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that emissive color accepts components over 1.
+     */
+    @Test
+    void setEmissiveColor_whenComponentsOverOne_storesComponentsAndMakesColorAvailable() {
+        final var material = new Material();
+
+        material.setEmissiveColor(EMISSIVE_OVER_ONE, GREEN, BLUE);
+
+        assertEquals(EMISSIVE_OVER_ONE, material.getEmissiveColorRed(), DELTA);
+        assertEquals(GREEN, material.getEmissiveColorGreen(), DELTA);
+        assertEquals(BLUE, material.getEmissiveColorBlue(), DELTA);
+        assertTrue(material.isEmissiveColorRedAvailable());
+        assertTrue(material.isEmissiveColorGreenAvailable());
+        assertTrue(material.isEmissiveColorBlueAvailable());
+        assertTrue(material.isEmissiveColorAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that single emissive color components can be set.
+     */
+    @Test
+    void setEmissiveColorComponents_whenValues_storesValues() {
+        final var material = new Material();
+
+        material.setEmissiveColorRed(RED);
+        assertFalse(material.isEmissiveColorAvailable());
+        material.setEmissiveColorGreen(GREEN);
+        material.setEmissiveColorBlue(BLUE);
+
+        assertEquals(RED, material.getEmissiveColorRed(), DELTA);
+        assertEquals(GREEN, material.getEmissiveColorGreen(), DELTA);
+        assertEquals(BLUE, material.getEmissiveColorBlue(), DELTA);
+        assertTrue(material.isEmissiveColorAvailable());
+    }
+
+    /**
+     * Verifies that alpha mode is stored and makes PBR available.
+     */
+    @Test
+    void setAlphaMode_whenValue_storesValueAndMakesPbrAvailable() {
+        final var material = new Material();
+
+        material.setAlphaMode(AlphaMode.BLEND);
+
+        assertEquals(AlphaMode.BLEND, material.getAlphaMode());
+        assertTrue(material.isAlphaModeAvailable());
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that the double sided flag does not make PBR available.
+     */
+    @Test
+    void setDoubleSided_whenTrue_storesValueButPbrIsNotAvailable() {
+        final var material = new Material();
+
+        material.setDoubleSided(true);
+
+        assertTrue(material.isDoubleSided());
+        assertFalse(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that each PBR texture map is stored and makes PBR available.
+     *
+     * @param map texture map accessors under test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("pbrTextureMaps")
+    void pbrTextureMap_whenSet_storesTextureAndMakesPbrAvailable(final PbrTextureMap map) {
+        final var material = new Material();
+        final var texture = new Texture(TEXTURE_ID);
+        assertNull(map.getter().apply(material));
+        assertFalse(map.available().test(material));
+
+        map.setter().accept(material, texture);
+
+        assertSame(texture, map.getter().apply(material));
+        assertTrue(map.available().test(material));
+        assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Provides the PBR texture maps.
+     *
+     * @return accessors of each PBR texture map.
+     */
+    private static Stream<Arguments> pbrTextureMaps() {
+        return Stream.of(
+                new PbrTextureMap("baseColor", Material::getBaseColorTextureMap, Material::setBaseColorTextureMap,
+                        Material::isBaseColorTextureMapAvailable),
+                new PbrTextureMap("metallic", Material::getMetallicTextureMap, Material::setMetallicTextureMap,
+                        Material::isMetallicTextureMapAvailable),
+                new PbrTextureMap("roughness", Material::getRoughnessTextureMap, Material::setRoughnessTextureMap,
+                        Material::isRoughnessTextureMapAvailable),
+                new PbrTextureMap("emissive", Material::getEmissiveTextureMap, Material::setEmissiveTextureMap,
+                        Material::isEmissiveTextureMapAvailable),
+                new PbrTextureMap("normal", Material::getNormalTextureMap, Material::setNormalTextureMap,
+                        Material::isNormalTextureMapAvailable),
+                new PbrTextureMap("occlusion", Material::getOcclusionTextureMap, Material::setOcclusionTextureMap,
+                        Material::isOcclusionTextureMapAvailable)).map(Arguments::of);
     }
 
     /**
@@ -336,6 +601,26 @@ class MaterialTest {
                               Function<Material, Short> blue, Predicate<Material> redAvailable,
                               Predicate<Material> greenAvailable, Predicate<Material> blueAvailable,
                               Predicate<Material> available, ColorSetter setter) {
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    /**
+     * Accessors of a PBR texture map.
+     *
+     * @param name      name of the map.
+     * @param getter    getter of the map.
+     * @param setter    setter of the map.
+     * @param available availability of the map.
+     */
+    private record PbrTextureMap(String name, Function<Material, Texture> getter,
+                                 BiConsumer<Material, Texture> setter, Predicate<Material> available) {
 
         /**
          * {@inheritDoc}

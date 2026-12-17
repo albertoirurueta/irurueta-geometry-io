@@ -97,7 +97,11 @@ When writing:
   it. The writer and its loader are always unlocked and the file closed, also after a failure, so you can
   change the limit of the loader or the version of the writer and write again.
 * A chunk with 65535 vertices or less uses 16-bit indices, and a larger one uses 32-bit indices.
-* A chunk without indices (a point cloud) is stored as points, and one with indices as triangles.
+* The primitive type of the chunk (`DataChunk.getPrimitiveType()`) is stored: points, lines or triangles. A chunk whose
+  type was not set is stored as points when it has no indices and as triangles otherwise, as before.
+* The name, the second texture coordinates, the float colours, the extra vertex attributes and the node transform of a
+  chunk, the PBR fields of a material and the sampling of its textures are stored too (see
+  <<_binary_v3_additions>>). Files without any of them have exactly the same bytes as before.
 * A chunk whose indices are not lower than its number of vertices, or whose arrays do not match the number of
   vertices, makes `write()` throw `LoaderException`.
 * Materials are stored once by content, so chunks that share a material (or have equal ones, even with a different
@@ -113,6 +117,13 @@ final var writer = new MeshWriterBinary(sourceLoader, new File("model-v2.bin"));
 writer.setVersion(MeshWriterBinary.VERSION_2);
 writer.write();
 ----
+
+v2 cannot hold the fields added to the data model: the name, second texture coordinates, float colours, extra vertex
+attributes and transform of a chunk, the PBR fields of a material (`baseColor`, metallic, roughness, emissive, alpha
+mode, alpha cutoff, double-sided and its six PBR texture maps) and the sampling (scale, offset, wrap and UV set) of its
+textures are *dropped* without a warning. A chunk whose primitive type v2 would read back as another one is not dropped
+but rejected: `write()` throws `LoaderException` suggesting v3 for lines, for triangles without indices and for points
+with indices. Write v3 to keep everything.
 
 v2 stores each index in 16 bits. Earlier releases silently truncated the indices of chunks with more than 65535
 vertices and produced a corrupt file. The v2 writer now throws `LoaderException` (naming the limit and v3) before
@@ -181,12 +192,15 @@ The `LoaderBinary(File)` constructor throws `IOException`; `load()` throws `Lock
 limit with `setMaxVerticesInChunk`, every stored chunk (v2 or v3) with more vertices than the limit is returned as
 several chunks:
 
-* A chunk with indices is split taking whole triangles in order while their new vertices fit, and indices are
-  renumbered. Each resulting chunk has its own bounding box and the material of the stored one.
+* A chunk with indices is split taking whole primitives (triangles, or segments of 2 indices for lines) in order while
+  their new vertices fit, and indices are renumbered. Each resulting chunk has its own bounding box and the material,
+  primitive type, name and transform of the stored one.
+* The per-vertex arrays of the stored chunk (second texture coordinates, float colours and extra attributes) are split
+  with the vertices, so every piece has the values of its own vertices.
 * A chunk without indices is split in consecutive ranges of vertices, with whole triangles if it has triangles.
 * Memory is bounded by the limit, not by the stored chunk: the indices are read through a 64 KB buffer, and then only
   the attributes of the vertices of each new chunk are read from the file.
-* A limit under 3 with triangles throws `LoaderException`.
+* A limit under the size of a primitive (3 for triangles, 2 for lines) throws `LoaderException`.
 
 See xref:reference.adoc#_chunk_size_limits[Chunk size limits] to choose a limit for your renderer.
 
@@ -322,7 +336,8 @@ A chunk section starts with a fixed 48-byte header, followed by the attribute de
 
 | 8
 | u32
-| Primitive type: `0` points, `4` triangles (the values of OpenGL and glTF)
+| Primitive type: `0` points, `1` lines, `4` triangles (the values of OpenGL and glTF). Lines are independent segments of
+2 indices. A loader rejects any other value
 
 | 12
 | i32
@@ -338,10 +353,11 @@ A chunk section starts with a fixed 48-byte header, followed by the attribute de
 
 | 44
 | u32
-| Size of a descriptor, `32`. A larger one is accepted
+| Size of a descriptor: `32`, or `40` when the chunk has extra attributes (see <<_binary_v3_additions>>). A larger one is
+accepted
 |===
 
-Then come the attribute descriptors (32 bytes each, from offset 48), and then the arrays, each at its own offset.
+Then come the attribute descriptors (32 or 40 bytes each, from offset 48), and then the arrays, each at its own offset.
 
 .Attribute descriptor
 [cols="1,1,5", options="header"]
@@ -350,11 +366,12 @@ Then come the attribute descriptors (32 bytes each, from offset 48), and then th
 
 | 0
 | u32
-| Semantic: `1` positions, `2` normals, `3` texture coordinates, `4` colours, `5` indices. Others are skipped
+| Semantic: `1` positions, `2` normals, `3` texture coordinates, `4` colours, `5` indices, `6` name, `7` second texture
+coordinates, `8` float colours, `9` transform, `10` extra attribute. Others are skipped
 
 | 4
 | u32
-| Component type: `5121` u8, `5123` u16, `5124` i32, `5125` u32, `5126` f32 (the values of OpenGL and glTF)
+| Component type: `5121` u8, `5123` u16, `5124` i32, `5125` u32, `5126` f32, `5130` f64 (the values of OpenGL and glTF)
 
 | 8
 | u32
@@ -377,6 +394,61 @@ The writer stores positions and normals as f32 with 3 components, texture coordi
 to 255) with 3 or 4 components, and indices as u16 (up to 65535 vertices) or u32, with 1 component. The size of an
 array must be a multiple of its component size and consistent with the element count, and each index must be lower
 than the vertex count. A point cloud has no indices.
+
+[#_binary_v3_additions]
+==== Additions to v3
+
+These fields were added to the chunk section without a new version, because v3 had not been released and a reader skips
+the attributes and properties it does not know. Files that do not use them have exactly the same bytes as before.
+
+[cols="1,3,2,2", options="header"]
+|===
+| Semantic | Content | Type and components | Element count
+
+| 6
+| Name of the chunk, UTF-8. It is not written for an empty name.
+| u8 × 1
+| Bytes of the name
+
+| 7
+| Second texture coordinates
+| f32 × 2
+| Vertices
+
+| 8
+| Float colours, linear from 0 to 1. Has the components of the colours of semantic 4 if both are present.
+| f32 × colour components
+| Vertices
+
+| 9
+| Node transform, the 4x4 matrix in column-major order (translation in the last column), as returned by
+`ProjectiveTransformation3D.asMatrix()`. Its values are normalised by `irurueta-geometry` (see xref:index.adoc#_node_transform[Node transform]).
+| f64 × 16
+| 1
+
+| 10
+| Extra attribute. It can be repeated, with different names.
+| f32 × n
+| Vertices
+|===
+
+The descriptor of a chunk with extra attributes has 40 bytes, with two more fields:
+
+[cols="1,1,5", options="header"]
+|===
+| Offset | Type | Value
+
+| 32
+| u32
+| Offset of the name of the attribute from the start of the section (0 for semantics other than 10)
+
+| 36
+| u32
+| Length in bytes of the name (0 for semantics other than 10)
+|===
+
+The UTF-8 names of the extra attributes are placed right after the descriptors and before the arrays. A reader skips
+the attributes whose semantic it does not know, and a chunk without extra attributes keeps 32-byte descriptors.
 
 === Material section
 
@@ -431,9 +503,81 @@ bytes.
 | 20
 | Bump texture
 | 3 × i32: texture id, width, height
+
+| 7
+| Base colour, linear
+| 4 × f32 (RGBA)
+
+| 8
+| Metallic factor
+| f32
+
+| 9
+| Roughness factor
+| f32
+
+| 10
+| Emissive colour, linear
+| 3 × f32
+
+| 11
+| Alpha mode
+| i32: 0 opaque, 1 mask, 2 blend
+
+| 12
+| Alpha cutoff
+| f32
+
+| 13
+| Double-sided
+| u8
+
+| 21
+| Base colour texture
+| 3 × i32: texture id, width, height
+
+| 22
+| Metallic texture
+| 3 × i32: texture id, width, height
+
+| 23
+| Roughness texture
+| 3 × i32: texture id, width, height
+
+| 24
+| Emissive texture
+| 3 × i32: texture id, width, height
+
+| 25
+| Normal texture
+| 3 × i32: texture id, width, height
+
+| 26
+| Occlusion texture
+| 3 × i32: texture id, width, height
 |===
 
-Other tags are skipped.
+Properties 7 to 13 and 21 to 26 are only written when the material has them (double-sided only when it is `true`). Other
+tags are skipped, but the component type of every property must be known.
+
+*Texture sampling.* For a texture map with tag `t` (16 to 26), the following properties are written right after it, and
+only when the sampling of that texture is not the default one:
+
+[cols="1,3,3", options="header"]
+|===
+| Tag | Property | Data
+
+| `t + 32` (48 to 58)
+| Scale and offset
+| 4 × f32: scale u, scale v, offset u, offset v
+
+| `t + 64` (80 to 90)
+| Wrap modes and UV set
+| 3 × i32: wrap u, wrap v (0 repeat, 1 clamp to edge, 2 mirrored repeat) and the UV set (0 or 1)
+|===
+
+A sampling property without its texture, an unknown wrap value or a UV set other than 0 or 1 makes the load fail with
+`LoaderException`.
 
 === Texture section
 

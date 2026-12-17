@@ -57,6 +57,12 @@ mvn -s s3-settings.xml clean test site deploy site-deploy
             <scope>compile</scope>
         </dependency>
         <dependency>
+            <groupId>com.irurueta</groupId>
+            <artifactId>irurueta-algebra</artifactId>
+            <version>1.7.0</version>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
             <groupId>commons-codec</groupId>
             <artifactId>commons-codec</artifactId>
             <version>1.23.0</version>

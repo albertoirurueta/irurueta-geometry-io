@@ -118,6 +118,26 @@ class LoaderSTLTest {
     private static final float COORDINATE_RANGE = 1000.0f;
 
     /**
+     * Name of the first solid in naming tests.
+     */
+    private static final String SOLID_A = "a";
+
+    /**
+     * Name of the second solid in naming tests.
+     */
+    private static final String SOLID_B = "b";
+
+    /**
+     * Number of facets of a solid that is split in several chunks.
+     */
+    private static final int SPLIT_FACETS = 4;
+
+    /**
+     * Maximum number of vertices in a chunk that forces a solid to be split.
+     */
+    private static final int SPLIT_CHUNK = 6;
+
+    /**
      * Path of a binary STL file.
      */
     private static final String BINARY_STL_PATH = "./src/test/java/com/irurueta/geometry/io/pitcher-bin.stl";
@@ -1137,6 +1157,69 @@ class LoaderSTLTest {
             assertEquals("b", loader.getSolidName());
             assertFalse(it.hasNext());
             assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that the chunks of several named solids carry the name of their solid.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiNamedSolids_setsNameInEachChunk() throws Exception {
+        final var f = writeAscii("names.stl", asciiSolid(SOLID_A, 1) + asciiSolid(SOLID_B, 2));
+
+        final var chunks = loadChunks(f, false, DEFAULT_CHUNK);
+
+        assertEquals(2, chunks.size());
+        assertEquals(SOLID_A, chunks.get(0).getName());
+        assertEquals(SOLID_B, chunks.get(1).getName());
+    }
+
+    /**
+     * Checks that every chunk of a solid split in several chunks carries the solid name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiSolidSplitInChunks_setsNameInAllChunks() throws Exception {
+        final var f = writeAscii("split.stl", asciiSolid(SOLID_A, SPLIT_FACETS));
+
+        final var chunks = loadChunks(f, false, SPLIT_CHUNK);
+
+        assertTrue(chunks.size() > 1);
+        for (final var chunk : chunks) {
+            assertEquals(SOLID_A, chunk.getName());
+        }
+    }
+
+    /**
+     * Checks that chunks of an unnamed solid have no name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenAsciiSolidWithoutName_leavesChunkNameNull() throws Exception {
+        final var f = writeAscii("noname.stl", asciiSolid("", 1));
+
+        final var chunks = loadChunks(f, false, DEFAULT_CHUNK);
+
+        assertEquals(1, chunks.size());
+        assertNull(chunks.getFirst().getName());
+    }
+
+    /**
+     * Checks that chunks of a binary file have no name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenBinaryFile_leavesChunkNameNull() throws Exception {
+        final var chunks = loadChunks(new File(BINARY_STL_PATH), false, PITCHER_MAX_VERTICES_IN_CHUNK);
+
+        assertFalse(chunks.isEmpty());
+        for (final var chunk : chunks) {
+            assertNull(chunk.getName());
         }
     }
 

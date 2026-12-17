@@ -56,6 +56,46 @@ public class Texture {
     private final int id;
 
     /**
+     * Scale applied to the U texture coordinate. The sampled coordinate is
+     * <code>offset + scale * uv</code>.
+     */
+    private float scaleU = 1.0f;
+
+    /**
+     * Scale applied to the V texture coordinate. The sampled coordinate is
+     * <code>offset + scale * uv</code>.
+     */
+    private float scaleV = 1.0f;
+
+    /**
+     * Offset added to the U texture coordinate. The sampled coordinate is
+     * <code>offset + scale * uv</code>.
+     */
+    private float offsetU;
+
+    /**
+     * Offset added to the V texture coordinate. The sampled coordinate is
+     * <code>offset + scale * uv</code>.
+     */
+    private float offsetV;
+
+    /**
+     * Wrap mode along the U coordinate.
+     */
+    private TextureWrapMode wrapModeU = TextureWrapMode.REPEAT;
+
+    /**
+     * Wrap mode along the V coordinate.
+     */
+    private TextureWrapMode wrapModeV = TextureWrapMode.REPEAT;
+
+    /**
+     * Index of the set of texture coordinates (UV set) used by this texture.
+     * Must be either 0 or 1.
+     */
+    private int textureCoordinatesSet;
+
+    /**
      * Constructor.
      *
      * @param id id to be set for this texture.
@@ -215,5 +255,158 @@ public class Texture {
      */
     public void setValid(final boolean valid) {
         this.valid = valid;
+    }
+
+    /**
+     * Returns scale of the U texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @return scale of the U texture coordinate.
+     */
+    public float getScaleU() {
+        return scaleU;
+    }
+
+    /**
+     * Sets scale of the U texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @param scaleU scale of the U texture coordinate to be set.
+     */
+    public void setScaleU(final float scaleU) {
+        this.scaleU = scaleU;
+    }
+
+    /**
+     * Returns scale of the V texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @return scale of the V texture coordinate.
+     */
+    public float getScaleV() {
+        return scaleV;
+    }
+
+    /**
+     * Sets scale of the V texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @param scaleV scale of the V texture coordinate to be set.
+     */
+    public void setScaleV(final float scaleV) {
+        this.scaleV = scaleV;
+    }
+
+    /**
+     * Returns offset of the U texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @return offset of the U texture coordinate.
+     */
+    public float getOffsetU() {
+        return offsetU;
+    }
+
+    /**
+     * Sets offset of the U texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @param offsetU offset of the U texture coordinate to be set.
+     */
+    public void setOffsetU(final float offsetU) {
+        this.offsetU = offsetU;
+    }
+
+    /**
+     * Returns offset of the V texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @return offset of the V texture coordinate.
+     */
+    public float getOffsetV() {
+        return offsetV;
+    }
+
+    /**
+     * Sets offset of the V texture coordinate. The sampled coordinate is <code>offset + scale * uv</code>.
+     *
+     * @param offsetV offset of the V texture coordinate to be set.
+     */
+    public void setOffsetV(final float offsetV) {
+        this.offsetV = offsetV;
+    }
+
+    /**
+     * Returns wrap mode along the U coordinate.
+     *
+     * @return wrap mode along the U coordinate (never null).
+     */
+    public TextureWrapMode getWrapModeU() {
+        return wrapModeU;
+    }
+
+    /**
+     * Sets wrap mode along the U coordinate.
+     *
+     * @param wrapModeU wrap mode to be set.
+     * @throws IllegalArgumentException if provided value is null.
+     */
+    public void setWrapModeU(final TextureWrapMode wrapModeU) {
+        if (wrapModeU == null) {
+            throw new IllegalArgumentException("wrapModeU cannot be null");
+        }
+        this.wrapModeU = wrapModeU;
+    }
+
+    /**
+     * Returns wrap mode along the V coordinate.
+     *
+     * @return wrap mode along the V coordinate (never null).
+     */
+    public TextureWrapMode getWrapModeV() {
+        return wrapModeV;
+    }
+
+    /**
+     * Sets wrap mode along the V coordinate.
+     *
+     * @param wrapModeV wrap mode to be set.
+     * @throws IllegalArgumentException if provided value is null.
+     */
+    public void setWrapModeV(final TextureWrapMode wrapModeV) {
+        if (wrapModeV == null) {
+            throw new IllegalArgumentException("wrapModeV cannot be null");
+        }
+        this.wrapModeV = wrapModeV;
+    }
+
+    /**
+     * Returns index of the set of texture coordinates (UV set) used by this
+     * texture.
+     *
+     * @return index of the set of texture coordinates, either 0 (default) or 1.
+     */
+    public int getTextureCoordinatesSet() {
+        return textureCoordinatesSet;
+    }
+
+    /**
+     * Sets index of the set of texture coordinates (UV set) used by this
+     * texture.
+     *
+     * @param textureCoordinatesSet index of the set of texture coordinates.
+     * @throws IllegalArgumentException if value is neither 0 nor 1.
+     */
+    public void setTextureCoordinatesSet(final int textureCoordinatesSet) {
+        if (textureCoordinatesSet != 0 && textureCoordinatesSet != 1) {
+            throw new IllegalArgumentException("textureCoordinatesSet must be 0 or 1");
+        }
+        this.textureCoordinatesSet = textureCoordinatesSet;
+    }
+
+    /**
+     * Indicates if sampling parameters have their default values: scale 1,
+     * offset 0, repeat wrap modes and texture coordinates set 0.
+     *
+     * @return true if all sampling parameters have their default values, false
+     * otherwise.
+     */
+    public boolean isSamplingDefault() {
+        return scaleU == 1.0f && scaleV == 1.0f && offsetU == 0.0f && offsetV == 0.0f
+                && wrapModeU == TextureWrapMode.REPEAT && wrapModeV == TextureWrapMode.REPEAT
+                && textureCoordinatesSet == 0;
     }
 }

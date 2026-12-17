@@ -15,10 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Splits a chunk stored in a binary file (version 2 or 3) into several chunks
@@ -129,6 +131,11 @@ final class ChunkSplitter {
     private final ByteBuffer byteBuffer;
 
     /**
+     * Number of vertices of each primitive of the stored chunk.
+     */
+    private final int primitiveSize;
+
+    /**
      * Number of indices (or vertices without indices) of the stored chunk.
      */
     private final long total;
@@ -210,6 +217,7 @@ final class ChunkSplitter {
         this.reader = reader;
         this.stored = stored;
         this.maxVertices = maxVertices;
+        primitiveSize = stored.primitiveType().verticesPerPrimitive();
         byteBuffer = ByteBuffer.wrap(buffer).order(stored.order());
         indexed = stored.indices() != null && stored.indexCount() > 0;
 
@@ -217,14 +225,14 @@ final class ChunkSplitter {
             throw new LoaderException("Chunk without positions cannot be split");
         }
         if (indexed) {
-            if (stored.indexCount() % stored.primitiveSize() != 0) {
+            if (stored.indexCount() % primitiveSize != 0) {
                 throw new LoaderException("Number of indices is not a multiple of the primitive size");
             }
             total = stored.indexCount();
         } else {
             total = stored.vertexCount();
         }
-        if (maxVertices < stored.primitiveSize()) {
+        if (maxVertices < primitiveSize) {
             throw new LoaderException("The limit of vertices cannot hold a primitive");
         }
 
@@ -276,7 +284,7 @@ final class ChunkSplitter {
      * @throws LoaderException if the chunk is too large.
      */
     private void takeRange() throws LoaderException {
-        final var count = (int) Math.min(maxVertices - maxVertices % stored.primitiveSize(),
+        final var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,
                 total - nextPosition);
         ensureVertexCapacity(count);
         for (var i = 0; i < count; i++) {
@@ -296,7 +304,6 @@ final class ChunkSplitter {
     private void takeTriangles() throws IOException, LoaderException {
         final var indices = stored.indices();
         final var size = indices.componentSize();
-        final var primitiveSize = stored.primitiveSize();
         final var primitivesPerBlock = BinaryV3Reader.BUFFER_SIZE / size / primitiveSize;
         final var group = new int[primitiveSize];
 
@@ -569,6 +576,11 @@ final class ChunkSplitter {
 
         final var chunk = new DataChunk();
         chunk.setMaterial(stored.material());
+        chunk.setPrimitiveType(stored.primitiveType());
+        if (stored.name() != null) {
+            chunk.setName(stored.name());
+        }
+        chunk.setTransform(stored.transform());
         readPositions(chunk);
         if (stored.colors() != null) {
             chunk.setColorData(readColors(stored.colors()));
@@ -583,7 +595,30 @@ final class ChunkSplitter {
         if (stored.normals() != null) {
             chunk.setNormalsData(readFloats(stored.normals()));
         }
+        readAdditionalArrays(chunk);
         return chunk;
+    }
+
+    /**
+     * Reads the second texture coordinates, the float colours and the extra attributes of the chunk being built,
+     * when the stored chunk has them.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readAdditionalArrays(final DataChunk chunk) throws IOException, LoaderException {
+        if (stored.secondTexCoords() != null) {
+            chunk.setSecondTextureCoordinatesData(readFloats(stored.secondTexCoords()));
+        }
+        if (stored.floatColors() != null) {
+            chunk.setFloatColorData(readFloats(stored.floatColors()));
+            chunk.setColorComponents(stored.floatColors().components());
+        }
+        for (final var extra : stored.extras()) {
+            final var array = extra.array();
+            chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));
+        }
     }
 
     /**
@@ -688,22 +723,38 @@ final class ChunkSplitter {
     }
 
     /**
+     * Location of a named array of floats of a stored chunk, which is an extra attribute.
+     *
+     * @param name  name of the attribute.
+     * @param array location of its values.
+     */
+    record StoredAttribute(String name, StoredArray array) {
+    }
+
+    /**
      * Description of a chunk stored in a file, without its data.
      *
-     * @param material      material of the chunk, or null.
-     * @param box           stored bounding box (min x, y, z, max x, y, z), or null if unknown.
-     * @param vertexCount   number of vertices.
-     * @param indexCount    number of indices.
-     * @param primitiveSize number of indices of each primitive: 3 for triangles, 1 for points.
-     * @param order         byte order of the file.
-     * @param positions     positions array.
-     * @param colors        colors array, or null.
-     * @param indices       indices array, or null.
-     * @param texCoords     texture coordinates array, or null.
-     * @param normals       normals array, or null.
+     * @param material        material of the chunk, or null.
+     * @param box             stored bounding box (min x, y, z, max x, y, z), or null if unknown.
+     * @param primitiveType   type of the primitives of the chunk.
+     * @param vertexCount     number of vertices.
+     * @param indexCount      number of indices.
+     * @param order           byte order of the file.
+     * @param positions       positions array.
+     * @param colors          colors array, or null.
+     * @param indices         indices array, or null.
+     * @param texCoords       texture coordinates array, or null.
+     * @param normals         normals array, or null.
+     * @param name            name of the chunk, or null.
+     * @param transform       node transformation of the chunk, or null.
+     * @param secondTexCoords second texture coordinates array, or null.
+     * @param floatColors     float colors array, or null.
+     * @param extras          extra attributes, in the order of the file (never null).
      */
-    record StoredChunk(Material material, float[] box, long vertexCount, long indexCount, int primitiveSize,
-                       ByteOrder order, StoredArray positions, StoredArray colors, StoredArray indices,
-                       StoredArray texCoords, StoredArray normals) {
+    record StoredChunk(Material material, float[] box, PrimitiveType primitiveType, long vertexCount,
+                       long indexCount, ByteOrder order, StoredArray positions, StoredArray colors,
+                       StoredArray indices, StoredArray texCoords, StoredArray normals, String name,
+                       ProjectiveTransformation3D transform, StoredArray secondTexCoords, StoredArray floatColors,
+                       List<StoredAttribute> extras) {
     }
 }

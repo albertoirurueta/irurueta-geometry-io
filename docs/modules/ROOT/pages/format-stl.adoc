@@ -75,7 +75,7 @@ final var it = loader.load();
 == Solids
 
 Every `solid` of an ASCII file starts a new chunk. `loader.getSolidName()` returns the name of the solid of the last
-chunk that was read. Solid names are not stored in `DataChunk` (planned, see #46).
+chunk that was read. The name of a non-empty solid is also the name of its chunk (`chunk.getName()`); binary STL files and unnamed solids leave it `null`.
 
 == Related classes
 
@@ -159,8 +159,8 @@ chunk that was read. Solid names are not stored in `DataChunk` (planned, see #46
 | `chunk.getTextureCoordinatesData()` is always `null`.
 
 | Solid names in `DataChunk`
-| Planned
-| See #46.
+| Read
+| `chunk.getName()` is the name of the solid, if it is not empty.
 |===
 
 == Notes

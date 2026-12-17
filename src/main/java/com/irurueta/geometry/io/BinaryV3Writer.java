@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -22,6 +23,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -97,9 +99,14 @@ final class BinaryV3Writer implements Closeable {
     private static final long INT_MASK = 0xffffffffL;
 
     /**
-     * Number of vertices of a triangle.
+     * Number of values of a 4x4 matrix.
      */
-    private static final int TRIANGLE_SIZE = 3;
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
 
     /**
      * Maximum number of vertices that use 16-bit indices.
@@ -220,12 +227,26 @@ final class BinaryV3Writer implements Closeable {
         final var colors = chunk.getColorData();
         final var indices = chunk.getIndicesData();
         final var colorComponents = chunk.getColorComponents();
+        final var secondTextureCoords = chunk.getSecondTextureCoordinatesData();
+        final var floatColors = chunk.getFloatColorData();
+        final var extraAttributes = chunk.getVertexAttributes();
+        final var transform = chunk.getTransform();
+        final var nameBytes = chunk.isNameAvailable() ? chunk.getName().getBytes(StandardCharsets.UTF_8)
+                : new byte[0];
+        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
+                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;
 
         final var vertexCount = checkVertexCount(coords);
         checkLength(normals, vertexCount, XYZ, "normals");
         checkLength(textureCoords, vertexCount, UV, "texture coordinates");
         checkLength(colors, vertexCount, colorComponents, "colors");
-        checkIndices(indices, vertexCount);
+        checkLength(secondTextureCoords, vertexCount, UV, "second texture coordinates");
+        checkLength(floatColors, vertexCount, colorComponents, "float colors");
+        for (final var extra : extraAttributes) {
+            requireLength(extra.getValues().length, vertexCount, extra.getComponents(),
+                    "vertex attribute " + extra.getName());
+        }
+        checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());
 
         final var wide = vertexCount > MAX_VERTICES_16_BIT;
         final var indexSize = wide ? Integer.BYTES : Short.BYTES;
@@ -243,9 +264,40 @@ final class BinaryV3Writer implements Closeable {
                     wide ? BinaryV3Format.TYPE_UNSIGNED_INT : BinaryV3Format.TYPE_UNSIGNED_SHORT, 1, indices.length,
                     (long) indices.length * indexSize));
         }
+        if (nameBytes.length > 0) {
+            final var attribute = new Attribute(BinaryV3Format.SEMANTIC_NAME, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,
+                    nameBytes.length, nameBytes.length);
+            attribute.bytes = nameBytes;
+            attributes.add(attribute);
+        }
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES, BinaryV3Format.TYPE_FLOAT, UV,
+                vertexCount, secondTextureCoords, Float.BYTES);
+        addAttribute(attributes, BinaryV3Format.SEMANTIC_FLOAT_COLORS, BinaryV3Format.TYPE_FLOAT, colorComponents,
+                vertexCount, floatColors, Float.BYTES);
+        if (transform != null) {
+            attributes.add(new Attribute(BinaryV3Format.SEMANTIC_TRANSFORM, BinaryV3Format.TYPE_DOUBLE, MATRIX_VALUES,
+                    1, (long) MATRIX_VALUES * Double.BYTES));
+        }
+        for (final var extra : extraAttributes) {
+            final var attribute = new Attribute(BinaryV3Format.SEMANTIC_EXTRA, BinaryV3Format.TYPE_FLOAT,
+                    extra.getComponents(), vertexCount, (long) vertexCount * extra.getComponents() * Float.BYTES);
+            attribute.values = extra.getValues();
+            attribute.bytes = extra.getName().getBytes(StandardCharsets.UTF_8);
+            attributes.add(attribute);
+        }
 
-        var attributePosition = BinaryV3Format.CHUNK_HEADER_SIZE + (long) attributes.size()
-                * BinaryV3Format.DESCRIPTOR_SIZE;
+        final var withNames = !extraAttributes.isEmpty();
+        final var descriptorSize = withNames ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
+                : BinaryV3Format.DESCRIPTOR_SIZE;
+        var attributePosition = BinaryV3Format.CHUNK_HEADER_SIZE + (long) attributes.size() * descriptorSize;
+        if (withNames) {
+            for (final var attribute : attributes) {
+                if (attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA) {
+                    attribute.nameOffset = attributePosition;
+                    attributePosition += attribute.bytes.length;
+                }
+            }
+        }
         for (final var attribute : attributes) {
             attributePosition = BinaryV3Format.align(attributePosition);
             attribute.offset = attributePosition;
@@ -258,7 +310,7 @@ final class BinaryV3Writer implements Closeable {
         final var start = beginSection();
         putInt(vertexCount);
         putInt(indices != null ? indices.length : 0);
-        putInt(indices != null ? BinaryV3Format.PRIMITIVE_TRIANGLES : BinaryV3Format.PRIMITIVE_POINTS);
+        putInt(primitiveType.value());
         putInt(materialIndex);
         final var box = new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(), chunk.getMaxX(),
                 chunk.getMaxY(), chunk.getMaxZ()};
@@ -266,7 +318,7 @@ final class BinaryV3Writer implements Closeable {
             putFloat(value);
         }
         putInt(attributes.size());
-        putInt(BinaryV3Format.DESCRIPTOR_SIZE);
+        putInt(descriptorSize);
         for (final var attribute : attributes) {
             putInt(attribute.semantic);
             putInt(attribute.type);
@@ -274,6 +326,16 @@ final class BinaryV3Writer implements Closeable {
             putInt(attribute.count);
             putLong(attribute.offset);
             putLong(attribute.size);
+            if (withNames) {
+                final var named = attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA;
+                putInt((int) (named ? attribute.nameOffset : 0));
+                putInt(named ? attribute.bytes.length : 0);
+            }
+        }
+        for (final var attribute : attributes) {
+            if (attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA) {
+                writeBytes(attribute.bytes);
+            }
         }
 
         for (final var attribute : attributes) {
@@ -283,13 +345,22 @@ final class BinaryV3Writer implements Closeable {
                 case BinaryV3Format.SEMANTIC_NORMALS -> writeFloats(normals);
                 case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES -> writeFloats(textureCoords);
                 case BinaryV3Format.SEMANTIC_COLORS -> writeColors(colors);
+                case BinaryV3Format.SEMANTIC_NAME -> writeBytes(attribute.bytes);
+                case BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES -> writeFloats(secondTextureCoords);
+                case BinaryV3Format.SEMANTIC_FLOAT_COLORS -> writeFloats(floatColors);
+                case BinaryV3Format.SEMANTIC_TRANSFORM -> writeMatrix(transform);
+                case BinaryV3Format.SEMANTIC_EXTRA -> writeFloats(attribute.values);
                 default -> writeIndices(indices, wide);
             }
         }
         endSection(chunkEntries, start);
 
         if (vertexCount > 0) {
-            updateGlobalBox(box);
+            updateGlobalBox(transform != null
+                    ? new ChunkTransformer(transform).transformBox(box[ChunkTransformer.MIN_X],
+                    box[ChunkTransformer.MIN_Y], box[ChunkTransformer.MIN_Z], box[ChunkTransformer.MAX_X],
+                    box[ChunkTransformer.MAX_Y], box[ChunkTransformer.MAX_Z])
+                    : box);
         }
     }
 
@@ -430,22 +501,8 @@ final class BinaryV3Writer implements Closeable {
             ByteBuffer.wrap(data).order(order).putInt(material.getIllumination().value());
             properties.add(property(BinaryV3Format.PROPERTY_ILLUMINATION, BinaryV3Format.TYPE_INT, 1, data));
         }
-        if (material.isAmbientTextureMapAvailable()) {
-            properties.add(textureProperty(BinaryV3Format.PROPERTY_AMBIENT_TEXTURE, material.getAmbientTextureMap()));
-        }
-        if (material.isDiffuseTextureMapAvailable()) {
-            properties.add(textureProperty(BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE, material.getDiffuseTextureMap()));
-        }
-        if (material.isSpecularTextureMapAvailable()) {
-            properties.add(textureProperty(BinaryV3Format.PROPERTY_SPECULAR_TEXTURE,
-                    material.getSpecularTextureMap()));
-        }
-        if (material.isAlphaTextureMapAvailable()) {
-            properties.add(textureProperty(BinaryV3Format.PROPERTY_ALPHA_TEXTURE, material.getAlphaTextureMap()));
-        }
-        if (material.isBumpTextureMapAvailable()) {
-            properties.add(textureProperty(BinaryV3Format.PROPERTY_BUMP_TEXTURE, material.getBumpTextureMap()));
-        }
+        addPbrProperties(properties, material);
+        addTextureProperties(properties, material);
 
         var size = BinaryV3Format.MATERIAL_HEADER_SIZE;
         for (final var property : properties) {
@@ -458,6 +515,115 @@ final class BinaryV3Writer implements Closeable {
             result.put(property);
         }
         return result.array();
+    }
+
+    /**
+     * Adds the properties of the PBR factors that are available. Nothing is added to materials without them, so their
+     * bytes do not change.
+     *
+     * @param properties list of encoded properties.
+     * @param material   material to encode.
+     */
+    private void addPbrProperties(final List<byte[]> properties, final Material material) {
+        if (material.isBaseColorAvailable()) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_BASE_COLOR, material.getBaseColorRed(),
+                    material.getBaseColorGreen(), material.getBaseColorBlue(), material.getBaseColorAlpha()));
+        }
+        if (material.isMetallicFactorAvailable()) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_METALLIC, material.getMetallicFactor()));
+        }
+        if (material.isRoughnessFactorAvailable()) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_ROUGHNESS, material.getRoughnessFactor()));
+        }
+        if (material.isEmissiveColorAvailable()) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_EMISSIVE_COLOR, material.getEmissiveColorRed(),
+                    material.getEmissiveColorGreen(), material.getEmissiveColorBlue()));
+        }
+        if (material.isAlphaModeAvailable()) {
+            properties.add(intProperty(BinaryV3Format.PROPERTY_ALPHA_MODE, material.getAlphaMode().value()));
+        }
+        if (material.isAlphaCutoffAvailable()) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_ALPHA_CUTOFF, material.getAlphaCutoff()));
+        }
+        if (material.isDoubleSided()) {
+            properties.add(property(BinaryV3Format.PROPERTY_DOUBLE_SIDED, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,
+                    new byte[]{1}));
+        }
+    }
+
+    /**
+     * Adds the properties of the texture maps that are available, each followed by its sampling properties when they
+     * are not the default.
+     *
+     * @param properties list of encoded properties.
+     * @param material   material to encode.
+     */
+    private void addTextureProperties(final List<byte[]> properties, final Material material) {
+        addTexture(properties, BinaryV3Format.PROPERTY_AMBIENT_TEXTURE, material.getAmbientTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE, material.getDiffuseTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE, material.getSpecularTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_ALPHA_TEXTURE, material.getAlphaTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_BUMP_TEXTURE, material.getBumpTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE, material.getBaseColorTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_METALLIC_TEXTURE, material.getMetallicTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE, material.getRoughnessTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE, material.getEmissiveTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_NORMAL_TEXTURE, material.getNormalTextureMap());
+        addTexture(properties, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE, material.getOcclusionTextureMap());
+    }
+
+    /**
+     * Adds the property of a texture map and, if they are not the default, its scale and offset and its wrap modes
+     * and texture coordinates set.
+     *
+     * @param properties list of encoded properties.
+     * @param tag        tag of the texture property.
+     * @param texture    texture map, or null if it is not available.
+     */
+    private void addTexture(final List<byte[]> properties, final int tag, final Texture texture) {
+        if (texture == null) {
+            return;
+        }
+        properties.add(textureProperty(tag, texture));
+        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f || texture.getOffsetU() != 0.0f
+                || texture.getOffsetV() != 0.0f) {
+            properties.add(floatProperty(tag + BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA, texture.getScaleU(),
+                    texture.getScaleV(), texture.getOffsetU(), texture.getOffsetV()));
+        }
+        if (texture.getWrapModeU() != TextureWrapMode.REPEAT || texture.getWrapModeV() != TextureWrapMode.REPEAT
+                || texture.getTextureCoordinatesSet() != 0) {
+            final var data = new byte[TEXTURE_PROPERTY_COMPONENTS * Integer.BYTES];
+            ByteBuffer.wrap(data).order(order).putInt(texture.getWrapModeU().value())
+                    .putInt(texture.getWrapModeV().value()).putInt(texture.getTextureCoordinatesSet());
+            properties.add(property(tag + BinaryV3Format.PROPERTY_WRAP_DELTA, BinaryV3Format.TYPE_INT,
+                    TEXTURE_PROPERTY_COMPONENTS, data));
+        }
+    }
+
+    /**
+     * Encodes a property made of floats.
+     *
+     * @param tag    tag of the property.
+     * @param values values of the property.
+     * @return encoded property, padded.
+     */
+    private byte[] floatProperty(final int tag, final float... values) {
+        final var data = new byte[values.length * Float.BYTES];
+        ByteBuffer.wrap(data).order(order).asFloatBuffer().put(values);
+        return property(tag, BinaryV3Format.TYPE_FLOAT, values.length, data);
+    }
+
+    /**
+     * Encodes a property made of one integer.
+     *
+     * @param tag   tag of the property.
+     * @param value value of the property.
+     * @return encoded property, padded.
+     */
+    private byte[] intProperty(final int tag, final int value) {
+        final var data = new byte[Integer.BYTES];
+        ByteBuffer.wrap(data).order(order).putInt(value);
+        return property(tag, BinaryV3Format.TYPE_INT, 1, data);
     }
 
     /**
@@ -597,17 +763,23 @@ final class BinaryV3Writer implements Closeable {
     /**
      * Checks the indices.
      *
-     * @param indices     indices or null.
-     * @param vertexCount number of vertices.
-     * @throws LoaderException if the number of indices is not a multiple of 3, or an index is not lower than the
-     *                         number of vertices.
+     * @param indices              indices or null.
+     * @param vertexCount          number of vertices.
+     * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
+     * @throws LoaderException if the number of indices (or the number of vertices when there are no indices) is not a
+     *                         multiple of the vertices of a primitive, or an index is not lower than the number of
+     *                         vertices.
      */
-    private static void checkIndices(final int[] indices, final int vertexCount) throws LoaderException {
+    private static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
+            throws LoaderException {
         if (indices == null) {
+            if (vertexCount % verticesPerPrimitive != 0) {
+                throw new LoaderException("The number of vertices is not a multiple of " + verticesPerPrimitive);
+            }
             return;
         }
-        if (indices.length % TRIANGLE_SIZE != 0) {
-            throw new LoaderException("The number of indices is not a multiple of 3");
+        if (indices.length % verticesPerPrimitive != 0) {
+            throw new LoaderException("The number of indices is not a multiple of " + verticesPerPrimitive);
         }
         for (final var index : indices) {
             if (index < 0 || index >= vertexCount) {
@@ -760,6 +932,18 @@ final class BinaryV3Writer implements Closeable {
     }
 
     /**
+     * Writes a 64-bit float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putDouble(final double value) throws IOException {
+        ensure(Double.BYTES);
+        buffer.putDouble(value);
+        position += Double.BYTES;
+    }
+
+    /**
      * Writes zeros.
      *
      * @param count number of zeros.
@@ -810,6 +994,21 @@ final class BinaryV3Writer implements Closeable {
             buffer.position(buffer.position() + n * Float.BYTES);
             position += (long) n * Float.BYTES;
             done += n;
+        }
+    }
+
+    /**
+     * Writes the matrix of a transformation as 16 doubles in column-major order.
+     *
+     * @param transform transformation to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeMatrix(final ProjectiveTransformation3D transform) throws IOException {
+        final var matrix = transform.asMatrix();
+        for (var column = 0; column < MATRIX_SIZE; column++) {
+            for (var row = 0; row < MATRIX_SIZE; row++) {
+                putDouble(matrix.getElementAt(row, column));
+            }
         }
     }
 
@@ -909,6 +1108,21 @@ final class BinaryV3Writer implements Closeable {
          * Offset of the array from the start of the section.
          */
         private long offset;
+
+        /**
+         * Bytes of the array of the name of the chunk (semantic name), or bytes of the name of an extra attribute.
+         */
+        private byte[] bytes;
+
+        /**
+         * Values of an extra attribute.
+         */
+        private float[] values;
+
+        /**
+         * Offset of the name of an extra attribute from the start of the section.
+         */
+        private long nameOffset;
 
         /**
          * Constructor.

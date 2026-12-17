@@ -55,6 +55,74 @@ entry with only the fields the source data actually has:
 }
 ----
 
+=== Fields of the extended data model
+
+These fields are written only when the chunk or material has them, so a mesh without them produces the same document as
+before. The keys of a chunk are:
+
+[cols="2,3", options="header"]
+|===
+| Key | Value
+
+| `"name"`
+| JSON string with the name of the chunk. Quotes, backslashes and control characters are escaped, and other characters
+(also non-ASCII ones) are kept and encoded with the charset of the output.
+
+| `"primitiveType"`
+| `"POINTS"` or `"LINES"` (lines are independent segments of 2 indices). It is not written for triangles, nor when the
+primitive type was not set.
+
+| `"vertexTextureCoords2"`
+| Second set of texture coordinates, 2 values for each vertex.
+
+| `"vertexFloatColors"`
+| Float colours, linear from 0 to 1, `colorComponents` values for each vertex. `"colorComponents"` is also written if
+the chunk has no 0-255 colours.
+
+| `"attributes"`
+| Array of extra vertex attributes: `{"name": "confidence", "components": 1, "values": [...]}`.
+
+| `"transform"`
+| 16 numbers in column-major order (translation in the last column): the node transform, which has not been applied to
+the coordinates. Values are those of `ProjectiveTransformation3D.asMatrix()`, so they are normalised (see
+xref:index.adoc#_node_transform[Node transform]).
+|===
+
+The `"material"` object has, in addition to the Phong fields (`ambientColor`, `diffuseColor`, `specularColor`,
+`specularCoefficient`, `transparency`, `illumination`):
+
+[cols="2,3", options="header"]
+|===
+| Key | Value
+
+| `"baseColor"`
+| RGBA, linear from 0 to 1. Only if the four components are available.
+
+| `"metallic"`, `"roughness"`, `"alphaCutoff"`
+| `float` values.
+
+| `"emissiveColor"`
+| RGB, linear from 0 to 1.
+
+| `"alphaMode"`
+| `"OPAQUE"`, `"MASK"` or `"BLEND"`.
+
+| `"doubleSided"`
+| `true`. Not written when it is `false`.
+
+| `"<map>TextureId"`
+| Id of the texture of each texture map that is set, for the eleven maps `ambient`, `diffuse`, `specular`, `alpha`, `bump`,
+`baseColor`, `metallic`, `roughness`, `emissive`, `normal` and `occlusion`. For example `"normalTextureId": 3`.
+
+| `"<map>TextureSampling"`
+| Written for each of those eleven maps, right after its id, only when the sampling of its texture is not the default:
+`{"scale": [1, 1], "offset": [0, 0], "wrap": ["REPEAT", "REPEAT"], "textureCoordinatesSet": 0}`. `wrap` uses the names
+`REPEAT`, `CLAMP_TO_EDGE` and `MIRRORED_REPEAT`.
+|===
+
+The global `minCorner` and `maxCorner` unite the boxes of the chunks, using the transformed corners for a chunk that has a
+transform.
+
 == Related classes
 
 [cols="1,1,1", options="header"]
@@ -106,6 +174,7 @@ entry with only the fields the source data actually has:
 
 * Textures are embedded as base64 by default (`DEFAULT_EMBED_TEXTURES = true`, via `setEmbedTexturedEnabled`);
   alternatively a `MeshWriterJsonListener` can supply a remote URL or ID per texture instead of embedding it.
-* `NaN`/infinite float values (coordinates, normals, texture coordinates) are replaced with `Float.MAX_VALUE`
-  to keep the output valid JSON.
+* `NaN`/infinite float values (coordinates, normals, texture coordinates, float colours, attributes, factors and
+  sampling parameters) are replaced with `Float.MAX_VALUE`, and those of the transform with `Double.MAX_VALUE`, to keep
+  the output valid JSON.
 * The output charset defaults to UTF-8 and is configurable via `setCharset`.

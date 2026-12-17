@@ -1084,6 +1084,9 @@ public class LoaderSTL extends Loader {
             if (headerMaterial != null) {
                 dataChunk.setMaterial(headerMaterial);
             }
+            if (solidName != null && !solidName.isEmpty()) {
+                dataChunk.setName(solidName);
+            }
 
             if (!hasNext() && listener != null) {
                 // notify iterator finished

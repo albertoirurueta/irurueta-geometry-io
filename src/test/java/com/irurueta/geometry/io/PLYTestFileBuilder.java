@@ -89,6 +89,11 @@ final class PLYTestFileBuilder {
     static final int DIFFUSE_BLUE = 130;
 
     /**
+     * Increment of the value of the extra vertex scalar properties from one vertex to the next, when they vary.
+     */
+    static final int EXTRA_VALUE_STEP = 10;
+
+    /**
      * Default vertices (x, y, z): a planar square plus an apex.
      */
     private static final double[][] DEFAULT_VERTICES = {
@@ -213,6 +218,11 @@ final class PLYTestFileBuilder {
      * Names of extra vertex scalar properties, which the loader does not interpret.
      */
     private final List<String> extraVertexNames = new ArrayList<>();
+
+    /**
+     * Indicates whether the value of the extra vertex scalar properties changes on every vertex.
+     */
+    private boolean extraVertexValuesVary;
 
     /**
      * Extra face properties written before the list of vertex indices.
@@ -364,6 +374,18 @@ final class PLYTestFileBuilder {
     }
 
     /**
+     * Makes the value of the extra vertex scalar properties of vertex {@code v} equal to
+     * {@code 7 + i + EXTRA_VALUE_STEP * v}, where {@code i} is the position of the property among the extra ones,
+     * instead of {@code 7 + i} for all vertices.
+     *
+     * @return this instance.
+     */
+    PLYTestFileBuilder varyingExtraVertexValues() {
+        extraVertexValuesVary = true;
+        return this;
+    }
+
+    /**
      * Adds a scalar face property before the list of vertex indices.
      *
      * @param name property name.
@@ -459,7 +481,8 @@ final class PLYTestFileBuilder {
         final var order = BIG.equals(format) ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
         final var text = new StringBuilder();
 
-        for (final var vertex : vertices) {
+        for (var vertexNumber = 0; vertexNumber < vertices.length; vertexNumber++) {
+            final var vertex = vertices[vertexNumber];
             final var values = new ArrayList<String>();
             final var buffer = ByteBuffer.allocate(VERTEX_BUFFER_SIZE).order(order);
             for (var i = 0; i < COORDINATES_PER_VERTEX; i++) {
@@ -488,7 +511,8 @@ final class PLYTestFileBuilder {
                 put(ascii, values, buffer, textureType, 2);
             }
             for (var i = 0; i < extraVertexNames.size(); i++) {
-                put(ascii, values, buffer, extraVertexType, EXTRA_VALUE + i);
+                put(ascii, values, buffer, extraVertexType,
+                        EXTRA_VALUE + i + (extraVertexValuesVary ? EXTRA_VALUE_STEP * vertexNumber : 0));
             }
             if (ascii) {
                 text.append(String.join(" ", values)).append("\n");

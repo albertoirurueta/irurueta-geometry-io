@@ -169,6 +169,11 @@ final class BinaryV3Format {
     static final int PRIMITIVE_POINTS = 0;
 
     /**
+     * Primitive type of independent lines (value of OpenGL and glTF).
+     */
+    static final int PRIMITIVE_LINES = 1;
+
+    /**
      * Primitive type of triangles (value of OpenGL and glTF).
      */
     static final int PRIMITIVE_TRIANGLES = 4;
@@ -187,6 +192,22 @@ final class BinaryV3Format {
      * Size in bytes of an attribute descriptor.
      */
     static final int DESCRIPTOR_SIZE = 32;
+
+    /**
+     * Size in bytes of an attribute descriptor of a chunk with extra (named) attributes, which adds the offset and the
+     * length of the name.
+     */
+    static final int DESCRIPTOR_SIZE_WITH_NAME = 40;
+
+    /**
+     * Offset within a descriptor of the offset of the name from the start of the section.
+     */
+    static final int DESCRIPTOR_NAME_OFFSET_OFFSET = 32;
+
+    /**
+     * Offset within a descriptor of the length of the name in bytes.
+     */
+    static final int DESCRIPTOR_NAME_LENGTH_OFFSET = 36;
 
     /**
      * Semantic of the positions (vertex coordinates).
@@ -214,6 +235,31 @@ final class BinaryV3Format {
     static final int SEMANTIC_INDICES = 5;
 
     /**
+     * Semantic of the name of the chunk (UTF-8 bytes).
+     */
+    static final int SEMANTIC_NAME = 6;
+
+    /**
+     * Semantic of the second texture coordinates.
+     */
+    static final int SEMANTIC_SECOND_TEXTURE_COORDINATES = 7;
+
+    /**
+     * Semantic of the colours as floats.
+     */
+    static final int SEMANTIC_FLOAT_COLORS = 8;
+
+    /**
+     * Semantic of the transform (4x4 matrix of doubles in column-major order).
+     */
+    static final int SEMANTIC_TRANSFORM = 9;
+
+    /**
+     * Semantic of an extra attribute, which has a name and can be repeated.
+     */
+    static final int SEMANTIC_EXTRA = 10;
+
+    /**
      * Component type of unsigned 8-bit values (value of OpenGL and glTF).
      */
     static final int TYPE_UNSIGNED_BYTE = 5121;
@@ -237,6 +283,11 @@ final class BinaryV3Format {
      * Component type of 32-bit floating point values (value of OpenGL and glTF).
      */
     static final int TYPE_FLOAT = 5126;
+
+    /**
+     * Component type of 64-bit floating point values (value of OpenGL).
+     */
+    static final int TYPE_DOUBLE = 5130;
 
     /**
      * Size in bytes of the fixed part of a material section.
@@ -279,6 +330,41 @@ final class BinaryV3Format {
     static final int PROPERTY_ILLUMINATION = 6;
 
     /**
+     * Tag of the base colour (4 floats, RGBA).
+     */
+    static final int PROPERTY_BASE_COLOR = 7;
+
+    /**
+     * Tag of the metallic factor (float).
+     */
+    static final int PROPERTY_METALLIC = 8;
+
+    /**
+     * Tag of the roughness factor (float).
+     */
+    static final int PROPERTY_ROUGHNESS = 9;
+
+    /**
+     * Tag of the emissive colour (3 floats).
+     */
+    static final int PROPERTY_EMISSIVE_COLOR = 10;
+
+    /**
+     * Tag of the alpha mode (int: 0 opaque, 1 mask, 2 blend).
+     */
+    static final int PROPERTY_ALPHA_MODE = 11;
+
+    /**
+     * Tag of the alpha cutoff (float).
+     */
+    static final int PROPERTY_ALPHA_CUTOFF = 12;
+
+    /**
+     * Tag of the double-sided flag (unsigned byte).
+     */
+    static final int PROPERTY_DOUBLE_SIDED = 13;
+
+    /**
      * Tag of the ambient texture (texture id, width and height).
      */
     static final int PROPERTY_AMBIENT_TEXTURE = 16;
@@ -302,6 +388,48 @@ final class BinaryV3Format {
      * Tag of the bump texture (texture id, width and height).
      */
     static final int PROPERTY_BUMP_TEXTURE = 20;
+
+    /**
+     * Tag of the base colour texture (texture id, width and height).
+     */
+    static final int PROPERTY_BASE_COLOR_TEXTURE = 21;
+
+    /**
+     * Tag of the metallic texture (texture id, width and height).
+     */
+    static final int PROPERTY_METALLIC_TEXTURE = 22;
+
+    /**
+     * Tag of the roughness texture (texture id, width and height).
+     */
+    static final int PROPERTY_ROUGHNESS_TEXTURE = 23;
+
+    /**
+     * Tag of the emissive texture (texture id, width and height).
+     */
+    static final int PROPERTY_EMISSIVE_TEXTURE = 24;
+
+    /**
+     * Tag of the normal texture (texture id, width and height).
+     */
+    static final int PROPERTY_NORMAL_TEXTURE = 25;
+
+    /**
+     * Tag of the occlusion texture (texture id, width and height).
+     */
+    static final int PROPERTY_OCCLUSION_TEXTURE = 26;
+
+    /**
+     * Value added to the tag of a texture to get the tag of its scale and offset (4 floats: scale u, scale v, offset u
+     * and offset v).
+     */
+    static final int PROPERTY_SCALE_OFFSET_DELTA = 32;
+
+    /**
+     * Value added to the tag of a texture to get the tag of its wrap modes and texture coordinates set (3 ints: wrap
+     * u, wrap v and set).
+     */
+    static final int PROPERTY_WRAP_DELTA = 64;
 
     /**
      * Size in bytes of the header of a texture section.

@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -41,6 +42,11 @@ import java.util.Set;
  * material library declared by {@code mtllib}. Otherwise, the library is loaded
  * from its path: absolute paths are used as they are, and relative paths are
  * resolved against the folder containing the OBJ file.
+ * The name of a chunk is the argument of the latest {@code o} or {@code g}
+ * statement of its faces, if they all share it. Chunks can optionally be split
+ * by name ({@link #setSplitByNameEnabled(boolean)}) and lines ({@code l}) and
+ * points ({@code p}) can optionally be read ({@link #setLinesAndPointsEnabled(boolean)}),
+ * in chunks that follow those of faces.
  */
 public class LoaderOBJ extends Loader {
 
@@ -81,6 +87,18 @@ public class LoaderOBJ extends Loader {
      * Default method used to triangulate faces with more than three vertices.
      */
     public static final TriangulatorMethod DEFAULT_TRIANGULATOR_METHOD = Triangulator3D.DEFAULT_TRIANGULATOR_METHOD;
+
+    /**
+     * Indicates that faces with another object or group name than the previous
+     * ones do not start a new chunk by default.
+     */
+    public static final boolean DEFAULT_SPLIT_BY_NAME_ENABLED = false;
+
+    /**
+     * Indicates that lines ({@code l}) and points ({@code p}) are ignored by
+     * default.
+     */
+    public static final boolean DEFAULT_LINES_AND_POINTS_ENABLED = false;
 
     /**
      * Identifies materials.
@@ -139,6 +157,52 @@ public class LoaderOBJ extends Loader {
     private static final String MTLLIB = "mtllib";
 
     /**
+     * Identifies objects.
+     */
+    private static final String OBJECT_PREFIX = "o";
+
+    /**
+     * Identifies groups.
+     */
+    private static final String GROUP_PREFIX = "g";
+
+    /**
+     * Identifies lines (polylines).
+     */
+    private static final String LINE_PREFIX = "l";
+
+    /**
+     * Identifies points.
+     */
+    private static final String POINT_PREFIX = "p";
+
+    /**
+     * Pass of the file that reads faces.
+     */
+    private static final int PASS_FACES = 0;
+
+    /**
+     * Pass of the file that reads lines.
+     */
+    private static final int PASS_LINES = 1;
+
+    /**
+     * Pass of the file that reads points.
+     */
+    private static final int PASS_POINTS = 2;
+
+    /**
+     * Number of passes of the file (faces, lines and points).
+     */
+    private static final int PASS_COUNT = 3;
+
+    /**
+     * Minimum number of vertices of a line statement, and of vertices in a
+     * chunk of lines.
+     */
+    private static final int MIN_LINE_VERTICES = 2;
+
+    /**
      * Separator of vertex, texture and normal indices of a face element.
      */
     private static final String INDEX_SEPARATOR = "/";
@@ -177,9 +241,9 @@ public class LoaderOBJ extends Loader {
      * Statements that can start a line of an OBJ file.
      */
     private static final Set<String> KNOWN_STATEMENTS = Set.of(VERTEX_PREFIX, TEXTURE_PREFIX, NORMAL_PREFIX, "vp",
-            FACE_PREFIX, "p", "l", "g", "o", "s", "mg", MTLLIB, USEMTL, "usemap", "maplib", "shadow_obj",
-            "trace_obj", "cstype", "deg", "bmat", "step", "curv", "curv2", "surf", "parm", "trim", "hole", "scrv",
-            "sp", "end", "con", "bevel", "c_interp", "d_interp", "lod", "ctech", "stech");
+            FACE_PREFIX, POINT_PREFIX, LINE_PREFIX, GROUP_PREFIX, OBJECT_PREFIX, "s", "mg", MTLLIB, USEMTL, "usemap",
+            "maplib", "shadow_obj", "trace_obj", "cstype", "deg", "bmat", "step", "curv", "curv2", "surf", "parm",
+            "trim", "hole", "scrv", "sp", "end", "con", "bevel", "c_interp", "d_interp", "lod", "ctech", "stech");
 
     /**
      * Iterator to load OBJ file data in small chunks.
@@ -237,6 +301,18 @@ public class LoaderOBJ extends Loader {
      * Method used to triangulate faces with more than three vertices.
      */
     private TriangulatorMethod triangulatorMethod = DEFAULT_TRIANGULATOR_METHOD;
+
+    /**
+     * Determines if a face with another object or group name than the previous
+     * ones of a chunk starts a new chunk.
+     */
+    private boolean splitByNameEnabled = DEFAULT_SPLIT_BY_NAME_ENABLED;
+
+    /**
+     * Determines if lines and points are read, in chunks that follow those of
+     * faces.
+     */
+    private boolean linesAndPointsEnabled = DEFAULT_LINES_AND_POINTS_ENABLED;
 
     /**
      * Number of polygon faces skipped by the last load, either because their
@@ -760,6 +836,60 @@ public class LoaderOBJ extends Loader {
     }
 
     /**
+     * Indicates if a face with another object or group name ({@code o} or
+     * {@code g} statements) than the previous faces of a chunk starts a new
+     * chunk. When disabled, chunks are split as usual and the name of a chunk
+     * is set only if all its faces share it.
+     *
+     * @return true if chunks are split by name, false otherwise.
+     */
+    public boolean isSplitByNameEnabled() {
+        return splitByNameEnabled;
+    }
+
+    /**
+     * Sets whether a face with another object or group name ({@code o} or
+     * {@code g} statements) than the previous faces of a chunk starts a new
+     * chunk.
+     *
+     * @param splitByNameEnabled true to split chunks by name, false otherwise.
+     * @throws LockedException if this loader is currently loading a file.
+     */
+    public void setSplitByNameEnabled(final boolean splitByNameEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.splitByNameEnabled = splitByNameEnabled;
+    }
+
+    /**
+     * Indicates if lines ({@code l}) and points ({@code p}) are read. When
+     * enabled, the chunks of lines and then those of points follow those of
+     * faces, and a file without faces is valid if it has lines or points.
+     *
+     * @return true if lines and points are read, false if they are ignored.
+     */
+    public boolean isLinesAndPointsEnabled() {
+        return linesAndPointsEnabled;
+    }
+
+    /**
+     * Sets whether lines ({@code l}) and points ({@code p}) are read. When
+     * enabled, the chunks of lines and then those of points follow those of
+     * faces, and a file without faces is valid if it has lines or points.
+     *
+     * @param linesAndPointsEnabled true to read lines and points, false to
+     *                              ignore them.
+     * @throws LockedException if this loader is currently loading a file.
+     */
+    public void setLinesAndPointsEnabled(final boolean linesAndPointsEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.linesAndPointsEnabled = linesAndPointsEnabled;
+    }
+
+    /**
      * Gets the number of polygon faces skipped by the last load, either
      * because their triangulation failed or because triangulation is disabled.
      *
@@ -904,6 +1034,20 @@ public class LoaderOBJ extends Loader {
         } catch (final NumberFormatException e) {
             return false;
         }
+    }
+
+    /**
+     * Checks if a line starts with a keyword, followed by blanks or nothing.
+     *
+     * @param line    logical line of the file.
+     * @param keyword keyword to look for.
+     * @return true if the line is a statement of the given keyword, even
+     * without arguments.
+     */
+    private static boolean isStatement(final String line, final String keyword) {
+        final var text = line.stripLeading();
+        final var length = keyword.length();
+        return text.startsWith(keyword) && (text.length() == length || Character.isWhitespace(text.charAt(length)));
     }
 
     /**
@@ -1155,9 +1299,91 @@ public class LoaderOBJ extends Loader {
         private long numberOfFaces;
 
         /**
-         * Index of current face (i.e. polygon) that has been loaded.
+         * Number of line statements ({@code l}) of the file, if lines are
+         * enabled.
          */
-        private long currentFace;
+        private long numberOfLines;
+
+        /**
+         * Number of point statements ({@code p}) of the file, if points are
+         * enabled.
+         */
+        private long numberOfPoints;
+
+        /**
+         * Number of statements (faces, lines and points) of the file that are
+         * read as chunks.
+         */
+        private long totalStatements;
+
+        /**
+         * Number of statements that have been completely read in all passes.
+         */
+        private long statementsDone;
+
+        /**
+         * Pass of the file being read: faces, then lines and then points.
+         * It is {@link #PASS_COUNT} once all passes have finished.
+         */
+        private int pass;
+
+        /**
+         * Number of statements that have been completely read in current pass.
+         */
+        private long passRead;
+
+        /**
+         * Indicates if the reading state of current pass has been restored.
+         */
+        private boolean passStarted;
+
+        /**
+         * State at the start of each pass, recorded by {@link #setUp()}.
+         */
+        private final PassStart[] passStarts = new PassStart[PASS_COUNT];
+
+        /**
+         * Elements of the line or point statement that is being added to
+         * chunks, or null if there is none. A statement that does not fit in a
+         * chunk continues in the next one.
+         */
+        private String[] pendingElements;
+
+        /**
+         * Index in {@link #pendingElements} of the next vertex to be added.
+         */
+        private int pendingNext;
+
+        /**
+         * Stream position after the statement of {@link #pendingElements}.
+         */
+        private long pendingResume;
+
+        /**
+         * Name of the latest {@code o} statement, or null if there is none.
+         */
+        private String objectName;
+
+        /**
+         * Name in force (latest {@code o} or {@code g} argument), or null if
+         * there is none.
+         */
+        private String currentName;
+
+        /**
+         * Name of the first statement added to the chunk being read.
+         */
+        private String chunkName;
+
+        /**
+         * Indicates if statements of the chunk being read have different names.
+         */
+        private boolean chunkMixed;
+
+        /**
+         * Indicates if any statement has been added to the chunk being read.
+         */
+        private boolean chunkHasContent;
 
         /**
          * Position of first vertex in the file. This is stored to reduce
@@ -1322,11 +1548,6 @@ public class LoaderOBJ extends Loader {
         private int verticesCapacity;
 
         /**
-         * Name of current material of data being loaded.
-         */
-        private String currentChunkMaterialName;
-
-        /**
          * Reference to current material of data being loaded.
          */
         private MaterialOBJ currentMaterial;
@@ -1357,7 +1578,6 @@ public class LoaderOBJ extends Loader {
             vertexIndex = textureIndex = normalIndex = 0;
             verticesAvailable = textureAvailable = normalsAvailable = indicesAvailable = materialsAvailable = false;
             numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;
-            currentFace = 0;
             firstVertexStreamPosition = 0;
             firstVertexStreamPositionAvailable = false;
             firstTextureCoordStreamPosition = 0;
@@ -1390,8 +1610,6 @@ public class LoaderOBJ extends Loader {
             minX = minY = minZ = Float.MAX_VALUE;
             maxX = maxY = maxZ = -Float.MAX_VALUE;
 
-            currentChunkMaterialName = "";
-
             materialLoader = null;
 
             setUp();
@@ -1414,7 +1632,7 @@ public class LoaderOBJ extends Loader {
          */
         @Override
         public boolean hasNext() {
-            return currentFace < numberOfFaces;
+            return pass < PASS_COUNT;
         }
 
         /**
@@ -1488,139 +1706,194 @@ public class LoaderOBJ extends Loader {
          */
         private DataChunk readNextChunk()
                 throws NotAvailableException, LoaderException, IOException {
+            if (!passStarted) {
+                startPass();
+            }
+            final var chunkPass = pass;
+            final var passTotal = countOf(chunkPass);
+
             initChunkArrays();
 
             // reset chunk bounding box values
             minX = minY = minZ = Float.MAX_VALUE;
             maxX = maxY = maxZ = -Float.MAX_VALUE;
 
-            final var progressStep = Math.max((long) (PROGRESS_DELTA * numberOfFaces), 1);
+            chunkName = null;
+            chunkMixed = false;
+            chunkHasContent = false;
+            if (chunkPass != PASS_FACES) {
+                // chunks of lines and points have indices, no normals and
+                // texture coordinates only if their statements have them
+                textureAvailable = false;
+                normalsAvailable = false;
+                indicesAvailable = true;
+            }
+
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * totalStatements), 1);
 
             var materialChange = false;
 
             try {
-                while (currentFace < numberOfFaces) {
+                while (passRead < passTotal) {
 
-                    final var faceStreamPos = reader.getPosition();
-                    final var line = TextLines.readLogicalLine(reader);
-                    if ((line == null) && (currentFace < (numberOfFaces - 1))) {
-                        // unexpected end of file
-                        throw new LoaderException();
-                    } else if (line == null) {
-                        break;
-                    }
-
-                    // check if line corresponds to face or material, otherwise,
-                    // count declared vertices, textures and normals and ignore
-                    final var materialName = TextLines.argumentsOf(line, USEMTL);
-                    final var faceArguments = TextLines.argumentsOf(line, FACE_PREFIX);
-                    if (materialName != null) {
-
-                        if (indicesInChunk == 0) {
-                            // chunk has no faces yet, so they will use this
-                            // material
-                            currentChunkMaterialName = materialName;
-                            // search current material on material library
-                            currentMaterial = null;
-                            if (materialLoader != null) {
-                                currentMaterial = materialLoader.getMaterialByName(currentChunkMaterialName);
-                            }
-                        } else {
-                            // faces already read use another material, or none
-                            // if they are located before the first usemtl.
-                            // Stop reading this chunk and reset position to
-                            // beginning of line so that usemtl is read again
-                            materialChange = true;
-                            reader.seek(faceStreamPos);
+                    if (pendingElements != null) {
+                        // continue the statement that did not fit in previous chunk
+                        final var completed = addPendingElements(chunkPass);
+                        reader.seek(pendingResume);
+                        if (!completed) {
                             break;
                         }
+                        pendingElements = null;
+                        passRead++;
+                        statementsDone++;
+                    } else {
+                        final var faceStreamPos = reader.getPosition();
+                        final var line = TextLines.readLogicalLine(reader);
+                        if (line == null) {
+                            // unexpected end of file
+                            throw new LoaderException();
+                        }
 
-                    } else if (faceArguments != null) {
+                        // check if line corresponds to face or material, otherwise,
+                        // count declared vertices, textures and normals and ignore
+                        final var materialName = TextLines.argumentsOf(line, USEMTL);
+                        final var faceArguments = chunkPass == PASS_FACES
+                                ? TextLines.argumentsOf(line, FACE_PREFIX) : null;
+                        final var elementArguments = chunkPass == PASS_FACES ? null
+                                : TextLines.argumentsOf(line, chunkPass == PASS_LINES ? LINE_PREFIX : POINT_PREFIX);
+                        if (materialName != null) {
 
-                        // retrieve words in data
-                        final var valuesTemp = TextLines.split(faceArguments);
-                        final var valuesSet = new ArrayList<String[]>();
+                            if (indicesInChunk == 0) {
+                                // chunk has no faces yet, so they will use this
+                                // material
+                                applyMaterial(materialName);
+                            } else {
+                                // faces already read use another material, or none
+                                // if they are located before the first usemtl.
+                                // Stop reading this chunk and reset position to
+                                // beginning of line so that usemtl is read again
+                                materialChange = true;
+                                reader.seek(faceStreamPos);
+                                break;
+                            }
 
-                        // check that each face contains three elements to define a
-                        // triangle only
-                        if (valuesTemp.length == TRIPLET_SIZE) {
-                            valuesSet.add(valuesTemp);
+                        } else if (faceArguments != null) {
 
-                        } else if (valuesTemp.length > TRIPLET_SIZE && faceTriangulator == null) {
-                            // triangulation is disabled, so polygon is skipped
-                            // or loading fails
-                            if (!continueIfTriangulationError) {
+                            if (nameStartsNewChunk()) {
+                                // face has another name than those of the chunk
+                                reader.seek(faceStreamPos);
+                                break;
+                            }
+
+                            // retrieve words in data
+                            final var valuesTemp = TextLines.split(faceArguments);
+                            final var valuesSet = new ArrayList<String[]>();
+
+                            // check that each face contains three elements to define a
+                            // triangle only
+                            if (valuesTemp.length == TRIPLET_SIZE) {
+                                valuesSet.add(valuesTemp);
+
+                            } else if (valuesTemp.length > TRIPLET_SIZE && faceTriangulator == null) {
+                                // triangulation is disabled, so polygon is skipped
+                                // or loading fails
+                                if (!continueIfTriangulationError) {
+                                    throw new LoaderException();
+                                }
+                                loader.skippedFaces++;
+                            } else if (valuesTemp.length > TRIPLET_SIZE) {
+                                // if instead of a triangle we have a polygon then we
+                                // to divide valuesTemp into a set of values forming
+                                // triangles. A polygon whose triangulation will
+                                // never fit in a chunk is rejected before
+                                // triangulating it
+                                if (VERTICES_PER_TRIANGLE * (valuesTemp.length - 2L)
+                                        > loader.getEffectiveMaxVerticesInChunk()) {
+                                    throw new LoaderException();
+                                }
+                                final var verticesList = getFaceValues(valuesTemp);
+                                try {
+                                    valuesSet.addAll(buildTriangulatedIndices(verticesList));
+                                } catch (final TriangulatorException e) {
+                                    // triangulation failed for some reason, but
+                                    // file reading continues if configured like that
+                                    // (by default it is)
+                                    if (!continueIfTriangulationError) {
+                                        throw new LoaderException(e);
+                                    }
+                                    loader.skippedFaces++;
+                                }
+                            } else {
                                 throw new LoaderException();
                             }
-                            loader.skippedFaces++;
-                        } else if (valuesTemp.length > TRIPLET_SIZE) {
-                            // if instead of a triangle we have a polygon then we
-                            // to divide valuesTemp into a set of values forming
-                            // triangles. A polygon whose triangulation will
-                            // never fit in a chunk is rejected before
-                            // triangulating it
-                            if (VERTICES_PER_TRIANGLE * (valuesTemp.length - 2L)
+
+
+                            // a face that never fits in a chunk cannot be loaded
+                            if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
                                     > loader.getEffectiveMaxVerticesInChunk()) {
                                 throw new LoaderException();
                             }
-                            final var verticesList = getFaceValues(valuesTemp);
-                            try {
-                                valuesSet.addAll(buildTriangulatedIndices(verticesList));
-                            } catch (final TriangulatorException e) {
-                                // triangulation failed for some reason, but
-                                // file reading continues if configured like that
-                                // (by default it is)
-                                if (!continueIfTriangulationError) {
-                                    throw new LoaderException(e);
+
+                            // each word corresponds to a vertex/texture/normal index,
+                            // so we check if such number of indices can be added into
+                            // this chunk
+                            // (long arithmetic, since limit can be very large). The
+                            // chunk is also closed if its indices would not fit in a
+                            // Java array
+                            if (((long) verticesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                                    > loader.getEffectiveMaxVerticesInChunk())
+                                    || ((long) indicesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
+                                    > ChunkArrays.MAX_ARRAY_LENGTH)) {
+                                // no more vertices can be added to chunk, so we reset
+                                // stream to start on current face
+                                reader.seek(faceStreamPos);
+                                break;
+                            }
+
+                            // keep current stream position for next face
+                            currentStreamPosition = reader.getPosition();
+
+                            if (!valuesSet.isEmpty()) {
+                                registerName();
+                            }
+                            for (final var values : valuesSet) {
+                                for (final var value : values) {
+                                    addFaceElement(value);
                                 }
-                                loader.skippedFaces++;
                             }
+                            // reset face stream position
+                            reader.seek(currentStreamPosition);
+                            passRead++;
+                            statementsDone++;
+                        } else if (elementArguments != null) {
+
+                            if (nameStartsNewChunk()) {
+                                // statement has another name than those of the chunk
+                                reader.seek(faceStreamPos);
+                                break;
+                            }
+
+                            final var elements = TextLines.split(elementArguments);
+                            if (chunkPass == PASS_LINES && (elements.length < MIN_LINE_VERTICES
+                                    || loader.getEffectiveMaxVerticesInChunk() < MIN_LINE_VERTICES)) {
+                                // a line needs two vertices to form a segment, and
+                                // a chunk must be able to hold them
+                                throw new LoaderException();
+                            }
+                            pendingElements = elements;
+                            pendingNext = 0;
+                            pendingResume = reader.getPosition();
+                            // added at the start of next iteration
+                            continue;
                         } else {
-                            throw new LoaderException();
+                            countDeclaration(line);
                         }
-
-
-                        // a face that never fits in a chunk cannot be loaded
-                        if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
-                                > loader.getEffectiveMaxVerticesInChunk()) {
-                            throw new LoaderException();
-                        }
-
-                        // each word corresponds to a vertex/texture/normal index,
-                        // so we check if such number of indices can be added into
-                        // this chunk
-                        // (long arithmetic, since limit can be very large). The
-                        // chunk is also closed if its indices would not fit in a
-                        // Java array
-                        if (((long) verticesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
-                                > loader.getEffectiveMaxVerticesInChunk())
-                                || ((long) indicesInChunk + (long) valuesSet.size() * TRIPLET_SIZE
-                                > ChunkArrays.MAX_ARRAY_LENGTH)) {
-                            // no more vertices can be added to chunk, so we reset
-                            // stream to start on current face
-                            reader.seek(faceStreamPos);
-                            break;
-                        }
-
-                        // keep current stream position for next face
-                        currentStreamPosition = reader.getPosition();
-
-                        for (final var values : valuesSet) {
-                            for (final var value : values) {
-                                addFaceElement(value);
-                            }
-                        }
-                        // reset face stream position
-                        reader.seek(currentStreamPosition);
-                        currentFace++;
-                    } else {
-                        countDeclaration(line);
                     }
 
                     // compute progress
-                    if (loader.listener != null && (currentFace % progressStep) == 0) {
+                    if (loader.listener != null && (statementsDone % progressStep) == 0) {
                         loader.listener.onLoadProgressChange(loader,
-                                (float) currentFace / (float) numberOfFaces);
+                                (float) statementsDone / (float) totalStatements);
                     }
                 }
             } catch (final NumberFormatException e) {
@@ -1661,8 +1934,17 @@ public class LoaderOBJ extends Loader {
                 dataChunk.setMaterial(currentMaterial);
             }
 
+            if (chunkHasContent && !chunkMixed && chunkName != null) {
+                dataChunk.setName(chunkName);
+            }
+
+            if (chunkPass == PASS_LINES) {
+                dataChunk.setPrimitiveType(PrimitiveType.LINES);
+            } else if (chunkPass == PASS_POINTS) {
+                dataChunk.setPrimitiveType(PrimitiveType.POINTS);
+            }
+
             if (materialChange) {
-                currentChunkMaterialName = "";
                 currentMaterial = null;
             }
 
@@ -1678,6 +1960,15 @@ public class LoaderOBJ extends Loader {
             } else {
                 // so it can be garbage collected
                 normalsInChunkArray = null;
+            }
+
+            if (passRead >= passTotal) {
+                // pass finished, so next one (if any) starts in next chunk
+                passRead = 0;
+                passStarted = false;
+                do {
+                    pass++;
+                } while (pass < PASS_COUNT && countOf(pass) == 0);
             }
 
             if (!hasNext() && listener != null) {
@@ -1931,7 +2222,7 @@ public class LoaderOBJ extends Loader {
             final var indices = value.split(INDEX_SEPARATOR);
             final var hasVertex = indices.length >= 1 && !indices[0].isEmpty();
             final var hasTexture = indices.length >= 2 && !indices[1].isEmpty();
-            final var hasNormal = indices.length >= TRIPLET_SIZE && !indices[2].isEmpty();
+            final var hasNormal = pass == PASS_FACES && indices.length >= TRIPLET_SIZE && !indices[2].isEmpty();
 
             vertexIndex = hasVertex ? resolveIndex(indices[0], declaredVertices) : -1;
             textureIndex = hasTexture ? resolveIndex(indices[1], declaredTextureCoords) : -1;
@@ -2108,7 +2399,7 @@ public class LoaderOBJ extends Loader {
         /**
          * Counts a line as a declared vertex, texture coordinate or normal if it
          * is one, so that negative (relative) indices of the following faces
-         * can be resolved.
+         * can be resolved. Object and group statements update the name in force.
          *
          * @param line logical line that has just been passed.
          */
@@ -2119,7 +2410,128 @@ public class LoaderOBJ extends Loader {
                 declaredTextureCoords++;
             } else if (TextLines.argumentsOf(line, NORMAL_PREFIX) != null) {
                 declaredNormals++;
+            } else {
+                updateName(line);
             }
+        }
+
+        /**
+         * Updates the name in force if the line is an {@code o} or {@code g}
+         * statement. A {@code g} statement without arguments goes back to the
+         * name of the latest {@code o} statement, or to no name.
+         *
+         * @param line logical line of the file.
+         */
+        private void updateName(final String line) {
+            if (isStatement(line, OBJECT_PREFIX)) {
+                objectName = TextLines.argumentsOf(line, OBJECT_PREFIX);
+                currentName = objectName;
+            } else if (isStatement(line, GROUP_PREFIX)) {
+                final var groupName = TextLines.argumentsOf(line, GROUP_PREFIX);
+                currentName = groupName != null ? groupName : objectName;
+            }
+        }
+
+        /**
+         * Gets the number of statements of a pass.
+         *
+         * @param statementsPass pass to be checked.
+         * @return number of faces, lines or points.
+         */
+        private long countOf(final int statementsPass) {
+            return switch (statementsPass) {
+                case PASS_FACES -> numberOfFaces;
+                case PASS_LINES -> numberOfLines;
+                default -> numberOfPoints;
+            };
+        }
+
+        /**
+         * Restores the state recorded by {@link #setUp()} for current pass:
+         * stream position, counts used by relative indices, material and names.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void startPass() throws IOException {
+            final var start = passStarts[pass];
+            reader.seek(start.position());
+            declaredVertices = start.vertices();
+            declaredTextureCoords = start.textures();
+            declaredNormals = start.normals();
+            objectName = start.objectName();
+            currentName = start.name();
+            applyMaterial(start.material());
+            pendingElements = null;
+            passStarted = true;
+        }
+
+        /**
+         * Sets the material in force, searching it in the material library.
+         *
+         * @param materialName name of the material, empty if there is none.
+         */
+        private void applyMaterial(final String materialName) {
+            currentMaterial = null;
+            if (materialLoader != null && !materialName.isEmpty()) {
+                currentMaterial = materialLoader.getMaterialByName(materialName);
+            }
+        }
+
+        /**
+         * Indicates if a statement with the name in force must start a new chunk
+         * because chunks are split by name and it differs from the chunk's.
+         *
+         * @return true if a new chunk must be started.
+         */
+        private boolean nameStartsNewChunk() {
+            return loader.splitByNameEnabled && chunkHasContent && !Objects.equals(chunkName, currentName);
+        }
+
+        /**
+         * Registers the name in force as the one of a statement that is added
+         * to the chunk being read.
+         */
+        private void registerName() {
+            if (!chunkHasContent) {
+                chunkName = currentName;
+                chunkHasContent = true;
+            } else if (!Objects.equals(chunkName, currentName)) {
+                chunkMixed = true;
+            }
+        }
+
+        /**
+         * Adds to current chunk the vertices of the pending line or point
+         * statement, until it is completed or the chunk is full. A polyline of
+         * n vertices becomes n - 1 segments, and a statement that does not fit
+         * continues in the next chunk from the vertex where it stopped.
+         *
+         * @param chunkPass pass being read (lines or points).
+         * @return true if the statement is completed, false if the chunk is
+         * full.
+         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private boolean addPendingElements(final int chunkPass) throws LoaderException, IOException {
+            final var verticesPerPrimitive = chunkPass == PASS_LINES ? MIN_LINE_VERTICES : 1;
+            final var last = chunkPass == PASS_LINES ? pendingElements.length - 1 : pendingElements.length;
+            while (pendingNext < last) {
+                if ((long) verticesInChunk + verticesPerPrimitive > loader.getEffectiveMaxVerticesInChunk()
+                        || (long) indicesInChunk + verticesPerPrimitive > ChunkArrays.MAX_ARRAY_LENGTH) {
+                    return false;
+                }
+                registerName();
+                for (var i = 0; i < verticesPerPrimitive; i++) {
+                    final var element = pendingElements[pendingNext + i];
+                    if (element.startsWith(INDEX_SEPARATOR)) {
+                        // the vertex index is mandatory
+                        throw new LoaderException();
+                    }
+                    addFaceElement(element);
+                }
+                pendingNext++;
+            }
+            return true;
         }
 
         /**
@@ -2299,10 +2711,14 @@ public class LoaderOBJ extends Loader {
         private void setUp() throws IOException, LoaderException {
             numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;
 
-            // number of vertices, textures and normals passed when the first
-            // material and the first face are found
-            var materialCounts = new long[TRIPLET_SIZE];
-            var faceCounts = new long[TRIPLET_SIZE];
+            numberOfLines = numberOfPoints = 0;
+
+            // state when the first material and the first face are found
+            PassStart materialStart = null;
+            PassStart faceStart = null;
+            var scanMaterial = "";
+            objectName = null;
+            currentName = null;
 
             do {
                 final var streamPosition = reader.getPosition();
@@ -2359,7 +2775,7 @@ public class LoaderOBJ extends Loader {
                         firstFaceStreamPosition = streamPosition;
                         firstFaceStreamPositionAvailable = true;
                         indicesAvailable = true;
-                        faceCounts = new long[]{numberOfVertices, numberOfTextureCoords, numberOfNormals};
+                        faceStart = snapshotStart(streamPosition, scanMaterial);
                     }
 
                     numberOfFaces++;
@@ -2386,34 +2802,64 @@ public class LoaderOBJ extends Loader {
                         throw new LoaderException(e);
                     }
 
-                } else if (TextLines.argumentsOf(str, USEMTL) != null && !firstMaterialStreamPositionAvailable) {
-                    firstMaterialStreamPositionAvailable = true;
-                    firstMaterialStreamPosition = streamPosition;
-                    materialsAvailable = true;
-                    materialCounts = new long[]{numberOfVertices, numberOfTextureCoords, numberOfNormals};
+                } else if (TextLines.argumentsOf(str, USEMTL) != null) {
+                    if (!firstMaterialStreamPositionAvailable) {
+                        firstMaterialStreamPositionAvailable = true;
+                        firstMaterialStreamPosition = streamPosition;
+                        materialsAvailable = true;
+                        materialStart = snapshotStart(streamPosition, scanMaterial);
+                    }
+                    scanMaterial = TextLines.argumentsOf(str, USEMTL);
+                } else if (loader.linesAndPointsEnabled && TextLines.argumentsOf(str, LINE_PREFIX) != null) {
+                    if (numberOfLines == 0) {
+                        passStarts[PASS_LINES] = snapshotStart(streamPosition, scanMaterial);
+                    }
+                    numberOfLines++;
+                } else if (loader.linesAndPointsEnabled && TextLines.argumentsOf(str, POINT_PREFIX) != null) {
+                    if (numberOfPoints == 0) {
+                        passStarts[PASS_POINTS] = snapshotStart(streamPosition, scanMaterial);
+                    }
+                    numberOfPoints++;
+                } else {
+                    updateName(str);
                 }
 
                 // ignore any other line
             } while (true);
 
-            // move to first face or material stream position
-            if (!firstFaceStreamPositionAvailable) {
+            // a file needs faces, or lines or points if they are enabled
+            if (!firstFaceStreamPositionAvailable && numberOfLines == 0 && numberOfPoints == 0) {
                 throw new LoaderException();
             }
 
             // relative indices are resolved respect to the vertices, textures
             // and normals declared before the position where reading starts
-            final long[] startCounts;
-            if (materialsAvailable && firstMaterialStreamPosition < firstFaceStreamPosition) {
-                reader.seek(firstMaterialStreamPosition);
-                startCounts = materialCounts;
-            } else {
-                reader.seek(firstFaceStreamPosition);
-                startCounts = faceCounts;
+            if (firstFaceStreamPositionAvailable) {
+                passStarts[PASS_FACES] = materialsAvailable && firstMaterialStreamPosition < firstFaceStreamPosition
+                        ? materialStart : faceStart;
             }
-            declaredVertices = startCounts[0];
-            declaredTextureCoords = startCounts[1];
-            declaredNormals = startCounts[2];
+
+            totalStatements = numberOfFaces + numberOfLines + numberOfPoints;
+            statementsDone = 0;
+            pass = 0;
+            while (countOf(pass) == 0) {
+                pass++;
+            }
+            passRead = 0;
+            passStarted = false;
+        }
+
+        /**
+         * Records the state of the file at a position: counts used by relative
+         * indices, and the material and names in force.
+         *
+         * @param position stream position of a statement.
+         * @param material material in force at that position.
+         * @return state at the position.
+         */
+        private PassStart snapshotStart(final long position, final String material) {
+            return new PassStart(position, numberOfVertices, numberOfTextureCoords, numberOfNormals, material,
+                    objectName, currentName);
         }
 
         /**
@@ -2424,6 +2870,22 @@ public class LoaderOBJ extends Loader {
          * @param normal  zero-based normal index, or -1 if not present.
          */
         private record VertexKey(int vertex, int texture, int normal) {
+        }
+
+        /**
+         * State of the file where a pass starts reading.
+         *
+         * @param position   stream position where reading starts.
+         * @param vertices   number of vertices declared before the position.
+         * @param textures   number of texture coordinates declared before the
+         *                   position.
+         * @param normals    number of normals declared before the position.
+         * @param material   name of the material in force, empty if none.
+         * @param objectName name of the latest {@code o} statement, or null.
+         * @param name       name in force, or null.
+         */
+        private record PassStart(long position, long vertices, long textures, long normals, String material,
+                                 String objectName, String name) {
         }
     }
 }

@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,6 +69,26 @@ class TextureTest {
      * Alternative file name used in tests.
      */
     private static final String OTHER_FILE_NAME = "fake2.png";
+
+    /**
+     * Scale used in sampling tests.
+     */
+    private static final float SCALE = 2.5f;
+
+    /**
+     * Offset used in sampling tests.
+     */
+    private static final float OFFSET = 0.25f;
+
+    /**
+     * Delta used to compare float values.
+     */
+    private static final float DELTA = 1e-6f;
+
+    /**
+     * Invalid index of set of texture coordinates.
+     */
+    private static final int INVALID_COORDINATES_SET = 2;
 
     /**
      * Verifies that a texture created with a file name has a file and no size.
@@ -193,6 +214,114 @@ class TextureTest {
 
         assertFalse(tex.isValid());
         assertEquals(ID, tex.getId());
+    }
+
+    /**
+     * Verifies the default sampling values of a new texture.
+     */
+    @Test
+    void constructor_whenCreated_hasDefaultSampling() {
+        final var tex = new Texture(ID);
+
+        assertEquals(1.0f, tex.getScaleU(), DELTA);
+        assertEquals(1.0f, tex.getScaleV(), DELTA);
+        assertEquals(0.0f, tex.getOffsetU(), DELTA);
+        assertEquals(0.0f, tex.getOffsetV(), DELTA);
+        assertEquals(TextureWrapMode.REPEAT, tex.getWrapModeU());
+        assertEquals(TextureWrapMode.REPEAT, tex.getWrapModeV());
+        assertEquals(0, tex.getTextureCoordinatesSet());
+        assertTrue(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that changing the scale makes sampling non default.
+     */
+    @Test
+    void setScale_whenValues_storesValuesAndSamplingIsNotDefault() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        tex.setScaleU(SCALE);
+        assertFalse(tex.isSamplingDefault());
+        tex.setScaleU(1.0f);
+        tex.setScaleV(SCALE);
+
+        assertEquals(1.0f, tex.getScaleU(), DELTA);
+        assertEquals(SCALE, tex.getScaleV(), DELTA);
+        assertFalse(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that changing the offset makes sampling non default.
+     */
+    @Test
+    void setOffset_whenValues_storesValuesAndSamplingIsNotDefault() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        tex.setOffsetU(OFFSET);
+        assertEquals(OFFSET, tex.getOffsetU(), DELTA);
+        assertFalse(tex.isSamplingDefault());
+        tex.setOffsetU(0.0f);
+        tex.setOffsetV(OFFSET);
+
+        assertEquals(OFFSET, tex.getOffsetV(), DELTA);
+        assertFalse(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that wrap modes are stored and make sampling non default.
+     */
+    @Test
+    void setWrapMode_whenValues_storesValuesAndSamplingIsNotDefault() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        tex.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);
+        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, tex.getWrapModeU());
+        assertFalse(tex.isSamplingDefault());
+        tex.setWrapModeU(TextureWrapMode.REPEAT);
+        tex.setWrapModeV(TextureWrapMode.MIRRORED_REPEAT);
+
+        assertEquals(TextureWrapMode.MIRRORED_REPEAT, tex.getWrapModeV());
+        assertFalse(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that null wrap modes are rejected.
+     */
+    @Test
+    void setWrapMode_whenNull_throwsIllegalArgumentException() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        assertThrows(IllegalArgumentException.class, () -> tex.setWrapModeU(null));
+        assertThrows(IllegalArgumentException.class, () -> tex.setWrapModeV(null));
+        assertTrue(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that the second set of texture coordinates is accepted.
+     */
+    @Test
+    void setTextureCoordinatesSet_whenOne_storesValueAndSamplingIsNotDefault() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        tex.setTextureCoordinatesSet(1);
+
+        assertEquals(1, tex.getTextureCoordinatesSet());
+        assertFalse(tex.isSamplingDefault());
+        tex.setTextureCoordinatesSet(0);
+        assertTrue(tex.isSamplingDefault());
+    }
+
+    /**
+     * Verifies that sets of texture coordinates other than 0 or 1 are
+     * rejected.
+     */
+    @Test
+    void setTextureCoordinatesSet_whenInvalid_throwsIllegalArgumentException() {
+        final var tex = new Texture(FILE_NAME, ID);
+
+        assertThrows(IllegalArgumentException.class, () -> tex.setTextureCoordinatesSet(INVALID_COORDINATES_SET));
+        assertThrows(IllegalArgumentException.class, () -> tex.setTextureCoordinatesSet(-1));
+        assertEquals(0, tex.getTextureCoordinatesSet());
     }
 
     /**

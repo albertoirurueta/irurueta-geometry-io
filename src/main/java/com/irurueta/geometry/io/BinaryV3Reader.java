@@ -15,13 +15,20 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.ShortBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
 import java.util.zip.CRC32;
 
 /**
@@ -194,6 +201,36 @@ final class BinaryV3Reader {
     private static final int MAX_COLOR_COMPONENTS = 4;
 
     /**
+     * Maximum length of the name of a chunk or of an extra attribute, in bytes.
+     */
+    private static final int MAX_NAME_LENGTH = 65535;
+
+    /**
+     * Number of components of the transform of a chunk (a 4x4 matrix).
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of the transform of a chunk.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of components of a base colour property (red, green, blue and alpha).
+     */
+    private static final int BASE_COLOR_COMPONENTS = 4;
+
+    /**
+     * Number of components of the scale and offset of a texture.
+     */
+    private static final int SCALE_OFFSET_COMPONENTS = 4;
+
+    /**
+     * Index of the alpha component of a base colour property, and of the second offset of a sampling property.
+     */
+    private static final int FOURTH = 3;
+
+    /**
      * Number of floats of a bounding box.
      */
     private static final int BOX_FLOATS = 6;
@@ -242,6 +279,11 @@ final class BinaryV3Reader {
      * Number of bytes of the component types that have a size of four bytes.
      */
     private static final int FOUR_BYTES = 4;
+
+    /**
+     * Number of bytes of the component types that have a size of eight bytes.
+     */
+    private static final int EIGHT_BYTES = 8;
 
     /**
      * Reader of the file.
@@ -521,7 +563,8 @@ final class BinaryV3Reader {
         final var materialIndex = byteBuffer.getInt(CHUNK_MATERIAL_OFFSET);
         final var attributeCount = unsigned(CHUNK_ATTRIBUTE_COUNT_OFFSET);
         final var descriptorSize = unsigned(CHUNK_DESCRIPTOR_SIZE_OFFSET);
-        if (primitive != BinaryV3Format.PRIMITIVE_POINTS && primitive != BinaryV3Format.PRIMITIVE_TRIANGLES) {
+        final var primitiveType = PrimitiveType.forValue((int) primitive);
+        if (primitiveType == null) {
             throw new LoaderException("Unsupported primitive type " + primitive);
         }
         if (materialIndex < BinaryV3Format.NO_MATERIAL || materialIndex >= materials.length) {
@@ -537,14 +580,18 @@ final class BinaryV3Reader {
             box[i] = byteBuffer.getFloat(CHUNK_BOX_OFFSET + i * Float.BYTES);
         }
         final var material = materialIndex != BinaryV3Format.NO_MATERIAL ? materials[materialIndex] : null;
-        final var primitiveSize = primitive == BinaryV3Format.PRIMITIVE_TRIANGLES ? ChunkSplitter.TRIANGLE_SIZE : 1;
 
+        final var extras = new ArrayList<ChunkSplitter.StoredAttribute>();
         final var descriptors = readDescriptors(sectionOffset, sectionSize, vertexCount, indexCount, attributeCount,
-                descriptorSize);
-        return new ChunkSplitter.StoredChunk(material, box, vertexCount, indexCount, primitiveSize,
+                descriptorSize, extras);
+        final var name = readName(descriptors[BinaryV3Format.SEMANTIC_NAME]);
+        final var transform = readTransform(descriptors[BinaryV3Format.SEMANTIC_TRANSFORM]);
+        return new ChunkSplitter.StoredChunk(material, box, primitiveType, vertexCount, indexCount,
                 byteBuffer.order(), descriptors[BinaryV3Format.SEMANTIC_POSITIONS],
                 descriptors[BinaryV3Format.SEMANTIC_COLORS], descriptors[BinaryV3Format.SEMANTIC_INDICES],
-                descriptors[BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES], descriptors[BinaryV3Format.SEMANTIC_NORMALS]);
+                descriptors[BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES], descriptors[BinaryV3Format.SEMANTIC_NORMALS],
+                name, transform, descriptors[BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES],
+                descriptors[BinaryV3Format.SEMANTIC_FLOAT_COLORS], extras);
     }
 
     /**
@@ -577,6 +624,11 @@ final class BinaryV3Reader {
         chunk.setMaxY(box[XYZ_COMPONENTS + 1]);
         chunk.setMaxZ(box[XYZ_COMPONENTS + 2]);
         chunk.setMaterial(stored.material());
+        chunk.setPrimitiveType(stored.primitiveType());
+        if (stored.name() != null) {
+            chunk.setName(stored.name());
+        }
+        chunk.setTransform(stored.transform());
 
         var descriptor = stored.positions();
         if (descriptor != null) {
@@ -604,8 +656,37 @@ final class BinaryV3Reader {
             chunk.setNormalsData(readFloats(descriptor));
             notifyProgress();
         }
+        readAdditionalArrays(stored, chunk);
 
         return chunk;
+    }
+
+    /**
+     * Reads the second texture coordinates, the float colours and the extra attributes of a chunk.
+     *
+     * @param stored description of the chunk.
+     * @param chunk  chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before.
+     */
+    private void readAdditionalArrays(final ChunkSplitter.StoredChunk stored, final DataChunk chunk)
+            throws IOException, LoaderException {
+        var descriptor = stored.secondTexCoords();
+        if (descriptor != null) {
+            chunk.setSecondTextureCoordinatesData(readFloats(descriptor));
+            notifyProgress();
+        }
+        descriptor = stored.floatColors();
+        if (descriptor != null) {
+            chunk.setFloatColorData(readFloats(descriptor));
+            chunk.setColorComponents(descriptor.components());
+            notifyProgress();
+        }
+        for (final var extra : stored.extras()) {
+            final var array = extra.array();
+            chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));
+            notifyProgress();
+        }
     }
 
     /**
@@ -818,24 +899,165 @@ final class BinaryV3Reader {
                 material.setIllumination(illumination);
             }
             case BinaryV3Format.PROPERTY_AMBIENT_TEXTURE ->
-                    material.setAmbientTextureMap(
-                            readTextureProperty(type, count));
+                    material.setAmbientTextureMap(readTextureProperty(type, count));
             case BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE ->
-                    material.setDiffuseTextureMap(
-                            readTextureProperty(type, count));
+                    material.setDiffuseTextureMap(readTextureProperty(type, count));
             case BinaryV3Format.PROPERTY_SPECULAR_TEXTURE ->
-                    material.setSpecularTextureMap(
-                            readTextureProperty(type, count));
+                    material.setSpecularTextureMap(readTextureProperty(type, count));
             case BinaryV3Format.PROPERTY_ALPHA_TEXTURE ->
-                    material.setAlphaTextureMap(
-                            readTextureProperty(type, count));
+                    material.setAlphaTextureMap(readTextureProperty(type, count));
             case BinaryV3Format.PROPERTY_BUMP_TEXTURE ->
-                    material.setBumpTextureMap(
-                            readTextureProperty(type, count));
-            default -> {
-                // unknown properties are skipped
-            }
+                    material.setBumpTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE ->
+                    material.setBaseColorTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_METALLIC_TEXTURE ->
+                    material.setMetallicTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE ->
+                    material.setRoughnessTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE ->
+                    material.setEmissiveTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_NORMAL_TEXTURE ->
+                    material.setNormalTextureMap(readTextureProperty(type, count));
+            case BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE ->
+                    material.setOcclusionTextureMap(readTextureProperty(type, count));
+            default -> readPbrOrSamplingProperty(material, tag, type, count);
         }
+    }
+
+    /**
+     * Reads the data of a PBR property or of a texture sampling property, and sets it into the material. Unknown tags
+     * are skipped.
+     *
+     * @param material material to be updated.
+     * @param tag      tag of the property.
+     * @param type     component type of the property.
+     * @param count    number of components of the property.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the property is not valid.
+     */
+    private void readPbrOrSamplingProperty(final Material material, final int tag, final int type, final long count)
+            throws IOException, LoaderException {
+        switch (tag) {
+            case BinaryV3Format.PROPERTY_BASE_COLOR -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, BASE_COLOR_COMPONENTS);
+                material.setBaseColor(floatAt(0), floatAt(1), floatAt(2), floatAt(FOURTH));
+            }
+            case BinaryV3Format.PROPERTY_METALLIC -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);
+                material.setMetallicFactor(floatAt(0));
+            }
+            case BinaryV3Format.PROPERTY_ROUGHNESS -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);
+                material.setRoughnessFactor(floatAt(0));
+            }
+            case BinaryV3Format.PROPERTY_EMISSIVE_COLOR -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, COLOR_PROPERTY_COMPONENTS);
+                material.setEmissiveColor(floatAt(0), floatAt(1), floatAt(2));
+            }
+            case BinaryV3Format.PROPERTY_ALPHA_MODE -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_INT, 1);
+                final var alphaMode = AlphaMode.forValue(byteBuffer.getInt(0));
+                if (alphaMode == null) {
+                    throw new LoaderException("Invalid alpha mode");
+                }
+                material.setAlphaMode(alphaMode);
+            }
+            case BinaryV3Format.PROPERTY_ALPHA_CUTOFF -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, 1);
+                material.setAlphaCutoff(floatAt(0));
+            }
+            case BinaryV3Format.PROPERTY_DOUBLE_SIDED -> {
+                readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1);
+                material.setDoubleSided(unsignedByte(0) != 0);
+            }
+            default -> readSamplingProperty(material, tag, type, count);
+        }
+    }
+
+    /**
+     * Reads the data of a texture sampling property, and sets it into the texture of the material that it refers to.
+     * Unknown tags are skipped.
+     *
+     * @param material material to be updated.
+     * @param tag      tag of the property.
+     * @param type     component type of the property.
+     * @param count    number of components of the property.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the property is not valid, or the material has not the texture that it refers to.
+     */
+    private void readSamplingProperty(final Material material, final int tag, final int type, final long count)
+            throws IOException, LoaderException {
+        if (isInTextureRange(tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA)) {
+            final var texture = textureOf(material, tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA);
+            readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, SCALE_OFFSET_COMPONENTS);
+            texture.setScaleU(floatAt(0));
+            texture.setScaleV(floatAt(1));
+            texture.setOffsetU(floatAt(2));
+            texture.setOffsetV(floatAt(FOURTH));
+        } else if (isInTextureRange(tag - BinaryV3Format.PROPERTY_WRAP_DELTA)) {
+            final var texture = textureOf(material, tag - BinaryV3Format.PROPERTY_WRAP_DELTA);
+            readPropertyData(type, count, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS);
+            final var wrapU = TextureWrapMode.forValue(byteBuffer.getInt(0));
+            final var wrapV = TextureWrapMode.forValue(byteBuffer.getInt(FOUR_BYTES));
+            final var set = byteBuffer.getInt(EIGHT_BYTES);
+            if (wrapU == null || wrapV == null) {
+                throw new LoaderException("Invalid texture wrap mode");
+            }
+            if (set != 0 && set != 1) {
+                throw new LoaderException("Invalid texture coordinates set " + set);
+            }
+            texture.setWrapModeU(wrapU);
+            texture.setWrapModeV(wrapV);
+            texture.setTextureCoordinatesSet(set);
+        }
+    }
+
+    /**
+     * Indicates if a tag is the one of a texture property.
+     *
+     * @param tag tag to be checked.
+     * @return true if it is the tag of a texture property.
+     */
+    private static boolean isInTextureRange(final int tag) {
+        return tag >= BinaryV3Format.PROPERTY_AMBIENT_TEXTURE && tag <= BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE;
+    }
+
+    /**
+     * Gets the texture of a material that a sampling property refers to.
+     *
+     * @param material material to be read.
+     * @param tag      tag of the texture property.
+     * @return texture of the material.
+     * @throws LoaderException if the material has no texture for the tag.
+     */
+    private static Texture textureOf(final Material material, final int tag) throws LoaderException {
+        final var texture = switch (tag) {
+            case BinaryV3Format.PROPERTY_AMBIENT_TEXTURE -> material.getAmbientTextureMap();
+            case BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE -> material.getDiffuseTextureMap();
+            case BinaryV3Format.PROPERTY_SPECULAR_TEXTURE -> material.getSpecularTextureMap();
+            case BinaryV3Format.PROPERTY_ALPHA_TEXTURE -> material.getAlphaTextureMap();
+            case BinaryV3Format.PROPERTY_BUMP_TEXTURE -> material.getBumpTextureMap();
+            case BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE -> material.getBaseColorTextureMap();
+            case BinaryV3Format.PROPERTY_METALLIC_TEXTURE -> material.getMetallicTextureMap();
+            case BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE -> material.getRoughnessTextureMap();
+            case BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE -> material.getEmissiveTextureMap();
+            case BinaryV3Format.PROPERTY_NORMAL_TEXTURE -> material.getNormalTextureMap();
+            default -> material.getOcclusionTextureMap();
+        };
+        if (texture == null) {
+            throw new LoaderException("Texture sampling without its texture");
+        }
+        return texture;
+    }
+
+    /**
+     * Gets a float of the property data held in the buffer.
+     *
+     * @param index position of the float.
+     * @return value.
+     */
+    private float floatAt(final int index) {
+        return byteBuffer.getFloat(index * Float.BYTES);
     }
 
     /**
@@ -875,6 +1097,7 @@ final class BinaryV3Reader {
 
     /**
      * Reads the descriptors of the arrays of a chunk, validating them. Descriptors of unknown semantics are skipped.
+     * The extra attributes, which can be repeated, are added to a list with their names.
      *
      * @param sectionOffset  offset of the chunk section.
      * @param sectionSize    size of the chunk section.
@@ -882,24 +1105,30 @@ final class BinaryV3Reader {
      * @param indexCount     number of indices of the chunk.
      * @param attributeCount number of descriptors.
      * @param descriptorSize size of each descriptor.
-     * @return descriptors indexed by semantic, with null for the missing ones.
+     * @param extras         list where the extra attributes are added.
+     * @return descriptors indexed by semantic (except the extra attributes), with null for the missing ones.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if a descriptor is not valid.
      */
     private ChunkSplitter.StoredArray[] readDescriptors(
             final long sectionOffset, final long sectionSize, final long vertexCount, final long indexCount,
-            final long attributeCount, final long descriptorSize) throws IOException, LoaderException {
-        final var result = new ChunkSplitter.StoredArray[BinaryV3Format.SEMANTIC_INDICES + 1];
+            final long attributeCount, final long descriptorSize, final List<ChunkSplitter.StoredAttribute> extras)
+            throws IOException, LoaderException {
+        final var result = new ChunkSplitter.StoredArray[BinaryV3Format.SEMANTIC_EXTRA + 1];
+        final var names = new HashSet<String>();
         final var tableEnd = BinaryV3Format.CHUNK_HEADER_SIZE + attributeCount * descriptorSize;
+        final var readSize = descriptorSize >= BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
+                ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME : BinaryV3Format.DESCRIPTOR_SIZE;
         for (var i = 0L; i < attributeCount; i++) {
             reader.seek(sectionOffset + BinaryV3Format.CHUNK_HEADER_SIZE + i * descriptorSize);
-            readFully(BinaryV3Format.DESCRIPTOR_SIZE);
+            readFully((int) readSize);
             final var semantic = unsigned(DESCRIPTOR_SEMANTIC_OFFSET);
-            if (semantic < BinaryV3Format.SEMANTIC_POSITIONS || semantic > BinaryV3Format.SEMANTIC_INDICES) {
+            if (semantic < BinaryV3Format.SEMANTIC_POSITIONS || semantic > BinaryV3Format.SEMANTIC_EXTRA) {
                 continue;
             }
             final var s = (int) semantic;
-            if (result[s] != null) {
+            final var isExtra = s == BinaryV3Format.SEMANTIC_EXTRA;
+            if (!isExtra && result[s] != null) {
                 throw new LoaderException("Duplicated attribute " + s);
             }
 
@@ -908,9 +1137,13 @@ final class BinaryV3Reader {
             final var count = unsigned(DESCRIPTOR_COUNT_OFFSET);
             final var offset = byteBuffer.getLong(DESCRIPTOR_OFFSET_OFFSET);
             final var size = byteBuffer.getLong(DESCRIPTOR_SIZE_OFFSET);
+            final var nameOffset = readSize == BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
+                    ? unsigned(BinaryV3Format.DESCRIPTOR_NAME_OFFSET_OFFSET) : 0;
+            final var nameLength = readSize == BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME
+                    ? unsigned(BinaryV3Format.DESCRIPTOR_NAME_LENGTH_OFFSET) : 0;
 
-            final var expectedCount = s == BinaryV3Format.SEMANTIC_INDICES ? indexCount : vertexCount;
-            if (count != expectedCount || !isValidComponents(s, components) || !isValidType(s, type)) {
+            if (!isValidCount(s, count, vertexCount, indexCount) || !isValidComponents(s, components)
+                    || !isValidType(s, type)) {
                 throw new LoaderException("Invalid attribute " + s);
             }
             final var elementSize = componentSize(type);
@@ -923,10 +1156,109 @@ final class BinaryV3Reader {
                 throw new LoaderException("Attribute " + s + " is out of the chunk");
             }
 
-            result[s] = new ChunkSplitter.StoredArray(sectionOffset + offset, (int) elementSize,
+            final var array = new ChunkSplitter.StoredArray(sectionOffset + offset, (int) elementSize,
                     (int) components, (int) elements);
+            if (isExtra) {
+                if (readSize != BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME) {
+                    throw new LoaderException("Extra attribute without name");
+                }
+                final var name = readAttributeName(sectionOffset, sectionSize, tableEnd, nameOffset, nameLength);
+                if (!names.add(name)) {
+                    throw new LoaderException("Duplicated attribute name " + name);
+                }
+                extras.add(new ChunkSplitter.StoredAttribute(name, array));
+            } else {
+                result[s] = array;
+            }
+        }
+        final var colors = result[BinaryV3Format.SEMANTIC_COLORS];
+        final var floatColors = result[BinaryV3Format.SEMANTIC_FLOAT_COLORS];
+        if (colors != null && floatColors != null && colors.components() != floatColors.components()) {
+            throw new LoaderException("Colors and float colors have different components");
         }
         return result;
+    }
+
+    /**
+     * Reads the name of an extra attribute, which must be inside the chunk section and after the descriptors.
+     *
+     * @param sectionOffset offset of the chunk section.
+     * @param sectionSize   size of the chunk section.
+     * @param tableEnd      end of the table of descriptors, from the start of the section.
+     * @param nameOffset    offset of the name, from the start of the section.
+     * @param nameLength    length of the name, in bytes.
+     * @return the name.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the name is not valid.
+     */
+    private String readAttributeName(
+            final long sectionOffset, final long sectionSize, final long tableEnd, final long nameOffset,
+            final long nameLength) throws IOException, LoaderException {
+        if (nameLength < 1 || nameLength > MAX_NAME_LENGTH || nameOffset < tableEnd || nameOffset > sectionSize
+                || nameLength > sectionSize - nameOffset) {
+            throw new LoaderException("Invalid name of an attribute");
+        }
+        reader.seek(sectionOffset + nameOffset);
+        return readString((int) nameLength);
+    }
+
+    /**
+     * Reads the name of a chunk.
+     *
+     * @param array location of the bytes of the name, or null.
+     * @return the name, or null if the chunk has no name.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before.
+     */
+    private String readName(final ChunkSplitter.StoredArray array) throws IOException, LoaderException {
+        if (array == null) {
+            return null;
+        }
+        reader.seek(array.offset());
+        return readString(array.length());
+    }
+
+    /**
+     * Reads a UTF-8 string from the current position of the reader.
+     *
+     * @param length number of bytes, which cannot exceed the size of the buffer.
+     * @return the string.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before.
+     */
+    private String readString(final int length) throws IOException, LoaderException {
+        readFully(length);
+        return new String(buffer, 0, length, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Reads the transform of a chunk, checking that its values are finite.
+     *
+     * @param array location of the 16 values, in column-major order, or null.
+     * @return the transformation, or null if the chunk has none.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before, or a value is not finite.
+     */
+    private ProjectiveTransformation3D readTransform(final ChunkSplitter.StoredArray array)
+            throws IOException, LoaderException {
+        if (array == null) {
+            return null;
+        }
+        reader.seek(array.offset());
+        readFully(MATRIX_VALUES * Double.BYTES);
+        try {
+            final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            for (var i = 0; i < MATRIX_VALUES; i++) {
+                final var value = byteBuffer.getDouble(i * Double.BYTES);
+                if (!Double.isFinite(value)) {
+                    throw new LoaderException("Transform with values that are not finite");
+                }
+                matrix.setElementAt(i % MATRIX_SIZE, i / MATRIX_SIZE, value);
+            }
+            return new ProjectiveTransformation3D(matrix);
+        } catch (final WrongSizeException e) {
+            throw new LoaderException(e);
+        }
     }
 
     /**
@@ -1031,7 +1363,27 @@ final class BinaryV3Reader {
             case BinaryV3Format.TYPE_UNSIGNED_BYTE -> ONE_BYTE;
             case BinaryV3Format.TYPE_UNSIGNED_SHORT -> TWO_BYTES;
             case BinaryV3Format.TYPE_INT, BinaryV3Format.TYPE_UNSIGNED_INT, BinaryV3Format.TYPE_FLOAT -> FOUR_BYTES;
+            case BinaryV3Format.TYPE_DOUBLE -> EIGHT_BYTES;
             default -> 0;
+        };
+    }
+
+    /**
+     * Checks that the number of elements is valid for a known semantic.
+     *
+     * @param semantic    semantic of the array.
+     * @param count       number of elements.
+     * @param vertexCount number of vertices of the chunk.
+     * @param indexCount  number of indices of the chunk.
+     * @return true if valid.
+     */
+    private static boolean isValidCount(
+            final int semantic, final long count, final long vertexCount, final long indexCount) {
+        return switch (semantic) {
+            case BinaryV3Format.SEMANTIC_INDICES -> count == indexCount;
+            case BinaryV3Format.SEMANTIC_NAME -> count >= 1 && count <= MAX_NAME_LENGTH;
+            case BinaryV3Format.SEMANTIC_TRANSFORM -> count == 1;
+            default -> count == vertexCount;
         };
     }
 
@@ -1045,9 +1397,12 @@ final class BinaryV3Reader {
     private static boolean isValidComponents(final int semantic, final long components) {
         return switch (semantic) {
             case BinaryV3Format.SEMANTIC_POSITIONS, BinaryV3Format.SEMANTIC_NORMALS -> components == XYZ_COMPONENTS;
-            case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES -> components == UV_COMPONENTS;
-            case BinaryV3Format.SEMANTIC_COLORS -> components >= DataChunk.MIN_COLOR_COMPONENTS
-                    && components <= MAX_COLOR_COMPONENTS;
+            case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES, BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES ->
+                    components == UV_COMPONENTS;
+            case BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.SEMANTIC_FLOAT_COLORS ->
+                    components >= DataChunk.MIN_COLOR_COMPONENTS && components <= MAX_COLOR_COMPONENTS;
+            case BinaryV3Format.SEMANTIC_TRANSFORM -> components == MATRIX_VALUES;
+            case BinaryV3Format.SEMANTIC_EXTRA -> components >= 1 && components <= ChunkArrays.MAX_ARRAY_LENGTH;
             default -> components == 1;
         };
     }
@@ -1061,7 +1416,9 @@ final class BinaryV3Reader {
      */
     private static boolean isValidType(final int semantic, final int type) {
         return switch (semantic) {
-            case BinaryV3Format.SEMANTIC_COLORS -> type == BinaryV3Format.TYPE_UNSIGNED_BYTE;
+            case BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.SEMANTIC_NAME ->
+                    type == BinaryV3Format.TYPE_UNSIGNED_BYTE;
+            case BinaryV3Format.SEMANTIC_TRANSFORM -> type == BinaryV3Format.TYPE_DOUBLE;
             case BinaryV3Format.SEMANTIC_INDICES -> type == BinaryV3Format.TYPE_UNSIGNED_BYTE
                     || type == BinaryV3Format.TYPE_UNSIGNED_SHORT || type == BinaryV3Format.TYPE_UNSIGNED_INT
                     || type == BinaryV3Format.TYPE_INT;
