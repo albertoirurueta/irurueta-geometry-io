@@ -109,5 +109,5 @@ The `LoaderBinary(File)` constructor throws `IOException`; `load()` throws `Lock
 * Embedded textures are only written out to disk on load if a `LoaderListenerBinary` is set on the `LoaderBinary`
   instance to supply a destination file for each texture; without one, texture bytes in the file are simply
   skipped.
-* Files are memory-mapped or streamed depending on size, like every other loader in this library (see
+* Files are memory-mapped by default, like every other loader in this library (see
   xref:index.adoc[]).

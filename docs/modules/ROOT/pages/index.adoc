@@ -22,9 +22,9 @@ Two abstractions carry the whole library:
 An abstract class with one concrete subclass per supported format (`LoaderOBJ`, `LoaderSTL`, `LoaderPLY`, and the
 binary format's `LoaderBinary`). A loader is pointed at a `File`, validated, and then driven through a
 `LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
-larger than available memory can still be processed. `Loader` decides automatically, based on
-`DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY`, whether to memory-map the file (`MappedFileReaderAndWriter`) or stream
-it (`FileReaderAndWriter`).
+larger than available memory can still be processed. `Loader` memory-maps files of any size by default
+(`MappedFileReaderAndWriter`). Files that reach the limit set with `setFileSizeLimitToKeepInMemory` are streamed
+instead (`FileReaderAndWriter`), which is much slower.
 
 `MeshWriter`::
 An abstract class that pairs a `Loader` with an `OutputStream` and re-encodes whatever the loader reads into a

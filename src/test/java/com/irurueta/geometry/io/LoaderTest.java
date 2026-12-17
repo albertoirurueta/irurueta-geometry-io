@@ -34,9 +34,9 @@ import static org.mockito.Mockito.mock;
 class LoaderTest {
 
     /**
-     * Size in bytes of files that must not be kept in memory.
+     * Size in bytes of large files.
      */
-    private static final long LARGE_FILE_SIZE = Loader.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY;
+    private static final long LARGE_FILE_SIZE = 50000000L;
 
     /**
      * Content written into small temporary files.
@@ -85,31 +85,31 @@ class LoaderTest {
     }
 
     /**
-     * Checks that a file reaching the limit is read through a regular file reader.
+     * Checks that a large file is read through a memory mapped reader by default.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLargeFile_usesFileReader() throws IOException {
+    void constructor_whenLargeFile_usesMappedReader() throws IOException {
         final var f = createLargeFile("large.txt");
 
         try (final var loader = new LoaderOBJ(f)) {
             assertTrue(loader.hasFile());
-            assertInstanceOf(FileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
         }
     }
 
     /**
-     * Checks that a file and listener constructor uses a regular file reader for large files.
+     * Checks that a file and listener constructor uses a memory mapped reader for large files.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLargeFileAndNullListener_usesFileReader() throws IOException {
+    void constructor_whenLargeFileAndNullListener_usesMappedReader() throws IOException {
         final var f = createLargeFile("large.txt");
 
         try (final var loader = new LoaderOBJ(f, (LoaderListener) null)) {
-            assertInstanceOf(FileReaderAndWriter.class, loader.reader);
+            assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
             assertNull(loader.getListener());
         }
     }
@@ -137,7 +137,7 @@ class LoaderTest {
     @Test
     void setFileSizeLimitToKeepInMemory_whenUnlocked_storesValue() throws IOException, LockedException {
         try (final var loader = new LoaderOBJ()) {
-            assertEquals(LARGE_FILE_SIZE, loader.getFileSizeLimitToKeepInMemory());
+            assertEquals(Loader.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY, loader.getFileSizeLimitToKeepInMemory());
 
             loader.setFileSizeLimitToKeepInMemory(1L);
 

@@ -56,8 +56,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   faces and no such list fails with `LoaderException`. Other face properties are read and discarded.
 - `isValidFile()` of `LoaderOBJ` and `LoaderSTL` checks the content (STL detection by file length and
   `facet` / `endsolid`, OBJ first statements) and returns `false` for files of other formats.
-- Files larger than `getFileSizeLimitToKeepInMemory()` (50 MB by default) are streamed through a buffer instead of one
-  value at a time, which makes loading them much faster.
+- Files of any size are memory-mapped by default, which makes loading large files much faster:
+  `DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY` is now `Long.MAX_VALUE` instead of 50 MB. Files that reach a lower limit
+  set with `setFileSizeLimitToKeepInMemory` are still streamed.
+- `MappedFileReaderAndWriter` supports files larger than 2 GB, which are mapped in sections, does not load the whole file
+  when it is opened, and is faster because it does not request the length of the file after reading each value.
 - `LoaderOBJ` and `LoaderPLY` (ASCII) load files with more vertices than `maxStreamPositions` in a reasonable time when
   faces refer to vertices in any order. Before, the file could be read again from the first vertex for each face.
 - `LoaderSTL` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.

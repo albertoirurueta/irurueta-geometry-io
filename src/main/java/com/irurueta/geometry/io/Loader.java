@@ -26,7 +26,8 @@ import java.nio.BufferUnderflowException;
 public abstract class Loader extends AbstractFileLoader {
 
     /**
-     * Default limit of bytes to keep mapped in memory.
+     * Default limit of bytes to keep mapped in memory. By default, all files are
+     * mapped.
      */
     public static final long DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY = DEFAULT_FILE_SIZE_LIMIT;
 

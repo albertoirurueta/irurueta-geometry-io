@@ -28,12 +28,14 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests that PLY files are loaded whatever the order of their elements is, in every storage mode.
@@ -149,6 +151,34 @@ class LoaderPLYElementOrderTest {
             assertArrayEquals(EXPECTED_COORDINATES, chunk.getVerticesCoordinatesData());
             assertNull(chunk.getIndicesData());
         }
+    }
+
+    /**
+     * Checks that a binary file that does not contain all the declared vertices is rejected.
+     *
+     * @param format storage format.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("binaryFormats")
+    void load_whenVerticesAfterFacesAreTruncated_throwsLoaderException(final String format) throws Exception {
+        final var path = writeFile(format, List.of(FACE, VERTEX)).toPath();
+        final var contents = Files.readAllBytes(path);
+        Files.write(path, Arrays.copyOf(contents, contents.length - 1));
+
+        try (var loader = new LoaderPLY(path.toFile())) {
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Provides binary storage formats.
+     *
+     * @return binary storage formats.
+     */
+    private static Stream<String> binaryFormats() {
+        return FORMATS.stream().skip(1);
     }
 
     /**

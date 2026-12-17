@@ -3321,12 +3321,20 @@ public class LoaderPLY extends Loader {
                     stop = firstVertexStreamPositionAvailable;
                 }
 
+                nElems = element.getNumberOfInstances();
+                final var elementSize = fixedElementSize(element);
+                // vertices of point clouds are read consecutively, so their end
+                // is checked when reading them
+                if (elementSize > 0 && !(isPointCloud() && element == vertexElement)
+                        && nElems > (file.length() - reader.getPosition()) / elementSize) {
+                    // file does not contain all the declared data
+                    throw new LoaderException();
+                }
+
                 if (stop) {
                     break;
                 }
 
-                nElems = element.getNumberOfInstances();
-                final var elementSize = fixedElementSize(element);
                 if (elementSize >= 0) {
                     reader.seek(reader.getPosition() + nElems * elementSize);
                     counter += nElems;
