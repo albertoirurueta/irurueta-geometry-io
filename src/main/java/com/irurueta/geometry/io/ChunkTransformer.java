@@ -107,17 +107,26 @@ final class ChunkTransformer {
     private final double[] inverse;
 
     /**
-     * Determinant of the upper left 3x3 block of the matrix.
+     * Determinant of the upper left 3x3 block of the matrix, once the matrix is
+     * scaled so that its last element is not negative.
      */
     private final double determinant3;
 
     /**
      * Constructor.
+     * <p>
+     * A homogeneous matrix and the same matrix multiplied by a negative scale
+     * represent the same transformation. The matrix is negated when its last
+     * element is negative, so that the orientation of triangles and the sense
+     * of normals do not depend on the sign of that scale.
      *
      * @param transformation transformation to be applied. It is not modified.
      */
     ChunkTransformer(final ProjectiveTransformation3D transformation) {
         final var matrix = transformation.asMatrix();
+        if (matrix.getElementAt(W, W) < 0.0) {
+            matrix.multiplyByScalar(-1.0);
+        }
         for (var r = 0; r < SIZE; r++) {
             for (var c = 0; c < SIZE; c++) {
                 m[r * SIZE + c] = matrix.getElementAt(r, c);
@@ -169,7 +178,8 @@ final class ChunkTransformer {
      * Transforms in place consecutive x, y, z normals. Each normal is
      * considered as the plane (n, -n·p) through its vertex, which is
      * multiplied by the inverse transpose of the matrix, and then normalized.
-     * Positions must be the ones before they are transformed.
+     * Normals of zero length (or whose transformed length is zero) are kept as
+     * zero vectors. Positions must be the ones before they are transformed.
      *
      * @param normals normals to be transformed. The transformation must not be
      *                degenerate.
@@ -187,6 +197,13 @@ final class ChunkTransformer {
             final var ty = column(1, nx, ny, nz, d);
             final var tz = column(2, nx, ny, nz, d);
             final var length = Math.sqrt(tx * tx + ty * ty + tz * tz);
+            if (!(length > 0.0) || Double.isInfinite(length)) {
+                // a zero normal has no direction to transform
+                normals[i] = 0.0f;
+                normals[i + 1] = 0.0f;
+                normals[i + 2] = 0.0f;
+                continue;
+            }
             normals[i] = (float) (tx / length);
             normals[i + 1] = (float) (ty / length);
             normals[i + 2] = (float) (tz / length);

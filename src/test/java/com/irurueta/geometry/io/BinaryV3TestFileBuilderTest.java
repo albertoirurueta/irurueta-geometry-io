@@ -309,6 +309,66 @@ class BinaryV3TestFileBuilderTest {
     private static final int[] PBR_PROPERTY_TAGS = {7, 8, 9, 10, 11, 12, 13, 21, 53, 85};
 
     /**
+     * Size of the header of a material section (identifier and number of properties).
+     */
+    private static final int MATERIAL_HEADER_SIZE = 8;
+
+    /**
+     * Offset of the number of properties in a material section.
+     */
+    private static final int PROPERTY_COUNT_IN_MATERIAL_OFFSET = 4;
+
+    /**
+     * Offset of the component type in a property.
+     */
+    private static final int PROPERTY_TYPE_OFFSET = 4;
+
+    /**
+     * Offset of the number of components in a property.
+     */
+    private static final int PROPERTY_COMPONENTS_OFFSET = 8;
+
+    /**
+     * Offset of the data in a property.
+     */
+    private static final int PROPERTY_DATA_OFFSET = 16;
+
+    /**
+     * Position of the double sided property in the PBR test material.
+     */
+    private static final int DOUBLE_SIDED_INDEX = 6;
+
+    /**
+     * Position of the scale and offset property in the PBR test material.
+     */
+    private static final int SCALE_OFFSET_INDEX = 8;
+
+    /**
+     * Position of the wrap property in the PBR test material.
+     */
+    private static final int WRAP_INDEX = 9;
+
+    /**
+     * Value of the blend alpha mode.
+     */
+    private static final int ALPHA_MODE_BLEND = 2;
+
+    /**
+     * Wrap mode value of clamp to edge.
+     */
+    private static final int WRAP_CLAMP_TO_EDGE = 1;
+
+    /**
+     * Wrap mode value of mirrored repeat.
+     */
+    private static final int WRAP_MIRRORED_REPEAT = 2;
+
+    /**
+     * Second set of texture coordinates.
+     */
+    private static final int SECOND_COORDINATES_SET = 1;
+
+    /**
      * Offset of the first array of the chunk with the new attributes (descriptors, then the name, aligned).
      */
     private static final int FIRST_ARRAY_OFFSET = 336;
@@ -709,39 +769,44 @@ class BinaryV3TestFileBuilderTest {
                 .floats(BinaryV3TestFileBuilder.TAG_METALLIC, o, METALLIC)
                 .floats(BinaryV3TestFileBuilder.TAG_ROUGHNESS, o, ROUGHNESS)
                 .floats(BinaryV3TestFileBuilder.TAG_EMISSIVE_COLOR, o, EMISSIVE)
-                .ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, o, 2)
+                .ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, o, ALPHA_MODE_BLEND)
                 .floats(BinaryV3TestFileBuilder.TAG_ALPHA_CUTOFF, o, ALPHA_CUTOFF)
                 .doubleSided(true)
                 .texture(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, o)
                 .scaleAndOffset(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, o, SCALE_OFFSET[0], SCALE_OFFSET[1],
                         SCALE_OFFSET[2], SCALE_OFFSET[FOURTH_VALUE])
-                .wrap(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, o, 1, 2, 1);
+                .wrap(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, o, WRAP_CLAMP_TO_EDGE, WRAP_MIRRORED_REPEAT,
+                        SECOND_COORDINATES_SET);
         final var builder = new BinaryV3TestFileBuilder().byteOrder(o).addMaterial(material);
         final var b = ByteBuffer.wrap(builder.build()).order(o);
         final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_MATERIAL, 0);
 
         assertEquals(PBR_PROPERTIES, PBR_PROPERTY_SIZES.length);
-        assertEquals(PBR_PROPERTIES, b.getInt(section + 4));
+        assertEquals(PBR_PROPERTIES, b.getInt(section + PROPERTY_COUNT_IN_MATERIAL_OFFSET));
         assertEquals(PBR_MATERIAL_SIZE, builder.getSectionSize(BinaryV3TestFileBuilder.TYPE_MATERIAL, 0));
-        var position = section + 8;
+        var position = section + MATERIAL_HEADER_SIZE;
         for (var i = 0; i < PBR_PROPERTY_SIZES.length; i++) {
             assertEquals(PBR_PROPERTY_TAGS[i], b.getInt(position));
             position += PBR_PROPERTY_SIZES[i];
         }
         // base colour
-        assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, b.getInt(section + 8 + 4));
-        assertEquals(BASE_COLOR_COMPONENTS, b.getInt(section + 8 + 8));
-        assertEquals(BASE_COLOR[FOURTH_VALUE], b.getFloat(section + 8 + 16 + 3 * Float.BYTES));
+        final var baseColor = propertyOffset(section, 0);
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, b.getInt(baseColor + PROPERTY_TYPE_OFFSET));
+        assertEquals(BASE_COLOR_COMPONENTS, b.getInt(baseColor + PROPERTY_COMPONENTS_OFFSET));
+        assertEquals(BASE_COLOR[FOURTH_VALUE], b.getFloat(baseColor + PROPERTY_DATA_OFFSET
+                + FOURTH_VALUE * Float.BYTES));
         // double sided is an unsigned byte padded to 8
-        final var doubleSided = section + 8 + 32 + 24 + 24 + 32 + 24 + 24;
+        final var doubleSided = propertyOffset(section, DOUBLE_SIDED_INDEX);
         assertEquals(BinaryV3TestFileBuilder.TAG_DOUBLE_SIDED, b.getInt(doubleSided));
-        assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_BYTE, b.getInt(doubleSided + 4));
-        assertEquals(1, b.get(doubleSided + 16));
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_BYTE, b.getInt(doubleSided + PROPERTY_TYPE_OFFSET));
+        assertEquals(1, b.get(doubleSided + PROPERTY_DATA_OFFSET));
         // scale and offset, then wrap modes and set
-        final var scale = doubleSided + 24 + 32;
-        assertEquals(SCALE_OFFSET[FOURTH_VALUE], b.getFloat(scale + 16 + 3 * Float.BYTES));
-        assertEquals(BinaryV3TestFileBuilder.COMPONENT_INT, b.getInt(scale + 32 + 4));
-        assertEquals(2, b.getInt(scale + 32 + 16 + Integer.BYTES));
+        final var scale = propertyOffset(section, SCALE_OFFSET_INDEX);
+        assertEquals(SCALE_OFFSET[FOURTH_VALUE], b.getFloat(scale + PROPERTY_DATA_OFFSET
+                + FOURTH_VALUE * Float.BYTES));
+        final var wrap = propertyOffset(section, WRAP_INDEX);
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_INT, b.getInt(wrap + PROPERTY_TYPE_OFFSET));
+        assertEquals(WRAP_MIRRORED_REPEAT, b.getInt(wrap + PROPERTY_DATA_OFFSET + Integer.BYTES));
     }
 
     /**
@@ -919,6 +984,21 @@ class BinaryV3TestFileBuilderTest {
         assertTrue(file.exists());
         assertArrayEquals(builder.build(), Files.readAllBytes(file.toPath()));
         assertEquals(ByteOrder.LITTLE_ENDIAN, builder.getByteOrder());
+    }
+
+    /**
+     * Computes the offset of a property of the PBR test material from the sizes of the properties before it.
+     *
+     * @param section offset of the material section.
+     * @param index   position of the property.
+     * @return offset of the property.
+     */
+    private static int propertyOffset(final int section, final int index) {
+        var offset = section + MATERIAL_HEADER_SIZE;
+        for (var i = 0; i < index; i++) {
+            offset += PBR_PROPERTY_SIZES[i];
+        }
+        return offset;
     }
 
     /**

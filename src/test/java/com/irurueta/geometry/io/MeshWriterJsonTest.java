@@ -1061,6 +1061,58 @@ class MeshWriterJsonTest {
     }
 
     /**
+     * Checks that a triangle chunk without indices writes its primitive type, so that it is not read as points.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTrianglesWithoutIndices_writesTrianglesType() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"primitiveType\":\"TRIANGLES\""));
+    }
+
+    /**
+     * Checks that a base color with only some components available is written, with the missing components as 1.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenBaseColorPartlyAvailable_writesDefaultsForMissingComponents() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setBaseColorRed(HALF);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"baseColor\":[0.5,1.0,1.0,1.0]"));
+    }
+
+    /**
+     * Checks that an emissive color with only some components available is written, with the missing components as 0.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenEmissiveColorPartlyAvailable_writesDefaultsForMissingComponents() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setEmissiveColorGreen(HALF);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"emissiveColor\":[0.0,0.5,0.0]"));
+    }
+
+    /**
      * Writes chunks into JSON through a mocked loader.
      *
      * @param chunks chunks to be written.

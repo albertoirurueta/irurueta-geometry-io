@@ -587,10 +587,10 @@ public class MeshWriterJson extends MeshWriter {
      * @throws IOException if an I/O error occurs.
      */
     private void writePbrMaterial(final Material material) throws IOException {
-        if (material.isBaseColorAvailable()) {
+        final var baseColor = material.getBaseColorToWrite();
+        if (baseColor != null) {
             writer.write(",\"baseColor\":[");
-            writeFloats(new float[]{material.getBaseColorRed(), material.getBaseColorGreen(),
-                    material.getBaseColorBlue(), material.getBaseColorAlpha()});
+            writeFloats(baseColor);
             writer.write(CLOSE_BRACKET);
         }
         if (material.isMetallicFactorAvailable()) {
@@ -599,10 +599,10 @@ public class MeshWriterJson extends MeshWriter {
         if (material.isRoughnessFactorAvailable()) {
             writer.write(",\"roughness\":" + finiteFloat(material.getRoughnessFactor()));
         }
-        if (material.isEmissiveColorAvailable()) {
+        final var emissiveColor = material.getEmissiveColorToWrite();
+        if (emissiveColor != null) {
             writer.write(",\"emissiveColor\":[");
-            writeFloats(new float[]{material.getEmissiveColorRed(), material.getEmissiveColorGreen(),
-                    material.getEmissiveColorBlue()});
+            writeFloats(emissiveColor);
             writer.write(CLOSE_BRACKET);
         }
         if (material.isAlphaModeAvailable()) {
@@ -660,8 +660,12 @@ public class MeshWriterJson extends MeshWriter {
             writer.write(JsonText.quote(chunk.getName()));
             hasContent = true;
         }
+        // the type is written when readers cannot derive it: points or lines,
+        // or triangles without indices (which would otherwise look like points)
         final var primitiveType = chunk.getPrimitiveType();
-        if (chunk.isPrimitiveTypeAvailable() && primitiveType != PrimitiveType.TRIANGLES) {
+        final var looksLikePoints = chunk.isVerticesCoordinatesDataAvailable() && !chunk.isIndicesDataAvailable();
+        if (chunk.isPrimitiveTypeAvailable()
+                && (primitiveType != PrimitiveType.TRIANGLES || looksLikePoints)) {
             writeFieldStart(hasContent, "primitiveType");
             writer.write(QUOTE + primitiveType.name() + QUOTE);
             hasContent = true;

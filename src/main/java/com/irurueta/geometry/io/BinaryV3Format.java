@@ -260,6 +260,11 @@ final class BinaryV3Format {
     static final int SEMANTIC_EXTRA = 10;
 
     /**
+     * Maximum length of the name of a chunk or of an extra attribute, in bytes of UTF-8.
+     */
+    static final int MAX_NAME_LENGTH = 65535;
+
+    /**
      * Component type of unsigned 8-bit values (value of OpenGL and glTF).
      */
     static final int TYPE_UNSIGNED_BYTE = 5121;

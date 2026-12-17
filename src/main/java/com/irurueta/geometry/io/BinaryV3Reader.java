@@ -201,11 +201,6 @@ final class BinaryV3Reader {
     private static final int MAX_COLOR_COMPONENTS = 4;
 
     /**
-     * Maximum length of the name of a chunk or of an extra attribute, in bytes.
-     */
-    private static final int MAX_NAME_LENGTH = 65535;
-
-    /**
      * Number of components of the transform of a chunk (a 4x4 matrix).
      */
     private static final int MATRIX_VALUES = 16;
@@ -1194,8 +1189,8 @@ final class BinaryV3Reader {
     private String readAttributeName(
             final long sectionOffset, final long sectionSize, final long tableEnd, final long nameOffset,
             final long nameLength) throws IOException, LoaderException {
-        if (nameLength < 1 || nameLength > MAX_NAME_LENGTH || nameOffset < tableEnd || nameOffset > sectionSize
-                || nameLength > sectionSize - nameOffset) {
+        if (nameLength < 1 || nameLength > BinaryV3Format.MAX_NAME_LENGTH || nameOffset < tableEnd
+                || nameOffset > sectionSize || nameLength > sectionSize - nameOffset) {
             throw new LoaderException("Invalid name of an attribute");
         }
         reader.seek(sectionOffset + nameOffset);
@@ -1381,7 +1376,7 @@ final class BinaryV3Reader {
             final int semantic, final long count, final long vertexCount, final long indexCount) {
         return switch (semantic) {
             case BinaryV3Format.SEMANTIC_INDICES -> count == indexCount;
-            case BinaryV3Format.SEMANTIC_NAME -> count >= 1 && count <= MAX_NAME_LENGTH;
+            case BinaryV3Format.SEMANTIC_NAME -> count >= 1 && count <= BinaryV3Format.MAX_NAME_LENGTH;
             case BinaryV3Format.SEMANTIC_TRANSFORM -> count == 1;
             default -> count == vertexCount;
         };

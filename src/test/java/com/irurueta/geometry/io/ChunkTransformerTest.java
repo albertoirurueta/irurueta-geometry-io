@@ -153,6 +153,72 @@ class ChunkTransformerTest {
     }
 
     /**
+     * Verifies that a negated identity matrix, which is the identity transformation, is not a reflection.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void isReflection_whenNegatedIdentity_returnsFalse() throws AlgebraException {
+        final var transformer = new ChunkTransformer(transformation(new double[]{-1, 0, 0, 0,
+                0, -1, 0, 0,
+                0, 0, -1, 0,
+                0, 0, 0, -1}));
+
+        assertFalse(transformer.isReflection());
+        assertFalse(transformer.isDegenerate());
+    }
+
+    /**
+     * Verifies that a point reflection written with a negative homogeneous scale is a reflection.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void isReflection_whenNegativeHomogeneousScale_returnsTrue() throws AlgebraException {
+        final var transformer = new ChunkTransformer(transformation(new double[]{1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, -1}));
+
+        assertTrue(transformer.isReflection());
+    }
+
+    /**
+     * Verifies that a negated identity matrix keeps the sense of normals.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformNormals_whenNegatedIdentity_keepsNormals() throws AlgebraException {
+        final var transformer = new ChunkTransformer(transformation(new double[]{-1, 0, 0, 0,
+                0, -1, 0, 0,
+                0, 0, -1, 0,
+                0, 0, 0, -1}));
+        final var normals = new float[]{0.0f, 0.0f, 1.0f};
+        final var coords = new float[]{1.0f, 2.0f, 3.0f};
+
+        transformer.transformNormals(normals, coords);
+
+        assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f}, normals, ERROR);
+    }
+
+    /**
+     * Verifies that zero normals stay zero instead of becoming NaN.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void transformNormals_whenZeroNormal_keepsZeroNormal() throws AlgebraException {
+        final var transformer = new ChunkTransformer(rotationZ());
+        final var normals = new float[]{0.0f, 0.0f, 0.0f};
+        final var coords = new float[]{1.0f, 2.0f, 3.0f};
+
+        transformer.transformNormals(normals, coords);
+
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f}, normals, 0.0f);
+    }
+
+    /**
      * Verifies that a transformation that cannot be inverted is degenerate.
      *
      * @throws AlgebraException never happens.

@@ -69,8 +69,9 @@ before. The keys of a chunk are:
 (also non-ASCII ones) are kept and encoded with the charset of the output.
 
 | `"primitiveType"`
-| `"POINTS"` or `"LINES"` (lines are independent segments of 2 indices). It is not written for triangles, nor when the
-primitive type was not set.
+| `"POINTS"`, `"LINES"` (lines are independent segments of 2 indices) or `"TRIANGLES"`. Triangles are only written
+when the chunk has no indices (every 3 consecutive vertices form a triangle), because a chunk without indices and
+without this field is a point cloud. It is not written when the primitive type was not set.
 
 | `"vertexTextureCoords2"`
 | Second set of texture coordinates, 2 values for each vertex.
@@ -96,13 +97,13 @@ The `"material"` object has, in addition to the Phong fields (`ambientColor`, `d
 | Key | Value
 
 | `"baseColor"`
-| RGBA, linear from 0 to 1. Only if the four components are available.
+| RGBA, linear from 0 to 1. Written when any component is available; the missing ones are written as 1.
 
 | `"metallic"`, `"roughness"`, `"alphaCutoff"`
 | `float` values.
 
 | `"emissiveColor"`
-| RGB, linear from 0 to 1.
+| RGB, linear from 0 to 1. Written when any component is available; the missing ones are written as 0.
 
 | `"alphaMode"`
 | `"OPAQUE"`, `"MASK"` or `"BLEND"`.

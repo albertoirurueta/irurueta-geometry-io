@@ -2800,21 +2800,51 @@ class LoaderOBJTest {
     }
 
     /**
-     * Checks that a group name overrides the object name until a group without arguments goes back to the object.
+     * Checks that a group name overrides the object name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenGroupAfterObject_usesGroupName() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "f 1 2 3");
+
+        assertEquals(NAME_B, loadChunks(file, MAX_VERTICES, true).getFirst().getName());
+    }
+
+    /**
+     * Checks that a group without arguments goes back to the object name.
      *
      * @throws Exception if any unexpected error occurs.
      */
     @Test
     void next_whenGroupWithoutArguments_goesBackToObjectName() throws Exception {
-        final var group = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "f 1 2 3");
-        final var back = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "g", "f 1 2 3");
-        final var none = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_B, "g", "f 1 2 3");
-        final var several = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_A + " " + NAME_B, "f 1 2 3");
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "o " + NAME_A, "g " + NAME_B, "g", "f 1 2 3");
 
-        assertEquals(NAME_B, loadChunks(group, MAX_VERTICES, true).getFirst().getName());
-        assertEquals(NAME_A, loadChunks(back, MAX_VERTICES, true).getFirst().getName());
-        assertNull(loadChunks(none, MAX_VERTICES, true).getFirst().getName());
-        assertEquals(NAME_A + " " + NAME_B, loadChunks(several, MAX_VERTICES, true).getFirst().getName());
+        assertEquals(NAME_A, loadChunks(file, MAX_VERTICES, true).getFirst().getName());
+    }
+
+    /**
+     * Checks that a group without arguments and no object leaves the chunk without name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenGroupWithoutArgumentsAndNoObject_leavesNameNull() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_B, "g", "f 1 2 3");
+
+        assertNull(loadChunks(file, MAX_VERTICES, true).getFirst().getName());
+    }
+
+    /**
+     * Checks that a group statement with several names keeps all of them as the name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenGroupHasSeveralNames_keepsAllNames() throws Exception {
+        final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "g " + NAME_A + " " + NAME_B, "f 1 2 3");
+
+        assertEquals(NAME_A + " " + NAME_B, loadChunks(file, MAX_VERTICES, true).getFirst().getName());
     }
 
     /**

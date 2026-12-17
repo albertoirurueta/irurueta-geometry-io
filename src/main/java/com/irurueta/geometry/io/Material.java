@@ -1417,4 +1417,39 @@ public class Material {
                 || roughnessTextureMap != null || emissiveTextureMap != null || normalTextureMap != null
                 || occlusionTextureMap != null;
     }
+    /**
+     * Returns the base color to be stored by writers, with the components that are not available replaced by their
+     * default value (1, as in glTF), so that a partly defined base color is not lost.
+     *
+     * @return red, green, blue and alpha, or null if no component is available.
+     */
+    float[] getBaseColorToWrite() {
+        if (!isBaseColorRedAvailable() && !isBaseColorGreenAvailable() && !isBaseColorBlueAvailable()
+                && !isBaseColorAlphaAvailable()) {
+            return null;
+        }
+        return new float[]{
+                isBaseColorRedAvailable() ? baseColorRed : 1.0f,
+                isBaseColorGreenAvailable() ? baseColorGreen : 1.0f,
+                isBaseColorBlueAvailable() ? baseColorBlue : 1.0f,
+                isBaseColorAlphaAvailable() ? baseColorAlpha : 1.0f
+        };
+    }
+
+    /**
+     * Returns the emissive color to be stored by writers, with the components that are not available replaced by
+     * their default value (0, as in glTF), so that a partly defined emissive color is not lost.
+     *
+     * @return red, green and blue, or null if no component is available.
+     */
+    float[] getEmissiveColorToWrite() {
+        if (!isEmissiveColorRedAvailable() && !isEmissiveColorGreenAvailable() && !isEmissiveColorBlueAvailable()) {
+            return null;
+        }
+        return new float[]{
+                isEmissiveColorRedAvailable() ? emissiveColorRed : 0.0f,
+                isEmissiveColorGreenAvailable() ? emissiveColorGreen : 0.0f,
+                isEmissiveColorBlueAvailable() ? emissiveColorBlue : 0.0f
+        };
+    }
 }

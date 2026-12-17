@@ -200,6 +200,11 @@ class BinaryV3WriterTest {
     private static final float[] DIRECTION = {1, 2, 3, 4, 5, 6};
 
     /**
+     * Longest name accepted by the format, in bytes of UTF-8.
+     */
+    private static final int MAX_NAME_LENGTH = 65535;
+
+    /**
      * Folder where files are created.
      */
     @TempDir
@@ -466,6 +471,82 @@ class BinaryV3WriterTest {
 
         for (final var chunk : new DataChunk[]{secondUv, colors, extra}) {
             assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+        }
+    }
+
+    /**
+     * Checks that a chunk name longer than the format allows is rejected, instead of writing a file that cannot be read.
+     */
+    @Test
+    void writeChunk_whenChunkNameTooLong_throwsLoaderException() {
+        final var chunk = createTriangle();
+        chunk.setName("a".repeat(MAX_NAME_LENGTH + 1));
+
+        assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+    }
+
+    /**
+     * Checks that a vertex attribute name longer than the format allows is rejected.
+     */
+    @Test
+    void writeChunk_whenAttributeNameTooLong_throwsLoaderException() {
+        final var chunk = createTriangle();
+        chunk.addVertexAttribute(new VertexAttribute("a".repeat(MAX_NAME_LENGTH + 1), 1, CONFIDENCE));
+
+        assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+    }
+
+    /**
+     * Checks that a chunk name of the longest length allowed is written and read back.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenChunkNameHasMaximumLength_isReadBack() throws Exception {
+        final var name = "a".repeat(MAX_NAME_LENGTH);
+        final var chunk = createTriangle();
+        chunk.setName(name);
+        final var file = tempDir.resolve("long-name.bin");
+        try (var writer = new BinaryV3Writer(file.toFile(), ByteOrder.LITTLE_ENDIAN, false)) {
+            writer.writeChunk(chunk);
+            writer.finish();
+        }
+
+        try (var loader = new LoaderBinary(file.toFile())) {
+            final var iterator = loader.load();
+            assertEquals(name, iterator.next().getName());
+        }
+    }
+
+    /**
+     * Checks that partly available base and emissive colors are written with default values for the missing
+     * components, so that the available components are read back.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void writeChunk_whenColorsPartlyAvailable_readsBackAvailableComponents() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setBaseColorRed(BASE_COLOR[0]);
+        material.setEmissiveColorGreen(EMISSIVE[1]);
+        final var chunk = createTriangle();
+        chunk.setMaterial(material);
+        final var file = tempDir.resolve("partial-colors.bin");
+        try (var writer = new BinaryV3Writer(file.toFile(), ByteOrder.LITTLE_ENDIAN, false)) {
+            writer.writeChunk(chunk);
+            writer.finish();
+        }
+
+        try (var loader = new LoaderBinary(file.toFile())) {
+            final var read = loader.load().next().getMaterial();
+            assertEquals(BASE_COLOR[0], read.getBaseColorRed(), 0.0f);
+            assertEquals(1.0f, read.getBaseColorGreen(), 0.0f);
+            assertEquals(1.0f, read.getBaseColorBlue(), 0.0f);
+            assertEquals(1.0f, read.getBaseColorAlpha(), 0.0f);
+            assertEquals(0.0f, read.getEmissiveColorRed(), 0.0f);
+            assertEquals(EMISSIVE[1], read.getEmissiveColorGreen(), 0.0f);
+            assertEquals(0.0f, read.getEmissiveColorBlue(), 0.0f);
         }
     }
 

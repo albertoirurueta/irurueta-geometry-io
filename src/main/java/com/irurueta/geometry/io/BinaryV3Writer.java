@@ -247,6 +247,13 @@ final class BinaryV3Writer implements Closeable {
                     "vertex attribute " + extra.getName());
         }
         checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());
+        checkNameLength(nameBytes.length, "chunk name");
+        final var extraNames = new ArrayList<byte[]>(extraAttributes.size());
+        for (final var extra : extraAttributes) {
+            final var bytes = extra.getName().getBytes(StandardCharsets.UTF_8);
+            checkNameLength(bytes.length, "name of vertex attribute");
+            extraNames.add(bytes);
+        }
 
         final var wide = vertexCount > MAX_VERTICES_16_BIT;
         final var indexSize = wide ? Integer.BYTES : Short.BYTES;
@@ -278,11 +285,12 @@ final class BinaryV3Writer implements Closeable {
             attributes.add(new Attribute(BinaryV3Format.SEMANTIC_TRANSFORM, BinaryV3Format.TYPE_DOUBLE, MATRIX_VALUES,
                     1, (long) MATRIX_VALUES * Double.BYTES));
         }
-        for (final var extra : extraAttributes) {
+        for (var i = 0; i < extraAttributes.size(); i++) {
+            final var extra = extraAttributes.get(i);
             final var attribute = new Attribute(BinaryV3Format.SEMANTIC_EXTRA, BinaryV3Format.TYPE_FLOAT,
                     extra.getComponents(), vertexCount, (long) vertexCount * extra.getComponents() * Float.BYTES);
             attribute.values = extra.getValues();
-            attribute.bytes = extra.getName().getBytes(StandardCharsets.UTF_8);
+            attribute.bytes = extraNames.get(i);
             attributes.add(attribute);
         }
 
@@ -525,9 +533,9 @@ final class BinaryV3Writer implements Closeable {
      * @param material   material to encode.
      */
     private void addPbrProperties(final List<byte[]> properties, final Material material) {
-        if (material.isBaseColorAvailable()) {
-            properties.add(floatProperty(BinaryV3Format.PROPERTY_BASE_COLOR, material.getBaseColorRed(),
-                    material.getBaseColorGreen(), material.getBaseColorBlue(), material.getBaseColorAlpha()));
+        final var baseColor = material.getBaseColorToWrite();
+        if (baseColor != null) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_BASE_COLOR, baseColor));
         }
         if (material.isMetallicFactorAvailable()) {
             properties.add(floatProperty(BinaryV3Format.PROPERTY_METALLIC, material.getMetallicFactor()));
@@ -535,9 +543,9 @@ final class BinaryV3Writer implements Closeable {
         if (material.isRoughnessFactorAvailable()) {
             properties.add(floatProperty(BinaryV3Format.PROPERTY_ROUGHNESS, material.getRoughnessFactor()));
         }
-        if (material.isEmissiveColorAvailable()) {
-            properties.add(floatProperty(BinaryV3Format.PROPERTY_EMISSIVE_COLOR, material.getEmissiveColorRed(),
-                    material.getEmissiveColorGreen(), material.getEmissiveColorBlue()));
+        final var emissiveColor = material.getEmissiveColorToWrite();
+        if (emissiveColor != null) {
+            properties.add(floatProperty(BinaryV3Format.PROPERTY_EMISSIVE_COLOR, emissiveColor));
         }
         if (material.isAlphaModeAvailable()) {
             properties.add(intProperty(BinaryV3Format.PROPERTY_ALPHA_MODE, material.getAlphaMode().value()));
@@ -757,6 +765,22 @@ final class BinaryV3Writer implements Closeable {
         if (length != (long) vertexCount * components) {
             throw new LoaderException("The length of the " + name + " is not " + components
                     + " times the number of vertices");
+        }
+    }
+
+    /**
+     * Checks that a name fits in the format, so that the file can be read
+     * back.
+     *
+     * @param length length of the name in bytes of UTF-8.
+     * @param what   description of the name, used in the message.
+     * @throws LoaderException if the name is longer than
+     *                         {@link BinaryV3Format#MAX_NAME_LENGTH} bytes.
+     */
+    private static void checkNameLength(final int length, final String what) throws LoaderException {
+        if (length > BinaryV3Format.MAX_NAME_LENGTH) {
+            throw new LoaderException("The " + what + " takes " + length + " bytes, more than "
+                    + BinaryV3Format.MAX_NAME_LENGTH);
         }
     }
 

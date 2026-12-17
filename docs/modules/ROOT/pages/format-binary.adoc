@@ -406,7 +406,7 @@ the attributes and properties it does not know. Files that do not use them have 
 | Semantic | Content | Type and components | Element count
 
 | 6
-| Name of the chunk, UTF-8. It is not written for an empty name.
+| Name of the chunk, UTF-8, at most 65535 bytes (the writer rejects longer names). It is not written for an empty name.
 | u8 × 1
 | Bytes of the name
 
@@ -444,7 +444,7 @@ The descriptor of a chunk with extra attributes has 40 bytes, with two more fiel
 
 | 36
 | u32
-| Length in bytes of the name (0 for semantics other than 10)
+| Length in bytes of the name, from 1 to 65535 (0 for semantics other than 10)
 |===
 
 The UTF-8 names of the extra attributes are placed right after the descriptors and before the arrays. A reader skips
@@ -505,7 +505,7 @@ bytes.
 | 3 × i32: texture id, width, height
 
 | 7
-| Base colour, linear
+| Base colour, linear. Components that are not set are written as 1
 | 4 × f32 (RGBA)
 
 | 8
@@ -517,7 +517,7 @@ bytes.
 | f32
 
 | 10
-| Emissive colour, linear
+| Emissive colour, linear. Components that are not set are written as 0
 | 3 × f32
 
 | 11

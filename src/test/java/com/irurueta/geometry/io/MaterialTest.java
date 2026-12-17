@@ -27,6 +27,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -437,6 +438,53 @@ class MaterialTest {
         assertSame(texture, map.getter().apply(material));
         assertTrue(map.available().test(material));
         assertTrue(material.isPbrAvailable());
+    }
+
+    /**
+     * Verifies that no base color is written when none of its components is available.
+     */
+    @Test
+    void getBaseColorToWrite_whenNoComponent_returnsNull() {
+        assertNull(new Material().getBaseColorToWrite());
+    }
+
+    /**
+     * Verifies that the available components of the base color are written and the missing ones are 1.
+     */
+    @Test
+    void getBaseColorToWrite_whenSomeComponents_fillsMissingWithOne() {
+        final var redAndAlpha = new Material();
+        redAndAlpha.setBaseColorRed(RED);
+        redAndAlpha.setBaseColorAlpha(ALPHA);
+        final var greenAndBlue = new Material();
+        greenAndBlue.setBaseColorGreen(GREEN);
+        greenAndBlue.setBaseColorBlue(BLUE);
+
+        assertArrayEquals(new float[]{RED, 1.0f, 1.0f, ALPHA}, redAndAlpha.getBaseColorToWrite(), 0.0f);
+        assertArrayEquals(new float[]{1.0f, GREEN, BLUE, 1.0f}, greenAndBlue.getBaseColorToWrite(), 0.0f);
+    }
+
+    /**
+     * Verifies that no emissive color is written when none of its components is available.
+     */
+    @Test
+    void getEmissiveColorToWrite_whenNoComponent_returnsNull() {
+        assertNull(new Material().getEmissiveColorToWrite());
+    }
+
+    /**
+     * Verifies that the available components of the emissive color are written and the missing ones are 0.
+     */
+    @Test
+    void getEmissiveColorToWrite_whenSomeComponents_fillsMissingWithZero() {
+        final var red = new Material();
+        red.setEmissiveColorRed(RED);
+        final var greenAndBlue = new Material();
+        greenAndBlue.setEmissiveColorGreen(GREEN);
+        greenAndBlue.setEmissiveColorBlue(BLUE);
+
+        assertArrayEquals(new float[]{RED, 0.0f, 0.0f}, red.getEmissiveColorToWrite(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, GREEN, BLUE}, greenAndBlue.getEmissiveColorToWrite(), 0.0f);
     }
 
     /**

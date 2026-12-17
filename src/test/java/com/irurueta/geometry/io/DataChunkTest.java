@@ -470,17 +470,26 @@ class DataChunkTest {
     }
 
     /**
-     * Verifies removal of existing and missing attributes.
+     * Verifies that removing an existing attribute returns true and removes it.
      */
     @Test
-    void removeVertexAttribute_whenExistingAndMissing_returnsWhetherRemoved() {
+    void removeVertexAttribute_whenExisting_returnsTrueAndRemovesIt() {
         final var chunk = new DataChunk();
         chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{1.0f}));
 
         assertTrue(chunk.removeVertexAttribute(ATTRIBUTE_NAME));
-        assertFalse(chunk.removeVertexAttribute(ATTRIBUTE_NAME));
         assertFalse(chunk.areVertexAttributesAvailable());
         assertNull(chunk.getVertexAttribute(ATTRIBUTE_NAME));
+    }
+
+    /**
+     * Verifies that removing a missing attribute returns false.
+     */
+    @Test
+    void removeVertexAttribute_whenMissing_returnsFalse() {
+        final var chunk = new DataChunk();
+
+        assertFalse(chunk.removeVertexAttribute(ATTRIBUTE_NAME));
     }
 
     /**
@@ -495,21 +504,35 @@ class DataChunkTest {
     }
 
     /**
-     * Verifies that the transform is kept by reference and can be removed.
+     * Verifies that the transform is kept by reference and becomes available.
      *
      * @throws AlgebraException never happens.
      */
     @Test
-    void setTransform_whenSetAndCleared_updatesAvailability() throws AlgebraException {
+    void setTransform_whenSet_keepsReferenceAndIsAvailable() throws AlgebraException {
         final var chunk = new DataChunk();
         final var transformation = ChunkTransformerTest.rotationZ();
 
         chunk.setTransform(transformation);
+
         assertTrue(chunk.isTransformAvailable());
         assertSame(transformation, chunk.getTransform());
+    }
+
+    /**
+     * Verifies that setting a null transform removes it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void setTransform_whenCleared_isNotAvailable() throws AlgebraException {
+        final var chunk = new DataChunk();
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
 
         chunk.setTransform(null);
+
         assertFalse(chunk.isTransformAvailable());
+        assertNull(chunk.getTransform());
     }
 
     /**

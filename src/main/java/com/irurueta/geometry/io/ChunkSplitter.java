@@ -756,5 +756,12 @@ final class ChunkSplitter {
                        StoredArray indices, StoredArray texCoords, StoredArray normals, String name,
                        ProjectiveTransformation3D transform, StoredArray secondTexCoords, StoredArray floatColors,
                        List<StoredAttribute> extras) {
+
+        /**
+         * Compact constructor that keeps an unmodifiable copy of the extra attributes.
+         */
+        StoredChunk {
+            extras = List.copyOf(extras);
+        }
     }
 }
