@@ -25,7 +25,11 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -39,7 +43,9 @@ import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -509,6 +515,610 @@ class WriterTest {
         final var other = createWriter(loader, stream, null);
 
         assertTrue(materialListener(other).onValidateTexture(mock(MaterialLoader.class), new Texture(TEXTURE_ID)));
+    }
+
+    /**
+     * Checks that the writer is not strict by default.
+     */
+    @Test
+    void isStrict_whenDefault_returnsFalse() {
+        assertFalse(writer.isStrict());
+        assertEquals(Writer.DEFAULT_STRICT, writer.isStrict());
+    }
+
+    /**
+     * Checks that the strict option can be changed when the writer is not locked.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void setStrict_whenNotLocked_setsStrict() throws LockedException {
+        writer.setStrict(true);
+
+        assertTrue(writer.isStrict());
+    }
+
+    /**
+     * Checks that the strict option cannot be changed when the writer is locked.
+     */
+    @Test
+    void setStrict_whenLocked_throwsLockedException() {
+        writer.locked = true;
+
+        assertThrows(LockedException.class, () -> writer.setStrict(true));
+        assertFalse(writer.isStrict());
+    }
+
+    /**
+     * Checks that a lost feature is notified once and recorded.
+     *
+     * @throws LostDataException never happens.
+     */
+    @Test
+    void reportLost_whenRepeated_notifiesOnce() throws LostDataException {
+        writer.reportLost(MeshFeature.NORMALS);
+        writer.reportLost(MeshFeature.NORMALS);
+
+        verify(listener, times(1)).onFeatureLost(writer, MeshFeature.NORMALS);
+        assertEquals(EnumSet.of(MeshFeature.NORMALS), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a lost feature is recorded without a listener.
+     *
+     * @throws LostDataException never happens.
+     */
+    @Test
+    void reportLost_whenNoListener_recordsFeature() throws LostDataException {
+        final var other = createWriter(loader, stream, null);
+
+        other.reportLost(MeshFeature.NAMES);
+
+        assertEquals(EnumSet.of(MeshFeature.NAMES), other.getLostFeatures());
+    }
+
+    /**
+     * Checks that a strict writer notifies the listener and throws.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void reportLost_whenStrict_notifiesAndThrows() throws LockedException {
+        writer.setStrict(true);
+
+        final var exception = assertThrows(LostDataException.class, () -> writer.reportLost(MeshFeature.LINES));
+
+        assertEquals(MeshFeature.LINES, exception.getFeature());
+        verify(listener).onFeatureLost(writer, MeshFeature.LINES);
+        assertEquals(EnumSet.of(MeshFeature.LINES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that the lost features cannot be modified through the returned set.
+     *
+     * @throws LostDataException never happens.
+     */
+    @Test
+    void getLostFeatures_whenModified_doesNotChangeWriter() throws LostDataException {
+        writer.reportLost(MeshFeature.POINTS);
+        final var features = writer.getLostFeatures();
+
+        assertThrows(UnsupportedOperationException.class, () -> features.add(MeshFeature.LINES));
+        assertEquals(EnumSet.of(MeshFeature.POINTS), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a recorded loss is not thrown when the writer is not strict.
+     *
+     * @throws LostDataException never happens.
+     */
+    @Test
+    void throwPendingLoss_whenNotStrict_doesNothing() throws LostDataException {
+        writer.recordLost(MeshFeature.TEXTURES);
+        writer.recordLost(MeshFeature.TEXTURES);
+
+        writer.throwPendingLoss();
+
+        verify(listener, times(1)).onFeatureLost(writer, MeshFeature.TEXTURES);
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that the first recorded loss of a strict writer is thrown once.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void throwPendingLoss_whenStrictAndRecorded_throwsFirstFeatureOnce() throws LockedException {
+        writer.setStrict(true);
+        writer.recordLost(MeshFeature.MATERIALS);
+        writer.recordLost(MeshFeature.TEXTURES);
+
+        final var exception = assertThrows(LostDataException.class, () -> writer.throwPendingLoss());
+
+        assertEquals(MeshFeature.MATERIALS, exception.getFeature());
+        assertDoesNotThrow(() -> writer.throwPendingLoss());
+    }
+
+    /**
+     * Checks that the life cycle notifies and unlocks in order.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenOperationSucceeds_notifiesAndUnlocks() throws Exception {
+        final var ran = new AtomicInteger();
+
+        writer.runWriting(() -> {
+            assertTrue(writer.isLocked());
+            ran.incrementAndGet();
+        });
+
+        assertEquals(1, ran.get());
+        assertFalse(writer.isLocked());
+        final var order = org.mockito.Mockito.inOrder(listener, loader);
+        order.verify(listener).onWriteStart(writer);
+        order.verify(loader).setListener(writer.getInternalListeners());
+        order.verify(listener).onWriteEnd(writer);
+        order.verify(loader).abandonLoading();
+    }
+
+    /**
+     * Checks that texture validation is not ignored at the start of each writing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenIgnoringTextures_resetsFlag() throws Exception {
+        writer.ignoreTextureValidation = true;
+
+        writer.runWriting(() -> assertFalse(writer.ignoreTextureValidation));
+    }
+
+    /**
+     * Checks that a writer without loader is not ready.
+     */
+    @Test
+    void runWriting_whenNotReady_throwsNotReadyException() {
+        final var other = createWriter(null, stream, listener);
+
+        assertThrows(NotReadyException.class, () -> other.runWriting(() -> { }));
+        verifyNoInteractions(listener);
+    }
+
+    /**
+     * Checks that a locked writer cannot run.
+     */
+    @Test
+    void runWriting_whenLocked_throwsLockedException() {
+        writer.locked = true;
+
+        assertThrows(LockedException.class, () -> writer.runWriting(() -> { }));
+        assertTrue(writer.isLocked());
+    }
+
+    /**
+     * Checks that the loader is not abandoned when it could not be used.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void runWriting_whenLoaderLocked_doesNotAbandonLoader() throws LockedException {
+        doThrow(LockedException.class).when(loader).setListener(any());
+
+        assertThrows(LoaderException.class, () -> writer.runWriting(() -> { }));
+
+        verify(loader, never()).abandonLoading();
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that unexpected exceptions are wrapped.
+     */
+    @Test
+    void runWriting_whenUnexpectedException_throwsLoaderException() {
+        final var exception = assertThrows(LoaderException.class, () -> writer.runWriting(() -> {
+            throw new IllegalStateException();
+        }));
+
+        assertInstanceOf(IllegalStateException.class, exception.getCause());
+        verify(loader).abandonLoading();
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that I/O errors are thrown as they are.
+     */
+    @Test
+    void runWriting_whenIOException_throwsIOException() {
+        assertThrows(IOException.class, () -> writer.runWriting(() -> {
+            throw new IOException();
+        }));
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that a loss recorded while loading is thrown after the operation and everything is unlocked.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void runWriting_whenStrictAndPendingLoss_throwsAndUnlocks() throws LockedException {
+        writer.setStrict(true);
+
+        final var exception = assertThrows(LostDataException.class,
+                () -> writer.runWriting(() -> writer.recordLost(MeshFeature.MATERIALS)));
+
+        assertEquals(MeshFeature.MATERIALS, exception.getFeature());
+        verify(listener, never()).onWriteEnd(any());
+        verify(loader).abandonLoading();
+        assertFalse(writer.isLocked());
+        assertEquals(EnumSet.of(MeshFeature.MATERIALS), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a strict loss thrown by the operation unlocks loader and writer.
+     *
+     * @throws LockedException never happens.
+     */
+    @Test
+    void runWriting_whenStrictAndReportedLoss_unlocksLoaderAndWriter() throws LockedException {
+        writer.setStrict(true);
+
+        assertThrows(LostDataException.class, () -> writer.runWriting(() -> writer.reportLost(MeshFeature.NAMES)));
+
+        verify(loader).abandonLoading();
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that the lost features are cleared by the next writing, and a stale pending loss is dropped.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenRepeated_clearsLostFeatures() throws Exception {
+        writer.runWriting(() -> writer.reportLost(MeshFeature.NAMES));
+        assertEquals(EnumSet.of(MeshFeature.NAMES), writer.getLostFeatures());
+
+        writer.runWriting(() -> { });
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+        writer.runWriting(() -> writer.reportLost(MeshFeature.NAMES));
+        verify(listener, times(2)).onFeatureLost(writer, MeshFeature.NAMES);
+    }
+
+    /**
+     * Checks that a file that is not the one read by the loader is detected.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void isLoaderFile_whenLoaderWithoutFile_returnsFalse() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+
+        assertFalse(writer.isLoaderFile(file));
+    }
+
+    /**
+     * Checks that the file read by the loader is detected.
+     *
+     * @throws Exception if the file cannot be created.
+     */
+    @Test
+    void isLoaderFile_whenSameFile_returnsTrue() throws Exception {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var source = mock(Loader.class);
+        source.file = file;
+        final var other = createWriter(source, stream, listener);
+
+        assertTrue(other.isLoaderFile(file));
+        assertFalse(other.isLoaderFile(new File(tempDir, CONVERTED_FILE_NAME)));
+    }
+
+    /**
+     * Checks that by default there are no material loader, texture file nor texture names.
+     */
+    @Test
+    void defaultHooks_whenNotOverridden_keepCurrentBehaviour() {
+        assertNull(writer.defaultMaterialLoader(mock(LoaderOBJ.class), MATERIAL_PATH));
+        assertNull(writer.defaultTextureFile(new Texture(TEXTURE_ID)));
+        assertFalse(writer.keepsTextureNames());
+    }
+
+    /**
+     * Checks that materials are recorded as lost when no material loader is created.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenNoMaterialLoader_recordsMaterials() {
+        objListener(writer).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH);
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIALS), writer.getLostFeatures());
+        verify(listener).onFeatureLost(writer, MeshFeature.MATERIALS);
+    }
+
+    /**
+     * Checks that materials are not lost when a material loader is created.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenMaterialLoader_doesNotRecordMaterials() throws IOException {
+        final var file = new File(tempDir, MATERIAL_FILE_NAME);
+        Files.createFile(file.toPath());
+        when(listener.onMaterialFileRequested(writer, MATERIAL_PATH)).thenReturn(file);
+
+        assertNotNull(objListener(writer).onMaterialLoaderRequested(mock(LoaderOBJ.class), MATERIAL_PATH));
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that the default material loader is used without listener.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void onMaterialLoaderRequested_whenNoListener_usesDefaultMaterialLoader() throws IOException {
+        final var file = new File(tempDir, MATERIAL_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var other = createWriter(loader, stream, null);
+        final var sourceLoader = mock(LoaderOBJ.class);
+        final var materialLoader = new MaterialLoaderOBJ(file);
+        doReturn(materialLoader).when(other).defaultMaterialLoader(sourceLoader, MATERIAL_PATH);
+
+        assertSame(materialLoader, objListener(other).onMaterialLoaderRequested(sourceLoader, MATERIAL_PATH));
+
+        assertTrue(other.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a texture without image is recorded as lost.
+     */
+    @Test
+    void onValidateTexture_whenNoImage_recordsTextures() {
+        materialListener(writer).onValidateTexture(mock(MaterialLoader.class), new Texture(TEXTURE_ID));
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a texture without image is not lost when the output keeps texture names.
+     */
+    @Test
+    void onValidateTexture_whenNoImageAndNamesKept_doesNotRecordTextures() {
+        doReturn(true).when(writer).keepsTextureNames();
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(true);
+
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a texture is lost when the image is processed successfully only if it is provided.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenImageProvided_doesNotRecordTextures() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(true);
+        when(listener.onValidateTexture(writer, texture)).thenReturn(file);
+
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a rejected texture is lost even if texture names are kept.
+     */
+    @Test
+    void onValidateTexture_whenInvalidAndNamesKept_recordsTextures() {
+        doReturn(true).when(writer).keepsTextureNames();
+        final var texture = new Texture(TEXTURE_ID);
+        texture.setValid(false);
+        when(listener.onValidateTexture(writer, texture)).thenReturn(new File(tempDir, TEXTURE_FILE_NAME));
+
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that the default texture file is processed without listener.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenNoListenerAndDefaultFile_processesDefaultFile() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        doReturn(file).when(other).defaultTextureFile(texture);
+
+        assertTrue(materialListener(other).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        verify(other).processTextureFile(texture, file);
+        assertTrue(other.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a failure processing the default file leaves the texture lost.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onValidateTexture_whenDefaultFileFails_returnsFalseAndRecordsTextures() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var texture = new Texture(TEXTURE_ID);
+        doReturn(file).when(other).defaultTextureFile(texture);
+        doThrow(IOException.class).when(other).processTextureFile(texture, file);
+
+        assertFalse(materialListener(other).onValidateTexture(mock(MaterialLoader.class), texture));
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), other.getLostFeatures());
+    }
+
+    /**
+     * Checks that PLY textures without image are removed and recorded as lost.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void writePlyTextures_whenNoImage_removesTextureAndRecordsLoss() throws IOException {
+        final var material = plyMaterial();
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyLoader, stream, listener);
+
+        other.writePlyTextures();
+
+        assertNull(material.getDiffuseTextureMap());
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), other.getLostFeatures());
+    }
+
+    /**
+     * Checks that PLY textures without image are kept when texture names are kept.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void writePlyTextures_whenNoImageAndNamesKept_keepsTexture() throws IOException {
+        final var material = plyMaterial();
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyLoader, stream, listener);
+        doReturn(true).when(other).keepsTextureNames();
+
+        other.writePlyTextures();
+
+        assertNotNull(material.getDiffuseTextureMap());
+        assertTrue(other.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that PLY textures rejected by the listener are removed even if texture names are kept.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void writePlyTextures_whenRejectedAndNamesKept_removesTexture() throws IOException {
+        final var material = plyMaterial();
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        when(listener.onValidateTexture(any(), any())).thenReturn(new File(tempDir, TEXTURE_FILE_NAME));
+        final var other = createWriter(plyLoader, stream, listener);
+        doReturn(true).when(other).keepsTextureNames();
+
+        other.writePlyTextures();
+
+        assertNull(material.getDiffuseTextureMap());
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), other.getLostFeatures());
+    }
+
+    /**
+     * Checks that PLY textures with an existing image are written and kept.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void writePlyTextures_whenImageExists_processesTexture() throws IOException {
+        final var material = plyMaterial();
+        final var texture = material.getDiffuseTextureMap();
+        texture.setValid(true);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        when(listener.onValidateTexture(any(), any())).thenReturn(file);
+        final var other = createWriter(plyLoader, stream, listener);
+
+        other.writePlyTextures();
+
+        verify(other).processTextureFile(texture, file);
+        verify(listener).onDidValidateTexture(other, file);
+        assertSame(texture, material.getDiffuseTextureMap());
+        assertTrue(other.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that the default texture file is used for PLY textures without listener.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void writePlyTextures_whenNoListenerAndDefaultFile_processesTexture() throws IOException {
+        final var material = plyMaterial();
+        final var texture = material.getDiffuseTextureMap();
+        texture.setValid(true);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyLoader, stream, null);
+        doReturn(file).when(other).defaultTextureFile(texture);
+
+        other.writePlyTextures();
+
+        verify(other).processTextureFile(texture, file);
+        assertSame(texture, material.getDiffuseTextureMap());
+    }
+
+    /**
+     * Checks that a missing image file removes the texture.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void writePlyTextures_whenImageFileMissing_removesTexture() throws IOException {
+        final var material = plyMaterial();
+        material.getDiffuseTextureMap().setValid(true);
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        when(listener.onValidateTexture(any(), any())).thenReturn(new File(tempDir, MISSING_FILE_NAME));
+        final var other = createWriter(plyLoader, stream, listener);
+
+        other.writePlyTextures();
+
+        assertNull(material.getDiffuseTextureMap());
+        verify(other, never()).processTextureFile(any(), any());
+    }
+
+    /**
+     * Checks that texture validation can be ignored for PLY textures.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void writePlyTextures_whenValidationIgnored_removesTexture() throws IOException {
+        final var material = plyMaterial();
+        final var plyLoader = mock(LoaderPLY.class);
+        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyLoader, stream, listener);
+        other.ignoreTextureValidation = true;
+
+        other.writePlyTextures();
+
+        assertNull(material.getDiffuseTextureMap());
+        verify(listener, never()).onValidateTexture(any(), any());
+    }
+
+    /**
+     * Creates a material with a diffuse texture.
+     *
+     * @return new material.
+     */
+    private static Material plyMaterial() {
+        final var material = new Material();
+        material.setDiffuseTextureMap(new Texture(TEXTURE_ID));
+        return material;
     }
 
     /**

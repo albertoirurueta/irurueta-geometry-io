@@ -7,4 +7,5 @@
 ** xref:format-ply.adoc[PLY]
 ** xref:format-binary.adoc[Binary (v3 and v2)]
 ** xref:format-json.adoc[JSON]
+* xref:conversion.adoc[Format conversion]
 * xref:reference.adoc[]

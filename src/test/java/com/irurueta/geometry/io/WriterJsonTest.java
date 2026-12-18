@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,6 +55,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -1113,6 +1115,209 @@ class WriterJsonTest {
     }
 
     /**
+     * Checks that a chunk with a named material reports the material names as lost, exactly once.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenMaterialHasName_reportsMaterialNamesAsLost() throws Exception {
+        final var first = createTriangleChunk();
+        first.setMaterial(new MaterialOBJ("steel"));
+        final var second = createTriangleChunk();
+        second.setMaterial(new MaterialOBJ("wood"));
+        final var listener = mock(WriterListenerJson.class);
+        final var writer = new WriterJson(createLoader(first, second), new ByteArrayOutputStream(), listener);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+        verify(listener).onFeatureLost(writer, MeshFeature.MATERIAL_NAMES);
+        verify(listener, times(1)).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that a plain chunk reports nothing.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenChunkIsPlain_reportsNothing() throws Exception {
+        final var writer = new WriterJson(createLoader(createTriangleChunk()), new ByteArrayOutputStream());
+
+        writer.write();
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that features stored by the format are not reported.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenChunkHasFeaturesHeldByJson_reportsNothing() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setName(CHUNK_NAME);
+        chunk.setSecondTextureCoordinatesData(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f});
+        chunk.setTransform(createTranslation());
+        final var writer = new WriterJson(createLoader(chunk), new ByteArrayOutputStream());
+
+        writer.write();
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer throws when a feature is lost, and is unlocked afterwards.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenStrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setMaterial(new MaterialOBJ("steel"));
+        final var loader = createLoader(chunk);
+        final var writer = new WriterJson(loader, new ByteArrayOutputStream());
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.MATERIAL_NAMES, ex.getFeature());
+        assertFalse(writer.isLocked());
+        verify(loader).abandonLoading();
+    }
+
+    /**
+     * Checks that textures are not lost when they are embedded.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTexturesEmbedded_doesNotReportTextures() throws Exception {
+        final var writer = writeTexturedObj(true, false, false);
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that textures are lost when they are neither embedded nor given a remote url or id.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTexturesNotEmbeddedNorReferenced_reportsTextures() throws Exception {
+        final var writer = writeTexturedObj(false, false, false);
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES, MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that textures are not lost when they are referenced by a remote url.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTexturesHaveRemoteUrl_doesNotReportTextures() throws Exception {
+        final var writer = writeTexturedObj(false, true, false);
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that textures are not lost when they are referenced by a remote id.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTexturesHaveRemoteId_doesNotReportTextures() throws Exception {
+        final var writer = writeTexturedObj(false, false, true);
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a strict writer fails when textures are not embedded nor referenced.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenStrictAndTexturesNotStored_throwsLostDataException() throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(),
+                createListener(tempDir));
+        writer.setEmbedTexturedEnabled(false);
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.TEXTURES, ex.getFeature());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Writes an OBJ with textures using the given texture options.
+     *
+     * @param embed     true to embed textures.
+     * @param remoteUrl true to enable remote urls.
+     * @param remoteId  true to enable remote ids.
+     * @return writer after writing.
+     * @throws Exception if writing fails.
+     */
+    private WriterJson writeTexturedObj(final boolean embed, final boolean remoteUrl, final boolean remoteId)
+            throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(),
+                createListener(tempDir));
+        writer.setEmbedTexturedEnabled(embed);
+        writer.setRemoteTextureUrlEnabled(remoteUrl);
+        writer.setRemoteTextureIdEnabled(remoteId);
+        writer.write();
+        return writer;
+    }
+
+    /**
+     * Creates a mocked loader returning the given chunks.
+     *
+     * @param chunks chunks to be returned.
+     * @return mocked loader.
+     * @throws Exception if the loader cannot be stubbed.
+     */
+    private static Loader createLoader(final DataChunk... chunks) throws Exception {
+        final var loader = mock(Loader.class);
+        final var iterator = Arrays.asList(chunks).iterator();
+        doReturn(new LoaderIterator() {
+            @Override
+            public boolean hasNext() {
+                return iterator.hasNext();
+            }
+
+            @Override
+            public DataChunk next() {
+                return iterator.next();
+            }
+        }).when(loader).load();
+        return loader;
+    }
+
+    /**
+     * Creates the loader matching the extension of a mesh file.
+     *
+     * @param file mesh file.
+     * @return created loader.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static Loader createLoader(final File file) throws IOException {
+        final var name = file.getName();
+        if (name.endsWith(".ply")) {
+            return new LoaderPLY(file);
+        } else if (name.endsWith(".obj")) {
+            return new LoaderOBJ(file);
+        } else {
+            return new LoaderSTL(file);
+        }
+    }
+
+    /**
      * Writes chunks into JSON through a mocked loader.
      *
      * @param chunks chunks to be written.
@@ -1186,24 +1391,6 @@ class WriterJsonTest {
         matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
         matrix.setElementAt(1, MATRIX_SIZE - 1, TRANSLATION_Y);
         return new ProjectiveTransformation3D(matrix);
-    }
-
-    /**
-     * Creates the loader matching the extension of a mesh file.
-     *
-     * @param file mesh file.
-     * @return created loader.
-     * @throws IOException if an I/O error occurs.
-     */
-    private static Loader createLoader(final File file) throws IOException {
-        final var name = file.getName();
-        if (name.endsWith(".ply")) {
-            return new LoaderPLY(file);
-        } else if (name.endsWith(".obj")) {
-            return new LoaderOBJ(file);
-        } else {
-            return new LoaderSTL(file);
-        }
     }
 
     /**

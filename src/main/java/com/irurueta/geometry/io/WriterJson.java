@@ -23,6 +23,8 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.util.EnumSet;
+import java.util.Set;
 import org.apache.commons.codec.binary.Base64;
 
 /**
@@ -48,6 +50,11 @@ public class WriterJson extends Writer {
      * mean.
      */
     public static final boolean DEFAULT_USE_REMOTE_TEXTURE_ID = false;
+
+    /**
+     * Features of a chunk that this format never holds.
+     */
+    private static final Set<MeshFeature> LOST_FEATURES = EnumSet.of(MeshFeature.MATERIAL_NAMES);
 
     /**
      * JSON separator between elements.
@@ -296,190 +303,176 @@ public class WriterJson extends Writer {
      */
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
-        if (!isReady()) {
-            throw new NotReadyException();
+        runWriting(this::writeMesh);
+    }
+
+    /**
+     * Loads the mesh and writes it as JSON. Lost features are reported before each chunk is written.
+     *
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+        if (charset == null) {
+            // use default charset
+            writer = new BufferedWriter(new OutputStreamWriter(stream, Charset.defaultCharset()));
+        } else {
+            // use provided charset
+            writer = new BufferedWriter(new OutputStreamWriter(stream, charset));
         }
-        if (isLocked()) {
-            throw new LockedException();
-        }
 
-        locked = true;
-        var loaderUsed = false;
-        try {
-            if (charset == null) {
-                // use default charset
-                writer = new BufferedWriter(new OutputStreamWriter(stream, Charset.defaultCharset()));
-            } else {
-                // use provided charset
-                writer = new BufferedWriter(new OutputStreamWriter(stream, charset));
+        textureCounter = 0;
+        writer.write("{\"textures\":[");
+        final var iter = loader.load();
+        writePlyTextures();
+        throwPendingLoss();
+
+        final var boundingBox = new BoundingBox();
+
+        // write array opening
+        writer.write("],\"chunks\":[");
+        // indicate that no more textures can follow
+        ignoreTextureValidation = true;
+        while (iter.hasNext()) {
+            final var chunk = iter.next();
+            throwPendingLoss();
+            for (final var feature : MeshFeatures.of(chunk)) {
+                if (LOST_FEATURES.contains(feature)) {
+                    reportLost(feature);
+                }
             }
+            final var coords = chunk.getVerticesCoordinatesData();
+            final var colors = chunk.getColorData();
+            final var indices = chunk.getIndicesData();
+            final var textureCoords = chunk.getTextureCoordinatesData();
+            final var normals = chunk.getNormalsData();
 
-            textureCounter = 0;
-            if (listener != null) {
-                listener.onWriteStart(this);
+            final var material = chunk.getMaterial();
+
+            final var coordsAvailable = coords != null;
+            final var colorsAvailable = colors != null;
+            final var indicesAvailable = indices != null;
+            final var textureCoordsAvailable = textureCoords != null;
+            final var normalsAvailable = normals != null;
+            var hasPreviousContent = false;
+
+            boundingBox.add(chunk);
+
+            //write chunk opening
+            writer.write("{");
+
+            // CHUNK CONTENTS
+            if (material != null) {
+                // write material
+                writeMaterial(material);
+                hasPreviousContent = true;
             }
-
-            // fails if the loader is being used elsewhere
-            loader.setListener(getInternalListeners());
-            loaderUsed = true;
-
-            writer.write("{\"textures\":[");
-            final var iter = loader.load();
-            writePlyTextures();
-
-            final var boundingBox = new BoundingBox();
-
-            // write array opening
-            writer.write("],\"chunks\":[");
-            // indicate that no more textures can follow
-            ignoreTextureValidation = true;
-            while (iter.hasNext()) {
-                final var chunk = iter.next();
-                final var coords = chunk.getVerticesCoordinatesData();
-                final var colors = chunk.getColorData();
-                final var indices = chunk.getIndicesData();
-                final var textureCoords = chunk.getTextureCoordinatesData();
-                final var normals = chunk.getNormalsData();
-
-                final var material = chunk.getMaterial();
-
-                final var coordsAvailable = coords != null;
-                final var colorsAvailable = colors != null;
-                final var indicesAvailable = indices != null;
-                final var textureCoordsAvailable = textureCoords != null;
-                final var normalsAvailable = normals != null;
-                var hasPreviousContent = false;
-
-                boundingBox.add(chunk);
-
-                //write chunk opening
-                writer.write("{");
-
-                // CHUNK CONTENTS
-                if (material != null) {
-                    // write material
-                    writeMaterial(material);
-                    hasPreviousContent = true;
-                }
-                if (indicesAvailable) {
-                    // write separator for next piece of data
-                    if (hasPreviousContent) {
-                        writer.write(COMMA);
-                    }
-
-                    // write indices opening
-                    writer.write("\"indices\":[");
-                    writeInts(indices);
-                    // write indices closing
-                    writer.write(CLOSE_BRACKET);
-                    hasPreviousContent = true;
-                }
-                if (normalsAvailable) {
-                    // write separator for next piece of data
-                    if (hasPreviousContent) {
-                        writer.write(COMMA);
-                    }
-
-                    // write normals opening
-                    writer.write("\"vertexNormals\":[");
-                    writeFloats(normals);
-                    // write normals closing
-                    writer.write(CLOSE_BRACKET);
-                    hasPreviousContent = true;
-                }
-                if (coordsAvailable) {
-                    // write separator for next piece of data
-                    if (hasPreviousContent) {
-                        writer.write(COMMA);
-                    }
-
-                    // write coords opening
-                    writer.write("\"vertexPositions\":[");
-                    writeFloats(coords);
-                    // write coords closing
-                    writer.write(CLOSE_BRACKET);
-                    hasPreviousContent = true;
-                }
-                if (textureCoordsAvailable) {
-                    // write separator for next piece of data
-                    if (hasPreviousContent) {
-                        writer.write(COMMA);
-                    }
-
-                    // write texture coords opening
-                    writer.write("\"vertexTextureCoords\":[");
-                    writeFloats(textureCoords);
-                    // write texture coords closing
-                    writer.write(CLOSE_BRACKET);
-                    hasPreviousContent = true;
-                }
-                if (coordsAvailable) {
-                    // write separator for next piece of data
-                    writer.write(COMMA);
-
-                    // write min corner
-                    writer.write(MIN_CORNER_OPEN + chunk.getMinX() + COMMA + chunk.getMinY() + COMMA
-                            + chunk.getMinZ() + CLOSE_BRACKET_COMMA);
-
-                    // write max corner
-                    writer.write(MAX_CORNER_OPEN + chunk.getMaxX() + COMMA + chunk.getMaxY() + COMMA
-                            + chunk.getMaxZ() + CLOSE_BRACKET);
-                }
-                if (colorsAvailable) {
-                    // write separator for next piece of data
-                    if (hasPreviousContent) {
-                        writer.write(COMMA);
-                    }
-
-                    // write colors opening
-                    writer.write("\"vertexColors\":[");
-                    writeShorts(colors);
-
-                    // write colors closing and color components
-                    writer.write(CLOSE_BRACKET_COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());
-                    hasPreviousContent = true;
-                }
-                writeExtraChunkFields(chunk, hasPreviousContent);
-
-                // write chunk closing
-                writer.write(CLOSE_BRACE);
-
-                // write chunk separator if more chunks are available
-                if (iter.hasNext()) {
+            if (indicesAvailable) {
+                // write separator for next piece of data
+                if (hasPreviousContent) {
                     writer.write(COMMA);
                 }
 
-                writer.flush();
+                // write indices opening
+                writer.write("\"indices\":[");
+                writeInts(indices);
+                // write indices closing
+                writer.write(CLOSE_BRACKET);
+                hasPreviousContent = true;
             }
-            // write array closing
-            writer.write(CLOSE_BRACKET_COMMA);
-            // write bounding box for all chunks
-            // write min corner
-            writer.write(MIN_CORNER_OPEN + boundingBox.getMinX() + COMMA + boundingBox.getMinY() + COMMA
-                    + boundingBox.getMinZ() + CLOSE_BRACKET_COMMA);
+            if (normalsAvailable) {
+                // write separator for next piece of data
+                if (hasPreviousContent) {
+                    writer.write(COMMA);
+                }
 
-            // write max corner
-            writer.write(MAX_CORNER_OPEN + boundingBox.getMaxX() + COMMA + boundingBox.getMaxY() + COMMA
-                    + boundingBox.getMaxZ() + CLOSE_BRACKET);
+                // write normals opening
+                writer.write("\"vertexNormals\":[");
+                writeFloats(normals);
+                // write normals closing
+                writer.write(CLOSE_BRACKET);
+                hasPreviousContent = true;
+            }
+            if (coordsAvailable) {
+                // write separator for next piece of data
+                if (hasPreviousContent) {
+                    writer.write(COMMA);
+                }
 
-            // write object closing
+                // write coords opening
+                writer.write("\"vertexPositions\":[");
+                writeFloats(coords);
+                // write coords closing
+                writer.write(CLOSE_BRACKET);
+                hasPreviousContent = true;
+            }
+            if (textureCoordsAvailable) {
+                // write separator for next piece of data
+                if (hasPreviousContent) {
+                    writer.write(COMMA);
+                }
+
+                // write texture coords opening
+                writer.write("\"vertexTextureCoords\":[");
+                writeFloats(textureCoords);
+                // write texture coords closing
+                writer.write(CLOSE_BRACKET);
+                hasPreviousContent = true;
+            }
+            if (coordsAvailable) {
+                // write separator for next piece of data
+                writer.write(COMMA);
+
+                // write min corner
+                writer.write(MIN_CORNER_OPEN + chunk.getMinX() + COMMA + chunk.getMinY() + COMMA
+                        + chunk.getMinZ() + CLOSE_BRACKET_COMMA);
+
+                // write max corner
+                writer.write(MAX_CORNER_OPEN + chunk.getMaxX() + COMMA + chunk.getMaxY() + COMMA
+                        + chunk.getMaxZ() + CLOSE_BRACKET);
+            }
+            if (colorsAvailable) {
+                // write separator for next piece of data
+                if (hasPreviousContent) {
+                    writer.write(COMMA);
+                }
+
+                // write colors opening
+                writer.write("\"vertexColors\":[");
+                writeShorts(colors);
+
+                // write colors closing and color components
+                writer.write(CLOSE_BRACKET_COMMA + COLOR_COMPONENTS_KEY + chunk.getColorComponents());
+                hasPreviousContent = true;
+            }
+            writeExtraChunkFields(chunk, hasPreviousContent);
+
+            // write chunk closing
             writer.write(CLOSE_BRACE);
-            writer.flush();
 
-            if (listener != null) {
-                listener.onWriteEnd(this);
+            // write chunk separator if more chunks are available
+            if (iter.hasNext()) {
+                writer.write(COMMA);
             }
-        } catch (final LoaderException | IOException e) {
-            throw e;
-        } catch (final Exception e) {
-            throw new LoaderException(e);
-        } finally {
-            if (loaderUsed) {
-                // a failure leaves the iterator unfinished, which would keep the loader locked
-                loader.abandonLoading();
-            }
-            locked = false;
+
+            writer.flush();
         }
+        // write array closing
+        writer.write(CLOSE_BRACKET_COMMA);
+        // write bounding box for all chunks
+        // write min corner
+        writer.write(MIN_CORNER_OPEN + boundingBox.getMinX() + COMMA + boundingBox.getMinY() + COMMA
+                + boundingBox.getMinZ() + CLOSE_BRACKET_COMMA);
+
+        // write max corner
+        writer.write(MAX_CORNER_OPEN + boundingBox.getMaxX() + COMMA + boundingBox.getMaxY() + COMMA
+                + boundingBox.getMaxZ() + CLOSE_BRACKET);
+
+        // write object closing
+        writer.write(CLOSE_BRACE);
+        writer.flush();
     }
 
     /**
@@ -500,12 +493,15 @@ public class WriterJson extends Writer {
         writer.write("{\"id\":" + texture.getId());
         writer.write(",\"width\":" + texture.getWidth());
         writer.write(",\"height\":" + texture.getHeight());
+        var urlWritten = false;
+        var idWritten = false;
         if (listener instanceof final WriterListenerJson listener2) {
             if (remoteTextureUrlEnabled) {
                 final var remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
                 if (remoteUrl != null) {
                     // add url to json
                     writer.write(",\"remoteUrl\":\"" + remoteUrl + QUOTE);
+                    urlWritten = true;
                 }
             }
             if (remoteTextureIdEnabled) {
@@ -513,6 +509,7 @@ public class WriterJson extends Writer {
                 if (remoteId != null) {
                     // add id to json
                     writer.write(",\"remoteId\": \"" + remoteId + QUOTE);
+                    idWritten = true;
                 }
             }
 
@@ -539,6 +536,9 @@ public class WriterJson extends Writer {
         }
         writer.write(CLOSE_BRACE);
         textureCounter++;
+        if (!embedTexturesEnabled && !urlWritten && !idWritten) {
+            recordLost(MeshFeature.TEXTURES);
+        }
     }
 
     /**

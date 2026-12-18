@@ -18,12 +18,21 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Abstract class that defines the interface for writers. A Writer will be
  * able to transcode a given 3D file into another format.
  */
 public abstract class Writer {
+
+    /**
+     * Default value of the strict option: lost features are reported but writing goes on.
+     */
+    public static final boolean DEFAULT_STRICT = false;
 
     /**
      * Loader to load a file to be trans-coded.
@@ -57,6 +66,21 @@ public abstract class Writer {
      * implementations.
      */
     private final Listeners internalListeners;
+
+    /**
+     * Features that the output could not hold during the last call to {@link #write()}.
+     */
+    private final EnumSet<MeshFeature> lostFeatures = EnumSet.noneOf(MeshFeature.class);
+
+    /**
+     * Indicates if writing must fail when a feature is lost.
+     */
+    private boolean strict = DEFAULT_STRICT;
+
+    /**
+     * Failure found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     */
+    private LostDataException pendingLoss;
 
     /**
      * Constructor.
@@ -135,6 +159,39 @@ public abstract class Writer {
     }
 
     /**
+     * Indicates if writing fails with a {@link LostDataException} as soon as a feature that the output cannot hold is
+     * found, instead of dropping it and reporting it. Output can be incomplete after such failure.
+     *
+     * @return true if strict, false (default) otherwise.
+     */
+    public boolean isStrict() {
+        return strict;
+    }
+
+    /**
+     * Sets whether writing fails with a {@link LostDataException} when a feature that the output cannot hold is found.
+     *
+     * @param strict true to fail, false to drop the feature and report it.
+     * @throws LockedException if this instance is locked because this mesh writer is already processing a file.
+     */
+    public void setStrict(final boolean strict) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.strict = strict;
+    }
+
+    /**
+     * Gets the features that the output could not hold during the last call to {@link #write()}, which are kept after
+     * a failure and cleared by the next call.
+     *
+     * @return unmodifiable copy of the lost features.
+     */
+    public Set<MeshFeature> getLostFeatures() {
+        return Collections.unmodifiableSet(lostFeatures.clone());
+    }
+
+    /**
      * Indicates if this mesh writer is ready because a file and a loader have
      * been provided.
      *
@@ -176,38 +233,217 @@ public abstract class Writer {
     }
 
     /**
+     * Reports that a feature is lost. The listener is notified once for each feature and writing.
+     *
+     * @param feature feature that the output cannot hold.
+     * @throws LostDataException if this writer is strict.
+     */
+    void reportLost(final MeshFeature feature) throws LostDataException {
+        if (lostFeatures.add(feature)) {
+            if (listener != null) {
+                listener.onFeatureLost(this, feature);
+            }
+            if (strict) {
+                throw new LostDataException(feature);
+            }
+        }
+    }
+
+    /**
+     * Reports that a feature is lost from a callback that cannot throw. If this writer is strict, the failure is kept
+     * pending until {@link #throwPendingLoss()} is called.
+     *
+     * @param feature feature that the output cannot hold.
+     */
+    void recordLost(final MeshFeature feature) {
+        if (lostFeatures.add(feature)) {
+            if (listener != null) {
+                listener.onFeatureLost(this, feature);
+            }
+            if (strict && pendingLoss == null) {
+                pendingLoss = new LostDataException(feature);
+            }
+        }
+    }
+
+    /**
+     * Throws the failure kept by {@link #recordLost(MeshFeature)}, if any. It must be called after loading and before
+     * writing each chunk.
+     *
+     * @throws LostDataException if a feature was lost while this writer was strict.
+     */
+    void throwPendingLoss() throws LostDataException {
+        if (pendingLoss != null) {
+            final var failure = pendingLoss;
+            pendingLoss = null;
+            throw failure;
+        }
+    }
+
+    /**
+     * Runs the life cycle shared by writers: checks, notification of start, attachment of the internal listeners to
+     * the loader, the operation, and notification of end. Unexpected exceptions are wrapped in a
+     * {@link LoaderException}. The loader is abandoned if it was used and the writer is unlocked at the end.
+     *
+     * @param operation operation that loads and writes the mesh.
+     * @throws LoaderException   if 3D file loading or writing fails, including {@link LostDataException}.
+     * @throws IOException       if an I/O error occurs.
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    final void runWriting(final WritingOperation operation)
+            throws LoaderException, IOException, NotReadyException, LockedException {
+        checkCanWrite();
+
+        locked = true;
+        var loaderUsed = false;
+        try {
+            lostFeatures.clear();
+            pendingLoss = null;
+            ignoreTextureValidation = false;
+            if (listener != null) {
+                listener.onWriteStart(this);
+            }
+
+            // fails if the loader is being used elsewhere
+            loader.setListener(getInternalListeners());
+            loaderUsed = true;
+
+            operation.run();
+            throwPendingLoss();
+
+            if (listener != null) {
+                listener.onWriteEnd(this);
+            }
+        } catch (final LoaderException | IOException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new LoaderException(e);
+        } finally {
+            if (loaderUsed) {
+                // a failure leaves the iterator unfinished, which would keep the loader locked
+                loader.abandonLoading();
+            }
+            locked = false;
+        }
+    }
+
+    /**
+     * Checks that this writer can start writing. Writers that release their own state when writing ends must call it
+     * before anything else, so that a call made while writing does not release the state of the writing in progress.
+     *
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    final void checkCanWrite() throws NotReadyException, LockedException {
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+        if (isLocked()) {
+            throw new LockedException();
+        }
+    }
+
+    /**
+     * Indicates whether a file is the one read by the loader.
+     *
+     * @param output file to be checked.
+     * @return true if both are the same file.
+     * @throws IOException if files cannot be compared.
+     */
+    boolean isLoaderFile(final File output) throws IOException {
+        final var source = loader.file;
+        return source != null && output.exists() && source.exists()
+                && Files.isSameFile(source.toPath(), output.toPath());
+    }
+
+    /**
+     * Gets the material loader to be used when there is no listener to provide the material file.
+     * By default, there is none and materials are lost.
+     *
+     * @param sourceLoader OBJ loader requesting the material library.
+     * @param path         path of the material library as found in the OBJ file.
+     * @return material loader, or null to ignore materials.
+     */
+    MaterialLoaderOBJ defaultMaterialLoader(final LoaderOBJ sourceLoader, final String path) {
+        return null;
+    }
+
+    /**
+     * Called when the material library of the source mesh is provided by the listener. By default, it does nothing.
+     * Writers that must not overwrite the material libraries of the source override it.
+     *
+     * @param materialFile material library of the source mesh.
+     */
+    void onSourceMaterialFile(final File materialFile) {
+        // no action by default
+    }
+
+    /**
+     * Gets the image of a texture when there is no listener to provide it. By default, there is none.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available.
+     */
+    File defaultTextureFile(final Texture texture) {
+        return null;
+    }
+
+    /**
+     * Indicates if the output refers to textures by name even when their image is not available, so they are kept in
+     * the material of a PLY file instead of being removed.
+     *
+     * @return true to keep texture names, false (default) to remove textures without image.
+     */
+    boolean keepsTextureNames() {
+        return false;
+    }
+
+    /**
      * Writes the textures declared in the header of a PLY file. Unlike OBJ files, they are not announced by a material
      * loader, so they are requested here to the listener once the file has started loading.
      * Textures that are not provided or are not valid are removed from their material, so the output never refers to a
-     * texture that it does not contain.
+     * texture that it does not contain, unless {@link #keepsTextureNames()} is true and the listener did not reject
+     * the texture. Removed textures are recorded as lost.
      *
      * @throws IOException if an I/O error occurs.
      */
     void writePlyTextures() throws IOException {
         if (loader instanceof final LoaderPLY loaderPly) {
             for (final var material : loaderPly.getTextureMaterials()) {
-                if (!writePlyTexture(material.getDiffuseTextureMap())) {
-                    material.setDiffuseTextureMap(null);
+                final var result = writePlyTexture(material.getDiffuseTextureMap());
+                if (result == PlyTextureResult.WRITTEN) {
+                    continue;
                 }
+                if (result == PlyTextureResult.MISSING && keepsTextureNames()) {
+                    continue;
+                }
+                material.setDiffuseTextureMap(null);
+                recordLost(MeshFeature.TEXTURES);
             }
         }
     }
 
     /**
-     * Requests the image of a texture to the listener and writes it.
+     * Requests the image of a texture to the listener (or finds it by default without a listener) and writes it.
      *
      * @param texture texture to be written.
-     * @return true if texture has been written, false if there is no valid image for it.
+     * @return result of the operation.
      * @throws IOException if an I/O error occurs.
      */
-    private boolean writePlyTexture(final Texture texture) throws IOException {
-        if (listener == null || ignoreTextureValidation) {
-            return false;
+    private PlyTextureResult writePlyTexture(final Texture texture) throws IOException {
+        if (ignoreTextureValidation) {
+            return PlyTextureResult.MISSING;
         }
 
-        final var textureFile = listener.onValidateTexture(this, texture);
-        if (textureFile == null || !texture.isValid()) {
-            return false;
+        final var textureFile = listener != null ? listener.onValidateTexture(this, texture)
+                : defaultTextureFile(texture);
+        if (textureFile == null) {
+            return PlyTextureResult.MISSING;
+        }
+        // only a listener can reject a texture: without one, the image found by default is accepted
+        if (listener != null && !texture.isValid()) {
+            return PlyTextureResult.REJECTED;
         }
 
         final var exists = textureFile.exists();
@@ -215,8 +451,10 @@ public abstract class Writer {
             processTextureFile(texture, textureFile);
         }
         // notify in case that texture file needs to be removed
-        listener.onDidValidateTexture(this, textureFile);
-        return exists;
+        if (listener != null) {
+            listener.onDidValidateTexture(this, textureFile);
+        }
+        return exists ? PlyTextureResult.WRITTEN : PlyTextureResult.MISSING;
     }
 
     /**
@@ -307,23 +545,28 @@ public abstract class Writer {
          */
         @Override
         public MaterialLoaderOBJ onMaterialLoaderRequested(final LoaderOBJ sourceLoader, final String path) {
+            MaterialLoaderOBJ result = null;
             if (listener != null) {
                 final var materialFile = listener.onMaterialFileRequested(writer, path);
 
-                if (materialFile == null) {
-                    return null;
+                if (materialFile != null) {
+                    onSourceMaterialFile(materialFile);
+                    try {
+                        // when instantiating material loader it checks if file
+                        // exists, if not we return null
+                        result = new MaterialLoaderOBJ(materialFile, this);
+                    } catch (final IOException ex) {
+                        result = null;
+                    }
                 }
-
-                try {
-                    // when instantiating material loader it checks if file
-                    // exists, if not we return null
-                    return new MaterialLoaderOBJ(materialFile, this);
-                } catch (final IOException ex) {
-                    return null;
-                }
+            } else {
+                result = defaultMaterialLoader(sourceLoader, path);
             }
 
-            return null;
+            if (result == null) {
+                recordLost(MeshFeature.MATERIALS);
+            }
+            return result;
         }
 
         /**
@@ -406,23 +649,69 @@ public abstract class Writer {
         @Override
         public boolean onValidateTexture(final MaterialLoader sourceLoader, final Texture texture) {
             var valid = true;
-            if (listener != null && !ignoreTextureValidation) {
-                final var textureFile = listener.onValidateTexture(writer, texture);
+            File textureFile = null;
+            if (listener == null) {
+                textureFile = defaultTextureFile(texture);
+            } else if (!ignoreTextureValidation) {
+                textureFile = listener.onValidateTexture(writer, texture);
                 valid = texture.isValid();
+            }
 
-                if (valid && textureFile != null) {
-                    try {
-                        processTextureFile(texture, textureFile);
-                    } catch (final IOException ex) {
-                        valid = false;
-                    }
+            if (valid && textureFile != null) {
+                try {
+                    processTextureFile(texture, textureFile);
+                } catch (final IOException ex) {
+                    valid = false;
+                }
 
-                    // notify that texture was validated in case that texture
-                    // file needs to be removed
+                // notify that texture was validated in case that texture
+                // file needs to be removed
+                if (listener != null) {
                     listener.onDidValidateTexture(writer, textureFile);
                 }
             }
+
+            if (!valid || (textureFile == null && !keepsTextureNames())) {
+                recordLost(MeshFeature.TEXTURES);
+            }
             return valid;
         }
+    }
+
+    /**
+     * Operation executed by {@link #runWriting(WritingOperation)}.
+     */
+    @FunctionalInterface
+    interface WritingOperation {
+
+        /**
+         * Loads the mesh and writes it.
+         *
+         * @throws GeometryIOException if loading or writing fails.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
+    }
+
+    /**
+     * Result of writing the image of a texture declared in a PLY file.
+     */
+    private enum PlyTextureResult {
+        /**
+         * Image has been written.
+         */
+        WRITTEN,
+
+        /**
+         * No image has been provided.
+         */
+        MISSING,
+
+        /**
+         * The listener provided an image but rejected the texture.
+         */
+        REJECTED
     }
 }

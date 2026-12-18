@@ -1103,7 +1103,7 @@ public class LoaderOBJ extends Loader {
      * @param path path of the material library as found in the file.
      * @return file of the material library.
      */
-    private File resolveMaterialLibrary(final String path) {
+    File resolveMaterialLibrary(final String path) {
         final var library = new File(path);
         if (library.isAbsolute()) {
             return library;

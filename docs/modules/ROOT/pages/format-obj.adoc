@@ -4,9 +4,8 @@
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The Wavefront OBJ format is read by `LoaderOBJ`. This library only *loads* OBJ files — there is no OBJ writer;
-to export a mesh you loaded from OBJ, convert it into one of the writable formats instead
-(xref:format-binary.adoc[] or xref:format-json.adoc[]).
+The Wavefront OBJ format is read by `LoaderOBJ` and written by `WriterOBJ` (see <<_writing_an_obj_file>>). What each
+conversion keeps and loses is in xref:conversion.adoc[].
 
 == Loading an OBJ file
 
@@ -317,3 +316,52 @@ coordinates all match the vertex already stored.
 * `chunk.getColorData()` is `null` unless the file has vertex lines with colour (`v x y z r g b`).
 * Text is read as UTF-8, so non-ASCII material and texture names in `mtllib`, `usemtl`, `newmtl` and `map_Kd` lines are
   decoded correctly. Malformed bytes become `U+FFFD`, and other encodings are not supported.
+
+== Writing an OBJ file
+
+`WriterOBJ` wraps any `Loader` and writes its chunks as OBJ. Each chunk is written as `g` (when the name changes; a bare
+`g` for a chunk without name), `v`, `vt` and `vn`, `usemtl` (when the material changes) and `f`, `l` or `p` lines. Indices
+are 1-based and global to the file. Transforms are applied to a copy of the coordinates and normals.
+
+[source,java]
+----
+final var writer = new WriterOBJ(Loader.create(new File("model.ply")), new File("model.obj"));
+writer.write();
+----
+
+The material library (`.mtl`) is written next to the `.obj` and referenced by one `mtllib` statement, and the images of the
+textures are copied next to it. Images already in that folder are never overwritten: an image with the same name and
+other contents gets a suffix. The library cannot have the name of the output or of the file being read. A mesh without materials refers to no library. Without a listener, the writer finds the
+`.mtl` and the images in the folder of the source OBJ or PLY.
+
+To write to an `OutputStream`, give a `WriterListenerOBJ`, which supplies the stream of the library
+(`onMaterialLibraryRequested`, named `materials.mtl` by default, see `setMaterialLibraryName`) and the stream of each
+image (`onTextureRequested`). The writer closes those streams. Without such a listener the library is not written, the
+materials are reported as lost and textures are only referenced by name.
+
+[cols="2,3,2", options="header"]
+|===
+| Setter | Effect | Default
+
+| `setVertexColorsEnabled(boolean)`
+| Writes colours as `v x y z r g b`, a non-standard extension. Otherwise they are reported as lost.
+| `false`
+
+| `setTextureCopyEnabled(boolean)`
+| Copies the images next to the output, or gives them to the listener. Otherwise they are referenced by their original name.
+| `true`
+
+| `setMaterialLibraryName(String)`
+| Name of the library written to a stream.
+| `materials.mtl`
+
+| `setStrict(boolean)`
+| Throws `LostDataException` instead of reporting. See xref:conversion.adoc[].
+| `false`
+|===
+
+Phong colours are written as `Kd`, `Ka` and `Ks`, and the PBR base colour is approximated with
+`MaterialConverter.fillPhong` (and still reported as lost, because it is not the same data). Reading lines and points back
+needs `linesAndPointsEnabled` in `LoaderOBJ`, and names need `splitByNameEnabled`.
+
+Memory does not depend on the size of the mesh. Speed and memory with `-Xmx200m` are in xref:reference.adoc#_writers_memory_and_speed[Writers: memory and speed].

@@ -4,9 +4,8 @@
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The STL format (both its ASCII and binary variants) is read by `LoaderSTL`. This library only *loads* STL
-files — there is no STL writer; to export a mesh you loaded from STL, convert it into one of the writable
-formats instead (xref:format-binary.adoc[] or xref:format-json.adoc[]).
+The STL format (both its ASCII and binary variants) is read by `LoaderSTL`. It is written by `WriterSTL` (see <<_writing_an_stl_file>>). What each
+conversion keeps and loses is in xref:conversion.adoc[].
 
 == Loading an STL file
 
@@ -176,3 +175,28 @@ chunk that was read. The name of a non-empty solid is also the name of its chunk
   in memory.
 * ASCII STL text, including the solid name, is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are
   not supported.
+
+== Writing an STL file
+
+`WriterSTL` writes binary STL by default, or ASCII with `setAsciiEnabled(true)`, to a `File` or an `OutputStream`.
+
+[source,java]
+----
+final var writer = new WriterSTL(Loader.create(new File("model.obj")), new File("model.stl"));
+writer.write();
+----
+
+STL is a triangle soup: only positions and a normal for each facet are stored, so everything else is dropped and reported
+(see xref:conversion.adoc[]). The facet normal is the normal of its three vertices when they are equal and not zero, and
+otherwise the normalised cross product of its edges. Chunks of points and lines cannot be written: they are skipped and
+reported.
+
+* *Binary*: 80 byte header (not starting with `solid`), facet count and 50 bytes for each facet, little-endian. Written to
+  a `File`, the facet count is patched at the end. Written to a stream, the facets are staged in a temporary file (needs
+  free disk space of about the size of the output, deleted afterwards; `setTemporaryFolder(File)` chooses the folder, the temporary folder of the system by default).
+  Names are lost.
+* *ASCII*: one `solid` for each run of chunks with the same name, and no colours.
+* `setFacetColorsEnabled(true)` writes facet colours with the VisCAM convention (bit 15 set, then 5 bits each of red, green
+  and blue). It is off by default and colours are then reported as lost, as are colours that change when stored.
+
+When writing to a file, it cannot be the file that the loader reads. Memory is bounded by a small buffer.

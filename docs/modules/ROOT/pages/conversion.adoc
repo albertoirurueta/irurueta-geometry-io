@@ -1,0 +1,314 @@
+= Format conversion
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2 and JSON keeps and loses, how writers report lost data, and the strict option.
+:keywords: format conversion, lost data, MeshFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+Every `Writer` re-encodes what a `Loader` reads, and no two formats hold the same data. This page lists what each format
+can hold, what each conversion keeps or loses, and how a writer tells you what it dropped.
+
+== Reporting lost data
+
+When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
+applies to every writer: `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson`. The bytes that
+`WriterBinary` and `WriterJson` write do not change.
+
+* `WriterListener.onFeatureLost(Writer, MeshFeature)` is a `default` method, called once for each feature and `write()`.
+* `Writer.getLostFeatures()` returns the features reported by the latest `write()`.
+* `Writer.setStrict(true)` makes `write()` throw `LostDataException` (a subclass of `LoaderException`, whose
+  `getFeature()` is the first feature found) instead of going on. The output can then be incomplete, as after any other
+  failure. `Writer.isStrict()` is `false` by default (`Writer.DEFAULT_STRICT`).
+
+[source,java]
+----
+final var writer = new WriterSTL(Loader.create(new File("model.ply")), new File("model.stl"));
+writer.setStrict(false);
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the STL file: " + feature);
+}
+----
+
+The report covers what the writer *receives*, so data that a loader does not return is not reported (see
+<<_what_loaders_do_not_return>>).
+
+=== Mesh features
+
+A feature is *present* in a chunk as shown below, and is *lost* when it is present and the output does not hold it.
+
+[cols="2,3", options="header"]
+|===
+| `MeshFeature` | Present when
+
+| `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`
+| The array is available.
+
+| `COLOR_ALPHA`
+| The colours have 4 components and any alpha is not 255.
+
+| `POINTS`, `LINES`
+| `getPrimitiveType()` of a chunk that has vertices.
+
+| `NAMES`
+| The chunk has a name.
+
+| `EXTRA_ATTRIBUTES`, `TRANSFORMS`
+| Any attribute, or a transform, is available.
+
+| `MATERIALS`
+| The material has a Phong colour, specular coefficient, transparency or illumination.
+
+| `MATERIAL_NAMES`
+| `MaterialOBJ` or `Material3DS` with a name.
+
+| `PBR_MATERIALS`
+| `isPbrAvailable()`, an alpha mode or double sided.
+
+| `TEXTURES`
+| The material has any texture map.
+
+| `TEXTURE_SAMPLING`
+| A texture map has `isSamplingDefault() == false`.
+|===
+
+== What each format holds
+
+[cols="2,1,1,1,1,1,1", options="header"]
+|===
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON
+
+| Positions and triangles
+| yes
+| yes
+| yes
+| yes
+| yes
+| yes
+
+| Normals
+| yes
+| yes
+| one for each facet
+| yes
+| yes
+| yes
+
+| Texture coordinates (first set)
+| yes
+| yes
+| no
+| yes
+| yes
+| yes
+
+| Second texture coordinates
+| no
+| no
+| no
+| yes
+| no
+| yes
+
+| Colours (0 to 255)
+| extension, off by default
+| yes, with alpha
+| facet colours (VisCAM), off by default
+| yes, with alpha
+| yes
+| yes
+
+| Float colours
+| no
+| no
+| no
+| yes
+| no
+| yes
+
+| Points
+| yes (`p`)
+| yes (a vertex without faces)
+| no
+| yes
+| yes
+| yes
+
+| Lines
+| yes (`l`)
+| yes (`edge`)
+| no
+| yes
+| no (`LoaderException`)
+| yes
+
+| Names of chunks
+| yes (`g`)
+| no
+| ASCII only (solid name)
+| yes
+| no
+| yes
+
+| Extra vertex attributes
+| no
+| yes
+| no
+| yes
+| no
+| yes
+
+| Transforms
+| baked into the coordinates
+| baked into the coordinates
+| baked into the coordinates
+| yes
+| no
+| yes
+
+| Phong materials
+| yes (`.mtl`)
+| no
+| no
+| yes
+| yes
+| yes
+
+| Names of materials
+| yes
+| no
+| no
+| no
+| no
+| no
+
+| PBR materials
+| only metallic, roughness, emissive and the normal map
+| no
+| no
+| yes
+| no
+| yes
+
+| Textures
+| files next to the OBJ, in the `.mtl`
+| several, through `comment TextureFile` and `texnumber`
+| no
+| image not stored
+| image not stored
+| image not embedded unless the listener provides it
+|===
+
+Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
+`TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`.
+
+== Conversion matrix
+
+Each row is a source loaded with every opt-in setting on (names, lines and points, edges) and with every feature that its
+format can hold. Each cell is the exact set of features that the writer reports as lost for that pair. `Full` means that
+nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines).
+
+[cols="1,1,1,1,1,1,1,1", options="header"]
+|===
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON
+
+| OBJ
+| Lossy: `VERTEX_COLORS`
+| Lossy: `POINTS`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES` (of lines)
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `POINTS`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `MATERIAL_NAMES`
+| Unsupported
+| Lossy: `MATERIAL_NAMES`
+
+| PLY
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Full
+| Unsupported
+| Full
+
+| STL (ASCII)
+| Full
+| Lossy: `NAMES`
+| Full
+| Lossy: `NAMES`
+| Full
+| Lossy: `NAMES`
+| Full
+
+| STL (binary)
+| Lossy: `VERTEX_COLORS`
+| Full
+| Lossy: `VERTEX_COLORS`
+| Lossy: `VERTEX_COLORS`
+| Full
+| Full
+| Full
+
+| Binary v3
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Full
+| Unsupported
+| Full
+
+| Binary v2
+| Lossy: `VERTEX_COLORS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Full
+| Full
+| Full
+|===
+
+
+The matrix is checked by `FormatConversionTest`, which keeps the same table in one constant (`EXPECTED_LOST`), with
+one row for each source and one column for each target, in the order above.
+
+IMPORTANT: Every later format issue of epic #41 must update both tables of this page and `FormatConversionTest`.
+
+=== Rules behind the matrix
+
+* Binary v3 and JSON always lose `MATERIAL_NAMES`. They lose `TEXTURES` when the image is not stored (binary) or not
+  embedded and without remote URL or id (JSON).
+* Binary v2 always loses `MATERIAL_NAMES`, `NAMES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`,
+  `TRANSFORMS`, `PBR_MATERIALS` and `TEXTURE_SAMPLING`, and its `TEXTURES` lose the image.
+* OBJ always loses `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA` and `EXTRA_ATTRIBUTES`. It loses
+  `VERTEX_COLORS` when `setVertexColorsEnabled(true)` was not called, the `NORMALS` of lines and points, the
+  `TEXTURE_COORDINATES` of points, the PBR data that is not metallic, roughness, emissive or the normal map (the base
+  colour is approximated with `MaterialConverter.fillPhong` and still reported), `TEXTURE_SAMPLING` with wrap modes
+  that are not both `REPEAT` or both `CLAMP_TO_EDGE` or with UV set 1, and `TEXTURES` without a file name or the occlusion
+  map. Without an output for the `.mtl`, `MATERIALS`, `MATERIAL_NAMES` and `TEXTURES` are lost.
+* PLY always loses `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`,
+  `PBR_MATERIALS` and `TEXTURE_SAMPLING`. It loses `TEXTURES` that are not the diffuse map (or the base colour map when
+  there is no diffuse one), have no file name, belong to lines or
+  are not shared by all the points of a point cloud, and `POINTS` when the file also has faces or edges.
+* STL loses everything but positions, `NORMALS`, `NAMES` (ASCII only), `VERTEX_COLORS` and `TRANSFORMS`. Colours are
+  lost for ASCII files, when `setFacetColorsEnabled(true)` was not called, or when a colour changes when stored. `NORMALS`
+  are lost when the three normals of a facet differ. Chunks of points and lines are skipped and reported.
+* For every target, `MATERIALS` is lost when the source OBJ has an `mtllib` that could not be loaded.
+* Binary and JSON writers ignore the materials of a source without a `WriterListener` that provides the library and the
+  images, which is existing behaviour. `WriterOBJ`, `WriterPLY` and `WriterSTL` find the `.mtl` and the images in the
+  folder of the source OBJ or PLY.
+
+== What loaders do not return
+
+The report only covers what reaches the writer. A conversion also loses data that the loader does not return:
+
+* Polygons are already triangulated by `LoaderOBJ` and `LoaderPLY`.
+* OBJ smoothing groups (`s`) are not read.
+* OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the loader
+  (`linesAndPointsEnabled`, `edgesEnabled`, `splitByNameEnabled`, `faceColorsEnabled`). Without them the data is not read
+  and so not written.
+* Texture options of the MTL that the loader drops (`-bm`, `-mm`, `-blendu`, `-t`...).
+
+== Writing guide by target
+
+* xref:format-obj.adoc#_writing_an_obj_file[OBJ], xref:format-ply.adoc#_writing_a_ply_file[PLY] and
+  xref:format-stl.adoc#_writing_an_stl_file[STL].
+* xref:format-binary.adoc#_writing_a_binary_file[Binary] and xref:format-json.adoc#_writing_a_json_file[JSON].

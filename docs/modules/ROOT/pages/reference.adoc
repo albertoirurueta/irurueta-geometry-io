@@ -113,3 +113,43 @@ A second load does not keep materials from the previous one.
 * `skip` operations in both `FileReaderAndWriter` and `MappedFileReaderAndWriter` support counts above 2 GB.
 * OBJ reads text line by line. `readLine()` is not bounded, so memory is proportional to the longest line (lines of 4 MB or 1 million tokens load fine).
 * Several file names in one OBJ `mtllib` line are not supported.
+
+=== Writers: memory and speed
+
+* `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
+* `WriterPLY` stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (`setTemporaryFolder` chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.
+* `WriterOBJ` allocates a `String` for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.
+
+Measured with JDK 21, `-Xmx200m`, 200000 vertices in a chunk, macOS and a local SSD, on generated strips of triangles with the faces in random order (PLY source is binary little endian). The ratio is the time against `WriterBinary` on the same source:
+
+[cols="2,1,1,1,1,1", options="header"]
+|===
+| Writer and source | Triangles | Time (s) | Live heap (MB) | Output | vs `WriterBinary`
+
+| `WriterBinary`, PLY | 1M | 0.5 | 95 | 24 MB | 1.0x
+| `WriterPLY`, PLY | 1M | 0.6 | 95 | 25 MB | 1.2x
+| `WriterSTL`, PLY | 1M | 0.5 | 92 | 50 MB | 1.0x
+| `WriterOBJ`, PLY | 1M | 0.7 | 95 | 40 MB | 1.4x
+| `WriterBinary`, OBJ | 1M | 0.9 | 25 | 48 MB | 1.0x
+| `WriterPLY`, OBJ | 1M | 1.0 | 25 | 49 MB | 1.1x
+| `WriterSTL`, OBJ | 1M | 0.9 | 25 | 50 MB | 1.0x
+| `WriterOBJ`, OBJ | 1M | 1.2 | 25 | 78 MB | 1.3x
+| `WriterBinary`, PLY | 10M | 4.5 | 196 | 240 MB | 1.0x
+| `WriterPLY`, PLY | 10M | 5.0 | 155 | 250 MB | 1.1x
+| `WriterSTL`, PLY | 10M | 5.6 | 187 | 500 MB | 1.2x
+| `WriterOBJ`, PLY | 10M | 7.3 | 153 | 434 MB | 1.6x
+| `WriterBinary`, OBJ | 10M | 10.6 | 25 | 480 MB | 1.0x
+| `WriterPLY`, OBJ | 10M | 11.4 | 25 | 490 MB | 1.1x
+| `WriterSTL`, OBJ | 10M | 14.0 | 25 | 500 MB | 1.3x
+| `WriterOBJ`, OBJ | 10M | 17.1 | 25 | 812 MB | 1.6x
+| `WriterBinary`, PLY | 100M | 55.3 | 199 | 2.4 GB | 1.0x
+| `WriterPLY`, PLY | 100M | 55.6 | 199 | 2.5 GB | 1.0x
+| `WriterSTL`, PLY | 100M | 49.6 | 198 | 5.0 GB | 0.9x
+| `WriterOBJ`, PLY | 100M | 70.3 | 183 | 4.6 GB | 1.3x
+| `WriterBinary`, OBJ | 60M | 170.5 | 25 | 2.9 GB | 1.0x
+| `WriterPLY`, OBJ | 60M | 139.2 | 25 | 2.9 GB | 0.8x
+| `WriterSTL`, OBJ | 60M | 133.3 | 26 | 3.0 GB | 0.8x
+| `WriterOBJ`, OBJ | 60M | 136.3 | 25 | 5.0 GB | 0.8x
+|===
+
+With a PLY source, the live heap is that of the cache of `LoaderPLY` (bounded, and it fills the available heap), the same as `WriterBinary` on `develop`; with an OBJ source it stays at 25 MB. `WriterBinary` and `WriterJson` take the same time as on `develop` within the noise, and write identical bytes for the fixtures.

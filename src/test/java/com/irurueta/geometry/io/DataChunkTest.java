@@ -24,6 +24,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -723,6 +724,107 @@ class DataChunkTest {
     private static float[] box(final DataChunk chunk) {
         return new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(),
                 chunk.getMaxX(), chunk.getMaxY(), chunk.getMaxZ()};
+    }
+
+    /**
+     * Verifies that a chunk without transform is returned as it is.
+     */
+    @Test
+    void withTransformApplied_whenNoTransform_returnsSameChunk() {
+        final var chunk = triangleChunk();
+
+        assertSame(chunk, chunk.withTransformApplied());
+    }
+
+    /**
+     * Verifies that a translation is applied to a copy, sharing the arrays that do not change.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenTranslation_returnsTransformedCopyAndKeepsOriginal() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setName(CHUNK_NAME);
+        chunk.setTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
+        final var transform = ChunkTransformerTest.transformation(new double[]{1, 0, 0, 10,
+                0, 1, 0, 20,
+                0, 0, 1, 30,
+                0, 0, 0, 1});
+        chunk.setTransform(transform);
+
+        final var result = chunk.withTransformApplied();
+
+        assertNotSame(chunk, result);
+        assertArrayEquals(new float[]{10.0f, 20.0f, 30.0f, 11.0f, 20.0f, 30.0f, 10.0f, 21.0f, 30.0f},
+                result.getVerticesCoordinatesData(), ERROR);
+        assertArrayEquals(new float[]{10.0f, 20.0f, 30.0f, 11.0f, 21.0f, 30.0f}, box(result), ERROR);
+        assertFalse(result.isTransformAvailable());
+        assertArrayEquals(new int[]{0, 1, 2}, result.getIndicesData());
+        assertSame(chunk.getTextureCoordinatesData(), result.getTextureCoordinatesData());
+        assertEquals(CHUNK_NAME, result.getName());
+        assertSame(transform, chunk.getTransform());
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+                chunk.getNormalsData(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f}, box(chunk), 0.0f);
+    }
+
+    /**
+     * Verifies that a reflection with indices swaps the indices of the copy only.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenReflectionAndIndices_swapsIndicesOfCopyOnly() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setTransform(reflection());
+
+        final var result = chunk.withTransformApplied();
+
+        assertArrayEquals(new int[]{0, 2, 1}, result.getIndicesData());
+        assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                result.getVerticesCoordinatesData(), ERROR);
+    }
+
+    /**
+     * Verifies that a reflection without indices swaps every per-vertex array of the copy only.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void withTransformApplied_whenReflectionWithoutIndices_copiesAndSwapsAllArrays() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setIndicesData(null);
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        chunk.setTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
+        chunk.setSecondTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
+        chunk.setColorData(new short[]{1, 2, 3, 4, 5, 6, 7, 8, 9});
+        chunk.setFloatColorData(new float[]{0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f});
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS,
+                new float[]{1.0f, 2.0f, 3.0f}));
+        chunk.setTransform(reflection());
+
+        final var result = chunk.withTransformApplied();
+
+        assertArrayEquals(new float[]{0.0f, 0.1f, 2.0f, 2.1f, 1.0f, 1.1f}, result.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.1f, 2.0f, 2.1f, 1.0f, 1.1f},
+                result.getSecondTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new short[]{1, 2, 3, 7, 8, 9, 4, 5, 6}, result.getColorData());
+        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, 0.7f, 0.8f, 0.9f, 0.4f, 0.5f, 0.6f},
+                result.getFloatColorData(), 0.0f);
+        assertArrayEquals(new float[]{1.0f, 3.0f, 2.0f}, result.getVertexAttribute(ATTRIBUTE_NAME).getValues(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f}, chunk.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f},
+                chunk.getSecondTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new short[]{1, 2, 3, 4, 5, 6, 7, 8, 9}, chunk.getColorData());
+        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f},
+                chunk.getFloatColorData(), 0.0f);
+        assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f}, chunk.getVertexAttribute(ATTRIBUTE_NAME).getValues(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), 0.0f);
+        assertTrue(chunk.isTransformAvailable());
     }
 
     /**

@@ -140,4 +140,15 @@ public interface WriterListener {
      */
     void onTextureDataProcessed(Writer writer, File textureFile, int textureWidth,
                                 int textureHeight);
+
+    /**
+     * Called when the output format cannot hold a feature of the mesh and it is dropped. It is called once for each
+     * feature and each call to {@link Writer#write()}. By default, it does nothing.
+     *
+     * @param writer  reference to writer.
+     * @param feature feature that is lost.
+     */
+    default void onFeatureLost(final Writer writer, final MeshFeature feature) {
+        // no action by default
+    }
 }

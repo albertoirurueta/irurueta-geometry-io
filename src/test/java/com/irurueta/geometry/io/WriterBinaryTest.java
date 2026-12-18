@@ -38,6 +38,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
@@ -64,6 +65,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -2515,6 +2517,198 @@ class WriterBinaryTest {
     }
 
     /**
+     * Checks that version 2 reports exactly the features of a full chunk that it cannot hold.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion2AndFullChunk_reportsLostFeatures() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+        writer.setVersion(WriterBinary.VERSION_2);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES, MeshFeature.NAMES,
+                MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.EXTRA_ATTRIBUTES,
+                MeshFeature.TRANSFORMS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURE_SAMPLING),
+                writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that version 3 reports only the material names of a full chunk.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion3AndFullChunk_reportsMaterialNames() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a plain chunk loses nothing in any version.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenPlainChunk_reportsNothing(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
+        writer.setVersion(version);
+        final var listener = mock(WriterListener.class);
+        final var withListener = new WriterBinary(writer.loader, writer.getFile(), listener);
+        withListener.setVersion(version);
+
+        withListener.write();
+
+        assertTrue(withListener.getLostFeatures().isEmpty());
+        verify(listener, never()).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that the listener is notified once for each feature, also with several chunks.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenSeveralChunksLoseSameFeature_notifiesListenerOnce() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(),
+                List.of(createFullChunk(), createFullChunk()), null);
+        final var listener = mock(WriterListener.class);
+        final var withListener = new WriterBinary(writer.loader, writer.getFile(), listener);
+
+        withListener.write();
+
+        verify(listener).onFeatureLost(withListener, MeshFeature.MATERIAL_NAMES);
+        verify(listener, times(1)).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that a strict writer fails with the lost feature and is unlocked afterwards.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+        writer.setVersion(WriterBinary.VERSION_2);
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertTrue(EnumSet.of(MeshFeature.MATERIAL_NAMES, MeshFeature.NAMES,
+                MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.EXTRA_ATTRIBUTES,
+                MeshFeature.TRANSFORMS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURE_SAMPLING)
+                .contains(ex.getFeature()));
+        assertFalse(writer.isLocked());
+        assertDoesNotThrow(() -> writer.setStrict(false));
+    }
+
+    /**
+     * Checks that a strict writer does not fail when nothing is lost.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndNothingLost_writesFile() throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(out, List.of(chunk), null);
+        writer.setStrict(true);
+
+        writer.write();
+
+        assertChunkEquals(chunk, readFirstChunk(out));
+    }
+
+    /**
+     * Checks that a texture without image is reported as lost.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenTextureImageNotProvided_reportsTextures(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                        .onValidateTexture(null, createTexture(0)));
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a texture whose image file does not exist is reported as lost.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenTextureImageDoesNotExist_reportsTextures(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> w.processTextureFile(createTexture(0), tempDir.resolve("missing.png").toFile()));
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a call to write while writing fails without breaking the writing in progress.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var image = Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME));
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(out, List.of(chunk), w -> {
+            assertThrows(LockedException.class, w::write);
+            w.processTextureFile(createTexture(0), image.toFile());
+        });
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertTrue(out.length() > Files.size(image));
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer fails when a texture image is not provided.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndTextureImageNotProvided_throwsLostDataException() throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                        .onValidateTexture(null, createTexture(0)));
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.TEXTURES, ex.getFeature());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
      * Creates a writer whose loader returns the provided chunks.
      *
      * @param out    output file.
@@ -2625,6 +2819,28 @@ class WriterBinaryTest {
         texture.setHeight(TEXTURE_HEIGHT);
         texture.setValid(true);
         return texture;
+    }
+
+    /**
+     * Creates a chunk with every field that a binary version can lose.
+     *
+     * @return created chunk.
+     */
+    private static DataChunk createFullChunk() {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        chunk.setSecondTextureCoordinatesData(new float[SMALL_VERTICES * 2]);
+        chunk.setFloatColorData(new float[SMALL_VERTICES * RGB]);
+        chunk.setName(CHUNK_NAME);
+        chunk.addVertexAttribute(new VertexAttribute(CHUNK_NAME, 1, new float[SMALL_VERTICES]));
+        chunk.setTransform(new ProjectiveTransformation3D());
+
+        final var material = new MaterialOBJ(CHUNK_NAME);
+        material.setMetallicFactor(1.0f);
+        final var texture = createTexture(0);
+        texture.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);
+        material.setDiffuseTextureMap(texture);
+        chunk.setMaterial(material);
+        return chunk;
     }
 
     /**

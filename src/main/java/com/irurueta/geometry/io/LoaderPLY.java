@@ -2404,6 +2404,9 @@ public class LoaderPLY extends Loader {
                     if (materials.size() > 1) {
                         faceMaterialIndex = (textureNumber >= 0 && textureNumber < materials.size()
                                 && textureNumber == Math.rint(textureNumber)) ? (int) textureNumber : -1;
+                    } else if (textureNumber < 0) {
+                        // the only texture is used by every face, except by those that declare to have none
+                        faceMaterialIndex = -1;
                     }
                     continue;
                 }
