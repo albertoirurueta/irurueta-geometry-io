@@ -2647,6 +2647,49 @@ class WriterBinaryTest {
     }
 
     /**
+     * Checks that a texture whose image file does not exist is reported as lost.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenTextureImageDoesNotExist_reportsTextures(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> w.processTextureFile(createTexture(0), tempDir.resolve("missing.png").toFile()));
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a call to write while writing fails without breaking the writing in progress.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {WriterBinary.VERSION_2, WriterBinary.VERSION_3})
+    void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var image = Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME));
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(out, List.of(chunk), w -> {
+            assertThrows(LockedException.class, w::write);
+            w.processTextureFile(createTexture(0), image.toFile());
+        });
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertTrue(out.length() > Files.size(image));
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
      * Checks that a strict writer fails when a texture image is not provided.
      *
      * @throws Exception if any unexpected error occurs.

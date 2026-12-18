@@ -337,7 +337,8 @@ public class WriterSTL extends Writer {
      */
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
-        if (isReady() && !isLocked() && file != null && isLoaderFile(file)) {
+        checkCanWrite();
+        if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 

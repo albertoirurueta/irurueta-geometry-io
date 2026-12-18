@@ -43,7 +43,8 @@ import java.util.Set;
  * Positions, normals, colors (with alpha if any chunk has it), texture coordinates, extra vertex attributes, triangles,
  * lines (as edges) and points are written, with the transform of each chunk applied. The image of a texture is
  * referenced by a {@code comment TextureFile} line of the header and, when writing to a file, it is copied next to the
- * output. A face refers to its texture through the property {@code texnumber} when there are several textures.
+ * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when only some
+ * of the faces have a texture (-1 for the faces without it).
  * Features that PLY cannot hold are reported through {@link #getLostFeatures()} (see {@link Writer}).
  * <p>
  * Chunks that lack a property that other chunks have get 0 in normals, texture coordinates and attributes, and 255 in
@@ -439,7 +440,8 @@ public class WriterPLY extends Writer {
      */
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
-        if (isReady() && !isLocked() && file != null && isLoaderFile(file)) {
+        checkCanWrite();
+        if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -513,7 +515,7 @@ public class WriterPLY extends Writer {
      */
     private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         copyingTextures = file != null && textureCopyEnabled;
-        textureOutput = copyingTextures ? new TextureOutput(file.getAbsoluteFile().getParentFile(), loader.file)
+        textureOutput = copyingTextures ? new TextureOutput(file.getAbsoluteFile().getParentFile())
                 : new TextureOutput(name -> null);
 
         final var staged = createTemporaryFile();
@@ -581,6 +583,8 @@ public class WriterPLY extends Writer {
                 if (vertexCount > 0) {
                     final var applied = chunk.withTransformApplied();
                     summary.add(applied, vertexCount);
+                    summary.untexturedFaces |= textureNumber == NO_TEXTURE
+                            && applied.getPrimitiveType() == PrimitiveType.TRIANGLES;
                     if (summary.vertexCount > MAX_VERTICES) {
                         throw new LoaderException("PLY files cannot have more than " + MAX_VERTICES + " vertices");
                     }
@@ -748,7 +752,7 @@ public class WriterPLY extends Writer {
      */
     private static void writeFaces(final File staged, final Summary summary, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
-        final var withTexture = summary.textureNames.size() > 1;
+        final var withTexture = summary.needsTextureNumbers();
         var offset = 0L;
         try (var reader = openStaged(staged)) {
             final var iter = reader.load();
@@ -911,6 +915,11 @@ public class WriterPLY extends Writer {
         private final List<String> textureNames = new ArrayList<>();
 
         /**
+         * True if any chunk of triangles has no texture.
+         */
+        private boolean untexturedFaces;
+
+        /**
          * Adds the data of a chunk.
          *
          * @param chunk       chunk with its transform applied.
@@ -932,6 +941,16 @@ public class WriterPLY extends Writer {
             for (final var attribute : chunk.getVertexAttributes()) {
                 attributes.merge(attribute.getName(), attribute.getComponents(), Math::max);
             }
+        }
+
+        /**
+         * Indicates whether faces need the number of their texture: loaders give the only texture of a file to the
+         * faces without number.
+         *
+         * @return true if there are several textures, or one that some faces do not have.
+         */
+        boolean needsTextureNumbers() {
+            return textureNames.size() > 1 || !textureNames.isEmpty() && untexturedFaces;
         }
 
         /**
@@ -1048,7 +1067,7 @@ public class WriterPLY extends Writer {
                 builder.append(ELEMENT).append("face ").append(totals.triangleCount).append(LINE_BREAK);
                 builder.append(PROPERTY).append("list uchar ").append(indexType).append(" vertex_indices")
                         .append(LINE_BREAK);
-                if (totals.textureNames.size() > 1) {
+                if (totals.needsTextureNumbers()) {
                     addProperties(builder, INT_TYPE, TEXNUMBER);
                 }
             }

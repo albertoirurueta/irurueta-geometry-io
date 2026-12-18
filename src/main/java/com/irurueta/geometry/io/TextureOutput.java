@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -34,7 +35,9 @@ import java.util.Set;
  * <p>
  * The name is the last part of the file name of the texture, so nothing is ever written out of the target folder.
  * Textures with the same original file name share one output, different ones with the same last part get a suffix.
- * Images of the source mesh are never overwritten.
+ * Files that already exist are never overwritten nor deleted: they are reused if they have the same contents as the image,
+ * and otherwise the image gets a suffix. Names that only differ in case also get a suffix, because some file systems
+ * ignore it.
  * Streams supplied by the caller are flushed but not closed.
  */
 final class TextureOutput {
@@ -100,11 +103,6 @@ final class TextureOutput {
     private final File folder;
 
     /**
-     * Source mesh, or null when unknown.
-     */
-    private final File sourceFile;
-
-    /**
      * Supplier of the streams in stream mode, or null in file mode.
      */
     private final StreamSupplier supplier;
@@ -115,7 +113,7 @@ final class TextureOutput {
     private final Map<String, String> namesByKey = new HashMap<>();
 
     /**
-     * Output names already taken.
+     * Output names already taken, in lower case.
      */
     private final Set<String> usedNames = new HashSet<>();
 
@@ -127,12 +125,10 @@ final class TextureOutput {
     /**
      * Creates an output that writes images into a folder.
      *
-     * @param folder     folder where images are written.
-     * @param sourceFile source mesh whose own files must not be overwritten, or null if unknown.
+     * @param folder folder where images are written.
      */
-    TextureOutput(final File folder, final File sourceFile) {
+    TextureOutput(final File folder) {
         this.folder = folder.getAbsoluteFile();
-        this.sourceFile = sourceFile != null ? sourceFile.getAbsoluteFile() : null;
         this.supplier = null;
     }
 
@@ -143,7 +139,6 @@ final class TextureOutput {
      */
     TextureOutput(final StreamSupplier supplier) {
         this.folder = null;
-        this.sourceFile = null;
         this.supplier = supplier;
     }
 
@@ -151,14 +146,16 @@ final class TextureOutput {
      * Gets the output name of a texture.
      *
      * @param texture texture to be named.
-     * @return name used by the output, the original name when the texture has no image, or null if it has no name.
+     * @return name used by the output, the original name with its folders when the image has not been written, or null
+     * if it has no name.
      */
     String nameOf(final Texture texture) {
         final var registered = namesByKey.get(keyOf(texture));
         if (registered != null) {
             return registered;
         }
-        return texture.isFileNameAvailable() ? lastPart(texture.getFileName()) : null;
+        final var original = texture.isFileNameAvailable() ? texture.getFileName() : null;
+        return original != null && lastPart(original) != null ? clean(original) : null;
     }
 
     /**
@@ -182,7 +179,7 @@ final class TextureOutput {
 
         final var base = baseNameOf(texture, image);
         final var name = uniqueName(base, image);
-        usedNames.add(name);
+        usedNames.add(name.toLowerCase(Locale.ROOT));
         namesByKey.put(key, name);
         copy(name, image);
         return name;
@@ -294,14 +291,23 @@ final class TextureOutput {
      */
     private static String lastPart(final String path) {
         final var index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-        final var part = path.substring(index + 1);
-        final var builder = new StringBuilder(part.length());
-        for (var i = 0; i < part.length(); i++) {
-            final var c = part.charAt(i);
+        final var result = clean(path.substring(index + 1));
+        return result.isEmpty() || ".".equals(result) || "..".equals(result) ? null : result;
+    }
+
+    /**
+     * Replaces the control characters of a name.
+     *
+     * @param name name to be cleaned.
+     * @return clean name.
+     */
+    private static String clean(final String name) {
+        final var builder = new StringBuilder(name.length());
+        for (var i = 0; i < name.length(); i++) {
+            final var c = name.charAt(i);
             builder.append(c <= LAST_CONTROL || c == DELETE ? REPLACEMENT : c);
         }
-        final var result = builder.toString();
-        return result.isEmpty() || ".".equals(result) || "..".equals(result) ? null : result;
+        return builder.toString();
     }
 
     /**
@@ -317,7 +323,7 @@ final class TextureOutput {
     }
 
     /**
-     * Finds a name that is not taken by another texture, nor by another file of the source mesh.
+     * Finds a name that is not taken by another texture, nor by a file with other contents.
      *
      * @param base  wanted name.
      * @param image image to be written.
@@ -341,45 +347,37 @@ final class TextureOutput {
      *
      * @param name  name to be checked.
      * @param image image to be written.
-     * @return true if used by another texture or an existing file of the source mesh.
+     * @return true if used by another texture or by an existing file with other contents.
      */
     private boolean isTaken(final String name, final File image) {
-        if (usedNames.contains(name)) {
+        if (usedNames.contains(name.toLowerCase(Locale.ROOT))) {
             return true;
         }
         if (folder == null) {
             return false;
         }
         final var target = new File(folder, name);
-        return target.exists() && !isSameFile(target, image) && isInSourceFolder();
+        return target.exists() && !hasSameContents(target, image);
     }
 
     /**
-     * Indicates whether the output folder is the folder of the source mesh, whose files must not be overwritten.
+     * Checks whether two files have the same contents.
      *
-     * @return true if the folders are the same.
+     * @param a first file.
+     * @param b second file.
+     * @return true if contents are equal, false if not or if they cannot be compared.
      */
-    private boolean isInSourceFolder() {
-        return sourceFile != null && isSameFile(folder, sourceFile.getParentFile());
-    }
-
-    /**
-     * Checks whether two paths are the same file.
-     *
-     * @param a first path.
-     * @param b second path.
-     * @return true if they are the same file.
-     */
-    private static boolean isSameFile(final File a, final File b) {
+    private static boolean hasSameContents(final File a, final File b) {
         try {
-            return Files.isSameFile(a.toPath(), b.toPath());
+            return Files.mismatch(a.toPath(), b.toPath()) < 0L;
         } catch (final IOException ex) {
-            return a.getAbsoluteFile().toPath().normalize().equals(b.getAbsoluteFile().toPath().normalize());
+            return false;
         }
     }
 
     /**
-     * Copies an image to its output.
+     * Copies an image to its output. An existing file is kept, as its name is only used if it has the same contents. If
+     * the copy fails, the incomplete file is deleted.
      *
      * @param name  output name.
      * @param image image to be copied.
@@ -395,11 +393,14 @@ final class TextureOutput {
             return;
         }
         final var target = new File(folder, name);
-        if (target.exists() && isSameFile(target, image)) {
+        if (target.exists()) {
             return;
         }
         try (var output = new FileOutputStream(target)) {
             copyTo(image, output);
+        } catch (final IOException ex) {
+            Files.deleteIfExists(target.toPath());
+            throw ex;
         }
         createdFiles.put(name, target);
     }

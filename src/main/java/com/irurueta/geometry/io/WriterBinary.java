@@ -284,7 +284,8 @@ public class WriterBinary extends Writer {
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
 
-        if (isReady() && !isLocked() && isLoaderFile(file)) {
+        checkCanWrite();
+        if (isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -315,6 +316,7 @@ public class WriterBinary extends Writer {
     @Override
     protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
         if (!textureFile.exists()) {
+            recordLost(MeshFeature.TEXTURES);
             return;
         }
 

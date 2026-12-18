@@ -108,7 +108,7 @@ class TextureOutputTest {
         final var image = write(new File(dir, "src"), "a.bin", CONTENT);
         final var out = new File(dir, "out");
         assertTrue(out.mkdir());
-        final var output = new TextureOutput(out, null);
+        final var output = new TextureOutput(out);
 
         assertEquals("secret.png", output.register(new Texture("../secret.png", 1), image));
         assertEquals("a.png", output.register(new Texture("C:\\textures\\a.png", 2), image));
@@ -127,7 +127,7 @@ class TextureOutputTest {
     @Test
     void register_whenNameHasControlCharacters_replacesThem(@TempDir final File dir) throws IOException {
         final var image = write(dir, "a.bin", CONTENT);
-        final var output = new TextureOutput(new File(dir, "o"), null);
+        final var output = new TextureOutput(new File(dir, "o"));
         assertTrue(new File(dir, "o").mkdir());
 
         assertEquals("a_b.png", output.register(new Texture("a\nb.png", 1), image));
@@ -143,7 +143,7 @@ class TextureOutputTest {
     void register_whenNoFileName_usesIdAndDetectedExtension(@TempDir final File dir) throws IOException {
         final var out = new File(dir, "o");
         assertTrue(out.mkdir());
-        final var output = new TextureOutput(out, null);
+        final var output = new TextureOutput(out);
         final var bytes = new byte[][]{PNG, JPEG, GIF, BMP, CONTENT};
         final var extensions = new String[]{".png", ".jpg", ".gif", ".bmp", ""};
 
@@ -165,7 +165,7 @@ class TextureOutputTest {
         final var image = write(dir, "a.png", PNG);
         final var out = new File(dir, "o");
         assertTrue(out.mkdir());
-        final var output = new TextureOutput(out, null);
+        final var output = new TextureOutput(out);
 
         assertEquals("texture_1.png", output.register(new Texture("..", 1), image));
         assertThrows(IOException.class, () -> output.register(new Texture(2), new File(dir, "missing")));
@@ -184,7 +184,7 @@ class TextureOutputTest {
         final var second = write(dir, "second.bin", OTHER_CONTENT);
         final var out = new File(dir, "o");
         assertTrue(out.mkdir());
-        final var output = new TextureOutput(out, null);
+        final var output = new TextureOutput(out);
 
         assertEquals(WOOD, output.register(new Texture("a/wood.png", 1), first));
         assertEquals(WOOD, output.register(new Texture("a/wood.png", 2), second));
@@ -205,8 +205,7 @@ class TextureOutputTest {
     @Test
     void register_whenSourceAndTargetAreTheSameFile_copiesNothing(@TempDir final File dir) throws IOException {
         final var image = write(dir, WOOD, CONTENT);
-        final var source = write(dir, "mesh.obj", CONTENT);
-        final var output = new TextureOutput(dir, source);
+        final var output = new TextureOutput(dir);
 
         assertEquals(WOOD, output.register(new Texture(WOOD, 1), image));
 
@@ -216,22 +215,75 @@ class TextureOutputTest {
     }
 
     /**
-     * Verifies that another file of the source mesh is not overwritten.
+     * Verifies that an existing file with other contents is not overwritten.
      *
      * @param dir temporary folder.
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void register_whenTargetIsAnotherFileOfSource_addsSuffix(@TempDir final File dir) throws IOException {
+    void register_whenTargetExistsWithOtherContents_addsSuffix(@TempDir final File dir) throws IOException {
         final var other = write(new File(dir, "elsewhere"), WOOD, OTHER_CONTENT);
         final var existing = write(dir, WOOD, CONTENT);
-        final var source = write(dir, "mesh.obj", CONTENT);
-        final var output = new TextureOutput(dir, source);
+        final var output = new TextureOutput(dir);
 
         assertEquals("wood_1.png", output.register(new Texture("textures/wood.png", 1), other));
 
         assertArrayEquals(CONTENT, Files.readAllBytes(existing.toPath()));
         assertArrayEquals(OTHER_CONTENT, Files.readAllBytes(new File(dir, "wood_1.png").toPath()));
+    }
+
+    /**
+     * Verifies that an existing file with the same contents is reused, and that it is not deleted when it is unused.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void register_whenTargetExistsWithSameContents_reusesAndNeverDeletesIt(@TempDir final File dir)
+            throws IOException {
+        final var image = write(new File(dir, "elsewhere"), WOOD, CONTENT);
+        final var existing = write(new File(dir, "o"), WOOD, CONTENT);
+        final var output = new TextureOutput(new File(dir, "o"));
+
+        assertEquals(WOOD, output.register(new Texture(WOOD, 1), image));
+        output.deleteUnused(Set.of());
+
+        assertArrayEquals(CONTENT, Files.readAllBytes(existing.toPath()));
+    }
+
+    /**
+     * Verifies that names that only differ in case get a suffix, because some file systems ignore case.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void register_whenNamesDifferOnlyInCase_addsSuffix(@TempDir final File dir) throws IOException {
+        final var first = write(dir, "first.bin", CONTENT);
+        final var second = write(dir, "second.bin", OTHER_CONTENT);
+        final var out = new File(dir, "o");
+        assertTrue(out.mkdir());
+        final var output = new TextureOutput(out);
+
+        assertEquals("Wood.png", output.register(new Texture("a/Wood.png", 1), first));
+        assertEquals("wood_1.png", output.register(new Texture("b/wood.png", 2), second));
+
+        assertArrayEquals(CONTENT, Files.readAllBytes(new File(out, "Wood.png").toPath()));
+        assertArrayEquals(OTHER_CONTENT, Files.readAllBytes(new File(out, "wood_1.png").toPath()));
+    }
+
+    /**
+     * Verifies that a failed copy leaves no incomplete file.
+     *
+     * @param dir temporary folder.
+     */
+    @Test
+    void register_whenCopyFails_leavesNoFile(@TempDir final File dir) {
+        final var output = new TextureOutput(dir);
+
+        assertThrows(IOException.class, () -> output.register(new Texture(WOOD, 1), new File(dir, "missing")));
+
+        assertFalse(new File(dir, WOOD).exists());
     }
 
     /**
@@ -241,10 +293,12 @@ class TextureOutputTest {
      */
     @Test
     void register_whenNoImage_keepsOriginalName() throws IOException {
-        final var output = new TextureOutput(new File("unused"), null);
+        final var output = new TextureOutput(new File("unused"));
 
-        assertEquals("wood.png", output.register(new Texture("dir/wood.png", 1), null));
-        assertEquals("wood.png", output.nameOf(new Texture("dir/wood.png", 1)));
+        assertEquals("dir/wood.png", output.register(new Texture("dir/wood.png", 1), null));
+        assertEquals("dir/wood.png", output.nameOf(new Texture("dir/wood.png", 1)));
+        assertEquals("dir/a_b.png", output.nameOf(new Texture("dir/a\nb.png", 1)));
+        assertNull(output.nameOf(new Texture("dir/", 1)));
         assertNull(output.register(new Texture(OTHER_ID), null));
         assertNull(output.nameOf(new Texture(OTHER_ID)));
     }
@@ -261,7 +315,7 @@ class TextureOutputTest {
         final var out = new File(dir, "o");
         assertTrue(out.mkdir());
         final var preexisting = write(out, "other.png", CONTENT);
-        final var output = new TextureOutput(out, null);
+        final var output = new TextureOutput(out);
         output.register(new Texture("a.png", 1), image);
         output.register(new Texture("b.png", 2), image);
 

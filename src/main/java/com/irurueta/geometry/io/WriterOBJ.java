@@ -339,13 +339,15 @@ public class WriterOBJ extends Writer {
      * @throws LoaderException  if the mesh cannot be loaded or is not valid, or a feature is lost and this writer is
      *                          strict ({@link LostDataException}).
      * @throws IOException      if an I/O error occurs, the output is the file read by the loader, or the material
-     *                          library would overwrite a material library of the source.
+     *                          library would overwrite the output, the file read by the loader or a material library
+     *                          of the source.
      * @throws NotReadyException if this writer is not ready.
      * @throws LockedException  if this writer or the loader is locked.
      */
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
-        if (isReady() && !isLocked() && file != null && isLoaderFile(file)) {
+        checkCanWrite();
+        if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -372,7 +374,8 @@ public class WriterOBJ extends Writer {
      */
     @Override
     protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
-        if (!textureCopyEnabled || textureOutput == null || !textureFile.exists()) {
+        final var hasOutput = file != null || listener instanceof WriterListenerOBJ;
+        if (!textureCopyEnabled || !hasOutput || textureOutput == null || !textureFile.exists()) {
             return;
         }
         currentTexture = texture;
@@ -448,9 +451,10 @@ public class WriterOBJ extends Writer {
         sourceLibraries.clear();
         libraryDecided = false;
         libraryAvailable = false;
+        checkLibraryIsNotMesh();
 
         if (file != null) {
-            textureOutput = new TextureOutput(file.getAbsoluteFile().getParentFile(), loader.file);
+            textureOutput = new TextureOutput(file.getAbsoluteFile().getParentFile());
         } else {
             textureOutput = new TextureOutput(this::openTexture);
         }
@@ -771,6 +775,24 @@ public class WriterOBJ extends Writer {
             try (out) {
                 materialWriter.write(out);
             }
+        }
+    }
+
+    /**
+     * Checks that the material library overwrites neither the OBJ being written nor the file read by the loader. Case is
+     * ignored when comparing names, because some file systems ignore it.
+     *
+     * @throws IOException if it would.
+     */
+    private void checkLibraryIsNotMesh() throws IOException {
+        if (file == null) {
+            return;
+        }
+        if (file.getName().equalsIgnoreCase(getMaterialLibraryName())) {
+            throw new IOException("The material library would overwrite the output file");
+        }
+        if (isLoaderFile(libraryFile())) {
+            throw new IOException("The material library would overwrite the file read by the loader");
         }
     }
 

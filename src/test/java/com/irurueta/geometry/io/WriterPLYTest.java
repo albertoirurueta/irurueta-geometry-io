@@ -626,6 +626,45 @@ class WriterPLYTest {
     }
 
     /**
+     * Checks that faces without texture do not get the only texture of the file when it is read back.
+     *
+     * @param mode storage mode.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @EnumSource(PLYStorageMode.class)
+    void write_whenOneTextureAndFacesWithoutIt_readsBackBoth(final PLYStorageMode mode) throws Exception {
+        final var bytes = writeToStream(mode, textured("a.png", 0.0f), triangle(1.0f), textured("a.png", 2.0f));
+        final var file = Files.write(tempDir.resolve("mixed.ply"), bytes).toFile();
+
+        final var chunks = load(file);
+
+        assertTrue(headerOf(bytes).contains("property int texnumber\n"));
+        assertEquals(List.of(true, false, true), chunks.stream().map(DataChunk::isMaterialAvailable).toList());
+        assertEquals("a.png", chunks.getFirst().getMaterial().getDiffuseTextureMap().getFileName());
+    }
+
+    /**
+     * Checks that a call to write while writing fails without breaking the writing in progress.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenCalledWhileWriting_doesNotBreakWriting() throws Exception {
+        final var out = tempDir.resolve("out.ply").toFile();
+        final var listener = mock(WriterListener.class);
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, invocation.<Writer>getArgument(0)::write);
+            return null;
+        }).when(listener).onChunkAvailable(any(), any());
+
+        new WriterPLY(createLoader(textured("a.png", 0.0f)), out, listener).write();
+
+        verify(listener).onChunkAvailable(any(), any());
+        assertTrue(load(out).getFirst().isMaterialAvailable());
+    }
+
+    /**
      * Checks that one texture does not need texnumber.
      *
      * @throws Exception if writing fails.

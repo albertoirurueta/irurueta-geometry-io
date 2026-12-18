@@ -60,7 +60,8 @@ of being loaded as a point cloud.
 * When the file has several textures, the scalar face property `texnumber` selects the material of each face and a
   change of `texnumber` starts a new chunk, like `usemtl` in OBJ. A `texnumber` outside the range of the textures gives
   a face without material. A file with several textures but without `texnumber` uses material 0 for every face, and a
-  file with a single texture uses it for every face.
+  file with a single texture uses it for every face, except for those with a negative `texnumber`, which have no
+  material.
 * Vertex colours are read from `red`, `green`, `blue` and `alpha`. The `diffuse_red`, `diffuse_green` and
   `diffuse_blue` properties are used when the vertex has no component of the same colour named `red`, `green` or
   `blue`.
@@ -352,6 +353,7 @@ it goes (by default the folder of the output file, or the temporary folder of th
 |===
 
 Textures are referenced by `comment TextureFile` lines, and a face refers to its texture with `texnumber` when there
-are several. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
+are several, or when only some of the faces have a texture (`-1` for the others). Images already in the output folder are
+never overwritten: an image with the same name and other contents gets a suffix. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
 without a file name, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
 or OBJ. Reading edges back needs `edgesEnabled` in `LoaderPLY`. See xref:conversion.adoc[] for lost data.

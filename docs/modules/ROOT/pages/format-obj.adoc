@@ -330,7 +330,8 @@ writer.write();
 ----
 
 The material library (`.mtl`) is written next to the `.obj` and referenced by one `mtllib` statement, and the images of the
-textures are copied next to it. A mesh without materials refers to no library. Without a listener, the writer finds the
+textures are copied next to it. Images already in that folder are never overwritten: an image with the same name and
+other contents gets a suffix. The library cannot have the name of the output or of the file being read. A mesh without materials refers to no library. Without a listener, the writer finds the
 `.mtl` and the images in the folder of the source OBJ or PLY.
 
 To write to an `OutputStream`, give a `WriterListenerOBJ`, which supplies the stream of the library
@@ -347,7 +348,7 @@ materials are reported as lost and textures are only referenced by name.
 | `false`
 
 | `setTextureCopyEnabled(boolean)`
-| Copies the images next to the output, or gives them to the listener.
+| Copies the images next to the output, or gives them to the listener. Otherwise they are referenced by their original name.
 | `true`
 
 | `setMaterialLibraryName(String)`

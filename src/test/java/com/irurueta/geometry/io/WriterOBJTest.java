@@ -158,6 +158,21 @@ class WriterOBJTest {
     private static final String TRIANGLE_VERTICES_TEXT = "v 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\n";
 
     /**
+     * Name of an image in a folder.
+     */
+    private static final String NESTED_IMAGE = "textures/wood.png";
+
+    /**
+     * Contents of an image.
+     */
+    private static final String IMAGE_CONTENTS = "image";
+
+    /**
+     * Contents of an image of another mesh.
+     */
+    private static final String OTHER_IMAGE_CONTENTS = "another image";
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -707,6 +722,129 @@ class WriterOBJTest {
     }
 
     /**
+     * Checks that textures that are not copied keep the folder of their original name.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenTextureIsNotCopied_keepsFolderInReference() throws Exception {
+        final var source = createNestedSource();
+        final var out = folder.resolve("copy.obj").toFile();
+
+        try (var loader = new LoaderOBJ(source)) {
+            final var writer = new WriterOBJ(loader, out);
+            writer.setTextureCopyEnabled(false);
+            writer.write();
+        }
+
+        assertTrue(Files.readString(folder.resolve("copy.mtl")).contains("map_Kd " + NESTED_IMAGE + "\n"));
+    }
+
+    /**
+     * Checks that images of other meshes in the output folder are neither overwritten nor deleted.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenOutputFolderHasOtherImages_keepsThem() throws Exception {
+        final var source = createNestedSource();
+        final var target = Files.createDirectory(folder.resolve("target"));
+        final var used = Files.writeString(target.resolve("wood.png"), OTHER_IMAGE_CONTENTS);
+        final var unused = Files.writeString(target.resolve("spare.png"), OTHER_IMAGE_CONTENTS);
+
+        try (var loader = new LoaderOBJ(source)) {
+            new WriterOBJ(loader, target.resolve(OUT_OBJ).toFile()).write();
+        }
+
+        assertEquals(OTHER_IMAGE_CONTENTS, Files.readString(used));
+        assertEquals(OTHER_IMAGE_CONTENTS, Files.readString(unused));
+        assertEquals(IMAGE_CONTENTS, Files.readString(target.resolve("wood_1.png")));
+        assertFalse(Files.exists(target.resolve("spare_1.png")));
+        assertTrue(Files.readString(target.resolve("out.mtl")).contains("map_Kd wood_1.png\n"));
+    }
+
+    /**
+     * Checks that a call to write while writing fails without breaking the writing in progress.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenCalledWhileWriting_doesNotBreakWriting() throws Exception {
+        final var source = createNestedSource();
+        final var target = Files.createDirectory(folder.resolve("target"));
+        final var listener = mock(WriterListener.class);
+        doReturn(folder.resolve("nested.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, invocation.<Writer>getArgument(0)::write);
+            final var texture = invocation.<Texture>getArgument(1);
+            texture.setValid(true);
+            return folder.resolve(texture.getFileName()).toFile();
+        }).when(listener).onValidateTexture(any(), any());
+
+        try (var loader = new LoaderOBJ(source)) {
+            new WriterOBJ(loader, target.resolve(OUT_OBJ).toFile(), listener).write();
+        }
+
+        verify(listener, atLeastOnce()).onValidateTexture(any(), any());
+        assertTrue(Files.readString(target.resolve("out.mtl")).contains("map_Kd wood.png\n"));
+        assertEquals(1, totalTriangles(chunksOf(target.resolve(OUT_OBJ).toFile())));
+    }
+
+    /**
+     * Checks that the material library cannot overwrite the OBJ being written, whatever the case of its name.
+     *
+     * @param name name of the output and of its material library.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {OUT_OBJ, "OUT.obj"})
+    void write_whenLibraryIsOutputFile_throwsIoExceptionBeforeWriting(final String name) throws Exception {
+        final var out = out();
+        final var writer = createWriter(out, List.of(triangle()), null);
+        writer.setMaterialLibraryName(name);
+
+        assertThrows(IOException.class, writer::write);
+
+        assertFalse(out.exists());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that an output file whose name is the default one of its material library is rejected.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenOutputHasLibraryExtension_throwsIoException() throws Exception {
+        final var out = folder.resolve(LIBRARY_NAME).toFile();
+
+        assertThrows(IOException.class, createWriter(out, List.of(triangle()), null)::write);
+
+        assertFalse(out.exists());
+    }
+
+    /**
+     * Checks that the material library cannot overwrite the file read by the loader.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenLibraryIsLoaderFile_throwsIoExceptionAndKeepsSource() throws Exception {
+        final var source = createNestedSource();
+        final var contents = read(source);
+
+        try (var loader = new LoaderOBJ(source)) {
+            final var writer = new WriterOBJ(loader, out());
+            writer.setMaterialLibraryName(source.getName());
+
+            assertThrows(IOException.class, writer::write);
+        }
+
+        assertEquals(contents, read(source));
+        assertFalse(out().exists());
+    }
+
+    /**
      * Checks that a material library of the source cannot be overwritten.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1042,6 +1180,23 @@ class WriterOBJTest {
      */
     private File out() {
         return folder.resolve(OUT_OBJ).toFile();
+    }
+
+    /**
+     * Creates an OBJ in the temporary folder with a triangle whose material has an image in another folder. The library
+     * also has a material that is not used.
+     *
+     * @return created OBJ file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File createNestedSource() throws IOException {
+        Files.createDirectory(folder.resolve("textures"));
+        Files.writeString(folder.resolve(NESTED_IMAGE), IMAGE_CONTENTS);
+        Files.writeString(folder.resolve("spare.png"), IMAGE_CONTENTS);
+        Files.writeString(folder.resolve("nested.mtl"),
+                "newmtl used\nmap_Kd " + NESTED_IMAGE + "\nnewmtl unused\nmap_Kd spare.png\n");
+        return Files.writeString(folder.resolve("nested.obj"), "mtllib nested.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                + "vt 0 0\nvt 1 0\nvt 0 1\nusemtl used\nf 1/1 2/2 3/3\n").toFile();
     }
 
     /**

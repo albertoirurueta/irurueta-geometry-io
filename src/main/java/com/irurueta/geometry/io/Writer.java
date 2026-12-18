@@ -293,12 +293,7 @@ public abstract class Writer {
      */
     final void runWriting(final WritingOperation operation)
             throws LoaderException, IOException, NotReadyException, LockedException {
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkCanWrite();
 
         locked = true;
         var loaderUsed = false;
@@ -330,6 +325,22 @@ public abstract class Writer {
                 loader.abandonLoading();
             }
             locked = false;
+        }
+    }
+
+    /**
+     * Checks that this writer can start writing. Writers that release their own state when writing ends must call it
+     * before anything else, so that a call made while writing does not release the state of the writing in progress.
+     *
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    final void checkCanWrite() throws NotReadyException, LockedException {
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+        if (isLocked()) {
+            throw new LockedException();
         }
     }
 
