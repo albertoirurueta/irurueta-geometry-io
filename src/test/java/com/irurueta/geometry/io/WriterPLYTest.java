@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -687,6 +688,48 @@ class WriterPLYTest {
     }
 
     /**
+     * Checks that a point cloud whose points do not share one texture reports textures as lost and declares none,
+     * because points cannot refer to a texture and loaders would give the first one to all of them.
+     *
+     * @param otherTexture texture of the second chunk, or empty for none.
+     * @throws Exception if writing or reading fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"b.png", ""})
+    void write_whenPointsDoNotShareTexture_reportsTexturesAndDeclaresNone(final String otherTexture)
+            throws Exception {
+        final var first = points(textured("a.png", 0.0f));
+        final var second = points(otherTexture.isEmpty() ? triangle(2.0f) : textured(otherTexture, 2.0f));
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterPLY(createLoader(first, second), out);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+        assertFalse(headerOf(out.toByteArray()).contains("TextureFile"));
+        final var chunks = load(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
+        assertTrue(chunks.stream().noneMatch(DataChunk::isMaterialAvailable));
+    }
+
+    /**
+     * Checks that a point cloud with a single texture keeps it.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenPointsShareTexture_keepsIt() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterPLY(createLoader(points(textured("a.png", 0.0f)),
+                points(textured("a.png", 2.0f))), out);
+
+        writer.write();
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+        final var chunks = load(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
+        assertTrue(chunks.stream().allMatch(DataChunk::isMaterialAvailable));
+    }
+
+    /**
      * Checks that one texture does not need texnumber.
      *
      * @throws Exception if writing fails.
@@ -1102,6 +1145,18 @@ class WriterPLYTest {
         final var material = new Material();
         material.setDiffuseTextureMap(new Texture(textureFile, 0));
         chunk.setMaterial(material);
+        return chunk;
+    }
+
+    /**
+     * Converts a chunk into points.
+     *
+     * @param chunk chunk to be converted.
+     * @return the same chunk.
+     */
+    private static DataChunk points(final DataChunk chunk) {
+        chunk.setIndicesData(null);
+        chunk.setPrimitiveType(PrimitiveType.POINTS);
         return chunk;
     }
 }

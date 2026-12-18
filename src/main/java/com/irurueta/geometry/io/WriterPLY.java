@@ -585,6 +585,8 @@ public class WriterPLY extends Writer {
                     summary.add(applied, vertexCount);
                     summary.untexturedFaces |= textureNumber == NO_TEXTURE
                             && applied.getPrimitiveType() == PrimitiveType.TRIANGLES;
+                    summary.untexturedPoints |= textureNumber == NO_TEXTURE
+                            && applied.getPrimitiveType() == PrimitiveType.POINTS;
                     if (summary.vertexCount > MAX_VERTICES) {
                         throw new LoaderException("PLY files cannot have more than " + MAX_VERTICES + " vertices");
                     }
@@ -597,6 +599,11 @@ public class WriterPLY extends Writer {
 
         if (summary.pointVertexCount > 0 && (summary.triangleCount > 0 || summary.edgeCount > 0)) {
             reportLost(MeshFeature.POINTS);
+        }
+        if (summary.hasPointsWithDifferentTextures()) {
+            // points cannot refer to a texture, and loaders give the first one to all of them
+            summary.textureNames.clear();
+            reportLost(MeshFeature.TEXTURES);
         }
         return summary;
     }
@@ -925,6 +932,11 @@ public class WriterPLY extends Writer {
         private boolean untexturedFaces;
 
         /**
+         * True if any chunk of points has no texture.
+         */
+        private boolean untexturedPoints;
+
+        /**
          * Adds the data of a chunk.
          *
          * @param chunk       chunk with its transform applied.
@@ -956,6 +968,16 @@ public class WriterPLY extends Writer {
          */
         boolean needsTextureNumbers() {
             return textureNames.size() > 1 || !textureNames.isEmpty() && untexturedFaces;
+        }
+
+        /**
+         * Indicates whether the mesh is a point cloud whose points do not share one texture.
+         *
+         * @return true if there are only points, and they have several textures or only some of them have one.
+         */
+        boolean hasPointsWithDifferentTextures() {
+            return pointVertexCount > 0 && triangleCount == 0 && edgeCount == 0
+                    && (textureNames.size() > 1 || !textureNames.isEmpty() && untexturedPoints);
         }
 
         /**

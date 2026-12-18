@@ -286,7 +286,8 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   map. Without an output for the `.mtl`, `MATERIALS`, `MATERIAL_NAMES` and `TEXTURES` are lost.
 * PLY always loses `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`,
   `PBR_MATERIALS` and `TEXTURE_SAMPLING`. It loses `TEXTURES` that are not the diffuse map (or the base colour map when
-  there is no diffuse one), have no file name or belong to lines, and `POINTS` when the file also has faces or edges.
+  there is no diffuse one), have no file name, belong to lines or
+  are not shared by all the points of a point cloud, and `POINTS` when the file also has faces or edges.
 * STL loses everything but positions, `NORMALS`, `NAMES` (ASCII only), `VERTEX_COLORS` and `TRANSFORMS`. Colours are
   lost for ASCII files, when `setFacetColorsEnabled(true)` was not called, or when a colour changes when stored. `NORMALS`
   are lost when the three normals of a facet differ. Chunks of points and lines are skipped and reported.
