@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.util.EnumSet;
 
 /**
  * Reads a 3D object and converts it into custom binary format.
@@ -69,6 +70,19 @@ public class WriterBinary extends Writer {
      * Suffix of the messages of the chunks that version 2 cannot hold.
      */
     private static final String WRITE_VERSION_3_HINT = "; write version 3 instead";
+
+    /**
+     * Features that version 2 cannot hold.
+     */
+    private static final EnumSet<MeshFeature> LOST_IN_VERSION_2 = EnumSet.of(MeshFeature.MATERIAL_NAMES,
+            MeshFeature.NAMES, MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS,
+            MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TRANSFORMS, MeshFeature.PBR_MATERIALS,
+            MeshFeature.TEXTURE_SAMPLING);
+
+    /**
+     * Features that version 3 cannot hold.
+     */
+    private static final EnumSet<MeshFeature> LOST_IN_VERSION_3 = EnumSet.of(MeshFeature.MATERIAL_NAMES);
 
     /**
      * Mask to keep the lowest 8 bits of a value.
@@ -270,49 +284,21 @@ public class WriterBinary extends Writer {
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
 
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (isLoaderFile()) {
+        if (isReady() && !isLocked() && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
-        locked = true;
-        var loaderUsed = false;
         try {
-            ignoreTextureValidation = false;
-            if (listener != null) {
-                listener.onWriteStart(this);
-            }
-
-            // fails if the loader is being used elsewhere
-            loader.setListener(getInternalListeners());
-            loaderUsed = true;
-
-            if (version == VERSION_2) {
-                writeVersion2();
-            } else {
-                writeVersion3();
-            }
-
-            if (listener != null) {
-                listener.onWriteEnd(this);
-            }
-        } catch (final LoaderException | IOException e) {
-            throw e;
-        } catch (final Exception e) {
-            throw new LoaderException(e);
+            runWriting(() -> {
+                if (version == VERSION_2) {
+                    writeVersion2();
+                } else {
+                    writeVersion3();
+                }
+            });
         } finally {
             dataStream = null;
             v3Writer = null;
-            if (loaderUsed) {
-                // a failure leaves the iterator unfinished, which would keep the loader locked
-                loader.abandonLoading();
-            }
-            locked = false;
         }
     }
 
@@ -341,15 +327,19 @@ public class WriterBinary extends Writer {
     }
 
     /**
-     * Indicates whether the output file is the one read by the loader.
+     * Reports the features of a chunk that the version to write cannot hold.
      *
-     * @return true if both are the same file.
-     * @throws IOException if files cannot be compared.
+     * @param chunk chunk about to be written.
+     * @throws LostDataException if this writer is strict and a feature is lost.
      */
-    private boolean isLoaderFile() throws IOException {
-        final var source = loader.file;
-        return source != null && file.exists() && source.exists()
-                && Files.isSameFile(source.toPath(), file.toPath());
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+        throwPendingLoss();
+        final var lossy = version == VERSION_2 ? LOST_IN_VERSION_2 : LOST_IN_VERSION_3;
+        for (final var feature : MeshFeatures.of(chunk)) {
+            if (lossy.contains(feature)) {
+                reportLost(feature);
+            }
+        }
     }
 
     /**
@@ -377,6 +367,8 @@ public class WriterBinary extends Writer {
 
                 // so that no more textures are written
                 ignoreTextureValidation = true;
+
+                reportLostFeatures(chunk);
 
                 writer.writeChunk(chunk);
             }
@@ -416,6 +408,8 @@ public class WriterBinary extends Writer {
                 final var textureCoords = chunk.getTextureCoordinatesData();
                 final var normals = chunk.getNormalsData();
                 final var colorComponents = chunk.getColorComponents();
+
+                reportLostFeatures(chunk);
 
                 checkFitsVersion2(chunk.getPrimitiveType(), coords, indices);
 

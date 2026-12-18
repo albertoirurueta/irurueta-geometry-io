@@ -42,6 +42,9 @@ Binary v2 files still load, and a loader returns the version of its file in `get
 
 == Writing a binary file
 
+What each conversion into binary keeps and loses is listed in xref:conversion.adoc[]: the writer reports it through
+`getLostFeatures()` (and throws `LostDataException` after `setStrict(true)`), without changing the bytes it writes.
+
 `WriterBinary` wraps *any* `Loader` (already pointed at its own source file, in any supported format) and
 re-encodes what that loader reads into a binary file. You do not call `loader.load()` yourself — `write()` drives the
 source loader internally:

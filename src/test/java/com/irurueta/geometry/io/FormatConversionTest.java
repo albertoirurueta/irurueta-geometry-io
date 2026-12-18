@@ -1,0 +1,1013 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+
+/**
+ * Tests the conversion between every pair of formats: each source file has every feature that its format can hold and
+ * is written in every target format. The features reported as lost are compared with {@link #EXPECTED_LOST}, which is
+ * the table of {@code conversion.adoc}: one row for each source format and one column for each target format. A cell
+ * lists the features that the target cannot hold and the writer must report, and {@link #UNSUPPORTED} marks the
+ * pairs that fail with a {@link LoaderException}.
+ * <p>
+ * Notes on the sources: the transform of the binary source is the identity, so the triangles can be compared without
+ * applying it. Textures of the binary sources have an image but no file name. A source with a material library is
+ * converted to binary or JSON with a listener that provides the library and the images, because those writers ignore
+ * the materials of a source without a listener, and then report only {@link MeshFeature#MATERIALS}. Targets that
+ * hold nothing about an unreadable texture map (an OBJ or PLY file written from a texture without file name) do not
+ * report {@link MeshFeature#TEXTURE_SAMPLING} for that map, because the whole map is lost.
+ */
+class FormatConversionTest {
+
+    /**
+     * Tolerance to compare floats.
+     */
+    private static final float ABSOLUTE_ERROR = 1e-5f;
+
+    /**
+     * Tolerance to compare colour components, which are rounded differently by some formats.
+     */
+    private static final int COLOR_ERROR = 1;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of coordinates of a texture position.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE_VERTICES = 3;
+
+    /**
+     * Name of the image used by the sources.
+     */
+    private static final String IMAGE_NAME = "image.png";
+
+    /**
+     * Name of the material library of the OBJ source.
+     */
+    private static final String LIBRARY_NAME = "source.mtl";
+
+    /**
+     * Folder of the test files.
+     */
+    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
+
+    /**
+     * Files that the fixture {@code potro.obj} needs.
+     */
+    private static final String[] POTRO_FILES = {"potro.obj", "potro.mtl", "projection1-pCube1.jpg",
+            "projection2-pCube2.jpg", "projection2-pCube3.jpg", "projection2-pCube4.jpg", "projection2-pCube5.jpg"};
+
+    /**
+     * Size of an STL header and facet count.
+     */
+    private static final int STL_PREAMBLE_SIZE = 84;
+
+    /**
+     * Offset of the facet count of a binary STL file.
+     */
+    private static final int STL_COUNT_OFFSET = 80;
+
+    /**
+     * Size of a facet of a binary STL file.
+     */
+    private static final int STL_FACET_SIZE = 50;
+
+    /**
+     * Bit of the attribute of a binary STL facet that marks a colour.
+     */
+    private static final int STL_COLOR_BIT = 0x8000;
+
+    /**
+     * Maximum value of a channel of the colour of a binary STL facet.
+     */
+    private static final int STL_MAX_CHANNEL = 31;
+
+    /**
+     * Position of the red channel in the attribute of a binary STL facet.
+     */
+    private static final int STL_RED_SHIFT = 10;
+
+    /**
+     * Attribute of a binary STL facet: VisCAM bit and red 31.
+     */
+    private static final short STL_RED_ATTRIBUTE = (short) (STL_COLOR_BIT | STL_MAX_CHANNEL << STL_RED_SHIFT);
+
+    /**
+     * Size of the image of the texture of the binary sources.
+     */
+    private static final int IMAGE_SIZE = 2;
+
+    /**
+     * Value of the ambient colour channels of the material of the binary source.
+     */
+    private static final int AMBIENT = 25;
+
+    /**
+     * Red channel of the diffuse colour of the material of the binary source.
+     */
+    private static final int DIFFUSE_RED = 200;
+
+    /**
+     * Green and blue channels of the diffuse colour of the material of the binary source.
+     */
+    private static final int DIFFUSE_OTHER = 50;
+
+    /**
+     * Value of the specular colour channels and of the transparency of the material of the binary source.
+     */
+    private static final int HALF = 128;
+
+    /**
+     * Specular coefficient of the material of the binary source.
+     */
+    private static final float SPECULAR_COEFFICIENT = 10.0f;
+
+    /**
+     * Metallic factor of the material of the binary source.
+     */
+    private static final float METALLIC = 0.3f;
+
+    /**
+     * Roughness factor of the material of the binary source.
+     */
+    private static final float ROUGHNESS = 0.6f;
+
+    /**
+     * Id of the texture of the binary source.
+     */
+    private static final int TEXTURE_ID = 7;
+
+    /**
+     * Components of the colours of the binary source.
+     */
+    private static final int COLOR_COMPONENTS = 4;
+
+    /**
+     * Colours of the binary source: red, green, blue and white vertices, all with alpha 128.
+     */
+    private static final int[] V3_COLORS = {255, 0, 0, 128, 0, 255, 0, 128, 0, 0, 255, 128, 255, 255, 255, 128};
+
+    /**
+     * Float colours of the binary source.
+     */
+    private static final float[] V3_FLOAT_COLORS = {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1};
+
+    /**
+     * Extra attribute of the binary source.
+     */
+    private static final float[] V3_CONFIDENCE = {0.5f, 0.5f, 0.5f, 0.5f};
+
+    /**
+     * Indices of the two triangles of the binary source.
+     */
+    private static final int[] V3_INDICES = {0, 1, 2, 1, 3, 2};
+
+    /**
+     * Identity of the transform of the binary source.
+     */
+    private static final double[] IDENTITY = {1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0};
+
+    /**
+     * Marks a pair of formats that cannot be converted, because the target cannot hold lines.
+     */
+    private static final Set<MeshFeature> UNSUPPORTED = EnumSet.noneOf(MeshFeature.class);
+
+    /**
+     * Features that the writers must report as lost, by source and target. The columns follow the order of
+     * {@link Target}, and are those of the table of {@code conversion.adoc}.
+     */
+    private static final Map<Source, List<Set<MeshFeature>>> EXPECTED_LOST = new EnumMap<>(Map.of(
+            Source.OBJ, List.of(
+                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(MeshFeature.POINTS, MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
+                            MeshFeature.PBR_MATERIALS),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.POINTS,
+                            MeshFeature.LINES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
+                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.POINTS,
+                            MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
+                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
+                    lost(MeshFeature.MATERIAL_NAMES),
+                    UNSUPPORTED,
+                    lost(MeshFeature.MATERIAL_NAMES)),
+            Source.PLY, List.of(
+                    lost(MeshFeature.NORMALS, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TEXTURES),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TEXTURES),
+                    lost(),
+                    UNSUPPORTED,
+                    lost()),
+            Source.STL_ASCII, List.of(
+                    lost(),
+                    lost(MeshFeature.NAMES),
+                    lost(),
+                    lost(MeshFeature.NAMES),
+                    lost(),
+                    lost(MeshFeature.NAMES),
+                    lost()),
+            Source.STL_BINARY, List.of(
+                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(),
+                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(),
+                    lost(),
+                    lost()),
+            Source.BINARY_V3, List.of(
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
+                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.TEXTURES),
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
+                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
+                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(),
+                    UNSUPPORTED,
+                    lost()),
+            Source.BINARY_V2, List.of(
+                    lost(MeshFeature.VERTEX_COLORS, MeshFeature.TEXTURES),
+                    lost(MeshFeature.MATERIALS, MeshFeature.TEXTURES),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.MATERIALS,
+                            MeshFeature.TEXTURES),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.MATERIALS,
+                            MeshFeature.TEXTURES),
+                    lost(),
+                    lost(),
+                    lost())));
+
+    /**
+     * Features lost when converting to binary version 2 a source without lines, which the pairs of
+     * {@link #UNSUPPORTED} do not allow.
+     */
+    private static final Map<TriangleSource, Set<MeshFeature>> EXPECTED_LOST_TO_VERSION_2 = new EnumMap<>(Map.of(
+            TriangleSource.OBJ, lost(MeshFeature.NAMES, MeshFeature.MATERIAL_NAMES, MeshFeature.PBR_MATERIALS),
+            TriangleSource.PLY, lost(MeshFeature.EXTRA_ATTRIBUTES),
+            TriangleSource.BINARY_V3, lost(MeshFeature.NAMES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                    MeshFeature.FLOAT_COLORS, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TRANSFORMS,
+                    MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURE_SAMPLING)));
+
+    /**
+     * Folder where the files are created.
+     */
+    @TempDir
+    Path folder;
+
+    /**
+     * Formats that are read.
+     */
+    enum Source {
+        /**
+         * OBJ with a material library and an image, names, vertex colours, lines and points.
+         */
+        OBJ,
+
+        /**
+         * ASCII PLY with normals, texture coordinates, colours with alpha, an extra attribute, an edge and a
+         * texture.
+         */
+        PLY,
+
+        /**
+         * ASCII STL with two solids.
+         */
+        STL_ASCII,
+
+        /**
+         * Binary STL with facet colours.
+         */
+        STL_BINARY,
+
+        /**
+         * Binary version 3 with every kind of data.
+         */
+        BINARY_V3,
+
+        /**
+         * Binary version 2 with a material and a texture.
+         */
+        BINARY_V2
+    }
+
+    /**
+     * Formats that are written, in the order of the columns of the table.
+     */
+    enum Target {
+        /**
+         * OBJ.
+         */
+        OBJ,
+
+        /**
+         * PLY, binary little-endian.
+         */
+        PLY,
+
+        /**
+         * ASCII STL.
+         */
+        STL_ASCII,
+
+        /**
+         * Binary STL.
+         */
+        STL_BINARY,
+
+        /**
+         * Binary version 3.
+         */
+        BINARY_V3,
+
+        /**
+         * Binary version 2.
+         */
+        BINARY_V2,
+
+        /**
+         * JSON.
+         */
+        JSON
+    }
+
+    /**
+     * Sources whose lines can be left out.
+     */
+    enum TriangleSource {
+        /**
+         * OBJ read without lines and points.
+         */
+        OBJ,
+
+        /**
+         * PLY read without edges.
+         */
+        PLY,
+
+        /**
+         * Binary version 3 without chunks of lines and points.
+         */
+        BINARY_V3
+    }
+
+    /**
+     * Fixtures converted in the tests of real files.
+     */
+    enum Fixture {
+        /**
+         * OBJ with several materials.
+         */
+        POTRO("potro.obj"),
+
+        /**
+         * PLY with colours.
+         */
+        PILAR("pilarLittleEndian.ply"),
+
+        /**
+         * Binary STL.
+         */
+        PITCHER("pitcher-bin.stl");
+
+        /**
+         * Name of the file.
+         */
+        private final String fileName;
+
+        /**
+         * Constructor.
+         *
+         * @param fileName name of the file.
+         */
+        Fixture(final String fileName) {
+            this.fileName = fileName;
+        }
+    }
+
+    /**
+     * Checks that the features reported as lost are exactly the expected ones for every source and target.
+     *
+     * @param source format that is read.
+     * @param target format that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("pairs")
+    void write_whenSourceAndTarget_reportsExpectedLostFeatures(final Source source, final Target target)
+            throws Exception {
+        final var expected = EXPECTED_LOST.get(source).get(target.ordinal());
+        final var file = createSource(folder, source);
+
+        if (expected == UNSUPPORTED) {
+            assertThrows(LoaderException.class, () -> convert(file, target, true));
+        } else {
+            assertEquals(expected, convert(file, target, true).lost());
+        }
+    }
+
+    /**
+     * Checks that a strict writer throws for a feature that the matrix marks as lost, and writes without failure
+     * when nothing is lost.
+     *
+     * @param source format that is read.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(Source.class)
+    void write_whenStrictAndSourceToAsciiStl_throwsOnlyIfSomethingIsLost(final Source source) throws Exception {
+        final var file = createSource(folder, source);
+        final var expected = EXPECTED_LOST.get(source).get(Target.STL_ASCII.ordinal());
+        try (var loader = openSource(file, true)) {
+            final var writer = new WriterSTL(loader, folder.resolve("strict.stl").toFile());
+            writer.setAsciiEnabled(true);
+            writer.setStrict(true);
+
+            if (expected.isEmpty()) {
+                writer.write();
+                assertTrue(writer.getLostFeatures().isEmpty());
+            } else {
+                final var exception = assertThrows(LostDataException.class, writer::write);
+                assertTrue(expected.contains(exception.getFeature()));
+            }
+        }
+    }
+
+    /**
+     * Checks the features lost by binary version 2 when the source has no lines.
+     *
+     * @param source format that is read.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(TriangleSource.class)
+    void write_whenSourceWithoutLinesAndVersion2_reportsExpectedLostFeatures(final TriangleSource source)
+            throws Exception {
+        final var file = switch (source) {
+            case OBJ -> createObj(folder);
+            case PLY -> createPly(folder);
+            case BINARY_V3 -> createV3(folder, false);
+        };
+
+        assertEquals(EXPECTED_LOST_TO_VERSION_2.get(source), convert(file, Target.BINARY_V2, false).lost());
+    }
+
+    /**
+     * Checks that the triangles of the source are read back from the output within a tolerance, with the normals,
+     * colours and texture coordinates that the target holds.
+     *
+     * @param source format that is read.
+     * @param target format that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("loadablePairs")
+    void write_whenSourceAndTarget_readsBackTheTriangles(final Source source, final Target target) throws Exception {
+        final var file = createSource(folder, source);
+        final var expected = corners(file);
+
+        final var result = convert(file, target, true);
+
+        final var actual = corners(result.output());
+        assertFalse(expected.isEmpty());
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            assertCornerEquals(expected.get(i), actual.get(i));
+        }
+    }
+
+    /**
+     * Checks that the triangle count and the bounding box of real files are kept by OBJ, PLY and STL.
+     *
+     * @param fixture file that is converted.
+     * @param target  format that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("fixtureConversions")
+    void write_whenFixture_keepsTriangleCountAndBoundingBox(final Fixture fixture, final Target target)
+            throws Exception {
+        for (final var name : POTRO_FILES) {
+            Files.copy(Path.of(INPUT_FOLDER, name), folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        }
+        final var file = fixture == Fixture.POTRO ? folder.resolve(fixture.fileName)
+                : Files.copy(Path.of(INPUT_FOLDER, fixture.fileName), folder.resolve(fixture.fileName),
+                StandardCopyOption.REPLACE_EXISTING);
+        final var expected = Summary.of(file.toFile());
+
+        final var result = convert(file.toFile(), target, true);
+
+        final var actual = Summary.of(result.output());
+        assertTrue(expected.triangles > 0);
+        assertEquals(expected.triangles, actual.triangles);
+        assertArrayEquals(expected.box, actual.box, ABSOLUTE_ERROR);
+    }
+
+    /**
+     * Provides every source and target.
+     *
+     * @return pairs of source and target.
+     */
+    private static Stream<Arguments> pairs() {
+        return Stream.of(Source.values()).flatMap(source -> Stream.of(Target.values())
+                .map(target -> Arguments.of(source, target)));
+    }
+
+    /**
+     * Provides every source and target that can be converted and loaded back.
+     *
+     * @return pairs of source and target.
+     */
+    private static Stream<Arguments> loadablePairs() {
+        return pairs().filter(arguments -> {
+            final var source = (Source) arguments.get()[0];
+            final var target = (Target) arguments.get()[1];
+            return target != Target.JSON && EXPECTED_LOST.get(source).get(target.ordinal()) != UNSUPPORTED;
+        });
+    }
+
+    /**
+     * Provides every fixture and the targets that are compared.
+     *
+     * @return pairs of fixture and target.
+     */
+    private static Stream<Arguments> fixtureConversions() {
+        return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY, Target.STL_BINARY)
+                .map(target -> Arguments.of(fixture, target)));
+    }
+
+    /**
+     * Creates a set of features.
+     *
+     * @param features features of the set.
+     * @return the set.
+     */
+    private static Set<MeshFeature> lost(final MeshFeature... features) {
+        final var result = EnumSet.noneOf(MeshFeature.class);
+        result.addAll(List.of(features));
+        return result;
+    }
+
+    /**
+     * Opens a source file with the opt-in settings of its loader.
+     *
+     * @param file  file to be read.
+     * @param lines true to read lines, points and edges.
+     * @return loader.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static Loader openSource(final File file, final boolean lines) throws Exception {
+        final var loader = Loader.create(file);
+        if (loader instanceof LoaderOBJ obj) {
+            obj.setSplitByNameEnabled(true);
+            obj.setLinesAndPointsEnabled(lines);
+        } else if (loader instanceof LoaderPLY ply) {
+            ply.setEdgesEnabled(lines);
+            ply.setExtraAttributesEnabled(true);
+        }
+        return loader;
+    }
+
+    /**
+     * Converts a file to a target format.
+     *
+     * @param file   source file.
+     * @param target target format.
+     * @param lines  true to read the lines of the source.
+     * @return lost features and output.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private Result convert(final File file, final Target target, final boolean lines) throws Exception {
+        final var out = folder.resolve("out." + switch (target) {
+            case OBJ -> "obj";
+            case PLY -> "ply";
+            case STL_ASCII, STL_BINARY -> "stl";
+            case BINARY_V3, BINARY_V2 -> "bin";
+            case JSON -> "json";
+        }).toFile();
+        final var listener = listener(file.getParentFile());
+        try (var loader = openSource(file, lines)) {
+            final Writer writer;
+            switch (target) {
+                case OBJ -> writer = new WriterOBJ(loader, out);
+                case PLY -> writer = new WriterPLY(loader, out);
+                case STL_ASCII -> {
+                    final var stl = new WriterSTL(loader, out);
+                    stl.setAsciiEnabled(true);
+                    writer = stl;
+                }
+                case STL_BINARY -> writer = new WriterSTL(loader, out);
+                case BINARY_V3 -> writer = new WriterBinary(loader, out, listener);
+                case BINARY_V2 -> {
+                    final var binary = new WriterBinary(loader, out, listener);
+                    binary.setVersion(WriterBinary.VERSION_2);
+                    writer = binary;
+                }
+                default -> writer = new WriterJson(loader, new ByteArrayOutputStream(), listener);
+            }
+            writer.write();
+            return new Result(writer.getLostFeatures(), out);
+        }
+    }
+
+    /**
+     * Creates a listener that provides the material library and the images found next to the source.
+     *
+     * @param sourceFolder folder of the source.
+     * @return listener.
+     */
+    private static WriterListener listener(final File sourceFolder) {
+        final var listener = mock(WriterListener.class);
+        doAnswer(invocation -> new File(sourceFolder, new File(invocation.<String>getArgument(1)).getName()))
+                .when(listener).onMaterialFileRequested(any(), anyString());
+        doAnswer(invocation -> {
+            final Texture texture = invocation.getArgument(1);
+            texture.setValid(true);
+            return new File(sourceFolder, new File(texture.getFileName()).getName());
+        }).when(listener).onValidateTexture(any(), any());
+        return listener;
+    }
+
+    /**
+     * Reads every corner of the triangles of a file.
+     *
+     * @param file file to be read.
+     * @return corners of the triangles, in order.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static List<Corner> corners(final File file) throws Exception {
+        final var result = new ArrayList<Corner>();
+        try (var loader = openSource(file, true)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                if (chunk.getPrimitiveType() != PrimitiveType.TRIANGLES) {
+                    continue;
+                }
+                final var positions = chunk.getVerticesCoordinatesData();
+                final var count = chunk.isIndicesDataAvailable() ? chunk.getIndicesData().length
+                        : positions.length / XYZ;
+                for (var i = 0; i < count; i++) {
+                    result.add(cornerOf(chunk, chunk.isIndicesDataAvailable() ? chunk.getIndicesData()[i] : i));
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the data of a vertex of a chunk.
+     *
+     * @param chunk  chunk of the vertex.
+     * @param vertex index of the vertex.
+     * @return corner of a triangle.
+     */
+    private static Corner cornerOf(final DataChunk chunk, final int vertex) {
+        final var position = slice(chunk.getVerticesCoordinatesData(), vertex, XYZ);
+        final var normal = chunk.isNormalsDataAvailable() ? slice(chunk.getNormalsData(), vertex, XYZ) : null;
+        final var uv = chunk.isTextureCoordinatesDataAvailable()
+                ? slice(chunk.getTextureCoordinatesData(), vertex, UV) : null;
+        short[] color = null;
+        if (chunk.isColorDataAvailable()) {
+            final var components = chunk.getColorComponents();
+            color = new short[XYZ];
+            System.arraycopy(chunk.getColorData(), vertex * components, color, 0, XYZ);
+        }
+        return new Corner(position, normal, uv, color);
+    }
+
+    /**
+     * Copies the values of an element of an array.
+     *
+     * @param values     array of values.
+     * @param index      index of the element.
+     * @param components number of values of each element.
+     * @return values of the element.
+     */
+    private static float[] slice(final float[] values, final int index, final int components) {
+        final var result = new float[components];
+        System.arraycopy(values, index * components, result, 0, components);
+        return result;
+    }
+
+    /**
+     * Compares two corners. Normals, texture coordinates and colours are compared when both have them.
+     *
+     * @param expected corner of the source.
+     * @param actual   corner read back from the output.
+     */
+    private static void assertCornerEquals(final Corner expected, final Corner actual) {
+        assertArrayEquals(expected.position, actual.position, ABSOLUTE_ERROR);
+        if (expected.normal != null && actual.normal != null) {
+            assertArrayEquals(expected.normal, actual.normal, ABSOLUTE_ERROR);
+        }
+        if (expected.uv != null && actual.uv != null) {
+            assertArrayEquals(expected.uv, actual.uv, ABSOLUTE_ERROR);
+        }
+        if (expected.color != null && actual.color != null) {
+            for (var i = 0; i < XYZ; i++) {
+                assertTrue(Math.abs(expected.color[i] - actual.color[i]) <= COLOR_ERROR);
+            }
+        }
+    }
+
+    /**
+     * Creates the source of a format in a folder.
+     *
+     * @param dir    folder of the source.
+     * @param source format of the source.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createSource(final Path dir, final Source source) throws Exception {
+        return switch (source) {
+            case OBJ -> createObj(dir);
+            case PLY -> createPly(dir);
+            case STL_ASCII -> createAsciiStl(dir);
+            case STL_BINARY -> createBinaryStl(dir);
+            case BINARY_V3 -> createV3(dir, true);
+            case BINARY_V2 -> createV2(dir);
+        };
+    }
+
+    /**
+     * Writes the image used by the OBJ and PLY sources.
+     *
+     * @param dir folder of the image.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void createImage(final Path dir) throws IOException {
+        final var image = new BufferedImage(IMAGE_SIZE, IMAGE_SIZE, BufferedImage.TYPE_INT_RGB);
+        assertTrue(ImageIO.write(image, "png", dir.resolve(IMAGE_NAME).toFile()));
+    }
+
+    /**
+     * Creates an OBJ with a material library and an image, names, normals, texture coordinates, vertex colours, two
+     * triangles, a line and a point.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createObj(final Path dir) throws IOException {
+        createImage(dir);
+        Files.writeString(dir.resolve(LIBRARY_NAME), "newmtl mat\nKa 0.1 0.1 0.1\nKd 0.8 0.2 0.2\nKs 0.5 0.5 0.5\n"
+                + "Ns 10\nd 0.5\nillum 2\nPm 0.3\nPr 0.6\nmap_Kd " + IMAGE_NAME + "\n");
+        final var file = dir.resolve("source.obj");
+        Files.writeString(file, "mtllib " + LIBRARY_NAME + "\no tri\nusemtl mat\nv 0 0 0 1 0 0\nv 1 0 0 0 1 0\n"
+                + "v 0 1 0 0 0 1\nv 1 1 0 1 1 1\nvt 0 0\nvt 1 0\nvt 0 1\nvt 1 1\nvn 0 0 1\n"
+                + "f 1/1/1 2/2/1 3/3/1\nf 2/2/1 4/4/1 3/3/1\no lines\nl 1 4\no points\np 3\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates an ASCII PLY with normals, texture coordinates, colours with alpha, an extra attribute, two triangles,
+     * an edge and a texture.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createPly(final Path dir) throws IOException {
+        createImage(dir);
+        final var file = dir.resolve("source.ply");
+        Files.writeString(file, "ply\nformat ascii 1.0\ncomment TextureFile " + IMAGE_NAME + "\nelement vertex 4\n"
+                + "property float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\n"
+                + "property float nz\nproperty float s\nproperty float t\nproperty uchar red\nproperty uchar green\n"
+                + "property uchar blue\nproperty uchar alpha\nproperty float confidence\nelement face 2\n"
+                + "property list uchar int vertex_indices\nelement edge 1\nproperty int vertex1\nproperty int vertex2\n"
+                + "end_header\n0 0 0 0 0 1 0 0 255 0 0 128 0.5\n1 0 0 0 0 1 1 0 0 255 0 128 0.5\n"
+                + "0 1 0 0 0 1 0 1 0 0 255 128 0.5\n1 1 0 0 0 1 1 1 255 255 255 128 0.5\n3 0 1 2\n3 1 3 2\n0 3\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates an ASCII STL with two named solids.
+     *
+     * @param dir folder of the file.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createAsciiStl(final Path dir) throws IOException {
+        final var file = dir.resolve("source.stl");
+        Files.writeString(file, "solid first\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\n"
+                + "vertex 0 1 0\nendloop\nendfacet\nendsolid first\nsolid second\nfacet normal 0 0 1\n"
+                + "outer loop\nvertex 1 0 0\nvertex 1 1 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid second\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates a binary STL with two red facets.
+     *
+     * @param dir folder of the file.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createBinaryStl(final Path dir) throws IOException {
+        final var buffer = ByteBuffer.allocate(STL_PREAMBLE_SIZE + 2 * STL_FACET_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.position(STL_COUNT_OFFSET);
+        buffer.putInt(2);
+        final var triangles = new float[][]{{0, 0, 0, 1, 0, 0, 0, 1, 0}, {1, 0, 0, 1, 1, 0, 0, 1, 0}};
+        for (final var triangle : triangles) {
+            buffer.putFloat(0.0f).putFloat(0.0f).putFloat(1.0f);
+            for (final var value : triangle) {
+                buffer.putFloat(value);
+            }
+            buffer.putShort(STL_RED_ATTRIBUTE);
+        }
+        final var file = dir.resolve("source-binary.stl");
+        Files.write(file, buffer.array());
+        return file.toFile();
+    }
+
+    /**
+     * Creates a binary version 3 file with a chunk that has every kind of data, a material with Phong and PBR
+     * properties, and a texture with wrap modes that are not the default ones.
+     *
+     * @param dir   folder of the file.
+     * @param lines true to add a chunk of lines and another of points.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createV3(final Path dir, final boolean lines) throws IOException {
+        final var order = ByteOrder.LITTLE_ENDIAN;
+        final var material = new BinaryV3TestFileBuilder.Material(1)
+                .ambient(AMBIENT, AMBIENT, AMBIENT).diffuse(DIFFUSE_RED, DIFFUSE_OTHER, DIFFUSE_OTHER)
+                .specular(HALF, HALF, HALF)
+                .specularCoefficient(SPECULAR_COEFFICIENT, order).transparency(HALF).illumination(2, order)
+                .floats(BinaryV3TestFileBuilder.TAG_METALLIC, order, METALLIC)
+                .floats(BinaryV3TestFileBuilder.TAG_ROUGHNESS, order, ROUGHNESS)
+                .texture(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, TEXTURE_ID, IMAGE_SIZE, IMAGE_SIZE, order)
+                .wrap(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, order, 1, 0, 0);
+        final var triangles = new BinaryV3TestFileBuilder.Chunk()
+                .positions(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0)
+                .normals(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1)
+                .textureCoordinates(0, 0, 1, 0, 0, 1, 1, 1)
+                .colors(COLOR_COMPONENTS, V3_COLORS)
+                .name("tri")
+                .secondTextureCoordinates(0, 0, 1, 0, 0, 1, 1, 1)
+                .floatColors(COLOR_COMPONENTS, V3_FLOAT_COLORS)
+                .transform(IDENTITY)
+                .namedAttribute("confidence", 1, V3_CONFIDENCE)
+                .indices(V3_INDICES).materialIndex(0);
+        final var builder = new BinaryV3TestFileBuilder().addMaterial(material)
+                .addTexture(new BinaryV3TestFileBuilder.Texture(TEXTURE_ID, IMAGE_SIZE, IMAGE_SIZE, new byte[16]))
+                .addChunk(triangles);
+        if (lines) {
+            builder.addChunk(new BinaryV3TestFileBuilder.Chunk().positions(0, 0, 0, 1, 1, 0).indices(0, 1)
+                    .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_LINES));
+            builder.addChunk(new BinaryV3TestFileBuilder.Chunk().positions(0, 1, 0)
+                    .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_POINTS));
+        }
+        return builder.write(dir.resolve("source-v3.bin").toFile());
+    }
+
+    /**
+     * Creates a binary version 2 file from the OBJ source, with its material and texture and without lines.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createV2(final Path dir) throws Exception {
+        final var obj = createObj(dir);
+        final var file = dir.resolve("source-v2.bin").toFile();
+        try (var loader = openSource(obj, false)) {
+            final var writer = new WriterBinary(loader, file, listener(dir.toFile()));
+            writer.setVersion(WriterBinary.VERSION_2);
+            writer.write();
+        }
+        return file;
+    }
+
+    /**
+     * Data of a vertex of a triangle.
+     *
+     * @param position position.
+     * @param normal   normal, or null.
+     * @param uv       texture coordinates, or null.
+     * @param color    red, green and blue, or null.
+     */
+    private record Corner(float[] position, float[] normal, float[] uv, short[] color) {
+    }
+
+    /**
+     * Result of a conversion.
+     *
+     * @param lost   features reported as lost.
+     * @param output written file.
+     */
+    private record Result(Set<MeshFeature> lost, File output) {
+    }
+
+    /**
+     * Number of triangles and bounding box of a file.
+     */
+    private static final class Summary {
+
+        /**
+         * Number of triangles.
+         */
+        private long triangles;
+
+        /**
+         * Minimum and maximum coordinates: min x, y, z and max x, y, z.
+         */
+        private final float[] box = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE,
+                -Float.MAX_VALUE, -Float.MAX_VALUE};
+
+        /**
+         * Reads a file.
+         *
+         * @param file file to be read.
+         * @return summary of the file.
+         * @throws Exception if any unexpected error occurs.
+         */
+        static Summary of(final File file) throws Exception {
+            assertNotNull(file);
+            final var summary = new Summary();
+            try (var loader = openSource(file, true)) {
+                final var iterator = loader.load();
+                while (iterator.hasNext()) {
+                    final var chunk = iterator.next();
+                    final var positions = chunk.getVerticesCoordinatesData();
+                    if (chunk.getPrimitiveType() == PrimitiveType.TRIANGLES) {
+                        summary.triangles += (chunk.isIndicesDataAvailable() ? chunk.getIndicesData().length
+                                : positions.length / XYZ) / TRIANGLE_VERTICES;
+                    }
+                    for (var i = 0; i < positions.length; i++) {
+                        summary.box[i % XYZ] = Math.min(summary.box[i % XYZ], positions[i]);
+                        summary.box[XYZ + i % XYZ] = Math.max(summary.box[XYZ + i % XYZ], positions[i]);
+                    }
+                }
+            }
+            return summary;
+        }
+    }
+}

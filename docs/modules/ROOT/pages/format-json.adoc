@@ -10,6 +10,9 @@ If you need to reload an exported mesh, write to xref:format-binary.adoc[] inste
 
 == Writing a JSON file
 
+What a conversion into JSON keeps and loses is listed in xref:conversion.adoc[]: the writer reports it through
+`getLostFeatures()` (and throws `LostDataException` after `setStrict(true)`), without changing the output.
+
 Like `WriterBinary`, `WriterJson` wraps *any* `Loader` (already pointed at its own source file, in any
 supported format) and drives it internally — you do not call `loader.load()` yourself:
 

@@ -5,9 +5,8 @@
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 The PLY (Polygon File Format / Stanford Triangle Format) format, in both its ASCII and binary
-(big- or little-endian) variants, is read by `LoaderPLY`. This library only *loads* PLY files — there is no
-PLY writer; to export a mesh you loaded from PLY, convert it into one of the writable formats instead
-(xref:format-binary.adoc[] or xref:format-json.adoc[]).
+(big- or little-endian) variants, is read by `LoaderPLY`. It is written by `WriterPLY` (see <<_writing_a_ply_file>>). What each
+conversion keeps and loses is in xref:conversion.adoc[].
 
 == Loading a PLY file
 
@@ -309,3 +308,50 @@ of keeping them.
 * Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become `U+FFFD`, and other encodings are not
   supported. Keywords and separators are expected to be ASCII.
 * Lines can end in LF or CRLF, also in the header of binary files.
+
+== Writing a PLY file
+
+`WriterPLY` writes a mesh as binary little-endian PLY by default (`PLYStorageMode.PLY_LITTLE_ENDIAN`), or as big-endian
+or ASCII with `setStorageMode`. The output is a `File` or an `OutputStream`.
+
+[source,java]
+----
+final var writer = new WriterPLY(Loader.create(new File("model.obj")), new File("model.ply"));
+writer.setStorageMode(PLYStorageMode.PLY_ASCII);
+writer.write();
+----
+
+Positions, normals, colours (with alpha when any chunk has it), texture coordinates, extra vertex attributes, triangles,
+lines (as `edge`) and points are written, with the transform of each chunk applied. Chunks that lack a property that
+others have get 0 in normals, texture coordinates and attributes and 255 in colours.
+
+A PLY file has a single list of vertices, but a loader returns chunks. To keep memory bounded by a chunk, the mesh is
+staged in a temporary binary v3 file and read back to write each element. *The temporary file needs free disk space of about
+the size of the mesh* and is deleted when the writing ends, also after a failure. `setTemporaryFolder(File)` chooses where
+it goes (by default the folder of the output file, or the temporary folder of the system when writing to a stream).
+
+[cols="2,3,2", options="header"]
+|===
+| Setter | Effect | Default
+
+| `setStorageMode(PLYStorageMode)`
+| ASCII, little-endian or big-endian.
+| little-endian
+
+| `setTextureCoordinateNames(TextureCoordinateNamesPLY)`
+| Property names of the coordinates: `U_V`, `S_T` or `TEXTURE_U_TEXTURE_V`.
+| `U_V`
+
+| `setTextureCopyEnabled(boolean)`
+| Copies the images next to the output file (not for streams).
+| `true`
+
+| `setTemporaryFolder(File)`
+| Folder of the staging file.
+| folder of the output file, or of the system for a stream
+|===
+
+Textures are referenced by `comment TextureFile` lines, and a face refers to its texture with `texnumber` when there
+are several. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
+without a file name, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
+or OBJ. Reading edges back needs `edgesEnabled` in `LoaderPLY`. See xref:conversion.adoc[] for lost data.

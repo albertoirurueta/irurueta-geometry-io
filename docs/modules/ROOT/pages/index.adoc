@@ -6,8 +6,8 @@
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 irurueta-geometry-io is a Java library that reads, writes and converts 3D mesh files between different formats.
-It supports the OBJ, STL and PLY formats, plus a custom binary format (binary v3, which
-also loads v2) and JSON output, and is built
+It reads and writes the OBJ, STL and PLY formats and a custom binary format (binary v3, which
+also loads v2), writes JSON, and is built
 so that a large 3D file can be processed a small chunk at a time instead of being held entirely in memory.
 
 == Why it exists
@@ -31,8 +31,11 @@ instead (`FileReaderAndWriter`), which is much slower.
 
 `Writer`::
 An abstract class that pairs a `Loader` with an output (an `OutputStream` for `WriterJson`, a `File` for
-`WriterBinary`) and re-encodes whatever the loader reads into a different format — `WriterBinary` for the
-library's own binary format (v3 by default, v2 on request), `WriterJson` for JSON. Progress and
+`WriterBinary`, a `File` or an `OutputStream` for `WriterOBJ`, `WriterPLY` and `WriterSTL`) and re-encodes whatever the
+loader reads into a different format — `WriterBinary` for the library's own binary format (v3 by default, v2 on
+request), `WriterJson` for JSON, and `WriterOBJ`, `WriterPLY` and `WriterSTL`. When the output cannot hold some data, the
+writer goes on and reports it (`getLostFeatures()`, `WriterListener.onFeatureLost`), or throws `LostDataException` when
+`setStrict(true)`; see xref:conversion.adoc[]. Progress and
 lifecycle are reported through `WriterListener` / `LoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
@@ -62,7 +65,8 @@ flowchart LR
     F[3D file<br/>OBJ / STL / PLY / binary v3, v2] --> L(Loader)
     L -->|LoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
     C --> W(Writer)
-    W --> O[Output file or stream<br/>binary v3, v2 / JSON]
+    W --> O[Output file or stream<br/>OBJ / PLY / STL / binary v3, v2 / JSON]
+    W -.->|lost data| R[Lost features report<br/>or LostDataException]
 ....
 
 Supporting types round out the model: `DataChunk`/`Chunk3DS` carry decoded geometry data, `Material`/`Texture`
@@ -297,6 +301,9 @@ parsed and dropped.
 
 === Which writer keeps what
 
+This table compares the formats that hold the whole data model. `WriterOBJ`, `WriterPLY` and `WriterSTL` keep less, and
+the complete source-to-target matrix, with what each conversion loses, is in xref:conversion.adoc[].
+
 [cols="2,1,1,1", options="header"]
 |===
 | Data | Binary v3 | Binary v2 | JSON
@@ -336,7 +343,7 @@ itself, `MaterialConverter` does it on request.
 
 `MaterialConverter` is a public final class with two static methods, `fillPbr(Material)` and `fillPhong(Material)`. Each
 only fills the fields of the other model that are *not available* and never overwrites a value that is already
-available. Writers of formats that only support one model can call them (no writer of this library does it yet).
+available. `WriterOBJ` calls `fillPhong` to approximate the PBR base colour of a material in the `.mtl` (the PBR data is still reported as lost). Other writers do not call them.
 
 In both directions, `lerp(a, b, t) = a + (b - a) t`, and sRGB values are converted to and from linear ones with the
 standard transfer function:
@@ -388,5 +395,6 @@ N_s = \frac{2}{r^4} - 2
 
 * xref:installation.adoc[] — add the library as a dependency to your own project.
 * xref:format-obj.adoc[], xref:format-stl.adoc[], xref:format-ply.adoc[] and xref:format-binary.adoc[] — how to
-  load each supported format; xref:format-binary.adoc[] and xref:format-json.adoc[] — how to write one.
+  load and write each supported format; xref:format-json.adoc[] — how to write JSON.
+* xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

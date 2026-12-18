@@ -785,6 +785,58 @@ public class DataChunk {
     }
 
     /**
+     * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
+     * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
+     * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
+     * indices, every per-vertex array.
+     *
+     * @return this chunk if it has no transform, or a new chunk with the transform applied.
+     */
+    DataChunk withTransformApplied() {
+        if (transform == null) {
+            return this;
+        }
+        final var result = new DataChunk();
+        final var flatTriangles = indices == null && getPrimitiveType() == PrimitiveType.TRIANGLES;
+        result.coords = copyOf(coords);
+        result.normals = copyOf(normals);
+        result.indices = indices != null ? indices.clone() : null;
+        result.colors = flatTriangles && colors != null ? colors.clone() : colors;
+        result.textureCoords = flatTriangles ? copyOf(textureCoords) : textureCoords;
+        result.secondTextureCoords = flatTriangles ? copyOf(secondTextureCoords) : secondTextureCoords;
+        result.floatColors = flatTriangles ? copyOf(floatColors) : floatColors;
+        for (final var attribute : vertexAttributes) {
+            result.vertexAttributes.add(flatTriangles
+                    ? new VertexAttribute(attribute.getName(), attribute.getComponents(),
+                    attribute.getValues().clone())
+                    : attribute);
+        }
+        result.colorComponents = colorComponents;
+        result.minX = minX;
+        result.minY = minY;
+        result.minZ = minZ;
+        result.maxX = maxX;
+        result.maxY = maxY;
+        result.maxZ = maxZ;
+        result.material = material;
+        result.primitiveType = primitiveType;
+        result.name = name;
+        result.transform = transform;
+        result.applyTransform();
+        return result;
+    }
+
+    /**
+     * Copies an array.
+     *
+     * @param values array to copy or null.
+     * @return copy of the array, or null if it is null.
+     */
+    private static float[] copyOf(final float[] values) {
+        return values != null ? values.clone() : null;
+    }
+
+    /**
      * Computes the bounding box from the coordinates of the vertices.
      */
     private void updateBoundingBox() {

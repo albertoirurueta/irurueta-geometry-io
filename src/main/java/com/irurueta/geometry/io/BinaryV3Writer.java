@@ -236,17 +236,7 @@ final class BinaryV3Writer implements Closeable {
         final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
                 : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;
 
-        final var vertexCount = checkVertexCount(coords);
-        checkLength(normals, vertexCount, XYZ, "normals");
-        checkLength(textureCoords, vertexCount, UV, "texture coordinates");
-        checkLength(colors, vertexCount, colorComponents, "colors");
-        checkLength(secondTextureCoords, vertexCount, UV, "second texture coordinates");
-        checkLength(floatColors, vertexCount, colorComponents, "float colors");
-        for (final var extra : extraAttributes) {
-            requireLength(extra.getValues().length, vertexCount, extra.getComponents(),
-                    "vertex attribute " + extra.getName());
-        }
-        checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());
+        final var vertexCount = ChunkChecks.check(chunk);
         checkNameLength(nameBytes.length, "chunk name");
         final var extraNames = new ArrayList<byte[]>(extraAttributes.size());
         for (final var extra : extraAttributes) {
@@ -703,72 +693,6 @@ final class BinaryV3Writer implements Closeable {
     }
 
     /**
-     * Checks the coordinates and gets the number of vertices.
-     *
-     * @param coords coordinates, which can be null.
-     * @return number of vertices.
-     * @throws LoaderException if the length is not a multiple of 3.
-     */
-    private static int checkVertexCount(final float[] coords) throws LoaderException {
-        if (coords == null) {
-            return 0;
-        }
-        if (coords.length % XYZ != 0) {
-            throw new LoaderException("The length of the coordinates is not a multiple of 3");
-        }
-        return coords.length / XYZ;
-    }
-
-    /**
-     * Checks that an array has a number of values per vertex.
-     *
-     * @param array       float array or null.
-     * @param vertexCount number of vertices.
-     * @param components  components per vertex.
-     * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
-     */
-    private static void checkLength(final float[] array, final int vertexCount, final int components,
-                                    final String name) throws LoaderException {
-        if (array != null) {
-            requireLength(array.length, vertexCount, components, name);
-        }
-    }
-
-    /**
-     * Checks that an array has a number of values per vertex.
-     *
-     * @param array       colours or null.
-     * @param vertexCount number of vertices.
-     * @param components  components per vertex.
-     * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
-     */
-    private static void checkLength(final short[] array, final int vertexCount, final int components,
-                                    final String name) throws LoaderException {
-        if (array != null) {
-            requireLength(array.length, vertexCount, components, name);
-        }
-    }
-
-    /**
-     * Checks that the length of an array is a number of values per vertex.
-     *
-     * @param length      length of the array.
-     * @param vertexCount number of vertices.
-     * @param components  components per vertex.
-     * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
-     */
-    private static void requireLength(final int length, final int vertexCount, final int components,
-                                      final String name) throws LoaderException {
-        if (length != (long) vertexCount * components) {
-            throw new LoaderException("The length of the " + name + " is not " + components
-                    + " times the number of vertices");
-        }
-    }
-
-    /**
      * Checks that a name fits in the format, so that the file can be read
      * back.
      *
@@ -781,35 +705,6 @@ final class BinaryV3Writer implements Closeable {
         if (length > BinaryV3Format.MAX_NAME_LENGTH) {
             throw new LoaderException("The " + what + " takes " + length + " bytes, more than "
                     + BinaryV3Format.MAX_NAME_LENGTH);
-        }
-    }
-
-    /**
-     * Checks the indices.
-     *
-     * @param indices              indices or null.
-     * @param vertexCount          number of vertices.
-     * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
-     * @throws LoaderException if the number of indices (or the number of vertices when there are no indices) is not a
-     *                         multiple of the vertices of a primitive, or an index is not lower than the number of
-     *                         vertices.
-     */
-    private static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
-            throws LoaderException {
-        if (indices == null) {
-            if (vertexCount % verticesPerPrimitive != 0) {
-                throw new LoaderException("The number of vertices is not a multiple of " + verticesPerPrimitive);
-            }
-            return;
-        }
-        if (indices.length % verticesPerPrimitive != 0) {
-            throw new LoaderException("The number of indices is not a multiple of " + verticesPerPrimitive);
-        }
-        for (final var index : indices) {
-            if (index < 0 || index >= vertexCount) {
-                throw new LoaderException("Index " + index + " is not lower than the number of vertices "
-                        + vertexCount);
-            }
         }
     }
 

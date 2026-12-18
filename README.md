@@ -65,9 +65,8 @@ Latest snapshot:
 
 ## How It Works
 
-irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It supports the OBJ, STL
-and PLY formats, plus a custom binary format (binary v3, which also loads v2)
-and JSON output, and is built so that a large 3D file can
+irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), writes JSON, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
@@ -78,7 +77,8 @@ Two abstractions carry the whole library:
   files far larger than available memory can still be processed.
 * **`Writer`** — an abstract class that pairs a `Loader` with an output and re-encodes whatever the
   loader reads into a different format (`WriterBinary`, which writes a `File`, for the library's own binary
-  format, `WriterJson` for JSON).
+  format, `WriterJson` for JSON, `WriterOBJ`, `WriterPLY` and `WriterSTL`). Every writer reports the data that its
+  format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
 bits). Use `setMaxVerticesInChunk` with `Loader.UNLIMITED_VERTICES` to get a single chunk for each mesh or material.

@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `WriterOBJ`, `WriterPLY` and `WriterSTL` write a mesh to a `File` or an `OutputStream`. `WriterOBJ` writes the `.mtl` and
+  copies the textures (or asks a `WriterListenerOBJ` for their streams) and can write vertex colours (off by default).
+  `WriterPLY` writes ASCII, little-endian (default) or big-endian PLY, staged in a temporary file of about the size of the
+  mesh. `WriterSTL` writes binary (default) or ASCII STL, with optional VisCAM facet colours.
+- All writers (also `WriterBinary` and `WriterJson`) report the data their format cannot hold: `Writer.getLostFeatures()`,
+  `WriterListener.onFeatureLost` (a `default` method), the `MeshFeature` enum, and `Writer.setStrict(true)`, which makes
+  `write()` throw `LostDataException`. The bytes written by `WriterBinary` and `WriterJson` do not change.
+- Documentation page `conversion.adoc` with what each format holds and the source to target conversion matrix, checked by
+  `FormatConversionTest`.
+
 - `LoaderOBJ` and `LoaderPLY` can choose the `TriangulatorMethod` used to split polygon faces
   (`setTriangulatorMethod`, default `VAN_GOGH_TRIANGULATOR`), including `AUTOMATIC_TRIANGULATOR`, which picks a method
   per face.
