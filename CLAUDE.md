@@ -23,6 +23,16 @@ report-only (no goal is bound to the build) and command-line runs use the projec
 Every build regenerates the tracked file `src/main/resources/com/irurueta/geometry/io/build-info.properties`: do not
 commit it.
 
+Before creating a pull request, generate the Javadoc of both main and test sources without errors:
+
+```bash
+mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dshow=private -P '!extras'
+```
+
+`mvn clean install` and `javadoc:jar` do not generate the Javadoc of the tests; CI only does it in `mvn site`.
+`-Dshow=private` is required because goals run from the command line do not use the `<reporting>` configuration of
+`pom.xml`. Errors (`error:`) break the build, warnings do not.
+
 ## Quality baselines (`src/main`)
 
 | Tool | Findings |
