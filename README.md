@@ -76,9 +76,9 @@ Two abstractions carry the whole library:
   `LoaderPLY`, and the binary format's `LoaderBinary`). A loader is pointed at a `File`, and its `load()` method
   returns a `LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
-* **`MeshWriter`** — an abstract class that pairs a `Loader` with an output and re-encodes whatever the
-  loader reads into a different format (`MeshWriterBinary`, which writes a `File`, for the library's own binary
-  format, `MeshWriterJson` for JSON).
+* **`Writer`** — an abstract class that pairs a `Loader` with an output and re-encodes whatever the
+  loader reads into a different format (`WriterBinary`, which writes a `File`, for the library's own binary
+  format, `WriterJson` for JSON).
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
 bits). Use `setMaxVerticesInChunk` with `Loader.UNLIMITED_VERTICES` to get a single chunk for each mesh or material.
@@ -87,7 +87,7 @@ For example, to convert an OBJ file into the library's binary format:
 
 ```java
 final var loader = new LoaderOBJ(new File("input.obj"));
-final var writer = new MeshWriterBinary(loader, new File("output.bin"));
+final var writer = new WriterBinary(loader, new File("output.bin"));
 writer.write();
 ```
 

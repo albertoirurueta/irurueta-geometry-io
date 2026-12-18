@@ -68,9 +68,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for {@link MeshWriterBinary}.
+ * Unit tests for {@link WriterBinary}.
  */
-class MeshWriterBinaryTest {
+class WriterBinaryTest {
 
     /**
      * Folder containing the input files used by tests.
@@ -770,15 +770,15 @@ class MeshWriterBinaryTest {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var writer = new MeshWriterBinary(loader, outF);
+        final var writer = new WriterBinary(loader, outF);
 
         assertTrue(writer.isReady());
         assertFalse(writer.isLocked());
         assertEquals(outF, writer.getFile());
         assertNull(writer.getStream());
         assertNull(writer.getListener());
-        assertEquals(MeshWriterBinary.VERSION_3, writer.getVersion());
-        assertEquals(MeshWriterBinary.VERSION, writer.getVersion());
+        assertEquals(WriterBinary.VERSION_3, writer.getVersion());
+        assertEquals(WriterBinary.VERSION, writer.getVersion());
         assertEquals(EndianType.LITTLE_ENDIAN_TYPE, writer.getEndianType());
         assertFalse(writer.isChecksumEnabled());
     }
@@ -792,9 +792,9 @@ class MeshWriterBinaryTest {
     void constructor_whenLoaderFileAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
-        final var listener = mock(MeshWriterListener.class);
+        final var listener = mock(WriterListener.class);
 
-        final var writer = new MeshWriterBinary(loader, outF, listener);
+        final var writer = new WriterBinary(loader, outF, listener);
 
         assertTrue(writer.isReady());
         assertFalse(writer.isLocked());
@@ -813,9 +813,9 @@ class MeshWriterBinaryTest {
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
-        final var listener = mock(MeshWriterListener.class);
+        final var listener = mock(WriterListener.class);
 
-        final var writer = new MeshWriterBinary(loader, outF);
+        final var writer = new WriterBinary(loader, outF);
         assertNull(writer.getListener());
 
         writer.setListener(listener);
@@ -831,14 +831,14 @@ class MeshWriterBinaryTest {
      */
     @Test
     void setters_whenNotLocked_setValues() throws IOException, LockedException {
-        final var writer = new MeshWriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new WriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
         writer.setEndianType(EndianType.BIG_ENDIAN_TYPE);
         writer.setChecksumEnabled(true);
 
-        assertEquals(MeshWriterBinary.VERSION_2, writer.getVersion());
+        assertEquals(WriterBinary.VERSION_2, writer.getVersion());
         assertEquals(EndianType.BIG_ENDIAN_TYPE, writer.getEndianType());
         assertTrue(writer.isChecksumEnabled());
     }
@@ -850,11 +850,11 @@ class MeshWriterBinaryTest {
      */
     @Test
     void setVersion_whenUnsupported_throwsIllegalArgumentException() throws IOException {
-        final var writer = new MeshWriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new WriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(UNSUPPORTED_VERSION));
-        assertEquals(MeshWriterBinary.VERSION_3, writer.getVersion());
+        assertEquals(WriterBinary.VERSION_3, writer.getVersion());
     }
 
     /**
@@ -868,13 +868,13 @@ class MeshWriterBinaryTest {
     @Test
     void setters_whenLocked_throwLockedException() throws IOException, LockedException, LoaderException,
             NotReadyException {
-        final var listener = mock(MeshWriterListener.class);
+        final var listener = mock(WriterListener.class);
         final var failures = new ArrayList<AssertionError>();
-        final var writer = new MeshWriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new WriterBinary(new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile(), listener);
         doAnswer(invocation -> {
             try {
-                assertThrows(LockedException.class, () -> writer.setVersion(MeshWriterBinary.VERSION_2));
+                assertThrows(LockedException.class, () -> writer.setVersion(WriterBinary.VERSION_2));
                 assertThrows(LockedException.class, () -> writer.setEndianType(EndianType.BIG_ENDIAN_TYPE));
                 assertThrows(LockedException.class, () -> writer.setChecksumEnabled(true));
             } catch (final AssertionError e) {
@@ -886,7 +886,7 @@ class MeshWriterBinaryTest {
         writer.write();
 
         assertTrue(failures.isEmpty());
-        assertEquals(MeshWriterBinary.VERSION_3, writer.getVersion());
+        assertEquals(WriterBinary.VERSION_3, writer.getVersion());
         assertFalse(writer.isChecksumEnabled());
     }
 
@@ -913,7 +913,7 @@ class MeshWriterBinaryTest {
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
 
-        final var writer = new MeshWriterBinary(loader, outF);
+        final var writer = new WriterBinary(loader, outF);
         writer.setListener(listener);
         assertTrue(writer.isReady());
 
@@ -938,7 +938,7 @@ class MeshWriterBinaryTest {
     void write_whenFileIsNull_throwsNotReadyException() throws IOException {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var writer = new MeshWriterBinary(loader, (File) null);
+        final var writer = new WriterBinary(loader, (File) null);
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -949,7 +949,7 @@ class MeshWriterBinaryTest {
      */
     @Test
     void write_whenLoaderIsNull_throwsNotReadyException() {
-        final var writer = new MeshWriterBinary(null, tempDir.resolve(OUTPUT_NAME).toFile());
+        final var writer = new WriterBinary(null, tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -970,7 +970,7 @@ class MeshWriterBinaryTest {
         final var listener = createListener(tempDir);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        final var writer = new MeshWriterBinary(new LoaderOBJ(objFile), out, listener);
+        final var writer = new WriterBinary(new LoaderOBJ(objFile), out, listener);
         writer.write();
 
         assertTrue(out.length() > 0);
@@ -997,7 +997,7 @@ class MeshWriterBinaryTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        final var writer = new MeshWriterBinary(new LoaderOBJ(objFile), out);
+        final var writer = new WriterBinary(new LoaderOBJ(objFile), out);
         writer.write();
 
         assertTrue(out.length() > 0);
@@ -1019,7 +1019,7 @@ class MeshWriterBinaryTest {
         doReturn(null).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new MeshWriterBinary(new LoaderOBJ(objFile), out, listener).write();
+        new WriterBinary(new LoaderOBJ(objFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -1041,7 +1041,7 @@ class MeshWriterBinaryTest {
         doReturn(tempDir.resolve("missing.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new MeshWriterBinary(new LoaderOBJ(objFile), out, listener).write();
+        new WriterBinary(new LoaderOBJ(objFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -1062,7 +1062,7 @@ class MeshWriterBinaryTest {
             texture.setValid(false);
             return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
         }).when(listener).onValidateTexture(any(), any());
-        final var writer = new MeshWriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile(),
+        final var writer = new WriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile(),
                 listener);
 
         assertThrows(LoaderException.class, writer::write);
@@ -1090,7 +1090,7 @@ class MeshWriterBinaryTest {
             return null;
         }).when(listener).onValidateTexture(any(), any());
 
-        new MeshWriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new WriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -1111,7 +1111,7 @@ class MeshWriterBinaryTest {
         final var listener = createListener(tempDir);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new MeshWriterBinary(new LoaderBinary(binaryFile), out, listener).write();
+        new WriterBinary(new LoaderBinary(binaryFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
@@ -1134,7 +1134,7 @@ class MeshWriterBinaryTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
 
-        new MeshWriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new WriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
         verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -1155,7 +1155,7 @@ class MeshWriterBinaryTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new MeshWriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new WriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
         verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
@@ -1177,7 +1177,7 @@ class MeshWriterBinaryTest {
         doReturn(tempDir.resolve("missing.jpg").toFile()).when(listener)
                 .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new MeshWriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new WriterBinary(new LoaderBinary(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_PROCESSED) > 0);
     }
@@ -1196,7 +1196,7 @@ class MeshWriterBinaryTest {
         final var binaryFile = createBinaryWithTextures();
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new MeshWriterBinary(new LoaderBinary(binaryFile), out).write();
+        new WriterBinary(new LoaderBinary(binaryFile), out).write();
 
         assertTrue(out.length() > 0);
     }
@@ -1212,7 +1212,7 @@ class MeshWriterBinaryTest {
         final var folder = tempDir.resolve("folder").toFile();
         assertTrue(folder.mkdir());
 
-        final var writer = new MeshWriterBinary(new LoaderOBJ(objFile), folder);
+        final var writer = new WriterBinary(new LoaderOBJ(objFile), folder);
 
         assertThrows(IOException.class, writer::write);
         assertFalse(writer.isLocked());
@@ -1227,7 +1227,7 @@ class MeshWriterBinaryTest {
     void write_whenMeshContentIsMalformed_throwsException() throws IOException {
         final var objFile = createObjWithAllTextureMaps(MALFORMED_OBJ_LINES);
 
-        final var writer = new MeshWriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile());
+        final var writer = new WriterBinary(new LoaderOBJ(objFile), tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(Exception.class, writer::write);
     }
@@ -1843,14 +1843,14 @@ class MeshWriterBinaryTest {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), WIDE_VERTICES, RGB, true);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         final var ex = assertThrows(LoaderException.class, writer::write);
 
         assertTrue(ex.getMessage().contains(String.valueOf(Loader.MAX_VERTICES_16_BIT_INDICES)));
         assertTrue(ex.getMessage().contains("version 3"));
         assertFalse(writer.isLocked());
-        assertDoesNotThrow(() -> writer.setVersion(MeshWriterBinary.VERSION_3));
+        assertDoesNotThrow(() -> writer.setVersion(WriterBinary.VERSION_3));
     }
 
     /**
@@ -1865,8 +1865,8 @@ class MeshWriterBinaryTest {
                 createChunk(random, WIDE_VERTICES, RGB, true));
         final var outF = tempDir.resolve("retry.bin").toFile();
         try (final var loader = new LoaderBinary(source)) {
-            final var writer = new MeshWriterBinary(loader, outF);
-            writer.setVersion(MeshWriterBinary.VERSION_2);
+            final var writer = new WriterBinary(loader, outF);
+            writer.setVersion(WriterBinary.VERSION_2);
             assertThrows(LoaderException.class, writer::write);
             assertFalse(loader.isLocked());
 
@@ -1889,14 +1889,14 @@ class MeshWriterBinaryTest {
         final var source = TwoTrianglesTestFiles.create(tempDir, extension);
         final var expected = tempDir.resolve("expected.bin").toFile();
         try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            new MeshWriterBinary(loader, expected).write();
+            new WriterBinary(loader, expected).write();
         }
         final var retried = tempDir.resolve("retried.bin").toFile();
-        final var listener = mock(MeshWriterListener.class);
+        final var listener = mock(WriterListener.class);
         doThrow(new IllegalStateException()).when(listener).onChunkAvailable(any(), any());
 
         try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            final var writer = new MeshWriterBinary(loader, retried, listener);
+            final var writer = new WriterBinary(loader, retried, listener);
             assertThrows(LoaderException.class, writer::write);
 
             writer.setListener(null);
@@ -1917,7 +1917,7 @@ class MeshWriterBinaryTest {
         final var source = write(createChunk(new UniformRandomizer(new Random(SEED)), RGB, RGB, true));
         try (final var loader = new LoaderBinary(source)) {
             loader.load();
-            final var writer = new MeshWriterBinary(loader, tempDir.resolve("locked.bin").toFile());
+            final var writer = new WriterBinary(loader, tempDir.resolve("locked.bin").toFile());
 
             assertThrows(LoaderException.class, writer::write);
 
@@ -1936,7 +1936,7 @@ class MeshWriterBinaryTest {
         chunk.setIndicesData(new int[]{0, WIDE_VERTICES, 1});
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         assertThrows(LoaderException.class, writer::write);
 
@@ -1956,7 +1956,7 @@ class MeshWriterBinaryTest {
         chunk.setPrimitiveType(PrimitiveType.LINES);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         final var ex = assertThrows(LoaderException.class, writer::write);
 
@@ -1977,7 +1977,7 @@ class MeshWriterBinaryTest {
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         final var ex = assertThrows(LoaderException.class, writer::write);
 
@@ -1997,7 +1997,7 @@ class MeshWriterBinaryTest {
         chunk.addVertexAttribute(new VertexAttribute("confidence", 1, new float[]{1.0f, 2.0f, 3.0f}));
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         writer.write();
 
@@ -2017,11 +2017,11 @@ class MeshWriterBinaryTest {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), MAX_16_BIT_VERTICES, RGB, true);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        writer.setVersion(WriterBinary.VERSION_2);
 
         writer.write();
 
-        assertEquals(MeshWriterBinary.VERSION_2, Files.readAllBytes(outF.toPath())[0]);
+        assertEquals(WriterBinary.VERSION_2, Files.readAllBytes(outF.toPath())[0]);
         try (final var loader = new LoaderBinary(outF)) {
             assertEquals(MeshFormat.MESH_FORMAT_BINARY2, loader.getMeshFormat());
             assertChunkEquals(chunk, loader.load().next());
@@ -2039,11 +2039,11 @@ class MeshWriterBinaryTest {
         final var v2 = tempDir.resolve("v2.bin").toFile();
         final var v3 = tempDir.resolve("v3.bin").toFile();
         final var listener = createListener(tempDir);
-        final var writerV2 = new MeshWriterBinary(new LoaderOBJ(objFile), v2, listener);
-        writerV2.setVersion(MeshWriterBinary.VERSION_2);
+        final var writerV2 = new WriterBinary(new LoaderOBJ(objFile), v2, listener);
+        writerV2.setVersion(WriterBinary.VERSION_2);
         writerV2.write();
 
-        final var writerV3 = new MeshWriterBinary(new LoaderBinary(v2), v3, listener);
+        final var writerV3 = new WriterBinary(new LoaderBinary(v2), v3, listener);
         writerV3.setEndianType(EndianType.BIG_ENDIAN_TYPE);
         writerV3.write();
 
@@ -2073,7 +2073,7 @@ class MeshWriterBinaryTest {
         when(iterator.hasNext()).thenReturn(true);
         when(iterator.next()).thenReturn(chunk).thenThrow(new LoaderException());
         doReturn(iterator).when(loader).load();
-        final var writer = new MeshWriterBinary(loader, outF);
+        final var writer = new WriterBinary(loader, outF);
 
         assertThrows(LoaderException.class, writer::write);
 
@@ -2096,7 +2096,7 @@ class MeshWriterBinaryTest {
     void write_whenLoaderFailsUnexpectedly_throwsLoaderException() throws Exception {
         final var loader = mock(Loader.class);
         doThrow(new IllegalStateException()).when(loader).load();
-        final var writer = new MeshWriterBinary(loader, tempDir.resolve(OUTPUT_NAME).toFile());
+        final var writer = new WriterBinary(loader, tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(LoaderException.class, writer::write);
 
@@ -2115,7 +2115,7 @@ class MeshWriterBinaryTest {
         final var original = Files.readAllBytes(source.toPath());
 
         try (final var loader = new LoaderBinary(source)) {
-            final var writer = new MeshWriterBinary(loader, source);
+            final var writer = new WriterBinary(loader, source);
 
             assertThrows(IOException.class, writer::write);
 
@@ -2317,7 +2317,7 @@ class MeshWriterBinaryTest {
         }
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         try (final var loader = factory.call()) {
-            new MeshWriterBinary(loader, outF).write();
+            new WriterBinary(loader, outF).write();
         }
         final var actual = readAll(outF);
 
@@ -2386,8 +2386,8 @@ class MeshWriterBinaryTest {
      * @param folder folder containing material and texture files.
      * @return created listener.
      */
-    private MeshWriterListener createListener(final Path folder) {
-        final var listener = mock(MeshWriterListener.class);
+    private WriterListener createListener(final Path folder) {
+        final var listener = mock(WriterListener.class);
         doAnswer(invocation -> new File(folder.toFile(), new File(invocation.<String>getArgument(1)).getName()))
                 .when(listener).onMaterialFileRequested(any(), anyString());
         doAnswer(invocation -> {
@@ -2410,7 +2410,7 @@ class MeshWriterBinaryTest {
      * @param progresses   list where received progress values are collected.
      */
     private static void observeNotifications(
-            final MeshWriterListener listener, final List<AssertionError> lockFailures,
+            final WriterListener listener, final List<AssertionError> lockFailures,
             final List<Float> progresses) {
         doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteStart(any());
         doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteEnd(any());
@@ -2429,7 +2429,7 @@ class MeshWriterBinaryTest {
      * @return always null.
      */
     private static Object checkLocked(final InvocationOnMock invocation, final List<AssertionError> lockFailures) {
-        final MeshWriterBinary writer = invocation.getArgument(0);
+        final WriterBinary writer = invocation.getArgument(0);
         try {
             assertTrue(writer.isLocked());
             assertThrows(LockedException.class, () -> writer.setListener(null));
@@ -2481,7 +2481,7 @@ class MeshWriterBinaryTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
-        new MeshWriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
+        new WriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
         return binaryFile;
     }
 
@@ -2524,9 +2524,9 @@ class MeshWriterBinaryTest {
      * @return created writer.
      * @throws Exception if any unexpected error occurs.
      */
-    private static MeshWriterBinary createWriter(
+    private static WriterBinary createWriter(
             final File out, final List<DataChunk> chunks, final TextureAction action) throws Exception {
-        final var holder = new AtomicReference<MeshWriterBinary>();
+        final var holder = new AtomicReference<WriterBinary>();
         final var loader = mock(Loader.class);
         doAnswer(invocation -> {
             if (action != null) {
@@ -2545,7 +2545,7 @@ class MeshWriterBinaryTest {
                 }
             };
         }).when(loader).load();
-        final var writer = new MeshWriterBinary(loader, out);
+        final var writer = new WriterBinary(loader, out);
         holder.set(writer);
         return writer;
     }
@@ -2903,7 +2903,7 @@ class MeshWriterBinaryTest {
          * @param writer writer using the loader.
          * @throws IOException if an I/O error occurs.
          */
-        void run(MeshWriterBinary writer) throws IOException;
+        void run(WriterBinary writer) throws IOException;
     }
 
     /**

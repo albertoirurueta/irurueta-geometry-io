@@ -3213,8 +3213,8 @@ class LoaderBinaryTest {
             default -> throw new IOException();
         };
 
-        final var writer = new MeshWriterBinary(loader, outputFile);
-        writer.setVersion(MeshWriterBinary.VERSION_2);
+        final var writer = new WriterBinary(loader, outputFile);
+        writer.setVersion(WriterBinary.VERSION_2);
         writer.setListener(createWriterListener(savedChunks));
         writer.write();
     }
@@ -3226,8 +3226,8 @@ class LoaderBinaryTest {
      * @return mocked listener.
      * @throws IOException if an I/O error occurs.
      */
-    private MeshWriterListener createWriterListener(final List<DataChunk> savedChunks) throws IOException {
-        final var listener = mock(MeshWriterListener.class);
+    private WriterListener createWriterListener(final List<DataChunk> savedChunks) throws IOException {
+        final var listener = mock(WriterListener.class);
 
         doAnswer(invocation -> savedChunks.add(invocation.getArgument(1, DataChunk.class)))
                 .when(listener).onChunkAvailable(any(), any());

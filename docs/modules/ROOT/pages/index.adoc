@@ -1,6 +1,6 @@
 = Overview
 :description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2) and JSON formats.
-:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, Loader, MeshWriter, 3D file format conversion
+:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, Loader, Writer, 3D file format conversion
 :stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -29,11 +29,11 @@ xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `Loader` memory-maps
 (`MappedFileReaderAndWriter`). Files that reach the limit set with `setFileSizeLimitToKeepInMemory` are streamed
 instead (`FileReaderAndWriter`), which is much slower.
 
-`MeshWriter`::
-An abstract class that pairs a `Loader` with an output (an `OutputStream` for `MeshWriterJson`, a `File` for
-`MeshWriterBinary`) and re-encodes whatever the loader reads into a different format — `MeshWriterBinary` for the
-library's own binary format (v3 by default, v2 on request), `MeshWriterJson` for JSON. Progress and
-lifecycle are reported through `MeshWriterListener` / `LoaderListener`, so long conversions can be tracked or
+`Writer`::
+An abstract class that pairs a `Loader` with an output (an `OutputStream` for `WriterJson`, a `File` for
+`WriterBinary`) and re-encodes whatever the loader reads into a different format — `WriterBinary` for the
+library's own binary format (v3 by default, v2 on request), `WriterJson` for JSON. Progress and
+lifecycle are reported through `WriterListener` / `LoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
 Instead of choosing the loader class yourself, `Loader.create(File)` and `Loader.create(File, LoaderListener)` return
@@ -53,7 +53,7 @@ try (final var loader = Loader.create(new File("model.stl"))) {
 }
 ----
 
-The format a `Loader` or `MeshWriter` targets is identified by the `MeshFormat` enum
+The format a `Loader` or `Writer` targets is identified by the `MeshFormat` enum
 (`MESH_FORMAT_OBJ`, `MESH_FORMAT_STL`, `MESH_FORMAT_PLY`, `MESH_FORMAT_BINARY2`, `MESH_FORMAT_BINARY3`).
 
 [mermaid]
@@ -61,7 +61,7 @@ The format a `Loader` or `MeshWriter` targets is identified by the `MeshFormat` 
 flowchart LR
     F[3D file<br/>OBJ / STL / PLY / binary v3, v2] --> L(Loader)
     L -->|LoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
-    C --> W(MeshWriter)
+    C --> W(Writer)
     W --> O[Output file or stream<br/>binary v3, v2 / JSON]
 ....
 

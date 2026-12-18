@@ -21,7 +21,7 @@ import java.io.File;
  * Specific implementation of a mesh writer listener prepared for JSON writer.
  * This listener provides additional methods to handle textures.
  */
-public interface MeshWriterJsonListener extends MeshWriterListener {
+public interface WriterListenerJson extends WriterListener {
 
     /**
      * Handles texture to write URL where it will be located.
@@ -31,7 +31,7 @@ public interface MeshWriterJsonListener extends MeshWriterListener {
      * @param textureFile reference to file containing texture.
      * @return URL where texture can be located.
      */
-    String onRemoteTextureUrlRequested(MeshWriterJson writer, Texture texture, File textureFile);
+    String onRemoteTextureUrlRequested(WriterJson writer, Texture texture, File textureFile);
 
     /**
      * Handles texture to write ID to fetch it.
@@ -41,5 +41,5 @@ public interface MeshWriterJsonListener extends MeshWriterListener {
      * @param textureFile reference to file containing texture
      * @return ID to locate texture.
      */
-    String onRemoteTextureIdRequested(MeshWriterJson writer, Texture texture, File textureFile);
+    String onRemoteTextureIdRequested(WriterJson writer, Texture texture, File textureFile);
 }

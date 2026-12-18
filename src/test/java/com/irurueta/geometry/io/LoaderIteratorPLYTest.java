@@ -2173,7 +2173,7 @@ class LoaderIteratorPLYTest {
         final var binary = dir.resolve("cloud.bin").toFile();
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new MeshWriterBinary(loader, binary).write();
+            new WriterBinary(loader, binary).write();
         }
 
         final var chunks = new ArrayList<DataChunk>();
@@ -2607,10 +2607,10 @@ class LoaderIteratorPLYTest {
         final var json = new ByteArrayOutputStream();
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new MeshWriterBinary(loader, binary).write();
+            new WriterBinary(loader, binary).write();
         }
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new MeshWriterJson(loader, json).write();
+            new WriterJson(loader, json).write();
         }
 
         assertTrue(json.size() > 0);
@@ -2640,7 +2640,7 @@ class LoaderIteratorPLYTest {
         final var json = new ByteArrayOutputStream();
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new MeshWriterJson(loader, json, listener).write();
+            new WriterJson(loader, json, listener).write();
         }
 
         final var text = json.toString(StandardCharsets.UTF_8);
@@ -2667,7 +2667,7 @@ class LoaderIteratorPLYTest {
         final var copy = dir.resolve("copy.jpg").toFile();
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new MeshWriterBinary(loader, binary, createTextureListener(image, true)).write();
+            new WriterBinary(loader, binary, createTextureListener(image, true)).write();
         }
 
         final var binaryListener = mock(LoaderListenerBinary.class);
@@ -2696,7 +2696,7 @@ class LoaderIteratorPLYTest {
                 createTextureListener(image, false))) {
             final var json = new ByteArrayOutputStream();
             try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-                new MeshWriterJson(loader, json, listener).write();
+                new WriterJson(loader, json, listener).write();
             }
 
             final var text = json.toString(StandardCharsets.UTF_8);
@@ -2774,8 +2774,8 @@ class LoaderIteratorPLYTest {
      * @param valid true to mark textures as valid, false otherwise.
      * @return listener.
      */
-    private static MeshWriterListener createTextureListener(final File image, final boolean valid) {
-        final var listener = mock(MeshWriterListener.class);
+    private static WriterListener createTextureListener(final File image, final boolean valid) {
+        final var listener = mock(WriterListener.class);
         doAnswer(invocation -> {
             invocation.<Texture>getArgument(1).setValid(valid);
             return image;

@@ -1,23 +1,23 @@
 = JSON Format
-:description: How to export a loaded 3D mesh to JSON with MeshWriterJson, including the output document shape and texture embedding options for web and JavaScript clients.
-:keywords: JSON mesh export, MeshWriterJson, Java JSON writer, 3D mesh to JSON, web mesh format, texture embedding, base64 textures
+:description: How to export a loaded 3D mesh to JSON with WriterJson, including the output document shape and texture embedding options for web and JavaScript clients.
+:keywords: JSON mesh export, WriterJson, Java JSON writer, 3D mesh to JSON, web mesh format, texture embedding, base64 textures
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-`MeshWriterJson` re-encodes a mesh into a JSON document, intended for consumption by web/JavaScript clients.
+`WriterJson` re-encodes a mesh into a JSON document, intended for consumption by web/JavaScript clients.
 This is a write-only, one-way export target — there is no loader that reads this JSON back into the library.
 If you need to reload an exported mesh, write to xref:format-binary.adoc[] instead (binary v3 stores meshes of any size).
 
 == Writing a JSON file
 
-Like `MeshWriterBinary`, `MeshWriterJson` wraps *any* `Loader` (already pointed at its own source file, in any
+Like `WriterBinary`, `WriterJson` wraps *any* `Loader` (already pointed at its own source file, in any
 supported format) and drives it internally — you do not call `loader.load()` yourself:
 
 [source,java]
 ----
 final var sourceLoader = new LoaderPLY(new File("model.ply"));
 try (final var outStream = new FileOutputStream("model.json")) {
-    final var writer = new MeshWriterJson(sourceLoader, outStream);
+    final var writer = new WriterJson(sourceLoader, outStream);
     writer.write();
 }
 ----
@@ -130,9 +130,9 @@ transform.
 |===
 | Class | Source | Javadoc
 
-| `MeshWriterJson`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/MeshWriterJson.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/MeshWriterJson.html[Javadoc]
+| `WriterJson`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterJson.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterJson.html[Javadoc]
 
 | `Loader`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Loader.java[Source]
@@ -154,9 +154,9 @@ transform.
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderBinary.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderBinary.html[Javadoc]
 
-| `MeshWriterJsonListener`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/MeshWriterJsonListener.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/MeshWriterJsonListener.html[Javadoc]
+| `WriterListenerJson`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterListenerJson.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterListenerJson.html[Javadoc]
 
 | `LoaderException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
@@ -174,7 +174,7 @@ transform.
 == Notes
 
 * Textures are embedded as base64 by default (`DEFAULT_EMBED_TEXTURES = true`, via `setEmbedTexturedEnabled`);
-  alternatively a `MeshWriterJsonListener` can supply a remote URL or ID per texture instead of embedding it.
+  alternatively a `WriterListenerJson` can supply a remote URL or ID per texture instead of embedding it.
 * `NaN`/infinite float values (coordinates, normals, texture coordinates, float colours, attributes, factors and
   sampling parameters) are replaced with `Float.MAX_VALUE`, and those of the transform with `Double.MAX_VALUE`, to keep
   the output valid JSON.

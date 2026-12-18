@@ -77,7 +77,7 @@ final class TwoTrianglesTestFiles {
             case "stl" -> Files.write(path, Arrays.asList(STL_LINES));
             default -> {
                 try (final var loader = createLoader(create(folder, "obj"))) {
-                    new MeshWriterBinary(loader, path.toFile()).write();
+                    new WriterBinary(loader, path.toFile()).write();
                 }
             }
         }

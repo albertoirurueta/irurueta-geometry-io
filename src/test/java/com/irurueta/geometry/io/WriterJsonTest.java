@@ -57,9 +57,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * Unit tests for {@link MeshWriterJson}.
+ * Unit tests for {@link WriterJson}.
  */
-class MeshWriterJsonTest {
+class WriterJsonTest {
 
     /**
      * One half.
@@ -208,13 +208,13 @@ class MeshWriterJsonTest {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
+            final var writer = new WriterJson(loader, outStream);
 
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
-            assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
-            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
-            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            assertEquals(WriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            assertEquals(WriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            assertEquals(WriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
             assertTrue(writer.isReady());
             assertFalse(writer.isLocked());
             assertEquals(outStream, writer.getStream());
@@ -234,10 +234,10 @@ class MeshWriterJsonTest {
     void constructor_whenLoaderStreamAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
-        final var listener = mock(MeshWriterJsonListener.class);
+        final var listener = mock(WriterListenerJson.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream, listener);
+            final var writer = new WriterJson(loader, outStream, listener);
 
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
@@ -263,7 +263,7 @@ class MeshWriterJsonTest {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
+            final var writer = new WriterJson(loader, outStream);
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
 
@@ -289,12 +289,12 @@ class MeshWriterJsonTest {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
-            assertEquals(MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            final var writer = new WriterJson(loader, outStream);
+            assertEquals(WriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
 
-            writer.setEmbedTexturedEnabled(!MeshWriterJson.DEFAULT_EMBED_TEXTURES);
+            writer.setEmbedTexturedEnabled(!WriterJson.DEFAULT_EMBED_TEXTURES);
 
-            assertEquals(!MeshWriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
+            assertEquals(!WriterJson.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
         }
 
         assertTrue(outF.exists());
@@ -313,12 +313,12 @@ class MeshWriterJsonTest {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
-            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            final var writer = new WriterJson(loader, outStream);
+            assertEquals(WriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
 
-            writer.setRemoteTextureUrlEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL);
+            writer.setRemoteTextureUrlEnabled(!WriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL);
 
-            assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
+            assertEquals(!WriterJson.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
         }
 
         assertTrue(outF.exists());
@@ -337,12 +337,12 @@ class MeshWriterJsonTest {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
-            assertEquals(MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            final var writer = new WriterJson(loader, outStream);
+            assertEquals(WriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
 
-            writer.setRemoteTextureIdEnabled(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID);
+            writer.setRemoteTextureIdEnabled(!WriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID);
 
-            assertEquals(!MeshWriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
+            assertEquals(!WriterJson.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
         }
 
         assertTrue(outF.exists());
@@ -359,10 +359,10 @@ class MeshWriterJsonTest {
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
-        final var listener = mock(MeshWriterJsonListener.class);
+        final var listener = mock(WriterListenerJson.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
+            final var writer = new WriterJson(loader, outStream);
             assertNull(writer.getListener());
 
             writer.setListener(listener);
@@ -398,7 +398,7 @@ class MeshWriterJsonTest {
         observeNotifications(listener, lockFailures, progresses);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new MeshWriterJson(loader, outStream);
+            final var writer = new WriterJson(loader, outStream);
             writer.setListener(listener);
             writer.setEmbedTexturedEnabled(true);
             writer.setRemoteTextureUrlEnabled(true);
@@ -427,7 +427,7 @@ class MeshWriterJsonTest {
     void write_whenStreamIsNull_throwsNotReadyException() throws IOException {
         final var loader = new LoaderPLY(new File(INPUT_FOLDER, PLY_FILE));
 
-        final var writer = new MeshWriterJson(loader, null);
+        final var writer = new WriterJson(loader, null);
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -438,7 +438,7 @@ class MeshWriterJsonTest {
      */
     @Test
     void write_whenLoaderIsNull_throwsNotReadyException() {
-        final var writer = new MeshWriterJson(null, new ByteArrayOutputStream());
+        final var writer = new WriterJson(null, new ByteArrayOutputStream());
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -459,7 +459,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
         writer.write();
 
         assertTrue(out.size() > 0);
@@ -485,7 +485,7 @@ class MeshWriterJsonTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out);
         writer.write();
 
         assertTrue(out.size() > 0);
@@ -507,7 +507,7 @@ class MeshWriterJsonTest {
         doReturn(null).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = new ByteArrayOutputStream();
 
-        new MeshWriterJson(new LoaderOBJ(objFile), out, listener).write();
+        new WriterJson(new LoaderOBJ(objFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -529,7 +529,7 @@ class MeshWriterJsonTest {
         doReturn(tempDir.resolve("missing.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = new ByteArrayOutputStream();
 
-        new MeshWriterJson(new LoaderOBJ(objFile), out, listener).write();
+        new WriterJson(new LoaderOBJ(objFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -550,7 +550,7 @@ class MeshWriterJsonTest {
             texture.setValid(false);
             return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
         }).when(listener).onValidateTexture(any(), any());
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener);
 
         assertThrows(LoaderException.class, writer::write);
 
@@ -577,7 +577,7 @@ class MeshWriterJsonTest {
             return null;
         }).when(listener).onValidateTexture(any(), any());
 
-        new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener).write();
+        new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -598,7 +598,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        new MeshWriterJson(new LoaderBinary(binaryFile), out, listener).write();
+        new WriterJson(new LoaderBinary(binaryFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
@@ -621,7 +621,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
 
-        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
+        new WriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
         verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -642,7 +642,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
+        new WriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
         verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
@@ -664,7 +664,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         doReturn(tempDir.resolve("missing.jpg").toFile()).when(listener)
                 .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
-        final var writer = new MeshWriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener);
+        final var writer = new WriterJson(new LoaderBinary(binaryFile), new ByteArrayOutputStream(), listener);
 
         assertThrows(LoaderException.class, writer::write);
 
@@ -685,7 +685,7 @@ class MeshWriterJsonTest {
         final var binaryFile = createBinaryWithTextures();
         final var out = new ByteArrayOutputStream();
 
-        new MeshWriterJson(new LoaderBinary(binaryFile), out).write();
+        new WriterJson(new LoaderBinary(binaryFile), out).write();
 
         assertTrue(out.size() > 0);
     }
@@ -702,7 +702,7 @@ class MeshWriterJsonTest {
         doThrow(new IOException()).when(stream).write(anyInt());
         doThrow(new IOException()).when(stream).write(any(byte[].class), anyInt(), anyInt());
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), stream);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), stream);
 
         assertThrows(IOException.class, writer::write);
     }
@@ -724,19 +724,19 @@ class MeshWriterJsonTest {
         final var file = TwoTrianglesTestFiles.create(tempDir, extension);
         final var expected = new ByteArrayOutputStream();
         try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
-            new MeshWriterJson(loader, expected).write();
+            new WriterJson(loader, expected).write();
         }
         final var failingStream = mock(OutputStream.class);
         doThrow(new IOException()).when(failingStream).write(any(byte[].class), anyInt(), anyInt());
 
         try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
-            final var writer = new MeshWriterJson(loader, failingStream);
+            final var writer = new WriterJson(loader, failingStream);
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
             assertFalse(loader.isLocked());
 
             final var stream = new ByteArrayOutputStream();
-            new MeshWriterJson(loader, stream).write();
+            new WriterJson(loader, stream).write();
 
             final var json = stream.toString(StandardCharsets.UTF_8);
             assertEquals(expected.toString(StandardCharsets.UTF_8), json);
@@ -758,7 +758,7 @@ class MeshWriterJsonTest {
         final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
         try (final var loader = new LoaderOBJ(file)) {
             loader.load();
-            final var writer = new MeshWriterJson(loader, new ByteArrayOutputStream());
+            final var writer = new WriterJson(loader, new ByteArrayOutputStream());
 
             assertThrows(LoaderException.class, writer::write);
 
@@ -776,7 +776,7 @@ class MeshWriterJsonTest {
     void write_whenMeshContentIsMalformed_throwsException() throws IOException {
         final var objFile = createObjWithAllTextureMaps(MALFORMED_OBJ_LINES);
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream());
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream());
 
         assertThrows(Exception.class, writer::write);
     }
@@ -795,7 +795,7 @@ class MeshWriterJsonTest {
         final var objFile = createObjWithAllTextureMaps(NON_FINITE_OBJ_LINES);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out);
         writer.setCharset(StandardCharsets.UTF_8);
         writer.write();
 
@@ -819,7 +819,7 @@ class MeshWriterJsonTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
         writer.setEmbedTexturedEnabled(true);
@@ -850,7 +850,7 @@ class MeshWriterJsonTest {
         doReturn(null).when(listener).onRemoteTextureIdRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
         writer.write();
@@ -876,7 +876,7 @@ class MeshWriterJsonTest {
         final var out = new ByteArrayOutputStream();
         Files.delete(tempDir.resolve(TEXTURE_NAME));
 
-        final var writer = new MeshWriterJson(new LoaderOBJ(objFile), out, listener);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
         writer.setEmbedTexturedEnabled(true);
 
         // texture cannot be read and the material loader reports it as invalid
@@ -1135,7 +1135,7 @@ class MeshWriterJsonTest {
         }).when(loader).load();
         final var out = new ByteArrayOutputStream();
 
-        new MeshWriterJson(loader, out).write();
+        new WriterJson(loader, out).write();
 
         return out.toString(Charset.defaultCharset());
     }
@@ -1213,8 +1213,8 @@ class MeshWriterJsonTest {
      * @param folder folder containing material and texture files.
      * @return created listener.
      */
-    private MeshWriterJsonListener createListener(final Path folder) {
-        final var listener = mock(MeshWriterJsonListener.class);
+    private WriterListenerJson createListener(final Path folder) {
+        final var listener = mock(WriterListenerJson.class);
         doAnswer(invocation -> new File(folder.toFile(), new File(invocation.<String>getArgument(1)).getName()))
                 .when(listener).onMaterialFileRequested(any(), anyString());
         doAnswer(invocation -> {
@@ -1241,7 +1241,7 @@ class MeshWriterJsonTest {
      * @param progresses   list where received progress values are collected.
      */
     private static void observeNotifications(
-            final MeshWriterJsonListener listener, final List<AssertionError> lockFailures,
+            final WriterListenerJson listener, final List<AssertionError> lockFailures,
             final List<Float> progresses) {
         doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteStart(any());
         doAnswer(invocation -> checkLocked(invocation, lockFailures)).when(listener).onWriteEnd(any());
@@ -1260,7 +1260,7 @@ class MeshWriterJsonTest {
      * @return always null.
      */
     private static Object checkLocked(final InvocationOnMock invocation, final List<AssertionError> lockFailures) {
-        final MeshWriterJson writer = invocation.getArgument(0);
+        final WriterJson writer = invocation.getArgument(0);
         try {
             assertTrue(writer.isLocked());
             assertThrows(LockedException.class, () -> writer.setListener(null));
@@ -1316,7 +1316,7 @@ class MeshWriterJsonTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
-        new MeshWriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
+        new WriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
         return binaryFile;
     }
 

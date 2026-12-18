@@ -31,17 +31,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `diffuse_green`, `diffuse_blue` and `alpha` colours.
 - `LoaderOBJ` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB, or values from 0 to 255), accepts tabs, indentation
   and trailing backslash continuations, and parses and drops MTL texture options.
-- `MeshWriterBinary` and `MeshWriterJson` write the textures of PLY files, requested with
-  `MeshWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
+- `WriterBinary` and `WriterJson` write the textures of PLY files, requested with
+  `WriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
 - Documentation: a "What is read" table in each OBJ, STL and PLY page.
 
-- Binary v3 format, written by default by `MeshWriterBinary` and read by `LoaderBinary` (`MeshFormat.MESH_FORMAT_BINARY3`,
+- Binary v3 format, written by default by `WriterBinary` and read by `LoaderBinary` (`MeshFormat.MESH_FORMAT_BINARY3`,
   recognised by `MeshFormatDetector` and `Loader.create`). It chooses 16 or 32-bit indices for each chunk, so chunks can
   have more than 65535 vertices; it is little-endian by default (big-endian is supported), aligns every array to 8
   bytes, stores materials and textures once, has a header with the counts and the global bounding box, a table of
   contents with random access to each section, an optional CRC32 for each section, and skips unknown sections. The
   byte layout is specified in the binary format page of the documentation.
-- `MeshWriterBinary` can still write v2 (`setVersion(MeshWriterBinary.VERSION_2)`), and has `VERSION_2`, `VERSION_3`,
+- `WriterBinary` can still write v2 (`setVersion(WriterBinary.VERSION_2)`), and has `VERSION_2`, `VERSION_3`,
   `getVersion`/`setVersion`, `getEndianType`/`setEndianType` (`DEFAULT_ENDIAN_TYPE`, little-endian),
   `isChecksumEnabled`/`setChecksumEnabled` (`DEFAULT_CHECKSUM_ENABLED`, `false`), `getFile()` and `isReady()`.
 - `maxVerticesInChunk` (`getMaxVerticesInChunk`, `setMaxVerticesInChunk`, `DEFAULT_MAX_VERTICES_IN_CHUNK`,
@@ -76,14 +76,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `DEFAULT_FACE_COLORS_ENABLED`, `false`). Attribute values are `float`, so `double` values and integers above 2^24 lose
   precision.
 - `LoaderSTL` sets the name of the chunks to the name of the solid.
-- Binary v3 and `MeshWriterJson` store the primitive type, name, second texture coordinates, float colours, extra
+- Binary v3 and `WriterJson` store the primitive type, name, second texture coordinates, float colours, extra
   attributes, transform, PBR fields and texture sampling. Files that do not use them keep exactly the same bytes. The v3
   specification adds primitive type 1, component type 5130, chunk semantics 6 to 10, 40-byte descriptors for chunks with
   extra attributes, material properties 7 to 13 and 21 to 26, and sampling properties `t + 32` and `t + 64`.
-- `MeshWriterJson` escapes quotes, backslashes and control characters in names.
+- `WriterJson` escapes quotes, backslashes and control characters in names.
 
 ### Changed
 
+- **Incompatible:** writers now follow the naming scheme of loaders. Behaviour, methods and written files do not
+  change, and there are no deprecated aliases: replace the old names in your code.
+  - `MeshWriter` is now `Writer`.
+  - `MeshWriterBinary` is now `WriterBinary`.
+  - `MeshWriterJson` is now `WriterJson`.
+  - `MeshWriterListener` is now `WriterListener`.
+  - `MeshWriterJsonListener` is now `WriterListenerJson`.
+  - Code that imports both `com.irurueta.geometry.io.*` and `java.io.*` and uses `Writer` needs an explicit import.
 - Binary v2 drops the fields of the extended data model, and its writer throws `LoaderException` for a chunk whose
   primitive type it would misread (lines, triangles without indices, points with indices). Write v3 to keep them.
 - `MaterialLoaderOBJ` calls `onValidateTexture` also for the PBR maps, so a listener can get more calls than before for
@@ -131,23 +139,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   named constants in tests, test naming). Checkstyle now checks most of them on main and test sources (report-only).
   There is no public API change.
 
-- **Incompatible:** the `MeshWriterBinary` constructors that took an `OutputStream` are replaced by
-  `MeshWriterBinary(Loader, File)` and `MeshWriterBinary(Loader, File, MeshWriterListener)`, because the binary file is
-  written with random access. `getStream()` returns `null`. `MeshWriterJson` and `MeshWriter` are unchanged.
-- `MeshWriterBinary.VERSION` is now `3`: binary files are written as v3 by default. Binary v2 files still load.
+- **Incompatible:** the `WriterBinary` constructors that took an `OutputStream` are replaced by
+  `WriterBinary(Loader, File)` and `WriterBinary(Loader, File, WriterListener)`, because the binary file is
+  written with random access. `getStream()` returns `null`. The constructors of `WriterJson` and `Writer` keep their
+  parameters.
+- `WriterBinary.VERSION` is now `3`: binary files are written as v3 by default. Binary v2 files still load.
 - `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` build chunks in buffers that start small and grow, so a high
   `maxVerticesInChunk` costs nothing for a small mesh. The default (65535) and the chunks returned are unchanged.
 - `LoaderBinary`: `isValidFile()` followed by `load()` on the same instance now works.
-- `MeshWriterBinary` throws `IOException` if the output file is the file that its loader reads, and always closes the
+- `WriterBinary` throws `IOException` if the output file is the file that its loader reads, and always closes the
   output and unlocks itself and its loader after a failure.
 
 ### Fixed
 
-- `MeshWriterJson` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
+- `WriterJson` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
   and so did the loader when there were chunks left to read. The loader can then load its file again from the start.
 - OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
 - PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
-- `MeshWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
+- `WriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture identifier
   instead.
 - Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so non-ASCII
   text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.

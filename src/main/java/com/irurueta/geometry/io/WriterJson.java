@@ -29,7 +29,7 @@ import org.apache.commons.codec.binary.Base64;
  * Reads a 3D object and converts it into JSON format. Textures can optionally be embedded into the resulting
  * file as Base64 data, referenced by a remote URL or by a remote id, depending on the configuration of this writer.
  */
-public class MeshWriterJson extends MeshWriter {
+public class WriterJson extends Writer {
 
     /**
      * Indicates if textures must be embedded into resulting file.
@@ -145,7 +145,7 @@ public class MeshWriterJson extends MeshWriter {
      * @param loader loader to load a 3D file.
      * @param stream stream where trans-coded data will be written to.
      */
-    public MeshWriterJson(final Loader loader, final OutputStream stream) {
+    public WriterJson(final Loader loader, final OutputStream stream) {
         super(loader, stream);
         charset = null;
         embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;
@@ -161,7 +161,7 @@ public class MeshWriterJson extends MeshWriter {
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public MeshWriterJson(final Loader loader, final OutputStream stream, final MeshWriterListener listener) {
+    public WriterJson(final Loader loader, final OutputStream stream, final WriterListener listener) {
         super(loader, stream, listener);
         charset = null;
         embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;
@@ -500,7 +500,7 @@ public class MeshWriterJson extends MeshWriter {
         writer.write("{\"id\":" + texture.getId());
         writer.write(",\"width\":" + texture.getWidth());
         writer.write(",\"height\":" + texture.getHeight());
-        if (listener instanceof final MeshWriterJsonListener listener2) {
+        if (listener instanceof final WriterListenerJson listener2) {
             if (remoteTextureUrlEnabled) {
                 final var remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
                 if (remoteUrl != null) {
