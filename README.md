@@ -66,13 +66,13 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), writes JSON, and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2) and JSON (version 2, which also loads version 1), and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`Loader`** — an abstract class with one concrete subclass per supported format (`LoaderOBJ`, `LoaderSTL`,
-  `LoaderPLY`, and the binary format's `LoaderBinary`). A loader is pointed at a `File`, and its `load()` method
+  `LoaderPLY`, the binary format's `LoaderBinary` and `LoaderJson`). A loader is pointed at a `File`, and its `load()` method
   returns a `LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`Writer`** — an abstract class that pairs a `Loader` with an output and re-encodes whatever the
@@ -90,6 +90,9 @@ final var loader = new LoaderOBJ(new File("input.obj"));
 final var writer = new WriterBinary(loader, new File("output.bin"));
 writer.write();
 ```
+
+`WriterJson` writes JSON version 2 by default, which `LoaderJson` reads back without loss (it changed from version 1 in this
+release). To keep the previous output call `writer.setVersion(WriterJson.VERSION_1)`.
 
 See the [documentation site](https://albertoirurueta.github.io/irurueta-geometry-io/) for the full list of
 supported formats and further usage details.

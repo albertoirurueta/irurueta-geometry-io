@@ -19,6 +19,8 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.io.File;
@@ -97,6 +99,16 @@ class WriterTest {
      * Name of a texture file.
      */
     private static final String TEXTURE_FILE_NAME = "texture.jpg";
+
+    /**
+     * Remote URL of textures.
+     */
+    private static final String REMOTE_URL = "http://example.com/t.png";
+
+    /**
+     * Remote identifier of textures.
+     */
+    private static final String REMOTE_ID = "remote-id";
 
     /**
      * Name of a converted texture file.
@@ -419,6 +431,192 @@ class WriterTest {
 
         verify(writer, never()).processTextureFile(any(), any());
         verifyNoInteractions(listener);
+    }
+
+    /**
+     * Checks that the file for an embedded texture of a JSON source is provided by the listener.
+     */
+    @Test
+    void onTextureReceived_whenJsonSourceAndListener_returnsListenerFile() {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+
+        assertSame(file, jsonListener(writer).onTextureReceived(mock(LoaderJson.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that no file is provided for an embedded texture of a JSON source without a listener.
+     */
+    @Test
+    void onTextureReceived_whenJsonSourceAndNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+
+        assertNull(jsonListener(other).onTextureReceived(mock(LoaderJson.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that the data of an embedded texture of a JSON source is converted by the listener and processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenJsonSourceAndListenerConverts_processesConvertedFile() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var converted = new File(tempDir, CONVERTED_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+
+        assertTrue(jsonListener(writer).onTextureDataAvailable(mock(LoaderJson.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(captor.capture(), eq(converted));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        assertEquals(TEXTURE_WIDTH, captor.getValue().getWidth());
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that the data of an embedded texture of a JSON source is processed without a listener.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenJsonSourceAndNoListener_processesTextureFile() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+
+        assertTrue(jsonListener(other).onTextureDataAvailable(mock(LoaderJson.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(other).processTextureFile(any(Texture.class), eq(file));
+    }
+
+    /**
+     * Checks that a failure processing the data of an embedded texture of a JSON source is reported.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenJsonSourceAndProcessingFails_returnsFalse() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        doThrow(IOException.class).when(other).processTextureFile(any(), any());
+
+        assertFalse(jsonListener(other).onTextureDataAvailable(mock(LoaderJson.class),
+                new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that the default hook does not keep remote textures.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void processRemoteTexture_whenNotOverridden_returnsFalse() throws IOException {
+        assertFalse(writer.processRemoteTexture(new Texture(TEXTURE_ID), REMOTE_URL, REMOTE_ID));
+    }
+
+    /**
+     * Checks that a remote texture is lost when the writer cannot keep it, also with a strict writer.
+     *
+     * @param strict true if the writer is strict.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onRemoteTexture_whenWriterCannotKeepIt_recordsTextures(final boolean strict) throws Exception {
+        writer.setStrict(strict);
+
+        jsonListener(writer).onRemoteTexture(mock(LoaderJson.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                REMOTE_URL, null);
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+        verify(listener).onFeatureLost(writer, MeshFeature.TEXTURES);
+    }
+
+    /**
+     * Checks that a remote texture is described to the writer that keeps it, and nothing is lost.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void onRemoteTexture_whenWriterKeepsIt_describesTexture() throws Exception {
+        doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+
+        jsonListener(writer).onRemoteTexture(mock(LoaderJson.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                REMOTE_URL, REMOTE_ID);
+
+        verify(writer).processRemoteTexture(captor.capture(), eq(REMOTE_URL), eq(REMOTE_ID));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        assertEquals(TEXTURE_WIDTH, captor.getValue().getWidth());
+        assertEquals(TEXTURE_HEIGHT, captor.getValue().getHeight());
+        assertTrue(captor.getValue().isValid());
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a failure writing a remote texture records the texture as lost.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void onRemoteTexture_whenWritingFails_recordsTextures() throws Exception {
+        doThrow(IOException.class).when(writer).processRemoteTexture(any(), any(), any());
+
+        jsonListener(writer).onRemoteTexture(mock(LoaderJson.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                REMOTE_URL, null);
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that the remote reference of a texture that has just been written with its image is not written
+     * again, but the same id of another writing is.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void onRemoteTexture_whenImageWasEmbedded_isNotWrittenTwiceUntilNextWriting() throws Exception {
+        doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
+        final var jsonLoader = mock(LoaderJson.class);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        final var internal = jsonListener(writer);
+
+        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
+        verify(writer, never()).processRemoteTexture(any(), any(), any());
+
+        // a texture written with its image is forgotten after its remote reference, and at the start of a writing
+        internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
+        verify(writer, times(1)).processRemoteTexture(any(), any(), any());
+
+        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        writer.runWriting(() -> internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                REMOTE_URL, REMOTE_ID));
+        verify(writer, times(2)).processRemoteTexture(any(), any(), any());
+    }
+
+    /**
+     * Checks that a remote texture with a different id than the embedded one is written.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void onRemoteTexture_whenOtherTextureWasEmbedded_isWritten() throws Exception {
+        doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
+        final var jsonLoader = mock(LoaderJson.class);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        final var internal = jsonListener(writer);
+
+        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        internal.onRemoteTexture(jsonLoader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+
+        verify(writer).processRemoteTexture(any(), eq(REMOTE_URL), any());
     }
 
     /**
@@ -1139,6 +1337,16 @@ class WriterTest {
      */
     private static LoaderListenerBinary binaryListener(final Writer target) {
         return assertInstanceOf(LoaderListenerBinary.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the JSON loader listener of a writer.
+     *
+     * @param target writer.
+     * @return JSON loader listener.
+     */
+    private static LoaderListenerJson jsonListener(final Writer target) {
+        return assertInstanceOf(LoaderListenerJson.class, target.getInternalListeners());
     }
 
     /**

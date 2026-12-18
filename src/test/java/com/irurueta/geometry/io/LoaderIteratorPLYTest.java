@@ -2640,7 +2640,9 @@ class LoaderIteratorPLYTest {
         final var json = new ByteArrayOutputStream();
 
         try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-            new WriterJson(loader, json, listener).write();
+            final var writer = new WriterJson(loader, json, listener);
+            writer.setVersion(WriterJson.VERSION_1);
+            writer.write();
         }
 
         final var text = json.toString(StandardCharsets.UTF_8);
@@ -2696,7 +2698,9 @@ class LoaderIteratorPLYTest {
                 createTextureListener(image, false))) {
             final var json = new ByteArrayOutputStream();
             try (final var loader = new LoaderPLY(file, MAX_VERTICES, false)) {
-                new WriterJson(loader, json, listener).write();
+                final var writer = new WriterJson(loader, json, listener);
+                writer.setVersion(WriterJson.VERSION_1);
+                writer.write();
             }
 
             final var text = json.toString(StandardCharsets.UTF_8);

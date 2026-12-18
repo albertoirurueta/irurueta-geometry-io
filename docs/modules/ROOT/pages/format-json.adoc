@@ -1,12 +1,17 @@
 = JSON Format
-:description: How to export a loaded 3D mesh to JSON with WriterJson, including the output document shape and texture embedding options for web and JavaScript clients.
-:keywords: JSON mesh export, WriterJson, Java JSON writer, 3D mesh to JSON, web mesh format, texture embedding, base64 textures
+:description: JSON mesh format version 2 of irurueta-geometry-io: how WriterJson writes it, how LoaderJson reads it, its specification and JSON Schema, base64 arrays, textures, footerOffset and the older version 1.
+:keywords: JSON mesh format, WriterJson, LoaderJson, JSON Schema, base64 arrays, footerOffset, NaN as null, texture embedding, JSON v2, JSON v1
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-`WriterJson` re-encodes a mesh into a JSON document, intended for consumption by web/JavaScript clients.
-This is a write-only, one-way export target — there is no loader that reads this JSON back into the library.
-If you need to reload an exported mesh, write to xref:format-binary.adoc[] instead (binary v3 stores meshes of any size).
+`WriterJson` re-encodes a mesh into a JSON document and `LoaderJson` reads it back, so a mesh goes through JSON and returns
+without loss. Version 2 of the format has the same data model as xref:format-binary.adoc[binary v3]: primitive types,
+names, second texture coordinates, float colours, extra attributes, node transforms, PBR materials and the sampling of
+textures. A binary v3 file converted to JSON v2 and back to binary v3 gives the same bytes.
+
+IMPORTANT: *The default output of `WriterJson` is now version 2.* Version 1 (the output of previous releases) is still
+written with `setVersion(WriterJson.VERSION_1)`, and `LoaderJson` reads both versions. Code that consumed the v1
+document directly (for example a JavaScript client) must read the new keys, or keep writing v1. See <<_version_1>>.
 
 == Writing a JSON file
 
@@ -14,118 +19,252 @@ What a conversion into JSON keeps and loses is listed in xref:conversion.adoc[]:
 `getLostFeatures()` (and throws `LostDataException` after `setStrict(true)`), without changing the output.
 
 Like `WriterBinary`, `WriterJson` wraps *any* `Loader` (already pointed at its own source file, in any
-supported format) and drives it internally — you do not call `loader.load()` yourself:
+supported format, JSON included) and drives it internally -- you do not call `loader.load()` yourself:
 
 [source,java]
 ----
 final var sourceLoader = new LoaderPLY(new File("model.ply"));
 try (final var outStream = new FileOutputStream("model.json")) {
     final var writer = new WriterJson(sourceLoader, outStream);
+    writer.write();                        // JSON v2, numbers
+}
+
+try (final var outStream = new FileOutputStream("model-compact.json")) {
+    final var writer = new WriterJson(new LoaderPLY(new File("model.ply")), outStream);
+    writer.setBase64ArraysEnabled(true);   // arrays as base64 of little-endian values
+    writer.write();
+}
+
+try (final var outStream = new FileOutputStream("model-v1.json")) {
+    final var writer = new WriterJson(new LoaderPLY(new File("model.ply")), outStream);
+    writer.setVersion(WriterJson.VERSION_1); // the previous format
     writer.write();
 }
 ----
 
-`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`.
+`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. Any `Loader` can be the
+source: `LoaderOBJ`, `LoaderSTL`, `LoaderPLY`, `LoaderBinary` or `LoaderJson`.
 
-Any of `LoaderOBJ`, `LoaderSTL`, `LoaderPLY` or `LoaderBinary` can be used as the source loader.
+[cols="2,1,3", options="header"]
+|===
+| Setting | Default | Meaning
 
-== Output shape
+| `setVersion(int)`
+| `DEFAULT_VERSION` (`VERSION_2`)
+| `VERSION_1` or `VERSION_2`; any other value throws `IllegalArgumentException`.
 
-The writer streams its output directly rather than building an in-memory JSON tree. Each mesh chunk becomes an
-entry with only the fields the source data actually has:
+| `setBase64ArraysEnabled(boolean)`
+| `DEFAULT_BASE64_ARRAYS` (`false`)
+| Version 2 only (ignored by v1). Numeric arrays are written as base64 strings: about half the size, about 10 times faster
+to write, 2 to 3 times faster to read, and every float is kept exactly, also `NaN` and infinite values.
+
+| `setEmbedTexturedEnabled(boolean)`
+| `DEFAULT_EMBED_TEXTURES` (`true`)
+| Embeds the image of each texture as base64. The image comes from the `WriterListener` that provides the texture files.
+
+| `setRemoteTextureUrlEnabled(boolean)`, `setRemoteTextureIdEnabled(boolean)`
+| `false`
+| Ask the `WriterListenerJson` for a remote URL or id of each texture and write them (see <<_remote_textures>>).
+
+| `setCharset(Charset)`
+| UTF-8
+| Version 1 only. Version 2 is always UTF-8 (RFC 8259): `write()` throws `LoaderException` before writing anything if the
+charset is not UTF-8.
+|===
+
+The setters throw `LockedException` while writing. Version 2 is written with no temporary file and in bounded memory
+whatever the size of the mesh: textures and chunks are streamed as they arrive, and the data only known at the end (the
+shared materials, the counts and the global bounding box) goes after the chunks, see <<_footeroffset>>.
+
+NaN and infinite values of the numeric arrays are written as `null` (version 2 with numbers), and read back as `NaN`.
+With base64 arrays every value, infinite ones included, is kept.
+
+== Format version 2
+
+A document is a single JSON object (RFC 8259, UTF-8) written without white space in this order:
 
 [source,json]
 ----
-{
-  "textures": [
-    { "id": 0, "width": 512, "height": 512, "data": "<base64>" }
-  ],
-  "chunks": [
-    {
-      "material": { "id": 0, "ambientColor": [0, 0, 0], "diffuseColor": [1, 1, 1] },
-      "indices": [0, 1, 2],
-      "vertexPositions": [0.0, 0.0, 0.0],
-      "vertexNormals": [0.0, 1.0, 0.0],
-      "vertexTextureCoords": [0.0, 0.0],
-      "vertexColors": [255, 255, 255],
-      "colorComponents": 3,
-      "minCorner": [0.0, 0.0, 0.0],
-      "maxCorner": [1.0, 1.0, 1.0]
-    }
-  ],
-  "minCorner": [0.0, 0.0, 0.0],
-  "maxCorner": [1.0, 1.0, 1.0]
+{"format":"irurueta-geometry-io","version":2,
+ "textures":[{"id":3,"width":512,"height":512,"remoteUrl":"https://example.com/a.png","remoteId":"a","data":"<base64>"}],
+ "chunks":[{
+   "primitiveType":"TRIANGLES","name":"roof","materialIndex":0,
+   "vertexCount":3,"indexCount":3,
+   "minCorner":[0.0,0.0,0.0],"maxCorner":[1.0,1.0,0.0],"transform":[16 numbers, column-major],
+   "indexComponentType":5123,"indices":[0,1,2],
+   "positions":[...],"normals":[...],"textureCoords":[...],"colorComponents":3,"colors":[...],
+   "textureCoords2":[...],"floatColors":[...],
+   "attributes":[{"name":"confidence","componentType":5126,"components":1,"values":[...]}]}],
+ "materials":[{"id":0,"ambientColor":[r,g,b],"diffuseColor":[r,g,b],"specularColor":[r,g,b],"specularCoefficient":1.0,
+   "transparency":255,"illumination":"HIGHLIGHT_ON","baseColor":[r,g,b,a],"metallic":0.0,"roughness":1.0,
+   "emissiveColor":[r,g,b],"alphaMode":"MASK","alphaCutoff":0.5,"doubleSided":true,
+   "textures":{"diffuse":{"id":3,"width":512,"height":512,
+     "scale":[1.0,1.0],"offset":[0.0,0.0],"wrap":["REPEAT","REPEAT"],"textureCoordinatesSet":0}}}],
+ "chunkCount":1,"materialCount":1,"textureCount":1,
+ "minCorner":[...],"maxCorner":[...],"footerOffset":12345}
+----
+
+(The example is wrapped and abbreviated; real documents have no spaces or line breaks.) The loader accepts any order of
+members and any white space, ignores unknown members and rejects repeated known ones. The machine-readable description
+is the link:{attachmentsdir}/mesh-v2.schema.json[JSON Schema] (draft 2020-12), checked against files written by
+`WriterJson` in both encodings (see <<_json_schema>>).
+
+=== Rules
+
+* Members without data are omitted. `textures`, `chunks`, `materials`, the three counts and `footerOffset` are always
+written. The global `minCorner` and `maxCorner` unite the boxes of the chunks (with the transformed corners for a chunk
+that has a transform) and are omitted when no chunk has vertices.
+* The scalars of a chunk go before its arrays, so a loader can allocate each array once. The counts are checked against
+the bytes left in the file before allocating.
+* `primitiveType` is `POINTS`, `LINES` (independent segments of 2 indices) or `TRIANGLES`. When it was not set, the writer
+chooses triangles for a chunk with indices or points for one without them.
+* A chunk refers to its material by position in `materials` (`materialIndex`), not by `id`, because ids can clash.
+Materials are stored once, by content: chunks that share a material share its entry.
+* Texture references of a material keep id, width and height, as in binary v3. The sampling (`scale`, `offset`, `wrap`,
+`textureCoordinatesSet`) is written only when it is not the default. The eleven maps are `ambient`, `diffuse`,
+`specular`, `alpha`, `bump`, `baseColor`, `metallic`, `roughness`, `emissive`, `normal` and `occlusion`. `wrap` uses
+`REPEAT`, `CLAMP_TO_EDGE` and `MIRRORED_REPEAT`.
+* `transform` has the 16 values of `ProjectiveTransformation3D.asMatrix()` in column-major order, normalised as in
+xref:index.adoc#_node_transform[Node transform]. It has not been applied to the coordinates.
+* `colors` are integers from 0 to 255 with `colorComponents` (3 or 4) values per vertex. `floatColors` are linear from 0
+to 1.
+* Names of materials are lost (`Material` has no name), as in binary v3.
+
+=== Arrays: numbers or base64
+
+An array of numbers can be a string instead: the base64 (RFC 4648, with padding) of little-endian values. The types are
+float32 for `positions`, `normals`, `textureCoords`, `textureCoords2`, `floatColors` and the `values` of an attribute,
+unsigned 8 bits for `colors`, and `indexComponentType` for `indices`: `5123` (unsigned 16 bits) up to 65535 vertices and
+`5125` (unsigned 32 bits) above. `indexComponentType` is only written with base64 (`5126` is the `componentType` of
+attributes). Both encodings can be mixed in one document when it is read.
+
+`null` is only valid as a float value, where it is read as `NaN`. It is an error in indices, colours, counts and
+transforms.
+
+=== footerOffset
+
+The materials come after the chunks, but a loader needs them before it returns the first chunk. `footerOffset` is the
+last member and holds the byte position, from the start of the document, of the quote that opens the key `"materials"`.
+`LoaderJson` reads the last 64 bytes of the file, checks that `"materials"` really is at that position and after the start
+of the chunks, and jumps there, so opening a file takes about 20 ms whatever its size (measured from 142 MB to 7.2 GB).
+
+If the member is missing or wrong (a hand-made or reformatted file: any change of white space moves the position), the
+loader scans the file once instead, at about 0.5 GB/s for numbers and 1 GB/s for base64 (6.3 s for 3.25 GB of numbers).
+The result is the same; only the opening is slower.
+
+=== JSON Schema
+
+The link:{attachmentsdir}/mesh-v2.schema.json[mesh-v2.schema.json] file is a JSON Schema (draft 2020-12) of version 2.
+It does not allow to say that members are not repeated, and it accepts additional members because the loader ignores them.
+It was validated with Ajv 8 (run from a scratch folder, no dependency of the project) against 13 files written by
+`WriterJson` and `JsonV2Writer`: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
+65535 vertices (32-bit indices), every material field, sampling, embedded images, remote URL and id, `null` values, and
+the documents read and written again by `LoaderJson`. All of them are valid, and documents with another version,
+format, a missing member, a wrong primitive type, a malformed base64 string or a negative index are rejected.
+
+== Loading a JSON file
+
+`LoaderJson` reads versions 2 and 1 (detected from the start of the file) and returns the chunks one at a time, so memory
+does not depend on the size of the file:
+
+[source,java]
+----
+final var loader = new LoaderJson(new File("model.json"));
+final var iterator = loader.load();
+while (iterator.hasNext()) {
+    final var chunk = iterator.next();
+    // chunk.getVerticesCoordinatesData(), chunk.getMaterial(), chunk.getName(), ...
 }
 ----
 
-=== Fields of the extended data model
+`load()` reads the structure (textures and materials) and delivers the textures to the listener. Chunks that use the same
+material share the same `Material` instance (in version 1 each chunk has its own). Progress is notified with the
+position reached in the file, and the end of the document (counts, position of the materials) is checked after the last
+chunk. The loader is unlocked at the end or on any failure, so `load()` can be called again.
 
-These fields are written only when the chunk or material has them, so a mesh without them produces the same document as
-before. The keys of a chunk are:
+* *Strict parser.* `LoaderJson` uses its own small streaming parser (RFC 8259, no library added), which rejects leading
+zeros, `+1`, `.5`, `1.`, `NaN`, comments, trailing commas, unescaped control characters, unknown escapes, documents deeper
+than 512 levels and strings longer than 1 MB held in memory. *Malformed UTF-8 is an error* (unlike the text readers of OBJ,
+STL and PLY, which replace it by `U+FFFD`); an unpaired surrogate escape becomes `U+FFFD`. A UTF-8 byte order mark is
+skipped. Errors are `LoaderException` with the byte position.
+* *Validation.* Lengths are checked against `vertexCount` and `indexCount` (missing counts are taken from the arrays),
+indices against the vertex count, the material index against `materials`, and the three counts against what was read, all
+before large allocations. Missing corners are computed from the positions.
+* *Numbers.* A finite number that overflows `float` is an error, and `Float.MAX_VALUE` is kept as written.
 
-[cols="2,3", options="header"]
-|===
-| Key | Value
+=== Detection
 
-| `"name"`
-| JSON string with the name of the chunk. Quotes, backslashes and control characters are escaped, and other characters
-(also non-ASCII ones) are kept and encoded with the charset of the output.
+`Loader.create(File)` and `MeshFormatDetector` recognise a JSON mesh (`MeshFormat.MESH_FORMAT_JSON`) by content, before
+STL and OBJ, looking at the first 64 KB: after white space and an optional byte order mark, an object with the member
+`"format":"irurueta-geometry-io"` (version 2), or whose first key is `"textures"` followed by `"chunks"` or by an element
+that starts with `"id"` (version 1). Other files that start with `{` (glTF, Meshroom) are not taken as a mesh by content.
+The extension `.json` is used as the last resort.
 
-| `"primitiveType"`
-| `"POINTS"`, `"LINES"` (lines are independent segments of 2 indices) or `"TRIANGLES"`. Triangles are only written
-when the chunk has no indices (every 3 consecutive vertices form a triangle), because a chunk without indices and
-without this field is a point cloud. It is not written when the primitive type was not set.
+=== Splitting chunks
 
-| `"vertexTextureCoords2"`
-| Second set of texture coordinates, 2 values for each vertex.
+`LoaderJson` returns the chunks as stored (`UNLIMITED_VERTICES`), like `LoaderBinary`. When you set a lower
+`setMaxVerticesInChunk` and a chunk is larger, its arrays are copied by blocks to a temporary little-endian file (JSON
+numbers have no fixed size, so they cannot be read by position) and divided with the same algorithm as the binary loader:
+the pieces are equal to those of `LoaderBinary` for the same mesh and limit. A chunk is never held whole in the heap. The
+file is reused by every chunk and deleted at the end, on failure, and in `close()` or when the load is abandoned. A limit
+lower than the vertices of a primitive fails with `LoaderException`. A chunk that does not give its number of vertices
+before its first array (version 1) is copied first and compared afterwards. Loading with a limit of 10000 vertices costs
+about 1.3 to 1.5 times the time of the default.
 
-| `"vertexFloatColors"`
-| Float colours, linear from 0 to 1, `colorComponents` values for each vertex. `"colorComponents"` is also written if
-the chunk has no 0-255 colours.
+=== Textures
 
-| `"attributes"`
-| Array of extra vertex attributes: `{"name": "confidence", "components": 1, "values": [...]}`.
+[source,java]
+----
+final var loader = new LoaderJson(new File("model.json"), new LoaderListenerJson() {
+    @Override
+    public File onTextureReceived(final LoaderJson loader, final int id, final int width, final int height) {
+        return new File("textures", id + ".png");   // the image is copied here; null skips the texture
+    }
 
-| `"transform"`
-| 16 numbers in column-major order (translation in the last column): the node transform, which has not been applied to
-the coordinates. Values are those of `ProjectiveTransformation3D.asMatrix()`, so they are normalised (see
-xref:index.adoc#_node_transform[Node transform]).
-|===
+    @Override
+    public boolean onTextureDataAvailable(final LoaderJson loader, final File file, final int id,
+                                          final int width, final int height) {
+        return true;
+    }
 
-The `"material"` object has, in addition to the Phong fields (`ambientColor`, `diffuseColor`, `specularColor`,
-`specularCoefficient`, `transparency`, `illumination`):
+    @Override
+    public void onRemoteTexture(final LoaderJson loader, final int id, final int width, final int height,
+                                final String remoteUrl, final String remoteId) {
+        // the loader never downloads anything
+    }
+    // ... the methods of LoaderListener
+});
+----
 
-[cols="2,3", options="header"]
-|===
-| Key | Value
+The embedded image is copied by blocks to the file the listener returns from `onTextureReceived` (the size is -1 when the
+document does not give it), and `onTextureDataAvailable` returning `false` fails the load with `LoaderException`. Without a
+`LoaderListenerJson`, embedded images are skipped. `onRemoteTexture` is called for every texture with a remote URL or id,
+also when its image is embedded.
 
-| `"baseColor"`
-| RGBA, linear from 0 to 1. Written when any component is available; the missing ones are written as 1.
+=== Remote textures
 
-| `"metallic"`, `"roughness"`, `"alphaCutoff"`
-| `float` values.
+The loader *never downloads* a remote texture: it calls `onRemoteTexture` with the id, size, URL and remote id found in
+the document. When `WriterJson` has a JSON source, it forwards the URL and the id to its own `WriterListenerJson` and
+writes them (if `setRemoteTextureUrlEnabled` or `setRemoteTextureIdEnabled` is on). Other writers (binary, OBJ, PLY, STL)
+cannot store them and report `TEXTURES` as lost.
 
-| `"emissiveColor"`
-| RGB, linear from 0 to 1. Written when any component is available; the missing ones are written as 0.
+== Version 1
 
-| `"alphaMode"`
-| `"OPAQUE"`, `"MASK"` or `"BLEND"`.
+Version 1 is the format that `WriterJson` wrote before version 2 (`setVersion(WriterJson.VERSION_1)` still writes it, byte
+for byte as before). `LoaderJson` reads it: it shares the parser and most material keys with version 2. It is written as
+`{"textures":[...],"chunks":[...],"minCorner":[...],"maxCorner":[...]}` and its limits are:
 
-| `"doubleSided"`
-| `true`. Not written when it is `false`.
-
-| `"<map>TextureId"`
-| Id of the texture of each texture map that is set, for the eleven maps `ambient`, `diffuse`, `specular`, `alpha`, `bump`,
-`baseColor`, `metallic`, `roughness`, `emissive`, `normal` and `occlusion`. For example `"normalTextureId": 3`.
-
-| `"<map>TextureSampling"`
-| Written for each of those eleven maps, right after its id, only when the sampling of its texture is not the default:
-`{"scale": [1, 1], "offset": [0, 0], "wrap": ["REPEAT", "REPEAT"], "textureCoordinatesSet": 0}`. `wrap` uses the names
-`REPEAT`, `CLAMP_TO_EDGE` and `MIRRORED_REPEAT`.
-|===
-
-The global `minCorner` and `maxCorner` unite the boxes of the chunks, using the transformed corners for a chunk that has a
-transform.
+* No `format`, `version`, counts or `footerOffset`, no base64 arrays (numbers only) and no shared materials: each chunk
+has its own complete `"material"` object, and a texture is referred to as `"<map>TextureId"` (and
+`"<map>TextureSampling"`), with no size. The loader takes the size from the `textures` array when the id is there.
+* Keys of the arrays are `vertexPositions`, `vertexNormals`, `vertexTextureCoords`, `vertexTextureCoords2`,
+`vertexColors` and `vertexFloatColors`; the shared ones are `name`, `primitiveType`, `colorComponents`, `minCorner`,
+`maxCorner`, `attributes` and `transform`.
+* NaN and infinite values are replaced by `Float.MAX_VALUE` (`Double.MAX_VALUE` in the transform), so they cannot be told
+from real values, and are read back as they are.
+* The charset is configurable (`setCharset`, UTF-8 by default).
+* The remote URL and id were not escaped before version 2 of the writer; they are now, with the rest of the strings.
+* A v1 file read by `LoaderJson` and written as v2 keeps its data (see xref:conversion.adoc[] for what each conversion loses).
 
 == Related classes
 
@@ -153,6 +292,14 @@ transform.
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderPLY.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderPLY.html[Javadoc]
 
+| `LoaderJson`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderJson.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderJson.html[Javadoc]
+
+| `LoaderListenerJson`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderListenerJson.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderListenerJson.html[Javadoc]
+
 | `LoaderBinary`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderBinary.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderBinary.html[Javadoc]
@@ -173,12 +320,3 @@ transform.
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotReadyException.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotReadyException.html[Javadoc]
 |===
-
-== Notes
-
-* Textures are embedded as base64 by default (`DEFAULT_EMBED_TEXTURES = true`, via `setEmbedTexturedEnabled`);
-  alternatively a `WriterListenerJson` can supply a remote URL or ID per texture instead of embedding it.
-* `NaN`/infinite float values (coordinates, normals, texture coordinates, float colours, attributes, factors and
-  sampling parameters) are replaced with `Float.MAX_VALUE`, and those of the transform with `Double.MAX_VALUE`, to keep
-  the output valid JSON.
-* The output charset defaults to UTF-8 and is configurable via `setCharset`.

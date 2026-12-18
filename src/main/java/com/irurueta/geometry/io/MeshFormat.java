@@ -42,5 +42,10 @@ public enum MeshFormat {
     /**
      * Binary v3 format.
      */
-    MESH_FORMAT_BINARY3
+    MESH_FORMAT_BINARY3,
+
+    /**
+     * JSON format, in any of its versions.
+     */
+    MESH_FORMAT_JSON
 }

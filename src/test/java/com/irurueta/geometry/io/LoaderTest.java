@@ -399,6 +399,23 @@ class LoaderTest {
     }
 
     /**
+     * Checks that a JSON v2 file is read by a JSON loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenJsonContent_returnsJsonLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("mesh.txt");
+        Files.writeString(f, "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"chunks\":[]}");
+
+        try (final var loader = Loader.create(f.toFile())) {
+            assertInstanceOf(LoaderJson.class, loader);
+            assertEquals(MeshFormat.MESH_FORMAT_JSON, loader.getMeshFormat());
+        }
+    }
+
+    /**
      * Checks that the extension is used, ignoring case, when content is not recognised.
      *
      * @throws IOException if an I/O error occurs.

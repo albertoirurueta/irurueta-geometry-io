@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:irurueta-geometry-io:mesh-v2",
+  "title": "irurueta-geometry-io JSON mesh, version 2",
+  "description": "Document written by WriterJson (version 2) and read by LoaderJson. Members may come in any order and unknown members are ignored by the loader, so additional properties are allowed. Repeated members are rejected by the loader, which JSON Schema cannot express.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "textures",
+    "chunks",
+    "materials",
+    "chunkCount",
+    "materialCount",
+    "textureCount",
+    "footerOffset"
+  ],
+  "properties": {
+    "format": {
+      "const": "irurueta-geometry-io"
+    },
+    "version": {
+      "const": 2
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/texture"
+      }
+    },
+    "chunks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/chunk"
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/material"
+      }
+    },
+    "chunkCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "materialCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "textureCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "minCorner": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "maxCorner": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "footerOffset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Byte position, from the start of the document, of the quote that opens the key \"materials\"."
+    }
+  },
+  "$defs": {
+    "base64": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+      "description": "Base64 (RFC 4648, with padding) of little-endian values."
+    },
+    "texture": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remoteUrl": {
+          "type": "string"
+        },
+        "remoteId": {
+          "type": "string"
+        },
+        "data": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ],
+          "description": "Base64 of the image file."
+        }
+      }
+    },
+    "chunk": {
+      "type": "object",
+      "properties": {
+        "primitiveType": {
+          "enum": [
+            "POINTS",
+            "LINES",
+            "TRIANGLES"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "materialIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Position in the materials array."
+        },
+        "vertexCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "indexCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minCorner": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "maxCorner": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "transform": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 16,
+          "maxItems": 16,
+          "description": "Column-major 4x4 matrix."
+        },
+        "indexComponentType": {
+          "enum": [
+            5123,
+            5125
+          ],
+          "description": "Only with base64 indices."
+        },
+        "indices": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "positions": {
+          "description": "3 values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "normals": {
+          "description": "3 values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "textureCoords": {
+          "description": "2 values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "colorComponents": {
+          "enum": [
+            3,
+            4
+          ]
+        },
+        "colors": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "textureCoords2": {
+          "description": "2 values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "floatColors": {
+          "description": "colorComponents values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            {
+              "$ref": "#/$defs/base64"
+            }
+          ]
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "components",
+              "values"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "componentType": {
+                "const": 5126
+              },
+              "components": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "values": {
+                "description": "components values for each vertex. Numbers (null is read as NaN) or base64 of little-endian float32.",
+                "oneOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  {
+                    "$ref": "#/$defs/base64"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "material": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "ambientColor": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "diffuseColor": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "specularColor": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "specularCoefficient": {
+          "type": "number"
+        },
+        "transparency": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "illumination": {
+          "enum": [
+            "COLOR_AND_AMBIENT_OFF",
+            "COLOR_AND_AMBIENT_ON",
+            "HIGHLIGHT_ON",
+            "REFLECTION_ON_AND_RAY_TRACE_ON",
+            "TRANSPARENCY_GLASS_ON_REFLECTION_RAYTRACE_ON",
+            "REFLECTION_FRESNEL_ON_AND_RAY_TRACE_ON",
+            "TRANSPARENCY_REFRACTION_ON_REFLECTION_FRESNEL_OFF_AND_RAY_TRACE_ON",
+            "TRANSPARENCY_REFRACTION_ON_REFLECTION_FRESNEL_ON_AND_RAY_TRACE_ON",
+            "REFLECTION_ON_AND_RAY_TRACE_OFF",
+            "TRANSPARENCY_GLASS_ON_REFLECTION_RAY_TRACE_OFF",
+            "CAST_SHADOWS_ONTO_INVISIBLE_SURFACES"
+          ]
+        },
+        "baseColor": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "metallic": {
+          "type": "number"
+        },
+        "roughness": {
+          "type": "number"
+        },
+        "emissiveColor": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "alphaMode": {
+          "enum": [
+            "OPAQUE",
+            "MASK",
+            "BLEND"
+          ]
+        },
+        "alphaCutoff": {
+          "type": "number"
+        },
+        "doubleSided": {
+          "type": "boolean"
+        },
+        "textures": {
+          "type": "object",
+          "properties": {
+            "ambient": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "diffuse": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "specular": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "alpha": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "bump": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "baseColor": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "metallic": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "roughness": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "emissive": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "normal": {
+              "$ref": "#/$defs/textureRef"
+            },
+            "occlusion": {
+              "$ref": "#/$defs/textureRef"
+            }
+          }
+        }
+      }
+    },
+    "textureRef": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scale": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "wrap": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "REPEAT",
+              "CLAMP_TO_EDGE",
+              "MIRRORED_REPEAT"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "textureCoordinatesSet": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

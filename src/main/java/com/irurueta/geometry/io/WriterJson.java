@@ -19,10 +19,13 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Set;
 import org.apache.commons.codec.binary.Base64;
@@ -30,6 +33,10 @@ import org.apache.commons.codec.binary.Base64;
 /**
  * Reads a 3D object and converts it into JSON format. Textures can optionally be embedded into the resulting
  * file as Base64 data, referenced by a remote URL or by a remote id, depending on the configuration of this writer.
+ * <p>
+ * Two versions of the format can be written, see {@link #setVersion(int)}. Version 2 (the default) is always written
+ * as UTF-8 and holds the shared materials, the counts and the global bounding box at the end of the document, so no
+ * temporary file is needed. Version 1 is the original format.
  */
 public class WriterJson extends Writer {
 
@@ -50,6 +57,27 @@ public class WriterJson extends Writer {
      * mean.
      */
     public static final boolean DEFAULT_USE_REMOTE_TEXTURE_ID = false;
+
+    /**
+     * Original version of the JSON format.
+     */
+    public static final int VERSION_1 = 1;
+
+    /**
+     * Second version of the JSON format, with shared materials, counts, bounding boxes per chunk and optional
+     * base64 arrays.
+     */
+    public static final int VERSION_2 = 2;
+
+    /**
+     * Version written by default.
+     */
+    public static final int DEFAULT_VERSION = VERSION_2;
+
+    /**
+     * Indicates if by default numeric arrays are written as base64 text (version 2 only).
+     */
+    public static final boolean DEFAULT_BASE64_ARRAYS = false;
 
     /**
      * Features of a chunk that this format never holds.
@@ -112,10 +140,31 @@ public class WriterJson extends Writer {
     private static final String MAX_CORNER_OPEN = "\"maxCorner\":[";
 
     /**
-     * Indicates charset to use in resulting JSON file. By default, this will be
-     * UTF-8.
+     * Size of the block of bytes of an image that is encoded each time.
+     * It is a multiple of 3, so that only the last block has padding.
+     */
+    private static final int IMAGE_BLOCK_SIZE = 3 * 4096;
+
+    /**
+     * Indicates charset to use in resulting JSON file. When it is null, version 1 uses the default charset of the
+     * platform and version 2 always uses UTF-8.
      */
     private Charset charset;
+
+    /**
+     * Version of the format to write.
+     */
+    private int version;
+
+    /**
+     * Indicates if numeric arrays are written as base64 text (version 2 only).
+     */
+    private boolean base64ArraysEnabled;
+
+    /**
+     * Writer of version 2 documents, only while version 2 is being written.
+     */
+    private JsonV2Writer v2Writer;
 
     /**
      * Writer to write resulting JSON into output stream.
@@ -155,6 +204,8 @@ public class WriterJson extends Writer {
     public WriterJson(final Loader loader, final OutputStream stream) {
         super(loader, stream);
         charset = null;
+        version = DEFAULT_VERSION;
+        base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
         embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;
         remoteTextureUrlEnabled = DEFAULT_USE_REMOTE_TEXTURE_URL;
         remoteTextureIdEnabled = DEFAULT_USE_REMOTE_TEXTURE_ID;
@@ -171,25 +222,29 @@ public class WriterJson extends Writer {
     public WriterJson(final Loader loader, final OutputStream stream, final WriterListener listener) {
         super(loader, stream, listener);
         charset = null;
+        version = DEFAULT_VERSION;
+        base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
         embedTexturesEnabled = DEFAULT_EMBED_TEXTURES;
         remoteTextureUrlEnabled = DEFAULT_USE_REMOTE_TEXTURE_URL;
         remoteTextureIdEnabled = DEFAULT_USE_REMOTE_TEXTURE_ID;
     }
 
     /**
-     * Returns charset to use in resulting JSON file. By default, this will be
-     * UTF-8.
+     * Returns charset to use in resulting JSON file. When it is null (the default), version 1 uses the default
+     * charset of the platform and version 2 uses UTF-8.
      *
-     * @return charset to use in resulting JSON file.
+     * @return charset to use in resulting JSON file, or null.
      */
     public Charset getCharset() {
         return charset;
     }
 
     /**
-     * Sets charset to use in resulting JSON file. By default, this will be UTF-8.
+     * Sets charset to use in resulting JSON file. When it is null (the default), version 1 uses the default
+     * charset of the platform and version 2 uses UTF-8. Version 2 only supports UTF-8: writing it with any other
+     * charset fails.
      *
-     * @param charset charset to use in resulting JSON file.
+     * @param charset charset to use in resulting JSON file, or null.
      * @throws LockedException if this mesh writer is locked processing a file.
      */
     public void setCharset(final Charset charset) throws LockedException {
@@ -202,10 +257,61 @@ public class WriterJson extends Writer {
     /**
      * Indicates if default charset will be used or not.
      *
-     * @return true if default charset (UTF-8) will be used, false otherwise.
+     * @return true if the default charset will be used (the one of the platform for version 1, UTF-8 for version 2),
+     * false otherwise.
      */
     public boolean isDefaultCharsetBeingUsed() {
         return charset == null;
+    }
+
+    /**
+     * Gets the version of the format to write.
+     *
+     * @return {@link #VERSION_1} or {@link #VERSION_2}.
+     */
+    public int getVersion() {
+        return version;
+    }
+
+    /**
+     * Sets the version of the format to write. By default, {@link #DEFAULT_VERSION}.
+     *
+     * @param version {@link #VERSION_1} or {@link #VERSION_2}.
+     * @throws IllegalArgumentException if the version is not supported.
+     * @throws LockedException          if this mesh writer is locked processing a file.
+     */
+    public void setVersion(final int version) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (version != VERSION_1 && version != VERSION_2) {
+            throw new IllegalArgumentException("Unsupported version " + version);
+        }
+        this.version = version;
+    }
+
+    /**
+     * Indicates if numeric arrays are written as base64 text of little-endian values instead of JSON numbers.
+     * It only affects version 2, version 1 ignores it.
+     *
+     * @return true if arrays are written as base64, false otherwise.
+     */
+    public boolean isBase64ArraysEnabled() {
+        return base64ArraysEnabled;
+    }
+
+    /**
+     * Specifies whether numeric arrays are written as base64 text of little-endian values instead of JSON numbers.
+     * It only affects version 2, version 1 ignores it.
+     *
+     * @param base64ArraysEnabled true to write arrays as base64, false to write JSON numbers.
+     * @throws LockedException if this mesh writer is locked processing a file.
+     */
+    public void setBase64ArraysEnabled(final boolean base64ArraysEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.base64ArraysEnabled = base64ArraysEnabled;
     }
 
     /**
@@ -295,7 +401,7 @@ public class WriterJson extends Writer {
      * This writer and its loader are unlocked when this method ends, also after
      * a failure.
      *
-     * @throws LoaderException   if 3D file loading fails.
+     * @throws LoaderException   if 3D file loading fails, or version 2 is written with a charset that is not UTF-8.
      * @throws IOException       if an I/O error occurs.
      * @throws NotReadyException if mesh writer is not ready because either a
      *                           loader has not been provided or an output stream has not been provided.
@@ -303,7 +409,48 @@ public class WriterJson extends Writer {
      */
     @Override
     public void write() throws LoaderException, IOException, NotReadyException, LockedException {
-        runWriting(this::writeMesh);
+        runWriting(version == VERSION_2 ? this::writeMeshV2 : this::writeMesh);
+    }
+
+    /**
+     * Loads the mesh and writes it as JSON version 2. Lost features are reported before each chunk is written.
+     * Nothing is written when the charset is not UTF-8.
+     *
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeMeshV2() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+        if (charset != null && !StandardCharsets.UTF_8.equals(charset)) {
+            throw new LoaderException("JSON version 2 is always UTF-8 but the charset is " + charset);
+        }
+
+        v2Writer = new JsonV2Writer(stream, base64ArraysEnabled);
+        try {
+            textureCounter = 0;
+            v2Writer.beginTextures();
+            final var iter = loader.load();
+            writePlyTextures();
+            throwPendingLoss();
+
+            v2Writer.beginChunks();
+            // indicate that no more textures can follow
+            ignoreTextureValidation = true;
+            while (iter.hasNext()) {
+                final var chunk = iter.next();
+                throwPendingLoss();
+                for (final var feature : MeshFeatures.of(chunk)) {
+                    if (LOST_FEATURES.contains(feature)) {
+                        reportLost(feature);
+                    }
+                }
+                v2Writer.writeChunk(chunk);
+            }
+            v2Writer.finish();
+        } finally {
+            v2Writer = null;
+        }
     }
 
     /**
@@ -487,56 +634,126 @@ public class WriterJson extends Writer {
      */
     @Override
     protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        if (v2Writer != null) {
+            processTextureFileV2(texture, textureFile);
+            return;
+        }
+        String remoteUrl = null;
+        String remoteId = null;
+        if (listener instanceof final WriterListenerJson listener2) {
+            if (remoteTextureUrlEnabled) {
+                remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+            }
+            if (remoteTextureIdEnabled) {
+                remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
+            }
+        }
+        writeTextureV1(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
+        if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
+            recordLost(MeshFeature.TEXTURES);
+        }
+    }
+
+    /**
+     * Writes the reference to a remote texture of a JSON source, with its URL and identifier.
+     *
+     * @param texture reference to the texture.
+     * @param url     remote URL of the texture, or null.
+     * @param id      remote identifier of the texture, or null.
+     * @return true, as the reference is always written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
+        if (v2Writer != null) {
+            v2Writer.writeTexture(texture, url, id, null);
+            textureCounter++;
+        } else {
+            writeTextureV1(texture, url, id, null);
+        }
+        return true;
+    }
+
+    /**
+     * Writes a texture into a version 1 document.
+     *
+     * @param texture   reference to the texture.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote identifier of the texture, or null.
+     * @param image     file with the image to embed as base64, or null if it is not embedded.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTextureV1(final Texture texture, final String remoteUrl, final String remoteId,
+                                final File image) throws IOException {
         if (textureCounter > 0) {
             writer.write(COMMA);
         }
         writer.write("{\"id\":" + texture.getId());
         writer.write(",\"width\":" + texture.getWidth());
         writer.write(",\"height\":" + texture.getHeight());
-        var urlWritten = false;
-        var idWritten = false;
-        if (listener instanceof final WriterListenerJson listener2) {
-            if (remoteTextureUrlEnabled) {
-                final var remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
-                if (remoteUrl != null) {
-                    // add url to json
-                    writer.write(",\"remoteUrl\":\"" + remoteUrl + QUOTE);
-                    urlWritten = true;
-                }
-            }
-            if (remoteTextureIdEnabled) {
-                final var remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
-                if (remoteId != null) {
-                    // add id to json
-                    writer.write(",\"remoteId\": \"" + remoteId + QUOTE);
-                    idWritten = true;
-                }
-            }
-
+        if (remoteUrl != null) {
+            writer.write(",\"remoteUrl\":" + JsonText.quote(remoteUrl));
         }
-        if (embedTexturesEnabled) {
+        if (remoteId != null) {
+            writer.write(",\"remoteId\": " + JsonText.quote(remoteId));
+        }
+        if (image != null) {
             writer.write(",\"data\":\"");
-            // write texture file data as base64
-
             // flush to sync writer and stream
             writer.flush();
-
-
-            try (var textureStream = Files.newInputStream(textureFile.toPath())) {
-                final var imageData = new byte[(int) textureFile.length()];
-
-                if (textureStream.read(imageData) > 0) {
-                    // convert image byte array into Base64 string
-                    final var base64 = Base64.encodeBase64String(imageData).replace("/", "\\/");
-                    writer.write(base64);
-                    writer.flush();
-                }
-            }
+            writeImageBase64(image);
             writer.write(QUOTE);
         }
         writer.write(CLOSE_BRACE);
         textureCounter++;
-        if (!embedTexturesEnabled && !urlWritten && !idWritten) {
+    }
+
+    /**
+     * Writes the image of a texture as base64 (escaping slashes), reading it completely and by blocks.
+     *
+     * @param textureFile file containing the image.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeImageBase64(final File textureFile) throws IOException {
+        try (InputStream textureStream = Files.newInputStream(textureFile.toPath())) {
+            final var block = new byte[IMAGE_BLOCK_SIZE];
+            while (true) {
+                final var read = textureStream.readNBytes(block, 0, block.length);
+                if (read == 0) {
+                    break;
+                }
+                final var base64 = Base64.encodeBase64String(read == block.length ? block
+                        : Arrays.copyOf(block, read)).replace("/", "\\/");
+                writer.write(base64);
+                writer.flush();
+                if (read < block.length) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes a texture into a version 2 document.
+     *
+     * @param texture     reference to texture that uses texture image.
+     * @param textureFile file containing texture image.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void processTextureFileV2(final Texture texture, final File textureFile) throws IOException {
+        String remoteUrl = null;
+        String remoteId = null;
+        if (listener instanceof final WriterListenerJson listener2) {
+            if (remoteTextureUrlEnabled) {
+                remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+            }
+            if (remoteTextureIdEnabled) {
+                remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
+            }
+        }
+        v2Writer.writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
+        textureCounter++;
+        if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
             recordLost(MeshFeature.TEXTURES);
         }
     }

@@ -233,6 +233,21 @@ public abstract class Writer {
     }
 
     /**
+     * Processes a texture that a JSON source does not embed but references by a remote URL, a remote identifier or
+     * both. By default, the output cannot refer to remote textures, so the texture is lost.
+     *
+     * @param texture reference to the texture, which has its id and size (-1 if not known).
+     * @param url     remote URL of the texture, or null if it has none.
+     * @param id      remote identifier of the texture, or null if it has none.
+     * @return true if the output keeps the reference to the remote texture, false if it is lost (which is recorded
+     * as {@link MeshFeature#TEXTURES}).
+     * @throws IOException if an I/O error occurs.
+     */
+    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
+        return false;
+    }
+
+    /**
      * Reports that a feature is lost. The listener is notified once for each feature and writing.
      *
      * @param feature feature that the output cannot hold.
@@ -300,6 +315,7 @@ public abstract class Writer {
         try {
             lostFeatures.clear();
             pendingLoss = null;
+            internalListeners.resetTextures();
             ignoreTextureValidation = false;
             if (listener != null) {
                 listener.onWriteStart(this);
@@ -460,12 +476,19 @@ public abstract class Writer {
     /**
      * Internal class implementing listeners for different specific loaders.
      */
-    private class Listeners implements LoaderListener, LoaderListenerOBJ, LoaderListenerBinary, MaterialLoaderListener {
+    private class Listeners implements LoaderListener, LoaderListenerOBJ, LoaderListenerBinary,
+            LoaderListenerJson, MaterialLoaderListener {
 
         /**
          * Reference to mesh writer.
          */
         private final Writer writer;
+
+        /**
+         * Id of the last embedded texture that has been written, or null if there is none. A JSON source notifies
+         * the remote reference of an embedded texture after its image, which must not be written twice.
+         */
+        private Integer lastEmbeddedTextureId;
 
         /**
          * Constructor.
@@ -572,7 +595,7 @@ public abstract class Writer {
         /**
          * Called when a texture has been found.
          *
-         * @param sourceLoader             reference to loader.
+         * @param sourceLoader       reference to loader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image that has been found.
          * @param textureImageHeight height of texture image that has been found.
@@ -581,6 +604,111 @@ public abstract class Writer {
         @Override
         public File onTextureReceived(final LoaderBinary sourceLoader, final int textureId, final int textureImageWidth,
                                       final int textureImageHeight) {
+            return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when a JSON loader has found an embedded texture.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final LoaderJson sourceLoader, final int textureId,
+                                      final int textureImageWidth, final int textureImageHeight) {
+            return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when texture data is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final LoaderBinary sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when texture data of a JSON loader is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final LoaderJson sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when a JSON loader finds a texture that has a remote URL or identifier. When its image was
+         * embedded too, it has already been written and nothing is done.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @param remoteUrl          remote URL of the texture, or null.
+         * @param remoteId           remote identifier of the texture, or null.
+         */
+        @Override
+        public void onRemoteTexture(final LoaderJson sourceLoader, final int textureId, final int textureImageWidth,
+                                    final int textureImageHeight, final String remoteUrl, final String remoteId) {
+            if (lastEmbeddedTextureId != null && lastEmbeddedTextureId == textureId) {
+                lastEmbeddedTextureId = null;
+                return;
+            }
+
+            final var tex = new Texture(textureId);
+            tex.setWidth(textureImageWidth);
+            tex.setHeight(textureImageHeight);
+            tex.setValid(true);
+
+            boolean kept;
+            try {
+                kept = processRemoteTexture(tex, remoteUrl, remoteId);
+            } catch (final IOException ex) {
+                // the reference cannot be written
+                kept = false;
+            }
+            if (!kept) {
+                recordLost(MeshFeature.TEXTURES);
+            }
+        }
+
+        /**
+         * Forgets the textures of a previous writing.
+         */
+        void resetTextures() {
+            lastEmbeddedTextureId = null;
+        }
+
+        /**
+         * Requests the file where an embedded texture is stored.
+         *
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return File where texture data will be copied to, or null.
+         */
+        private File textureReceived(final int textureImageWidth, final int textureImageHeight) {
             if (listener != null) {
                 return listener.onTextureReceived(writer, textureImageWidth, textureImageHeight);
             }
@@ -589,21 +717,16 @@ public abstract class Writer {
         }
 
         /**
-         * Called when texture data is available to be retrieved.
+         * Processes the data of an embedded texture.
          *
-         * @param sourceLoader             reference to loader.
-         * @param textureFile        reference to a File where texture data has been
-         *                           temporarily copied.
+         * @param textureFile        file where texture data has been temporarily copied.
          * @param textureId          id assigned to the texture.
          * @param textureImageWidth  width of texture image.
          * @param textureImageHeight height of texture image.
-         * @return converted image trans-coded into JPG format or resized if
-         * needed, or input textureFile if no changes are needed.
+         * @return false if the texture cannot be processed.
          */
-        @Override
-        public boolean onTextureDataAvailable(final LoaderBinary sourceLoader, final File textureFile,
-                                              final int textureId, final int textureImageWidth,
-                                              final int textureImageHeight) {
+        private boolean textureDataAvailable(final File textureFile, final int textureId,
+                                             final int textureImageWidth, final int textureImageHeight) {
             var valid = true;
             var convertedFile = textureFile;
             if (textureFile != null) {
@@ -623,6 +746,7 @@ public abstract class Writer {
 
                     try {
                         processTextureFile(tex, convertedFile);
+                        lastEmbeddedTextureId = textureId;
                     } catch (final IOException ex) {
                         valid = false;
                     }

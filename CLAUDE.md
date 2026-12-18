@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 3673, line coverage 98.91%, branch coverage 94.20%.
+Keep them at 0. Tests: 4536, line coverage 98.98%, branch coverage 94.74%.
 
 ## Relaxed rules
 
@@ -153,6 +153,10 @@ Both readers (`FileReaderAndWriter`, `MappedFileReaderAndWriter`) decode text as
 `U+FFFD`. Stop characters passed to `readUntilAnyOfTheseCharactersIsFound` must be ASCII. Both readers must return the
 same text and the same `getPosition()` (loaders seek back to stored positions). Lines end in LF, CRLF or a lone CR.
 Other encodings are not supported.
+
+The exception is `JsonParser` (used by `LoaderJson`), which is strict (RFC 8259): malformed UTF-8 is a `LoaderException`
+with the byte position, not `U+FFFD`; only an unpaired surrogate escape (`\ud800`) becomes `U+FFFD`. JSON version 2 is
+always UTF-8 (`WriterJson` throws `LoaderException` for another charset); version 1 keeps `setCharset`.
 
 ## Conventions
 
