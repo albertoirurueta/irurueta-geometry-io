@@ -639,6 +639,11 @@ public class WriterPLY extends Writer {
         if (primary == null) {
             return NO_TEXTURE;
         }
+        if (chunk.getPrimitiveType() == PrimitiveType.LINES) {
+            // edges cannot refer to a texture
+            reportLost(MeshFeature.TEXTURES);
+            return NO_TEXTURE;
+        }
 
         final var name = textureOutput.nameOf(primary);
         if (name == null) {

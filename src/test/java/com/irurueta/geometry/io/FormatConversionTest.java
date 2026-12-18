@@ -236,7 +236,7 @@ class FormatConversionTest {
             Source.OBJ, List.of(
                     lost(MeshFeature.VERTEX_COLORS),
                     lost(MeshFeature.POINTS, MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
-                            MeshFeature.PBR_MATERIALS),
+                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
                     lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.POINTS,
                             MeshFeature.LINES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
                             MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),

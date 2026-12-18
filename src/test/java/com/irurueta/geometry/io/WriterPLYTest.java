@@ -665,6 +665,28 @@ class WriterPLYTest {
     }
 
     /**
+     * Checks that the texture of lines, which edges cannot refer to, is reported as lost and is not declared, so that
+     * faces without texture do not get it.
+     *
+     * @throws Exception if writing or reading fails.
+     */
+    @Test
+    void write_whenLinesHaveTexture_reportsTexturesAndDoesNotDeclareIt() throws Exception {
+        final var lines = textured("a.png", 0.0f);
+        lines.setIndicesData(new int[]{0, 1, 1, 2});
+        lines.setPrimitiveType(PrimitiveType.LINES);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterPLY(createLoader(triangle(2.0f), lines), out);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+        assertFalse(headerOf(out.toByteArray()).contains("TextureFile"));
+        final var chunks = load(Files.write(tempDir.resolve("lines.ply"), out.toByteArray()).toFile());
+        assertTrue(chunks.stream().noneMatch(DataChunk::isMaterialAvailable));
+    }
+
+    /**
      * Checks that one texture does not need texnumber.
      *
      * @throws Exception if writing fails.

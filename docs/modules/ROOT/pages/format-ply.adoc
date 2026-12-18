@@ -355,5 +355,5 @@ it goes (by default the folder of the output file, or the temporary folder of th
 Textures are referenced by `comment TextureFile` lines, and a face refers to its texture with `texnumber` when there
 are several, or when only some of the faces have a texture (`-1` for the others). Images already in the output folder are
 never overwritten: an image with the same name and other contents gets a suffix. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
-without a file name, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
+without a file name or used by lines, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
 or OBJ. Reading edges back needs `edgesEnabled` in `LoaderPLY`. See xref:conversion.adoc[] for lost data.
