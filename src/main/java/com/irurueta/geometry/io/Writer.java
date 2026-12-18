@@ -20,10 +20,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 /**
- * Abstract class that defines the interface for writers. A MeshWriter will be
+ * Abstract class that defines the interface for writers. A Writer will be
  * able to transcode a given 3D file into another format.
  */
-public abstract class MeshWriter {
+public abstract class Writer {
 
     /**
      * Loader to load a file to be trans-coded.
@@ -39,7 +39,7 @@ public abstract class MeshWriter {
      * Listener to be notified when transcoding process starts, stops or when
      * progress changes.
      */
-    protected MeshWriterListener listener;
+    protected WriterListener listener;
 
     /**
      * Indicates if mesh writer is locked because a file is being processed.
@@ -64,7 +64,7 @@ public abstract class MeshWriter {
      * @param loader loader to load a 3D file.
      * @param stream stream where trans-coded data will be written to.
      */
-    protected MeshWriter(final Loader loader, final OutputStream stream) {
+    protected Writer(final Loader loader, final OutputStream stream) {
         this.loader = loader;
         this.stream = stream;
         listener = null;
@@ -81,7 +81,7 @@ public abstract class MeshWriter {
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    protected MeshWriter(final Loader loader, final OutputStream stream, final MeshWriterListener listener) {
+    protected Writer(final Loader loader, final OutputStream stream, final WriterListener listener) {
         this.loader = loader;
         this.stream = stream;
         this.listener = listener;
@@ -115,7 +115,7 @@ public abstract class MeshWriter {
      *
      * @return listener of this mesh writer.
      */
-    public MeshWriterListener getListener() {
+    public WriterListener getListener() {
         return listener;
     }
 
@@ -127,7 +127,7 @@ public abstract class MeshWriter {
      * @throws LockedException if this instance is locked because this mesh
      *                         writer is already processing a file.
      */
-    public void setListener(final MeshWriterListener listener) throws LockedException {
+    public void setListener(final WriterListener listener) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
@@ -227,14 +227,14 @@ public abstract class MeshWriter {
         /**
          * Reference to mesh writer.
          */
-        private final MeshWriter writer;
+        private final Writer writer;
 
         /**
          * Constructor.
          *
          * @param writer reference to mesh writer.
          */
-        Listeners(final MeshWriter writer) {
+        Listeners(final Writer writer) {
             this.writer = writer;
         }
 

@@ -1,12 +1,12 @@
 = Binary Format (v3 and v2)
-:description: How to read and write the binary v3 and v2 mesh formats with LoaderBinary and MeshWriterBinary, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.
-:keywords: binary v3 format, binary v2 format, LoaderBinary, MeshWriterBinary, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification
+:description: How to read and write the binary v3 and v2 mesh formats with LoaderBinary and WriterBinary, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.
+:keywords: binary v3 format, binary v2 format, LoaderBinary, WriterBinary, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 The binary format is this library's own compact, proprietary mesh format. Unlike OBJ, STL or PLY, it can be both
 written and read back by this library, making it a good target for re-saving a mesh loaded from another format into a
-smaller, faster-to-reload file. There are two versions, and `MeshWriterBinary` writes *v3* by default:
+smaller, faster-to-reload file. There are two versions, and `WriterBinary` writes *v3* by default:
 
 [cols="1,2,2", options="header"]
 |===
@@ -42,14 +42,14 @@ Binary v2 files still load, and a loader returns the version of its file in `get
 
 == Writing a binary file
 
-`MeshWriterBinary` wraps *any* `Loader` (already pointed at its own source file, in any supported format) and
+`WriterBinary` wraps *any* `Loader` (already pointed at its own source file, in any supported format) and
 re-encodes what that loader reads into a binary file. You do not call `loader.load()` yourself — `write()` drives the
 source loader internally:
 
 [source,java]
 ----
 final var sourceLoader = new LoaderOBJ(new File("model.obj"));
-final var writer = new MeshWriterBinary(sourceLoader, new File("model.bin"));
+final var writer = new WriterBinary(sourceLoader, new File("model.bin"));
 writer.write();
 ----
 
@@ -66,8 +66,8 @@ Before `write()` the writer can be configured. The setters throw `LockedExceptio
 | Method | Meaning | Default
 
 | `setVersion(byte)`
-| `MeshWriterBinary.VERSION_3` or `MeshWriterBinary.VERSION_2`. Any other value throws `IllegalArgumentException`.
-| `VERSION_3` (`MeshWriterBinary.VERSION`)
+| `WriterBinary.VERSION_3` or `WriterBinary.VERSION_2`. Any other value throws `IllegalArgumentException`.
+| `VERSION_3` (`WriterBinary.VERSION`)
 
 | `setEndianType(EndianType)`
 | `LITTLE_ENDIAN_TYPE` or `BIG_ENDIAN_TYPE`. Ignored by v2, which is always big-endian.
@@ -80,13 +80,13 @@ Before `write()` the writer can be configured. The setters throw `LockedExceptio
 
 [source,java]
 ----
-final var writer = new MeshWriterBinary(sourceLoader, new File("model.bin"));
+final var writer = new WriterBinary(sourceLoader, new File("model.bin"));
 writer.setChecksumEnabled(true);
 writer.write();
 ----
 
-NOTE: The constructors that took an `OutputStream` were replaced by `MeshWriterBinary(Loader, File)` and
-`MeshWriterBinary(Loader, File, MeshWriterListener)`. `getStream()` now returns `null` and `getFile()` returns the
+NOTE: The constructors that took an `OutputStream` were replaced by `WriterBinary(Loader, File)` and
+`WriterBinary(Loader, File, WriterListener)`. `getStream()` now returns `null` and `getFile()` returns the
 output file.
 
 When writing:
@@ -113,8 +113,8 @@ When writing:
 
 [source,java]
 ----
-final var writer = new MeshWriterBinary(sourceLoader, new File("model-v2.bin"));
-writer.setVersion(MeshWriterBinary.VERSION_2);
+final var writer = new WriterBinary(sourceLoader, new File("model-v2.bin"));
+writer.setVersion(WriterBinary.VERSION_2);
 writer.write();
 ----
 
@@ -132,13 +132,13 @@ writing a chunk that has more than 65535 vertices or an index over 65535. To wri
 
 === Converting between versions
 
-A `LoaderBinary` can be the source of a `MeshWriterBinary`, so a v2 file is converted to v3 (and back) by choosing the
+A `LoaderBinary` can be the source of a `WriterBinary`, so a v2 file is converted to v3 (and back) by choosing the
 version of the writer:
 
 [source,java]
 ----
 final var v2Loader = new LoaderBinary(new File("old.bin"));
-new MeshWriterBinary(v2Loader, new File("new.bin")).write();                    // v3
+new WriterBinary(v2Loader, new File("new.bin")).write();                    // v3
 ----
 
 A v3 file with chunks over 65535 vertices can be converted to v2 by splitting its chunks first (see
@@ -148,14 +148,14 @@ A v3 file with chunks over 65535 vertices can be converted to v2 by splitting it
 ----
 final var v3Loader = new LoaderBinary(new File("big.bin"));
 v3Loader.setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES);
-final var writer = new MeshWriterBinary(v3Loader, new File("big-v2.bin"));
-writer.setVersion(MeshWriterBinary.VERSION_2);
+final var writer = new WriterBinary(v3Loader, new File("big-v2.bin"));
+writer.setVersion(WriterBinary.VERSION_2);
 writer.write();
 ----
 
 == Loading a binary file
 
-Reading a file previously written by `MeshWriterBinary` uses the same `Loader`/`LoaderIterator` contract as
+Reading a file previously written by `WriterBinary` uses the same `Loader`/`LoaderIterator` contract as
 every other format:
 
 [source,java]
@@ -628,9 +628,9 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
 |===
 | Class | Source | Javadoc
 
-| `MeshWriterBinary`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/MeshWriterBinary.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/MeshWriterBinary.html[Javadoc]
+| `WriterBinary`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterBinary.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterBinary.html[Javadoc]
 
 | `LoaderBinary`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderBinary.java[Source]

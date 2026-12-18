@@ -22,21 +22,21 @@ import java.io.File;
  * finishes, notifies progress changes, when textures need to be validated, when
  * a chunk of data has been loaded, etc.
  */
-public interface MeshWriterListener {
+public interface WriterListener {
 
     /**
      * Notifies when writing starts.
      *
      * @param writer reference to writer.
      */
-    void onWriteStart(MeshWriter writer);
+    void onWriteStart(Writer writer);
 
     /**
      * Notifies when writing ends.
      *
      * @param writer reference to writer.
      */
-    void onWriteEnd(MeshWriter writer);
+    void onWriteEnd(Writer writer);
 
     /**
      * Notifies progress changes during writing.
@@ -44,7 +44,7 @@ public interface MeshWriterListener {
      * @param writer   reference to writer.
      * @param progress progress amount as a value between 0.0 and 1.0.
      */
-    void onWriteProgressChange(MeshWriter writer, float progress);
+    void onWriteProgressChange(Writer writer, float progress);
 
     /**
      * Called when a chunk of data is available.
@@ -52,7 +52,7 @@ public interface MeshWriterListener {
      * @param writer reference to writer.
      * @param chunk  chunk of data that has been loaded.
      */
-    void onChunkAvailable(MeshWriter writer, DataChunk chunk);
+    void onChunkAvailable(Writer writer, DataChunk chunk);
 
     /**
      * Called when a material file is needed. A path used as a hint to locate
@@ -68,7 +68,7 @@ public interface MeshWriterListener {
      * @param path   path where material file is supposed to be found.
      * @return File containing the material file.
      */
-    File onMaterialFileRequested(MeshWriter writer, String path);
+    File onMaterialFileRequested(Writer writer, String path);
 
     /**
      * Called when a texture needs to be validated.
@@ -85,7 +85,7 @@ public interface MeshWriterListener {
      * @param texture reference to texture.
      * @return File containing texture to be validated.
      */
-    File onValidateTexture(MeshWriter writer, Texture texture);
+    File onValidateTexture(Writer writer, Texture texture);
 
     /**
      * Called when texture has been validated.
@@ -97,7 +97,7 @@ public interface MeshWriterListener {
      *               was meant to be temporary, this method gives a chance to remove it
      *               because it will no longer be needed.
      */
-    void onDidValidateTexture(MeshWriter writer, File f);
+    void onDidValidateTexture(Writer writer, File f);
 
     /**
      * Called when texture data is found in a binary file.
@@ -109,7 +109,7 @@ public interface MeshWriterListener {
      * @param textureHeight texture image height in pixels.
      * @return File where texture data will be copied to.
      */
-    File onTextureReceived(MeshWriter writer, int textureWidth, int textureHeight);
+    File onTextureReceived(Writer writer, int textureWidth, int textureHeight);
 
     /**
      * Called when texture data of a binary file has been copied to temporal
@@ -124,7 +124,7 @@ public interface MeshWriterListener {
      * @return converted image trans-coded into JPG format or resized if
      * needed, otherwise textureFile can be returned if no changes are needed.
      */
-    File onTextureDataAvailable(MeshWriter writer, File textureFile, int textureWidth,
+    File onTextureDataAvailable(Writer writer, File textureFile, int textureWidth,
                                 int textureHeight);
 
     /**
@@ -138,6 +138,6 @@ public interface MeshWriterListener {
      * @param textureWidth  texture image width in pixels.
      * @param textureHeight texture image height in pixels.
      */
-    void onTextureDataProcessed(MeshWriter writer, File textureFile, int textureWidth,
+    void onTextureDataProcessed(Writer writer, File textureFile, int textureWidth,
                                 int textureHeight);
 }

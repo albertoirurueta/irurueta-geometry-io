@@ -33,7 +33,7 @@ import java.nio.file.Files;
  * <p>
  * The file can not be the one that the loader is reading.
  */
-public class MeshWriterBinary extends MeshWriter {
+public class WriterBinary extends Writer {
 
     /**
      * Version 2 of the binary format, with 16-bit indices and big-endian values.
@@ -136,7 +136,7 @@ public class MeshWriterBinary extends MeshWriter {
      * @param loader loader to load a 3D file.
      * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
-    public MeshWriterBinary(final Loader loader, final File file) {
+    public WriterBinary(final Loader loader, final File file) {
         super(loader, null);
         this.file = file;
     }
@@ -149,7 +149,7 @@ public class MeshWriterBinary extends MeshWriter {
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public MeshWriterBinary(final Loader loader, final File file, final MeshWriterListener listener) {
+    public WriterBinary(final Loader loader, final File file, final WriterListener listener) {
         super(loader, null, listener);
         this.file = file;
     }

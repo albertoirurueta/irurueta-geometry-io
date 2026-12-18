@@ -48,9 +48,9 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link MeshWriter}.
+ * Tests for {@link Writer}.
  */
-class MeshWriterTest {
+class WriterTest {
 
     /**
      * Progress value used in notifications.
@@ -116,12 +116,12 @@ class MeshWriterTest {
     /**
      * Listener provided to the writer.
      */
-    private MeshWriterListener listener;
+    private WriterListener listener;
 
     /**
      * Writer under test.
      */
-    private MeshWriter writer;
+    private Writer writer;
 
     /**
      * Sets up mocks and the writer under test.
@@ -130,7 +130,7 @@ class MeshWriterTest {
     void setUp() {
         loader = mock(Loader.class);
         stream = mock(OutputStream.class);
-        listener = mock(MeshWriterListener.class);
+        listener = mock(WriterListener.class);
         writer = createWriter(loader, stream, listener);
     }
 
@@ -139,7 +139,7 @@ class MeshWriterTest {
      */
     @Test
     void constructor_whenNoListener_keepsArguments() {
-        final var result = mock(MeshWriter.class,
+        final var result = mock(Writer.class,
                 withSettings().useConstructor(loader, stream).defaultAnswer(CALLS_REAL_METHODS));
 
         assertSame(stream, result.getStream());
@@ -166,7 +166,7 @@ class MeshWriterTest {
      */
     @Test
     void setListener_whenNotLocked_setsListener() throws LockedException {
-        final var other = mock(MeshWriterListener.class);
+        final var other = mock(WriterListener.class);
 
         writer.setListener(other);
 
@@ -517,7 +517,7 @@ class MeshWriterTest {
      * @param target writer.
      * @return OBJ loader listener.
      */
-    private static LoaderListenerOBJ objListener(final MeshWriter target) {
+    private static LoaderListenerOBJ objListener(final Writer target) {
         return assertInstanceOf(LoaderListenerOBJ.class, target.getInternalListeners());
     }
 
@@ -527,7 +527,7 @@ class MeshWriterTest {
      * @param target writer.
      * @return binary loader listener.
      */
-    private static LoaderListenerBinary binaryListener(final MeshWriter target) {
+    private static LoaderListenerBinary binaryListener(final Writer target) {
         return assertInstanceOf(LoaderListenerBinary.class, target.getInternalListeners());
     }
 
@@ -537,7 +537,7 @@ class MeshWriterTest {
      * @param target writer.
      * @return material loader listener.
      */
-    private static MaterialLoaderListener materialListener(final MeshWriter target) {
+    private static MaterialLoaderListener materialListener(final Writer target) {
         return assertInstanceOf(MaterialLoaderListener.class, target.getInternalListeners());
     }
 
@@ -549,9 +549,9 @@ class MeshWriterTest {
      * @param writerListener listener to be used.
      * @return mocked writer.
      */
-    private static MeshWriter createWriter(final Loader source, final OutputStream target,
-                                           final MeshWriterListener writerListener) {
-        return mock(MeshWriter.class, withSettings().useConstructor(source, target, writerListener)
+    private static Writer createWriter(final Loader source, final OutputStream target,
+                                       final WriterListener writerListener) {
+        return mock(Writer.class, withSettings().useConstructor(source, target, writerListener)
                 .defaultAnswer(CALLS_REAL_METHODS));
     }
 }

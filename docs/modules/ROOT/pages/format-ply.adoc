@@ -65,8 +65,8 @@ of being loaded as a point cloud.
 * Vertex colours are read from `red`, `green`, `blue` and `alpha`. The `diffuse_red`, `diffuse_green` and
   `diffuse_blue` properties are used when the vertex has no component of the same colour named `red`, `green` or
   `blue`.
-* When the mesh is converted with `MeshWriterBinary` or `MeshWriterJson`, the image of each texture is requested with
-  `MeshWriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
+* When the mesh is converted with `WriterBinary` or `WriterJson`, the image of each texture is requested with
+  `WriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
   without a valid image is left out of the output, and so is the reference to it in its material.
 
 == Related classes

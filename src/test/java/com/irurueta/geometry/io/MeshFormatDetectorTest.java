@@ -265,8 +265,8 @@ class MeshFormatDetectorTest {
         final var source = write("flat.obj", obj.toString().getBytes(StandardCharsets.US_ASCII));
         final var f = new File(tempDir.toFile(), "flat.dat");
         try (var loader = new LoaderOBJ(source)) {
-            final var writer = new MeshWriterBinary(loader, f);
-            writer.setVersion(MeshWriterBinary.VERSION_2);
+            final var writer = new WriterBinary(loader, f);
+            writer.setVersion(WriterBinary.VERSION_2);
             writer.write();
         }
 
