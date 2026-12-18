@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,6 +71,11 @@ final class BinaryV3TestFileBuilder {
     static final int PRIMITIVE_POINTS = 0;
 
     /**
+     * Primitive type of lines.
+     */
+    static final int PRIMITIVE_LINES = 1;
+
+    /**
      * Primitive type of triangles.
      */
     static final int PRIMITIVE_TRIANGLES = 4;
@@ -98,6 +104,31 @@ final class BinaryV3TestFileBuilder {
      * Semantic of indices.
      */
     static final int SEMANTIC_INDICES = 5;
+
+    /**
+     * Semantic of the name of the chunk (UTF-8 bytes).
+     */
+    static final int SEMANTIC_NAME = 6;
+
+    /**
+     * Semantic of the second texture coordinates.
+     */
+    static final int SEMANTIC_SECOND_TEXTURE_COORDINATES = 7;
+
+    /**
+     * Semantic of the float colours.
+     */
+    static final int SEMANTIC_FLOAT_COLORS = 8;
+
+    /**
+     * Semantic of the transform (16 doubles, column-major).
+     */
+    static final int SEMANTIC_TRANSFORM = 9;
+
+    /**
+     * Semantic of a named extra attribute.
+     */
+    static final int SEMANTIC_EXTRA = 10;
 
     /**
      * Semantic that readers do not know.
@@ -130,6 +161,11 @@ final class BinaryV3TestFileBuilder {
     static final int COMPONENT_FLOAT = 5126;
 
     /**
+     * Component type of 64-bit floating point values.
+     */
+    static final int COMPONENT_DOUBLE = 5130;
+
+    /**
      * Tag of the ambient colour.
      */
     static final int TAG_AMBIENT_COLOR = 1;
@@ -160,6 +196,41 @@ final class BinaryV3TestFileBuilder {
     static final int TAG_ILLUMINATION = 6;
 
     /**
+     * Tag of the base colour (4 floats).
+     */
+    static final int TAG_BASE_COLOR = 7;
+
+    /**
+     * Tag of the metallic factor (float).
+     */
+    static final int TAG_METALLIC = 8;
+
+    /**
+     * Tag of the roughness factor (float).
+     */
+    static final int TAG_ROUGHNESS = 9;
+
+    /**
+     * Tag of the emissive colour (3 floats).
+     */
+    static final int TAG_EMISSIVE_COLOR = 10;
+
+    /**
+     * Tag of the alpha mode (int).
+     */
+    static final int TAG_ALPHA_MODE = 11;
+
+    /**
+     * Tag of the alpha cutoff (float).
+     */
+    static final int TAG_ALPHA_CUTOFF = 12;
+
+    /**
+     * Tag of the double-sided flag (unsigned byte).
+     */
+    static final int TAG_DOUBLE_SIDED = 13;
+
+    /**
      * Tag of the ambient texture.
      */
     static final int TAG_AMBIENT_TEXTURE = 16;
@@ -185,6 +256,46 @@ final class BinaryV3TestFileBuilder {
     static final int TAG_BUMP_TEXTURE = 20;
 
     /**
+     * Tag of the base colour texture.
+     */
+    static final int TAG_BASE_COLOR_TEXTURE = 21;
+
+    /**
+     * Tag of the metallic texture.
+     */
+    static final int TAG_METALLIC_TEXTURE = 22;
+
+    /**
+     * Tag of the roughness texture.
+     */
+    static final int TAG_ROUGHNESS_TEXTURE = 23;
+
+    /**
+     * Tag of the emissive texture.
+     */
+    static final int TAG_EMISSIVE_TEXTURE = 24;
+
+    /**
+     * Tag of the normal texture.
+     */
+    static final int TAG_NORMAL_TEXTURE = 25;
+
+    /**
+     * Tag of the occlusion texture.
+     */
+    static final int TAG_OCCLUSION_TEXTURE = 26;
+
+    /**
+     * Value added to the tag of a texture to get the tag of its scale and offset (4 floats).
+     */
+    static final int SCALE_OFFSET_DELTA = 32;
+
+    /**
+     * Value added to the tag of a texture to get the tag of its wrap modes and texture coordinates set (3 ints).
+     */
+    static final int WRAP_DELTA = 64;
+
+    /**
      * Tag that readers do not know.
      */
     static final int TAG_UNKNOWN = 99;
@@ -208,6 +319,11 @@ final class BinaryV3TestFileBuilder {
      * Size in bytes of an attribute descriptor.
      */
     static final int DESCRIPTOR_SIZE = 32;
+
+    /**
+     * Size in bytes of a descriptor when the chunk has named attributes (adds the name offset and length).
+     */
+    static final int DESCRIPTOR_SIZE_WITH_NAME = 40;
 
     /**
      * Size in bytes of the header of a texture section.
@@ -269,6 +385,16 @@ final class BinaryV3TestFileBuilder {
      * Size in bytes of a long.
      */
     private static final int LONG_SIZE = 8;
+
+    /**
+     * Size in bytes of a double.
+     */
+    private static final int DOUBLE_SIZE = 8;
+
+    /**
+     * Number of values of a 4x4 matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
 
     /**
      * Number of components of a position, normal or triangle.
@@ -881,11 +1007,42 @@ final class BinaryV3TestFileBuilder {
         if (chunk.indices != null) {
             attributes.add(encodeIndices(chunk));
         }
+        if (chunk.name != null) {
+            final var nameBytes = chunk.name.getBytes(StandardCharsets.UTF_8);
+            attributes.add(new Attribute(SEMANTIC_NAME, COMPONENT_UNSIGNED_BYTE, 1, nameBytes.length, nameBytes));
+        }
+        if (chunk.secondTextureCoordinates != null) {
+            attributes.add(new Attribute(SEMANTIC_SECOND_TEXTURE_COORDINATES, COMPONENT_FLOAT, UV,
+                    chunk.secondTextureCoordinates.length / UV, floats(chunk.secondTextureCoordinates)));
+        }
+        if (chunk.floatColors != null) {
+            attributes.add(new Attribute(SEMANTIC_FLOAT_COLORS, COMPONENT_FLOAT, chunk.colorComponents,
+                    chunk.floatColors.length / chunk.colorComponents, floats(chunk.floatColors)));
+        }
+        if (chunk.transform != null) {
+            final var data = new byte[chunk.transform.length * DOUBLE_SIZE];
+            ByteBuffer.wrap(data).order(order).asDoubleBuffer().put(chunk.transform);
+            attributes.add(new Attribute(SEMANTIC_TRANSFORM, COMPONENT_DOUBLE, chunk.transform.length, 1, data));
+        }
+        for (final var extra : chunk.namedAttributes) {
+            attributes.add(new Attribute(SEMANTIC_EXTRA, COMPONENT_FLOAT, extra.components,
+                    extra.values.length / extra.components, floats(extra.values), extra.name));
+        }
         attributes.addAll(chunk.extraAttributes);
 
-        final var descriptorSize = DESCRIPTOR_SIZE + chunk.descriptorExtra;
+        final var named = attributes.stream().anyMatch(attribute -> attribute.name != null);
+        final var fixedSize = named ? DESCRIPTOR_SIZE_WITH_NAME : DESCRIPTOR_SIZE;
+        final var descriptorSize = fixedSize + chunk.descriptorExtra;
         final var offsets = new long[attributes.size()];
         var position = (long) CHUNK_HEADER_SIZE + (long) attributes.size() * descriptorSize;
+        final var nameOffsets = new long[attributes.size()];
+        for (var i = 0; i < offsets.length; i++) {
+            final var attributeName = attributes.get(i).name;
+            if (attributeName != null) {
+                nameOffsets[i] = position;
+                position += attributeName.getBytes(StandardCharsets.UTF_8).length;
+            }
+        }
         for (var i = 0; i < offsets.length; i++) {
             position = align(position);
             offsets[i] = position;
@@ -915,7 +1072,14 @@ final class BinaryV3TestFileBuilder {
             b.putInt(base + XYZ * INT_SIZE, attribute.count);
             b.putLong(base + 4 * INT_SIZE, offsets[i]);
             b.putLong(base + 4 * INT_SIZE + LONG_SIZE, attribute.data.length);
-            Arrays.fill(bytes, base + DESCRIPTOR_SIZE, base + descriptorSize, JUNK);
+            Arrays.fill(bytes, base + fixedSize, base + descriptorSize, JUNK);
+            if (named) {
+                final var nameBytes = attribute.name != null ? attribute.name.getBytes(StandardCharsets.UTF_8)
+                        : new byte[0];
+                b.putInt(base + DESCRIPTOR_SIZE, attribute.name != null ? (int) nameOffsets[i] : 0);
+                b.putInt(base + DESCRIPTOR_SIZE + INT_SIZE, nameBytes.length);
+                System.arraycopy(nameBytes, 0, bytes, (int) nameOffsets[i], nameBytes.length);
+            }
             System.arraycopy(attribute.data, 0, bytes, (int) offsets[i], attribute.data.length);
         }
         for (final var patch : chunk.patches) {
@@ -1283,7 +1447,17 @@ final class BinaryV3TestFileBuilder {
         /**
          * Size of the array in bytes (u64).
          */
-        SIZE(4 * INT_SIZE + LONG_SIZE, LONG_SIZE);
+        SIZE(4 * INT_SIZE + LONG_SIZE, LONG_SIZE),
+
+        /**
+         * Offset of the name from the start of the section (u32), only in descriptors of 40 bytes or more.
+         */
+        NAME_OFFSET(4 * INT_SIZE + 2 * LONG_SIZE, INT_SIZE),
+
+        /**
+         * Length of the name in bytes (u32), only in descriptors of 40 bytes or more.
+         */
+        NAME_LENGTH(5 * INT_SIZE + 2 * LONG_SIZE, INT_SIZE);
 
         /**
          * Offset of the field.
@@ -1483,7 +1657,12 @@ final class BinaryV3TestFileBuilder {
         private final byte[] data;
 
         /**
-         * Constructor.
+         * Name stored after the descriptors, or null if the attribute has none.
+         */
+        private final String name;
+
+        /**
+         * Constructor of an attribute without name.
          *
          * @param semantic      semantic.
          * @param componentType component type.
@@ -1493,11 +1672,27 @@ final class BinaryV3TestFileBuilder {
          */
         Attribute(final int semantic, final int componentType, final int components, final int count,
                   final byte[] data) {
+            this(semantic, componentType, components, count, data, null);
+        }
+
+        /**
+         * Constructor of an attribute with a name, which makes descriptors 40 bytes long.
+         *
+         * @param semantic      semantic.
+         * @param componentType component type.
+         * @param components    components per element.
+         * @param count         number of elements.
+         * @param data          array data.
+         * @param name          name, or null.
+         */
+        Attribute(final int semantic, final int componentType, final int components, final int count,
+                  final byte[] data, final String name) {
             this.semantic = semantic;
             this.componentType = componentType;
             this.components = components;
             this.count = count;
             this.data = data;
+            this.name = name;
         }
     }
 
@@ -1560,6 +1755,31 @@ final class BinaryV3TestFileBuilder {
          * Bounding box, or null to compute it from the positions.
          */
         private float[] boundingBox;
+
+        /**
+         * Name of the chunk, or null.
+         */
+        private String name;
+
+        /**
+         * Second texture coordinates (u, v per vertex), or null.
+         */
+        private float[] secondTextureCoordinates;
+
+        /**
+         * Float colours, or null.
+         */
+        private float[] floatColors;
+
+        /**
+         * Values of the transform (column-major), or null.
+         */
+        private double[] transform;
+
+        /**
+         * Named attributes, written as semantic 10.
+         */
+        private final List<NamedAttribute> namedAttributes = new ArrayList<>();
 
         /**
          * Unknown attributes appended after the known ones.
@@ -1672,6 +1892,66 @@ final class BinaryV3TestFileBuilder {
         }
 
         /**
+         * Sets the name of the chunk, written as UTF-8 bytes.
+         *
+         * @param value name, or null to omit the array.
+         * @return this instance.
+         */
+        Chunk name(final String value) {
+            name = value;
+            return this;
+        }
+
+        /**
+         * Sets the second texture coordinates.
+         *
+         * @param values u, v of each vertex, or null to omit the array.
+         * @return this instance.
+         */
+        Chunk secondTextureCoordinates(final float... values) {
+            secondTextureCoordinates = values;
+            return this;
+        }
+
+        /**
+         * Sets the float colours, which use the number of components of the colours.
+         *
+         * @param components number of components per colour (3 or 4).
+         * @param values     float values.
+         * @return this instance.
+         */
+        Chunk floatColors(final int components, final float... values) {
+            colorComponents = components;
+            floatColors = values;
+            return this;
+        }
+
+        /**
+         * Sets the transform.
+         *
+         * @param values values of the 4x4 matrix in column-major order (any length can be given to build corrupted
+         *               files), or null to omit the array.
+         * @return this instance.
+         */
+        Chunk transform(final double... values) {
+            transform = values;
+            return this;
+        }
+
+        /**
+         * Adds a named attribute of floats (semantic 10), which makes descriptors 40 bytes long.
+         *
+         * @param attributeName name of the attribute.
+         * @param components    components per vertex.
+         * @param values        values.
+         * @return this instance.
+         */
+        Chunk namedAttribute(final String attributeName, final int components, final float... values) {
+            namedAttributes.add(new NamedAttribute(attributeName, components, values));
+            return this;
+        }
+
+        /**
          * Sets the indices (triangles unless the primitive type is changed).
          *
          * @param values indices, or null for a point cloud.
@@ -1776,7 +2056,8 @@ final class BinaryV3TestFileBuilder {
          * Overwrites a field of an attribute descriptor.
          *
          * @param attribute position of the descriptor among the attributes (known attributes are written in the
-         *                  order positions, normals, texture coordinates, colours, indices, then unknown ones).
+         *                  order positions, normals, texture coordinates, colours, indices, name, second texture
+         *                  coordinates, float colours, transform, named attributes, then unknown ones).
          * @param field     field.
          * @param value     value to write.
          * @return this instance.
@@ -1819,6 +2100,16 @@ final class BinaryV3TestFileBuilder {
             }
             return box;
         }
+    }
+
+    /**
+     * Named attribute of floats of a chunk.
+     *
+     * @param name       name.
+     * @param components components per vertex.
+     * @param values     values.
+     */
+    private record NamedAttribute(String name, int components, float[] values) {
     }
 
     /**
@@ -1976,6 +2267,74 @@ final class BinaryV3TestFileBuilder {
             final var data = ByteBuffer.allocate(XYZ * INT_SIZE).order(order).putInt(textureId).putInt(width)
                     .putInt(height).array();
             return add(new Property(tag, COMPONENT_INT, XYZ, data));
+        }
+
+        /**
+         * Adds a property of floats.
+         *
+         * @param tag    tag of the property.
+         * @param order  byte order of the file.
+         * @param values values of the property.
+         * @return this instance.
+         */
+        Material floats(final int tag, final ByteOrder order, final float... values) {
+            final var data = new byte[values.length * FLOAT_SIZE];
+            ByteBuffer.wrap(data).order(order).asFloatBuffer().put(values);
+            return add(new Property(tag, COMPONENT_FLOAT, values.length, data));
+        }
+
+        /**
+         * Adds a property of integers.
+         *
+         * @param tag    tag of the property.
+         * @param order  byte order of the file.
+         * @param values values of the property.
+         * @return this instance.
+         */
+        Material ints(final int tag, final ByteOrder order, final int... values) {
+            final var data = new byte[values.length * INT_SIZE];
+            ByteBuffer.wrap(data).order(order).asIntBuffer().put(values);
+            return add(new Property(tag, COMPONENT_INT, values.length, data));
+        }
+
+        /**
+         * Adds the double-sided flag.
+         *
+         * @param value true or false.
+         * @return this instance.
+         */
+        Material doubleSided(final boolean value) {
+            return add(new Property(TAG_DOUBLE_SIDED, COMPONENT_UNSIGNED_BYTE, 1, new byte[]{(byte) (value ? 1 : 0)}));
+        }
+
+        /**
+         * Adds the scale and offset of a texture, written after the texture.
+         *
+         * @param textureTag tag of the texture (16 to 26).
+         * @param order      byte order of the file.
+         * @param scaleU     scale u.
+         * @param scaleV     scale v.
+         * @param offsetU    offset u.
+         * @param offsetV    offset v.
+         * @return this instance.
+         */
+        Material scaleAndOffset(final int textureTag, final ByteOrder order, final float scaleU, final float scaleV,
+                                final float offsetU, final float offsetV) {
+            return floats(textureTag + SCALE_OFFSET_DELTA, order, scaleU, scaleV, offsetU, offsetV);
+        }
+
+        /**
+         * Adds the wrap modes and texture coordinates set of a texture, written after the texture.
+         *
+         * @param textureTag tag of the texture (16 to 26).
+         * @param order      byte order of the file.
+         * @param wrapU      wrap mode u (0 repeat, 1 clamp, 2 mirror).
+         * @param wrapV      wrap mode v.
+         * @param set        texture coordinates set.
+         * @return this instance.
+         */
+        Material wrap(final int textureTag, final ByteOrder order, final int wrapU, final int wrapV, final int set) {
+            return ints(textureTag + WRAP_DELTA, order, wrapU, wrapV, set);
         }
 
         /**

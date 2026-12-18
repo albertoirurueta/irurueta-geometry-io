@@ -15,8 +15,13 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -43,6 +48,26 @@ class DataChunkTest {
      * Invalid number of color components.
      */
     private static final int INVALID_COLOR_COMPONENTS = 0;
+
+    /**
+     * Name of a chunk.
+     */
+    private static final String CHUNK_NAME = "group1";
+
+    /**
+     * Name of an attribute.
+     */
+    private static final String ATTRIBUTE_NAME = "intensity";
+
+    /**
+     * Name of another attribute.
+     */
+    private static final String OTHER_ATTRIBUTE_NAME = "confidence";
+
+    /**
+     * Number of values per vertex of attributes.
+     */
+    private static final int ATTRIBUTE_COMPONENTS = 1;
 
     /**
      * Value used to test the minimum X coordinate.
@@ -78,6 +103,16 @@ class DataChunkTest {
      * Tolerance used when comparing floating point values.
      */
     private static final double ABSOLUTE_ERROR = 0.0;
+
+    /**
+     * Tolerance used when comparing transformed values.
+     */
+    private static final float ERROR = 1e-5f;
+
+    /**
+     * Index of the maximum x in the array returned by box.
+     */
+    private static final int BOX_MAX_X = 3;
 
     /**
      * Verifies that a new chunk has no data and default bounds.
@@ -286,5 +321,439 @@ class DataChunkTest {
 
         assertSame(material, chunk.getMaterial());
         assertTrue(chunk.isMaterialAvailable());
+    }
+
+    /**
+     * Verifies defaults of the new fields.
+     */
+    @Test
+    void constructor_whenDefault_newFieldsAreEmpty() {
+        final var chunk = new DataChunk();
+
+        assertFalse(chunk.isPrimitiveTypeAvailable());
+        assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+        assertFalse(chunk.isNameAvailable());
+        assertNull(chunk.getName());
+        assertFalse(chunk.isSecondTextureCoordinatesDataAvailable());
+        assertNull(chunk.getSecondTextureCoordinatesData());
+        assertFalse(chunk.isFloatColorDataAvailable());
+        assertNull(chunk.getFloatColorData());
+        assertFalse(chunk.areVertexAttributesAvailable());
+        assertTrue(chunk.getVertexAttributes().isEmpty());
+        assertNull(chunk.getVertexAttribute(ATTRIBUTE_NAME));
+    }
+
+    /**
+     * Verifies that coordinates without indices derive points.
+     */
+    @Test
+    void getPrimitiveType_whenCoordinatesWithoutIndices_returnsPoints() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[DATA_LENGTH]);
+
+        assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
+        assertFalse(chunk.isPrimitiveTypeAvailable());
+    }
+
+    /**
+     * Verifies that coordinates with indices derive triangles.
+     */
+    @Test
+    void getPrimitiveType_whenCoordinatesWithIndices_returnsTriangles() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[DATA_LENGTH]);
+        chunk.setIndicesData(new int[DATA_LENGTH]);
+
+        assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+    }
+
+    /**
+     * Verifies that an explicit type wins and null restores the derived one.
+     */
+    @Test
+    void setPrimitiveType_whenExplicitThenNull_overridesAndRestoresDerived() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[DATA_LENGTH]);
+        chunk.setIndicesData(new int[DATA_LENGTH]);
+
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+        assertTrue(chunk.isPrimitiveTypeAvailable());
+        assertEquals(PrimitiveType.LINES, chunk.getPrimitiveType());
+
+        chunk.setPrimitiveType(null);
+        assertFalse(chunk.isPrimitiveTypeAvailable());
+        assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+    }
+
+    /**
+     * Verifies that the name is stored.
+     */
+    @Test
+    void setName_whenName_storesNameAndMakesItAvailable() {
+        final var chunk = new DataChunk();
+        chunk.setName(CHUNK_NAME);
+
+        assertTrue(chunk.isNameAvailable());
+        assertEquals(CHUNK_NAME, chunk.getName());
+    }
+
+    /**
+     * Verifies that the second texture coordinates are kept by reference.
+     */
+    @Test
+    void setSecondTextureCoordinatesData_whenArray_storesArrayAndMakesItAvailable() {
+        final var chunk = new DataChunk();
+        final var data = new float[DATA_LENGTH];
+        chunk.setSecondTextureCoordinatesData(data);
+
+        assertTrue(chunk.isSecondTextureCoordinatesDataAvailable());
+        assertSame(data, chunk.getSecondTextureCoordinatesData());
+    }
+
+    /**
+     * Verifies that float colors are kept by reference and independent from
+     * short colors.
+     */
+    @Test
+    void setFloatColorData_whenArray_storesArrayIndependentFromShortColors() {
+        final var chunk = new DataChunk();
+        final var data = new float[DATA_LENGTH];
+        chunk.setFloatColorData(data);
+
+        assertTrue(chunk.isFloatColorDataAvailable());
+        assertSame(data, chunk.getFloatColorData());
+        assertFalse(chunk.isColorDataAvailable());
+    }
+
+    /**
+     * Verifies that attributes are kept in insertion order and found by name.
+     */
+    @Test
+    void addVertexAttribute_whenDifferentNames_keepsInsertionOrder() {
+        final var chunk = new DataChunk();
+        final var first = new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{1.0f});
+        final var second = new VertexAttribute(OTHER_ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{2.0f});
+        chunk.addVertexAttribute(first);
+        chunk.addVertexAttribute(second);
+
+        assertTrue(chunk.areVertexAttributesAvailable());
+        assertEquals(List.of(first, second), chunk.getVertexAttributes());
+        assertSame(second, chunk.getVertexAttribute(OTHER_ATTRIBUTE_NAME));
+    }
+
+    /**
+     * Verifies that an attribute with the same name is replaced in place.
+     */
+    @Test
+    void addVertexAttribute_whenSameName_replacesExisting() {
+        final var chunk = new DataChunk();
+        final var first = new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{1.0f});
+        final var other = new VertexAttribute(OTHER_ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{2.0f});
+        final var replacement = new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{3.0f});
+        chunk.addVertexAttribute(first);
+        chunk.addVertexAttribute(other);
+        chunk.addVertexAttribute(replacement);
+
+        assertEquals(List.of(replacement, other), chunk.getVertexAttributes());
+    }
+
+    /**
+     * Verifies that the list of attributes cannot be modified.
+     */
+    @Test
+    void getVertexAttributes_whenModified_throwsUnsupportedOperationException() {
+        final var chunk = new DataChunk();
+        final var attribute = new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{1.0f});
+        final var attributes = chunk.getVertexAttributes();
+
+        assertThrows(UnsupportedOperationException.class, () -> attributes.add(attribute));
+    }
+
+    /**
+     * Verifies that removing an existing attribute returns true and removes it.
+     */
+    @Test
+    void removeVertexAttribute_whenExisting_returnsTrueAndRemovesIt() {
+        final var chunk = new DataChunk();
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS, new float[]{1.0f}));
+
+        assertTrue(chunk.removeVertexAttribute(ATTRIBUTE_NAME));
+        assertFalse(chunk.areVertexAttributesAvailable());
+        assertNull(chunk.getVertexAttribute(ATTRIBUTE_NAME));
+    }
+
+    /**
+     * Verifies that removing a missing attribute returns false.
+     */
+    @Test
+    void removeVertexAttribute_whenMissing_returnsFalse() {
+        final var chunk = new DataChunk();
+
+        assertFalse(chunk.removeVertexAttribute(ATTRIBUTE_NAME));
+    }
+
+    /**
+     * Verifies that a new chunk has no transform.
+     */
+    @Test
+    void getTransform_whenNew_isNotAvailable() {
+        final var chunk = new DataChunk();
+
+        assertFalse(chunk.isTransformAvailable());
+        assertNull(chunk.getTransform());
+    }
+
+    /**
+     * Verifies that the transform is kept by reference and becomes available.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void setTransform_whenSet_keepsReferenceAndIsAvailable() throws AlgebraException {
+        final var chunk = new DataChunk();
+        final var transformation = ChunkTransformerTest.rotationZ();
+
+        chunk.setTransform(transformation);
+
+        assertTrue(chunk.isTransformAvailable());
+        assertSame(transformation, chunk.getTransform());
+    }
+
+    /**
+     * Verifies that setting a null transform removes it.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void setTransform_whenCleared_isNotAvailable() throws AlgebraException {
+        final var chunk = new DataChunk();
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
+
+        chunk.setTransform(null);
+
+        assertFalse(chunk.isTransformAvailable());
+        assertNull(chunk.getTransform());
+    }
+
+    /**
+     * Verifies that applying nothing does not change data.
+     */
+    @Test
+    void applyTransform_whenNoTransform_doesNothing() {
+        final var chunk = triangleChunk();
+        final var coords = chunk.getVerticesCoordinatesData().clone();
+
+        chunk.applyTransform();
+
+        assertArrayEquals(coords, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertEquals(1.0f, chunk.getMaxX(), 0.0f);
+    }
+
+    /**
+     * Verifies that a translation moves coordinates, recomputes the box and clears the transform, keeping normals.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenTranslation_movesCoordinatesAndBox() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, 10,
+                0, 1, 0, 20,
+                0, 0, 1, 30,
+                0, 0, 0, 1}));
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new float[]{10.0f, 20.0f, 30.0f, 11.0f, 20.0f, 30.0f, 10.0f, 21.0f, 30.0f},
+                chunk.getVerticesCoordinatesData(), ERROR);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+                chunk.getNormalsData(), ERROR);
+        assertArrayEquals(new float[]{10.0f, 20.0f, 30.0f, 11.0f, 21.0f, 30.0f}, box(chunk), ERROR);
+        assertFalse(chunk.isTransformAvailable());
+        assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+    }
+
+    /**
+     * Verifies that a rotation also rotates normals.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenRotation_rotatesNormals() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setNormalsData(new float[]{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f});
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new float[]{0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                chunk.getNormalsData(), ERROR);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), ERROR);
+    }
+
+    /**
+     * Verifies that a non uniform scale is applied and a large offset keeps precision.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenScaleAndLargeOffset_transformsCoordinates() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{2, 0, 0, 4_500_000,
+                0, 3, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1}));
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new float[]{4_500_000.0f, 0.0f, 0.0f, 4_500_002.0f, 0.0f, 0.0f, 4_500_000.0f, 3.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), 0.0f);
+        assertEquals(chunk.getVerticesCoordinatesData()[BOX_MAX_X], box(chunk)[BOX_MAX_X], 0.0f);
+    }
+
+    /**
+     * Verifies that a reflection swaps the last two indices of each triangle.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenReflectionAndIndices_swapsIndices() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setTransform(reflection());
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new int[]{0, 2, 1}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), ERROR);
+    }
+
+    /**
+     * Verifies that a reflection of triangles without indices swaps vertices in every per-vertex array.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenReflectionWithoutIndices_swapsVerticesOfAllArrays() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setIndicesData(null);
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        chunk.setTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
+        chunk.setSecondTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
+        chunk.setColorData(new short[]{1, 2, 3, 4, 5, 6, 7, 8, 9});
+        chunk.setFloatColorData(new float[]{0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f});
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, ATTRIBUTE_COMPONENTS,
+                new float[]{1.0f, 2.0f, 3.0f}));
+        chunk.setTransform(reflection());
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new float[]{0.0f, 0.1f, 2.0f, 2.1f, 1.0f, 1.1f}, chunk.getTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.1f, 2.0f, 2.1f, 1.0f, 1.1f},
+                chunk.getSecondTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(new short[]{1, 2, 3, 7, 8, 9, 4, 5, 6}, chunk.getColorData());
+        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, 0.7f, 0.8f, 0.9f, 0.4f, 0.5f, 0.6f},
+                chunk.getFloatColorData(), 0.0f);
+        assertArrayEquals(new float[]{1.0f, 3.0f, 2.0f}, chunk.getVertexAttribute(ATTRIBUTE_NAME).getValues(), 0.0f);
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f},
+                chunk.getVerticesCoordinatesData(), ERROR);
+    }
+
+    /**
+     * Verifies that lines are not reordered by a reflection.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenReflectionAndLines_keepsIndices() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+        chunk.setIndicesData(new int[]{0, 1, 1, 2});
+        chunk.setTransform(reflection());
+
+        chunk.applyTransform();
+
+        assertArrayEquals(new int[]{0, 1, 1, 2}, chunk.getIndicesData());
+    }
+
+    /**
+     * Verifies that a degenerate transformation removes normals.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenDegenerate_removesNormals() throws AlgebraException {
+        final var chunk = triangleChunk();
+        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 0, 0,
+                0, 0, 0, 1}));
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isNormalsDataAvailable());
+        assertArrayEquals(new int[]{0, 1, 2}, chunk.getIndicesData());
+        assertFalse(chunk.isTransformAvailable());
+    }
+
+    /**
+     * Verifies that a chunk without coordinates only clears the transform.
+     *
+     * @throws AlgebraException never happens.
+     */
+    @Test
+    void applyTransform_whenNoCoordinates_onlyClearsTransform() throws AlgebraException {
+        final var chunk = new DataChunk();
+        chunk.setTransform(ChunkTransformerTest.rotationZ());
+
+        chunk.applyTransform();
+
+        assertFalse(chunk.isTransformAvailable());
+        assertFalse(chunk.isVerticesCoordinatesDataAvailable());
+        assertEquals(Float.MAX_VALUE, chunk.getMinX(), 0.0f);
+    }
+
+    /**
+     * Gets the bounding box of a chunk.
+     *
+     * @param chunk chunk to be read.
+     * @return minimum x, y, z and maximum x, y, z.
+     */
+    private static float[] box(final DataChunk chunk) {
+        return new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(),
+                chunk.getMaxX(), chunk.getMaxY(), chunk.getMaxZ()};
+    }
+
+    /**
+     * Creates a chunk with one triangle, indices, normals and its bounding box.
+     *
+     * @return a new chunk.
+     */
+    private static DataChunk triangleChunk() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+        chunk.setNormalsData(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setMinX(0.0f);
+        chunk.setMinY(0.0f);
+        chunk.setMinZ(0.0f);
+        chunk.setMaxX(1.0f);
+        chunk.setMaxY(1.0f);
+        chunk.setMaxZ(0.0f);
+        return chunk;
+    }
+
+    /**
+     * Creates a reflection over the YZ plane.
+     *
+     * @return a new transformation.
+     * @throws AlgebraException never happens.
+     */
+    private static ProjectiveTransformation3D reflection() throws AlgebraException {
+        return ChunkTransformerTest.transformation(new double[]{-1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1});
     }
 }

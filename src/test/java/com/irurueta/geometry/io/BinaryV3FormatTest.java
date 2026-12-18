@@ -69,7 +69,15 @@ class BinaryV3FormatTest {
             "PROPERTY_SPECULAR_COLOR,3", "PROPERTY_SPECULAR_COEFFICIENT,4", "PROPERTY_TRANSPARENCY,5",
             "PROPERTY_ILLUMINATION,6", "PROPERTY_AMBIENT_TEXTURE,16", "PROPERTY_DIFFUSE_TEXTURE,17",
             "PROPERTY_SPECULAR_TEXTURE,18", "PROPERTY_ALPHA_TEXTURE,19", "PROPERTY_BUMP_TEXTURE,20",
-            "TEXTURE_HEADER_SIZE,24"})
+            "TEXTURE_HEADER_SIZE,24", "PRIMITIVE_LINES,1", "DESCRIPTOR_SIZE_WITH_NAME,40",
+            "DESCRIPTOR_NAME_OFFSET_OFFSET,32", "DESCRIPTOR_NAME_LENGTH_OFFSET,36", "SEMANTIC_NAME,6",
+            "SEMANTIC_SECOND_TEXTURE_COORDINATES,7", "SEMANTIC_FLOAT_COLORS,8", "SEMANTIC_TRANSFORM,9",
+            "SEMANTIC_EXTRA,10", "TYPE_DOUBLE,5130", "PROPERTY_BASE_COLOR,7", "PROPERTY_METALLIC,8",
+            "PROPERTY_ROUGHNESS,9", "PROPERTY_EMISSIVE_COLOR,10", "PROPERTY_ALPHA_MODE,11",
+            "PROPERTY_ALPHA_CUTOFF,12", "PROPERTY_DOUBLE_SIDED,13", "PROPERTY_BASE_COLOR_TEXTURE,21",
+            "PROPERTY_METALLIC_TEXTURE,22", "PROPERTY_ROUGHNESS_TEXTURE,23", "PROPERTY_EMISSIVE_TEXTURE,24",
+            "PROPERTY_NORMAL_TEXTURE,25", "PROPERTY_OCCLUSION_TEXTURE,26", "PROPERTY_SCALE_OFFSET_DELTA,32",
+            "PROPERTY_WRAP_DELTA,64"})
     void constants_whenRead_matchSpecificationValue(final String name, final int expected)
             throws ReflectiveOperationException {
         final var field = BinaryV3Format.class.getDeclaredField(name);
@@ -112,6 +120,15 @@ class BinaryV3FormatTest {
         assertEquals(BinaryV3TestFileBuilder.TYPE_TEXTURE, BinaryV3Format.SECTION_TEXTURE);
         assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_POINTS, BinaryV3Format.PRIMITIVE_POINTS);
         assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_TRIANGLES, BinaryV3Format.PRIMITIVE_TRIANGLES);
+        assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_LINES, BinaryV3Format.PRIMITIVE_LINES);
+        assertEquals(BinaryV3TestFileBuilder.DESCRIPTOR_SIZE_WITH_NAME, BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME);
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_NAME, BinaryV3Format.SEMANTIC_NAME);
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_SECOND_TEXTURE_COORDINATES,
+                BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES);
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_FLOAT_COLORS, BinaryV3Format.SEMANTIC_FLOAT_COLORS);
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_TRANSFORM, BinaryV3Format.SEMANTIC_TRANSFORM);
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_EXTRA, BinaryV3Format.SEMANTIC_EXTRA);
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_DOUBLE, BinaryV3Format.TYPE_DOUBLE);
         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_POSITIONS, BinaryV3Format.SEMANTIC_POSITIONS);
         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_NORMALS, BinaryV3Format.SEMANTIC_NORMALS);
         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_TEXTURE_COORDINATES,
@@ -141,6 +158,21 @@ class BinaryV3FormatTest {
         assertEquals(BinaryV3TestFileBuilder.TAG_SPECULAR_TEXTURE, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE);
         assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_TEXTURE, BinaryV3Format.PROPERTY_ALPHA_TEXTURE);
         assertEquals(BinaryV3TestFileBuilder.TAG_BUMP_TEXTURE, BinaryV3Format.PROPERTY_BUMP_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_BASE_COLOR, BinaryV3Format.PROPERTY_BASE_COLOR);
+        assertEquals(BinaryV3TestFileBuilder.TAG_METALLIC, BinaryV3Format.PROPERTY_METALLIC);
+        assertEquals(BinaryV3TestFileBuilder.TAG_ROUGHNESS, BinaryV3Format.PROPERTY_ROUGHNESS);
+        assertEquals(BinaryV3TestFileBuilder.TAG_EMISSIVE_COLOR, BinaryV3Format.PROPERTY_EMISSIVE_COLOR);
+        assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, BinaryV3Format.PROPERTY_ALPHA_MODE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_CUTOFF, BinaryV3Format.PROPERTY_ALPHA_CUTOFF);
+        assertEquals(BinaryV3TestFileBuilder.TAG_DOUBLE_SIDED, BinaryV3Format.PROPERTY_DOUBLE_SIDED);
+        assertEquals(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_METALLIC_TEXTURE, BinaryV3Format.PROPERTY_METALLIC_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_ROUGHNESS_TEXTURE, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_EMISSIVE_TEXTURE, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_NORMAL_TEXTURE, BinaryV3Format.PROPERTY_NORMAL_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.TAG_OCCLUSION_TEXTURE, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE);
+        assertEquals(BinaryV3TestFileBuilder.SCALE_OFFSET_DELTA, BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA);
+        assertEquals(BinaryV3TestFileBuilder.WRAP_DELTA, BinaryV3Format.PROPERTY_WRAP_DELTA);
     }
 
     /**

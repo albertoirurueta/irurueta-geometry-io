@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Random;
 import java.util.stream.Stream;
 
@@ -47,6 +48,31 @@ import static org.mockito.Mockito.verify;
  * Tests {@link MaterialLoaderOBJ}.
  */
 class MaterialLoaderOBJTest {
+
+    /**
+     * One half.
+     */
+    private static final float HALF = 0.5f;
+
+    /**
+     * One quarter.
+     */
+    private static final float QUARTER = 0.25f;
+
+    /**
+     * Three.
+     */
+    private static final float THREE = 3.0f;
+
+    /**
+     * Four.
+     */
+    private static final float FOUR = 4.0f;
+
+    /**
+     * Five.
+     */
+    private static final float FIVE = 5.0f;
 
     /**
      * Seed of the random generator used to create binary garbage.
@@ -92,6 +118,36 @@ class MaterialLoaderOBJTest {
      * Illumination value that does not match any model.
      */
     private static final int INVALID_ILLUMINATION = 99;
+
+    /**
+     * Metallic factor set by the "Pm" statement.
+     */
+    private static final float PBR_METALLIC = 0.25f;
+
+    /**
+     * Roughness factor set by the "Pr" statement.
+     */
+    private static final float PBR_ROUGHNESS = 0.75f;
+
+    /**
+     * Half value used by PBR statements.
+     */
+    private static final float PBR_HALF = 0.5f;
+
+    /**
+     * Red component set by the "Ke" statement.
+     */
+    private static final float EMISSIVE_RED = 0.1f;
+
+    /**
+     * Green component set by the "Ke" statement.
+     */
+    private static final float EMISSIVE_GREEN = 0.2f;
+
+    /**
+     * Blue component set by the "Ke" statement.
+     */
+    private static final float EMISSIVE_BLUE = 0.3f;
 
     /**
      * Number of random binary files to be loaded.
@@ -1050,6 +1106,226 @@ class MaterialLoaderOBJTest {
                 Arguments.of((Object) new String[]{"# comment only"}),
                 Arguments.of((Object) new String[]{"", "   ", "\t"}),
                 Arguments.of((Object) new String[]{"unknown directive 1 2 3"}));
+    }
+
+    /**
+     * Checks that the PBR scalar and color statements are read.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenPbrStatements_readsFactorsAndEmissiveColor() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", "Pm 0.25", "Pr 0.75", "Ke 0.1 0.2 0.3");
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertEquals(PBR_METALLIC, material.getMetallicFactor());
+            assertEquals(PBR_ROUGHNESS, material.getRoughnessFactor());
+            assertEquals(EMISSIVE_RED, material.getEmissiveColorRed());
+            assertEquals(EMISSIVE_GREEN, material.getEmissiveColorGreen());
+            assertEquals(EMISSIVE_BLUE, material.getEmissiveColorBlue());
+        }
+    }
+
+    /**
+     * Checks that malformed or incomplete PBR statements, or PBR statements before any material, are ignored.
+     *
+     * @param line PBR statement.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"Pm", "Pm abc", "Pr", "Pr x", "Ke", "Ke 1 2", "Ke a b c", "map_Pm", "map_Pr", "map_Ke",
+            "norm"})
+    void load_whenMalformedPbrStatement_isIgnored(final String line) throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl(line, "newmtl m", line);
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertFalse(material.isMetallicFactorAvailable());
+            assertFalse(material.isRoughnessFactorAvailable());
+            assertFalse(material.isEmissiveColorAvailable());
+            assertFalse(material.isMetallicTextureMapAvailable());
+            assertFalse(material.isRoughnessTextureMapAvailable());
+            assertFalse(material.isEmissiveTextureMapAvailable());
+            assertFalse(material.isNormalTextureMapAvailable());
+        }
+    }
+
+    /**
+     * Checks that PBR texture statements, even before any material, are ignored or read into their maps.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenPbrTextureStatements_readsMaps() throws IOException, LockedException, NotReadyException,
+            LoaderException {
+        final var file = writeMtl("map_Pm early.png", "newmtl m", "map_Pm metal.png", "map_Pr rough map.png",
+                "MAP_Ke emissive.png", "norm normal.png");
+
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(true))) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertEquals("metal.png", material.getMetallicTextureMap().getFileName());
+            assertEquals("rough map.png", material.getRoughnessTextureMap().getFileName());
+            assertEquals("emissive.png", material.getEmissiveTextureMap().getFileName());
+            assertEquals("normal.png", material.getNormalTextureMap().getFileName());
+            assertEquals(0, material.getMetallicTextureMap().getId());
+            assertEquals(1, material.getRoughnessTextureMap().getId());
+        }
+    }
+
+    /**
+     * Checks that PBR maps rejected by the listener are left out without failing the load.
+     *
+     * @param directive PBR texture directive.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"map_Pm", "map_Pr", "map_Ke", "norm"})
+    void load_whenPbrTextureRejected_leavesMapOut(final String directive) throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", directive + " texture.png", "map_Kd other.png");
+
+        try (final var loader = new MaterialLoaderOBJ(file, createListener(false))) {
+            loader.setTextureValidationEnabled(true);
+            assertThrows(LoaderException.class, loader::load);
+        }
+
+        final var file2 = writeMtl("newmtl m", directive + " texture.png", "Pm 0.5");
+        try (final var loader = new MaterialLoaderOBJ(file2, createListener(false))) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            assertFalse(material.isMetallicTextureMapAvailable());
+            assertFalse(material.isRoughnessTextureMapAvailable());
+            assertFalse(material.isEmissiveTextureMapAvailable());
+            assertFalse(material.isNormalTextureMapAvailable());
+            assertEquals(PBR_HALF, material.getMetallicFactor());
+        }
+    }
+
+    /**
+     * Checks that scale, offset and clamp options are stored in the texture of old and new maps.
+     *
+     * @param directive texture directive.
+     * @param arguments texture command arguments.
+     * @param scaleU    expected u scale.
+     * @param scaleV    expected v scale.
+     * @param offsetU   expected u offset.
+     * @param offsetV   expected v offset.
+     * @param wrapMode  expected wrap mode in both directions.
+     * @param name      expected file name.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @ParameterizedTest
+    @MethodSource("textureOptionArguments")
+    void load_whenTextureOptions_setsTextureOptions(final String directive, final String arguments,
+            final float scaleU, final float scaleV, final float offsetU, final float offsetV,
+            final TextureWrapMode wrapMode, final String name) throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", directive + " " + arguments);
+
+        try (final var loader = new MaterialLoaderOBJ(file)) {
+            loader.load();
+
+            final var material = loader.getMaterialByName("m");
+            final var texture = switch (directive) {
+                case "map_Kd" -> material.getDiffuseTextureMap();
+                case "map_bump" -> material.getBumpTextureMap();
+                case "map_Pm" -> material.getMetallicTextureMap();
+                case "map_Pr" -> material.getRoughnessTextureMap();
+                case "map_Ke" -> material.getEmissiveTextureMap();
+                default -> material.getNormalTextureMap();
+            };
+            assertEquals(name, texture.getFileName());
+            assertEquals(scaleU, texture.getScaleU());
+            assertEquals(scaleV, texture.getScaleV());
+            assertEquals(offsetU, texture.getOffsetU());
+            assertEquals(offsetV, texture.getOffsetV());
+            assertEquals(wrapMode, texture.getWrapModeU());
+            assertEquals(wrapMode, texture.getWrapModeV());
+        }
+    }
+
+    /**
+     * Checks that texture options are set before the texture is validated.
+     *
+     * @throws IOException       if an I/O error occurs.
+     * @throws LockedException   if the loader is unexpectedly locked.
+     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LoaderException   if the file cannot be interpreted.
+     */
+    @Test
+    void load_whenTextureOptions_setsThemBeforeValidation() throws IOException, LockedException,
+            NotReadyException, LoaderException {
+        final var file = writeMtl("newmtl m", "map_Kd -s 2 3 -o 4 -clamp on my tex.png",
+                "map_Pm -s 5 -clamp on pm.png");
+        final var listener = mock(MaterialLoaderListener.class);
+        final var seen = new ArrayList<Texture>();
+        doAnswer(invocation -> {
+            final var texture = invocation.<Texture>getArgument(1);
+            assertEquals(TextureWrapMode.CLAMP_TO_EDGE, texture.getWrapModeU());
+            assertEquals(TextureWrapMode.CLAMP_TO_EDGE, texture.getWrapModeV());
+            assertTrue(texture.getScaleU() > 1.0f);
+            seen.add(texture);
+            return true;
+        }).when(listener).onValidateTexture(any(), any());
+
+        try (final var loader = new MaterialLoaderOBJ(file, listener)) {
+            loader.load();
+
+            assertEquals(2, seen.size());
+            assertEquals("my tex.png", seen.get(0).getFileName());
+            assertEquals("pm.png", seen.get(1).getFileName());
+        }
+    }
+
+    /**
+     * Provides the arguments of the texture option tests.
+     *
+     * @return stream of directive, arguments and expected values.
+     */
+    private static Stream<Arguments> textureOptionArguments() {
+        final var clamp = TextureWrapMode.CLAMP_TO_EDGE;
+        final var repeat = TextureWrapMode.REPEAT;
+        final var result = new ArrayList<Arguments>();
+        for (final var directive : new String[]{"map_Kd", "map_bump", "map_Pm", "map_Pr", "map_Ke", "norm"}) {
+            result.add(Arguments.of(directive, "tex.png", 1.0f, 1.0f, 0.0f, 0.0f, repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-s 2 3 4 tex.png", 2.0f, THREE, 0.0f, 0.0f, repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-s 2 tex.png", 2.0f, 1.0f, 0.0f, 0.0f, repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-o 0.5 0.25 9 tex.png", 1.0f, 1.0f, HALF, QUARTER, repeat,
+                    "tex.png"));
+            result.add(Arguments.of(directive, "-o 0.5 tex.png", 1.0f, 1.0f, HALF, 0.0f, repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-clamp on tex.png", 1.0f, 1.0f, 0.0f, 0.0f, clamp, "tex.png"));
+            result.add(Arguments.of(directive, "-clamp off tex.png", 1.0f, 1.0f, 0.0f, 0.0f, repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-bm 0.5 -mm 0 1 -blendu off tex.png", 1.0f, 1.0f, 0.0f, 0.0f,
+                    repeat, "tex.png"));
+            result.add(Arguments.of(directive, "-bm 1 -s 2 3 -clamp on -o 4 5 -t 1 1 1 my tex.png", 2.0f, THREE,
+                    FOUR, FIVE, clamp, "my tex.png"));
+        }
+        return result.stream();
     }
 
     /**

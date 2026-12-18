@@ -1,6 +1,7 @@
 = Overview
 :description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2) and JSON formats.
 :keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, Loader, MeshWriter, 3D file format conversion
+:stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -66,7 +67,322 @@ flowchart LR
 
 Supporting types round out the model: `DataChunk`/`Chunk3DS` carry decoded geometry data, `Material`/`Texture`
 (and their format-specific subclasses, e.g. `MaterialOBJ`) carry surface appearance, and `HeaderPLY`/`PropertyPLY`
-model the PLY format's self-describing header.
+model the PLY format's self-describing header. See <<_data_model>> for every field.
+
+== Data model
+
+Every loader returns `DataChunk` objects, each of which can refer to a `Material`, and a `Material` can refer to
+`Texture` objects. Fields that a source does not have are *not available*: every field has an `isXAvailable()` method
+(or a `null`/negative default, as listed below), and nothing is invented for a field that the file does not hold. Arrays
+are kept by reference and are never copied.
+
+[mermaid]
+....
+classDiagram
+    class DataChunk {
+        float[] coordinates
+        int[] indices
+        PrimitiveType primitiveType
+        String name
+        ProjectiveTransformation3D transform
+    }
+    class VertexAttribute {
+        String name
+        int components
+        float[] values
+    }
+    class Material
+    class Texture
+    DataChunk "1" --> "0..1" Material
+    DataChunk "1" --> "0..*" VertexAttribute
+    Material "1" --> "0..11" Texture
+....
+
+=== DataChunk
+
+[cols="2,3,3", options="header"]
+|===
+| Field (getter) | Content and default | Filled by
+
+| `getVerticesCoordinatesData()`
+| `float[]`, x, y, z for each vertex.
+| All loaders.
+
+| `getNormalsData()`
+| `float[]`, 3 values for each vertex. `null` if not available.
+| OBJ (`vn`), STL, PLY (`nx`, `ny`, `nz`), binary.
+
+| `getTextureCoordinatesData()`
+| `float[]`, 2 values (u, v) for each vertex. `null` if not available.
+| OBJ (`vt`), PLY, binary. STL has none.
+
+| `getSecondTextureCoordinatesData()`
+| `float[]`, 2 values for each vertex, for the second UV set (`Texture.getTextureCoordinatesSet()` is `1`). `null` if
+not available.
+| Binary only. No other loader reads a second set.
+
+| `getColorData()`, `getColorComponents()`
+| `short[]` with 0 to 255 values (`getColorComponents()` is 3 for RGB or 4 for RGBA, and 3 by default). `null` if not
+available.
+| OBJ (`v x y z r g b`), STL, PLY, binary.
+
+| `getFloatColorData()`
+| `float[]`, linear values from 0 to 1, with `getColorComponents()` values for each vertex. It is independent from
+`getColorData()`: neither is computed from the other. `null` if not available.
+| Binary only. Writers keep it, and it is for sources with colour precision above 8 bits.
+
+| `getIndicesData()`
+| `int[]`, indices of the vertices of the chunk. `null` for a point cloud.
+| All loaders (not for point clouds).
+
+| `getPrimitiveType()`
+| `PrimitiveType`: `POINTS` (no indices), `LINES` (independent segments, 2 indices each) or `TRIANGLES` (3 indices each).
+When it has not been set (`isPrimitiveTypeAvailable()` is `false`) it is derived: `POINTS` for a chunk with vertices and
+no indices, `TRIANGLES` otherwise, so chunks made by older code keep their meaning.
+| `LINES`: OBJ `l` and PLY `edge`, when enabled, and binary. `POINTS`: OBJ `p`, when enabled, and binary.
+
+| `getName()`
+| Object, group or solid name. `null` if not available (`isNameAvailable()`).
+| OBJ (`o`, `g`), STL (`solid <name>` of ASCII files), binary.
+
+| `getVertexAttributes()`
+| List of `VertexAttribute` (name, components and `float[]` values), in insertion order, never `null`. Adding an
+attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
+| PLY (extra scalar properties), binary.
+
+| `getTransform()`
+| `ProjectiveTransformation3D` (`irurueta-geometry`), the node transformation. `null` (the default) is the identity. See
+<<_node_transform>>.
+| Binary only.
+
+| `getMinX()` ... `getMaxZ()`
+| Local bounding box of the vertices.
+| All loaders.
+
+| `getMaterial()`
+| `Material`, or `null`.
+| OBJ (`usemtl`), STL (`COLOR=`, `MATERIAL=`), PLY (`TextureFile`, `texnumber`), binary.
+|===
+
+==== Extra vertex attributes
+
+A `VertexAttribute` is a named array of `float` values with a fixed number of components for each vertex, such as the
+`confidence` or `intensity` of a scan, or the values of a Gaussian splat. It is a local type because no `irurueta`
+dependency provides named `float` arrays.
+
+* Only `float` values are held. Integers above 2^24 and `double` values lose precision when they are read from PLY
+  (documented in xref:format-ply.adoc[]).
+* The constructor throws `IllegalArgumentException` for an empty name, fewer than 1 component, `null` values or a
+  length that is not a multiple of the number of components.
+* An attribute needs `4 * components * vertices` bytes in the heap for each chunk. With the default limit of 65535
+  vertices, one attribute of one component takes about 256 KB for each chunk, and the 59 extra attributes of a Gaussian
+  splat take about 15 MB for each chunk.
+
+==== Node transform
+
+Loaders and writers keep the transform as is: when `isTransformAvailable()` is `true`, the coordinates, the normals and
+the bounding box of the chunk are *local* and the transform has *not* been applied. Nothing in the library modifies the
+object you give it. A reader that flattens a hierarchy calls `applyTransform()`, which:
+
+* transforms the coordinates in place (dividing by the homogeneous coordinate `w`) and the normals in place, using the
+  inverse transpose of the matrix, and normalises them. Arrays are modified, not replaced;
+* computes the bounding box again from the transformed vertices;
+* swaps the last two indices of each triangle when the determinant of the transformation is negative (a reflection),
+  so that the winding keeps matching the normals. Triangles without indices swap their vertices in every per-vertex
+  array instead. Lines and points are not changed;
+* sets the normals to `null` if the transformation is degenerate;
+* clears the transform. It does nothing when there is no transform.
+
+The bounding boxes that writers store for the whole file (the global box of binary v3, and the `minCorner` and
+`maxCorner` of JSON) use the eight transformed corners of the box of a chunk that has a transform.
+
+The matrix is written as 16 values in column-major order (translation in the last column), read through
+`ProjectiveTransformation3D.asMatrix()`, which returns a copy. `irurueta-geometry` *normalises* that matrix (it is
+divided by its Frobenius norm), so a transform read back from a file has the normalised values of the one that was
+written: it describes the same transformation, but the numbers can differ by a common scale. The library never calls the
+methods of the transformation that normalise it in place, and it transforms vertices with its own code on `float`
+arrays, because `ProjectiveTransformation3D` needs a `Point3D` object for each vertex.
+
+=== Material
+
+Colours of the Phong model are `short` values (0 to 255, sRGB) and `-1` means not available. The transparency goes from
+0 (opaque) to 100. The physically based (PBR) fields are linear `float` values and a negative one means not available.
+
+[cols="2,3,3", options="header"]
+|===
+| Field | Content and default | Filled by
+
+| Ambient, diffuse and specular colour
+| `short` 0 to 255 for each of red, green and blue. `-1`.
+| OBJ (`Ka`, `Kd`, `Ks`), STL, binary.
+
+| Specular coefficient, transparency, illumination
+| `float`, `short` from 0 to 100 and `Illumination`.
+| OBJ (`Ns`, `d`, `Tr`, `illum`), STL, binary.
+
+| Ambient, diffuse, specular, alpha and bump texture maps
+| `Texture`, `null` if not available.
+| OBJ (`map_Ka`, `map_Kd`, `map_Ks`, `map_d`, `map_bump`, `bump`), PLY (`TextureFile`), binary.
+
+| Base colour (`getBaseColorRed()` ... `getBaseColorAlpha()`, `setBaseColor`)
+| Linear `float` from 0 to 1, RGBA. `-1`. `isBaseColorAvailable()` needs the four components.
+| Binary only. OBJ has no base colour statement.
+
+| Metallic and roughness factors
+| `float` from 0 to 1. `-1`.
+| OBJ (`Pm`, `Pr`), binary.
+
+| Emissive colour (`setEmissiveColor`)
+| Linear `float` RGB. `-1`.
+| OBJ (`Ke`), binary.
+
+| `getAlphaMode()` and `getAlphaCutoff()`
+| `AlphaMode` (`OPAQUE`, `MASK`, `BLEND`), `null` if not available, and a `float` cutoff, `-1`.
+| Binary only.
+
+| `isDoubleSided()`
+| `boolean`, `false`.
+| Binary only.
+
+| Base colour, metallic, roughness, emissive, normal and occlusion texture maps
+| `Texture`, `null`. If the metallic and roughness maps refer to the same texture id, roughness is the green channel and
+metallic the blue one (as in glTF).
+| OBJ (`map_Pm`, `map_Pr`, `map_Ke`, `norm`: metallic, roughness, emissive and normal), binary (all six).
+
+| `isPbrAvailable()`
+| `true` if any PBR field is available.
+|
+|===
+
+NOTE: `MaterialLoaderOBJ` calls `onValidateTexture` of the listener also for the `map_Pm`, `map_Pr`, `map_Ke` and `norm`
+maps. A listener can therefore get more calls than before for the same file. A PBR map rejected by the listener is
+dropped (the statement is ignored) instead of failing the load, because those statements were ignored in earlier
+releases, so a file that loaded before keeps loading. The maps of the Phong model keep failing the load with
+`InvalidTextureException`.
+
+=== Texture
+
+A `Texture` has an `id`, the name and `File` of the image and its `width`, `height` and `valid` flag, as before, plus how
+it is sampled:
+
+[cols="2,3,3", options="header"]
+|===
+| Field | Content and default | Filled by
+
+| `getScaleU()`, `getScaleV()`
+| `float`, `1` by default.
+| OBJ (`-s u [v [w]]`; a missing `v` is `1`), binary.
+
+| `getOffsetU()`, `getOffsetV()`
+| `float`, `0` by default.
+| OBJ (`-o u [v [w]]`; a missing `v` is `0`), binary.
+
+| `getWrapModeU()`, `getWrapModeV()`
+| `TextureWrapMode`: `REPEAT` (default), `CLAMP_TO_EDGE` or `MIRRORED_REPEAT`. Setting `null` throws
+`IllegalArgumentException`.
+| OBJ (`-clamp on` sets both to `CLAMP_TO_EDGE`; `-clamp off` keeps `REPEAT`), binary. `MIRRORED_REPEAT` has no OBJ
+option.
+
+| `getTextureCoordinatesSet()`
+| `0` (default) or `1`, the UV set that the texture samples. Any other value throws `IllegalArgumentException`.
+| Binary only.
+
+| `isSamplingDefault()`
+| `true` if scale, offset, wrap modes and set are the defaults.
+|
+|===
+
+The sampled coordinate is `offset + scale * uv`. The other MTL options (`-bm`, `-mm`, `-blendu`, `-t`...) are still
+parsed and dropped.
+
+=== Which writer keeps what
+
+[cols="2,1,1,1", options="header"]
+|===
+| Data | Binary v3 | Binary v2 | JSON
+
+| Positions, normals, texture coordinates, 0 to 255 colours, indices, bounding box, Phong material and textures
+| yes
+| yes
+| yes
+
+| Primitive type `LINES`
+| yes
+| no: `write()` throws `LoaderException`
+| yes (`"primitiveType"`)
+
+| Primitive type `POINTS`, a chunk with vertices and no indices
+| yes
+| yes (as before)
+| yes (only if set explicitly)
+
+| Name, second texture coordinates, float colours, extra attributes, transform
+| yes
+| dropped
+| yes
+
+| PBR fields and texture sampling
+| yes
+| dropped
+| yes
+|===
+
+Binary v2 cannot hold the new fields, so it drops them; but it refuses a chunk whose primitive type it would misread as
+another one (lines, or points or triangles with the wrong indices) by throwing `LoaderException` that suggests v3.
+See xref:format-binary.adoc[] and xref:format-json.adoc[]. No loader or writer converts between material models by
+itself, `MaterialConverter` does it on request.
+
+=== Phong and PBR conversion
+
+`MaterialConverter` is a public final class with two static methods, `fillPbr(Material)` and `fillPhong(Material)`. Each
+only fills the fields of the other model that are *not available* and never overwrites a value that is already
+available. Writers of formats that only support one model can call them (no writer of this library does it yet).
+
+In both directions, `lerp(a, b, t) = a + (b - a) t`, and sRGB values are converted to and from linear ones with the
+standard transfer function:
+
+[stem]
+++++
+\text{linear}(c) = \begin{cases} c / 12.92 & c \le 0.04045 \\ \left(\frac{c + 0.055}{1.055}\right)^{2.4} & \text{otherwise} \end{cases}
+++++
+
+[stem]
+++++
+\text{sRGB}(l) = \begin{cases} 12.92\, l & l \le 0.0031308 \\ 1.055\, l^{1/2.4} - 0.055 & \text{otherwise} \end{cases}
+++++
+
+where `c` is `diffuse / 255` and the result of `sRGB` is multiplied by 255 and rounded.
+
+*From Phong to PBR* (`fillPbr`):
+
+* Base colour: the diffuse colour converted from sRGB to linear (white if there is no diffuse colour), and its alpha is
+  `1 - transparency / 100` (1 without transparency).
+* Metallic factor: 0.
+* Roughness, with `Ns` the specular coefficient (a negative one counts as 0), and 1 without a specular coefficient:
+
+[stem]
+++++
+r = \left(\frac{2}{N_s + 2}\right)^{1/4}
+++++
+
+* Alpha mode: `BLEND` if the alpha is below 1 or there is an alpha texture map, otherwise `OPAQUE`.
+* The diffuse texture map becomes the base colour texture map. The bump map is not used as normal map, because it holds
+  heights.
+
+*From PBR to Phong* (`fillPhong`) does nothing if no PBR field is available. Missing factors use the glTF defaults (base
+colour 1, metallic 1, roughness 1):
+
+* Diffuse colour: `sRGB(base * (1 - metallic))`, for each channel.
+* Specular colour: `sRGB(lerp(0.04, base, metallic))`, for each channel.
+* Specular coefficient, clamped to the range 0 to 1000 (1000 when the roughness is 0):
+
+[stem]
+++++
+N_s = \frac{2}{r^4} - 2
+++++
+
+* Transparency: `round((1 - alpha) * 100)`, or 0 when the alpha mode is `OPAQUE`.
+* The base colour texture map becomes the diffuse texture map.
 
 == Where to go next
 

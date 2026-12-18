@@ -66,6 +66,11 @@ public class MeshWriterBinary extends MeshWriter {
     public static final int BUFFER_SIZE = 1024;
 
     /**
+     * Suffix of the messages of the chunks that version 2 cannot hold.
+     */
+    private static final String WRITE_VERSION_3_HINT = "; write version 3 instead";
+
+    /**
      * Mask to keep the lowest 8 bits of a value.
      */
     private static final int BYTE_MASK = 0x00ff;
@@ -412,7 +417,7 @@ public class MeshWriterBinary extends MeshWriter {
                 final var normals = chunk.getNormalsData();
                 final var colorComponents = chunk.getColorComponents();
 
-                checkFitsVersion2(coords, indices);
+                checkFitsVersion2(chunk.getPrimitiveType(), coords, indices);
 
                 final var coordsAvailable = coords != null;
                 final var colorsAvailable = colors != null;
@@ -775,14 +780,23 @@ public class MeshWriterBinary extends MeshWriter {
     }
 
     /**
-     * Checks that a chunk can be stored with 16-bit indices.
+     * Checks that a chunk can be stored in version 2: 16-bit indices, and either indexed triangles or non-indexed
+     * points. A chunk without coordinates and indices is accepted.
      *
+     * @param type    primitive type of the chunk.
      * @param coords  coordinates of the chunk, or null.
      * @param indices indices of the chunk, or null.
-     * @throws LoaderException if the chunk has more vertices than 16-bit indices can address, or an index does not
-     *                         fit in 16 bits.
+     * @throws LoaderException if the chunk has primitives that version 2 cannot hold, more vertices than 16-bit
+     *                         indices can address, or an index does not fit in 16 bits.
      */
-    private static void checkFitsVersion2(final float[] coords, final int[] indices) throws LoaderException {
+    private static void checkFitsVersion2(final PrimitiveType type, final float[] coords, final int[] indices)
+            throws LoaderException {
+        if ((coords != null || indices != null)
+                && !(type == PrimitiveType.TRIANGLES && indices != null
+                || type == PrimitiveType.POINTS && indices == null)) {
+            throw new LoaderException("Binary version 2 only stores indexed triangles or non-indexed points, not "
+                    + type + (indices != null ? " with indices" : " without indices") + WRITE_VERSION_3_HINT);
+        }
         if (coords != null && coords.length / XYZ > Loader.MAX_VERTICES_16_BIT_INDICES) {
             throw new LoaderException("Binary version 2 stores indices in 16 bits, so a chunk cannot have more than "
                     + Loader.MAX_VERTICES_16_BIT_INDICES + " vertices; write version 3 instead");
@@ -791,7 +805,7 @@ public class MeshWriterBinary extends MeshWriter {
             for (final var index : indices) {
                 if (index < 0 || index > Loader.MAX_VERTICES_16_BIT_INDICES) {
                     throw new LoaderException("Binary version 2 stores indices in 16 bits, so an index cannot "
-                            + "exceed " + Loader.MAX_VERTICES_16_BIT_INDICES + "; write version 3 instead");
+                            + "exceed " + Loader.MAX_VERTICES_16_BIT_INDICES + WRITE_VERSION_3_HINT);
                 }
             }
         }

@@ -21,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Loads a custom binary file implemented for this library.
@@ -1072,10 +1073,10 @@ public class LoaderBinary extends Loader {
             reader.skip(BOUNDING_BYTES_SIZE);
 
             // version 2 has no primitive type: a chunk without indices is made of points
-            return new ChunkSplitter.StoredChunk(material, null, vertexCount,
-                    indices != null ? indices.length() : 0, indices != null ? ChunkSplitter.TRIANGLE_SIZE : 1,
-                    ByteOrder.BIG_ENDIAN,
-                    positions, colors, indices, texCoords, normals);
+            return new ChunkSplitter.StoredChunk(material, null,
+                    indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS, vertexCount,
+                    indices != null ? indices.length() : 0, ByteOrder.BIG_ENDIAN, positions, colors, indices,
+                    texCoords, normals, null, null, null, null, List.of());
         }
 
         /**

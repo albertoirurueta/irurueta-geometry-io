@@ -33,7 +33,7 @@ commit it.
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 2688, line coverage 98.77%, branch coverage 92.93%.
+Keep them at 0. Tests: 3277, line coverage 98.91%, branch coverage 93.98%.
 
 ## Relaxed rules
 
@@ -57,13 +57,12 @@ algorithm, geometric type or utility, read the sources of those dependencies for
 - **A local implementation needs a reason**: write one only when the dependency lacks the feature, its behaviour
   does not fit, or it is measurably slower in a hot path (e.g. the loaders stream primitive `float` data). State the
   reason in its Javadoc. Example: the package-private `BoundingBox` is kept instead of `Box3D` because it accumulates
-  the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners; its Javadoc does
-  not state this yet, so add the reason when that class is next touched.
+  the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners (stated in its Javadoc).
 - **Report missing features**: when something had to be written here or worked around, tell the user which change
   belongs in which irurueta library, so an issue can be filed there.
 - **Scopes**: `irurueta-statistics` is test scope: use its classes only in `src/test`, never in `src/main` (the
   `com.irurueta.statistics` classes shipped in `irurueta-algebra` follow the algebra rule). `src/main` may use
-  `irurueta-geometry` directly; using numerical, algebra or sorting directly from `src/main` requires declaring them in
+  `irurueta-geometry` and `irurueta-algebra` (declared in `pom.xml`) directly; using numerical or sorting from `src/main` requires declaring them in
   `pom.xml`, which is a decision to raise with the user. Never add or rescope a dependency silently
   (consistent with "No new runtime dependency" in `.claude/skills/iru-java-code-one-task/reference/code-style.md`).
 - **Public API**: do not expose dependency types in new public API without a deliberate decision (consistent with the
@@ -87,9 +86,9 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `LoaderOBJ`, `LoaderPLY`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `LoaderOBJ`, `LoaderPLY`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
-| `irurueta-algebra` | via geometry | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | not used directly |
+| `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix`, `Utils`, `AlgebraException` (`ChunkTransformer`) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
 | `irurueta-statistics` | direct | test (overrides the compile scope it gets through geometry) | `com.irurueta.statistics` | test only: `UniformRandomizer` |
 

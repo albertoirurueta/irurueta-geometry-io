@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +31,7 @@ import java.io.Serial;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -37,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.CRC32;
 
@@ -148,6 +152,132 @@ class MeshWriterBinaryTest {
     private static final String OUTPUT_NAME = "output.bin";
 
     /**
+     * Name of the chunk with the new fields.
+     */
+    private static final String CHUNK_NAME = "mesh";
+
+    /**
+     * Name of the extra attribute.
+     */
+    private static final String ATTRIBUTE_NAME = "intensity";
+
+    /**
+     * Size of the descriptors of a chunk with extra attributes.
+     */
+    private static final int NAMED_DESCRIPTOR_SIZE = 40;
+
+    /**
+     * Offset of the offset of the name in a descriptor of 40 bytes.
+     */
+    private static final int DESCRIPTOR_NAME_OFFSET_OFFSET = 32;
+
+    /**
+     * Offset of the length of the name in a descriptor of 40 bytes.
+     */
+    private static final int DESCRIPTOR_NAME_LENGTH_OFFSET = 36;
+
+    /**
+     * Semantic of the name of a chunk.
+     */
+    private static final int SEMANTIC_NAME = 6;
+
+    /**
+     * Semantic of the second texture coordinates.
+     */
+    private static final int SEMANTIC_SECOND_TEXTURE_COORDINATES = 7;
+
+    /**
+     * Semantic of the float colours.
+     */
+    private static final int SEMANTIC_FLOAT_COLORS = 8;
+
+    /**
+     * Semantic of the transform.
+     */
+    private static final int SEMANTIC_TRANSFORM = 9;
+
+    /**
+     * Semantic of an extra attribute.
+     */
+    private static final int SEMANTIC_EXTRA = 10;
+
+    /**
+     * Component type of doubles.
+     */
+    private static final int TYPE_DOUBLE = 5130;
+
+    /**
+     * Number of rows and columns of the matrix of the transform.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Offset of the number of properties in a material section.
+     */
+    private static final int MATERIAL_PROPERTY_COUNT_OFFSET = 4;
+
+    /**
+     * Offset of the first property in a material section.
+     */
+    private static final int MATERIAL_FIRST_PROPERTY_OFFSET = 8;
+
+    /**
+     * Size of the header of a material property.
+     */
+    private static final int PROPERTY_HEADER_SIZE = 16;
+
+    /**
+     * Offset of the primitive type in a chunk section.
+     */
+    private static final int CHUNK_PRIMITIVE_TYPE_OFFSET = 8;
+
+    /**
+     * Translation of the transform along x.
+     */
+    private static final float TRANSLATION_X = 2.0f;
+
+    /**
+     * Translation of the transform along y.
+     */
+    private static final float TRANSLATION_Y = -3.0f;
+
+    /**
+     * Scale u of the base colour texture.
+     */
+    private static final float TEXTURE_SCALE_U = 2.0f;
+
+    /**
+     * Red, green and blue of the base colour.
+     */
+    private static final float[] BASE_COLOR = {1.0f, 0.5f, 0.25f};
+
+    /**
+     * Metallic factor.
+     */
+    private static final float METALLIC = 0.5f;
+
+    /**
+     * Tolerance of the transformed bounding box.
+     */
+    private static final float BOX_TOLERANCE = 1e-3f;
+
+    /**
+     * Component type of floats.
+     */
+    private static final int TYPE_FLOAT = 5126;
+
+    /**
+     * Component type of unsigned bytes.
+     */
+    private static final int TYPE_UNSIGNED_BYTE = 5121;
+
+    /**
+     * Tags expected in the material with PBR properties: base colour, metallic, base colour texture, its scale and
+     * offset, and its wrap modes and texture coordinates set.
+     */
+    private static final List<Integer> PBR_TAGS = List.of(7, 8, 21, 53, 85);
+
+    /**
      * A version that is not supported.
      */
     private static final byte UNSUPPORTED_VERSION = 4;
@@ -171,6 +301,48 @@ class MeshWriterBinaryTest {
      * Number of vertices of small chunks.
      */
     private static final int SMALL_VERTICES = 12;
+
+    /**
+     * Maximum number of vertices in the chunks of the split round-trip tests.
+     */
+    private static final int SPLIT_LIMIT = 6;
+
+    /**
+     * Number of vertices of the chunk of lines of the round-trip tests.
+     */
+    private static final int LINE_VERTICES = 8;
+
+    /**
+     * Minimum number of chunks read from the Wavefront file with two objects, a polyline and a point.
+     */
+    private static final int MIN_OBJ_CHUNKS = 4;
+
+    /**
+     * Name of the second chunk of the round-trip tests.
+     */
+    private static final String OTHER_CHUNK_NAME = "other";
+
+    /**
+     * Wavefront file with two named objects, a polyline and a point.
+     */
+    private static final String OBJ_WITH_NAMES = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\no first\nf 1 2 3\n"
+            + "o second\nf 1 3 4\nl 1 2 3\np 4\n";
+
+    /**
+     * ASCII PLY file with an extra attribute, two triangles with colors and one edge.
+     */
+    private static final String PLY_WITH_EXTRAS = "ply\nformat ascii 1.0\nelement vertex 4\n"
+            + "property float x\nproperty float y\nproperty float z\nproperty float intensity\n"
+            + "element face 2\nproperty list uchar int vertex_indices\nproperty uchar red\n"
+            + "property uchar green\nproperty uchar blue\nelement edge 1\nproperty int vertex1\n"
+            + "property int vertex2\nend_header\n0 0 0 1\n1 0 0 2\n1 1 0 3\n0 1 0 4\n"
+            + "3 0 1 2 255 0 0\n3 0 2 3 0 255 0\n1 3\n";
+
+    /**
+     * ASCII STL file with a named solid and one facet.
+     */
+    private static final String STL_WITH_NAME = "solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\n"
+            + "vertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid tri\n";
 
     /**
      * Range of random coordinates.
@@ -1328,6 +1500,182 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks at byte level that a chunk with a name, second texture coordinates, float colours, a transform and an
+     * extra attribute has 40-byte descriptors, the name of the attribute right after them, the arrays of the
+     * specification, and a material with PBR and sampling properties.
+     *
+     * @param endianType byte order of the file.
+     * @param checksum   true to write CRC32.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{index} - endianType = {0}, checksum = {1}")
+    @CsvSource({"LITTLE_ENDIAN_TYPE,false", "LITTLE_ENDIAN_TYPE,true", "BIG_ENDIAN_TYPE,false",
+            "BIG_ENDIAN_TYPE,true"})
+    void write_whenChunkHasNewFields_writesNamedDescriptorsArraysAndMaterialProperties(
+            final EndianType endianType, final boolean checksum) throws Exception {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var chunk = createChunk(randomizer, SMALL_VERTICES, RGB, true);
+        final var secondUv = randomFloats(randomizer, SMALL_VERTICES * 2);
+        final var floatColors = randomFloats(randomizer, SMALL_VERTICES * RGB);
+        final var intensity = randomFloats(randomizer, SMALL_VERTICES);
+        final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+        for (var i = 0; i < MATRIX_SIZE; i++) {
+            matrix.setElementAt(i, i, 1.0);
+        }
+        matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
+        matrix.setElementAt(1, MATRIX_SIZE - 1, TRANSLATION_Y);
+        final var transform = new ProjectiveTransformation3D(matrix);
+        chunk.setName(CHUNK_NAME);
+        chunk.setSecondTextureCoordinatesData(secondUv);
+        chunk.setFloatColorData(floatColors);
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, 1, intensity));
+        chunk.setTransform(transform);
+        final var texture = createTexture(TEXTURE_ID);
+        texture.setScaleU(TEXTURE_SCALE_U);
+        texture.setWrapModeU(TextureWrapMode.MIRRORED_REPEAT);
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setBaseColor(BASE_COLOR[0], BASE_COLOR[1], BASE_COLOR[2], 1.0f);
+        material.setMetallicFactor(METALLIC);
+        material.setBaseColorTextureMap(texture);
+        chunk.setMaterial(material);
+        final var image = writeImage("image.jpg");
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(outF, List.of(chunk),
+                writerRef -> writerRef.processTextureFile(texture, image));
+        writer.setEndianType(endianType);
+        writer.setChecksumEnabled(checksum);
+
+        writer.write();
+
+        final var file = new V3File(outF);
+        final var section = file.entryOffset(0);
+        final var attributes = file.getInt(section + CHUNK_ATTRIBUTE_COUNT_OFFSET);
+        assertEquals(NAMED_DESCRIPTOR_SIZE, file.getInt(section + CHUNK_DESCRIPTOR_SIZE_OFFSET));
+        // extra attribute with its name right after the descriptors
+        final var extra = file.descriptor(section, SEMANTIC_EXTRA);
+        final var nameOffset = file.getInt(extra + DESCRIPTOR_NAME_OFFSET_OFFSET);
+        assertEquals(CHUNK_DESCRIPTORS_OFFSET + attributes * NAMED_DESCRIPTOR_SIZE, nameOffset);
+        assertEquals(ATTRIBUTE_NAME.length(), file.getInt(extra + DESCRIPTOR_NAME_LENGTH_OFFSET));
+        assertEquals(ATTRIBUTE_NAME, new String(file.bytes, (int) section + nameOffset, ATTRIBUTE_NAME.length(),
+                StandardCharsets.UTF_8));
+        assertTrue(file.getLong(extra + DESCRIPTOR_OFFSET_OFFSET) >= nameOffset + ATTRIBUTE_NAME.length());
+        assertEquals(TYPE_FLOAT, file.getInt(extra + DESCRIPTOR_TYPE_OFFSET));
+        assertEquals(1, file.getInt(extra + DESCRIPTOR_COMPONENTS_OFFSET));
+        assertFloats(file, section, extra, intensity);
+        // other arrays have no name
+        final var positions = file.descriptor(section, SEMANTIC_POSITIONS);
+        assertEquals(0, file.getInt(positions + DESCRIPTOR_NAME_OFFSET_OFFSET));
+        assertEquals(0, file.getInt(positions + DESCRIPTOR_NAME_LENGTH_OFFSET));
+        assertFloats(file, section, file.descriptor(section, SEMANTIC_SECOND_TEXTURE_COORDINATES), secondUv);
+        assertFloats(file, section, file.descriptor(section, SEMANTIC_FLOAT_COLORS), floatColors);
+        // name of the chunk
+        final var name = file.descriptor(section, SEMANTIC_NAME);
+        assertEquals(TYPE_UNSIGNED_BYTE, file.getInt(name + DESCRIPTOR_TYPE_OFFSET));
+        assertEquals(CHUNK_NAME.length(), file.getInt(name + DESCRIPTOR_COMPONENTS_OFFSET + Integer.BYTES));
+        assertEquals(CHUNK_NAME, new String(file.bytes, (int) (section + file.getLong(name + DESCRIPTOR_OFFSET_OFFSET)),
+                CHUNK_NAME.length(), StandardCharsets.UTF_8));
+        // transform in column-major order
+        final var transformDescriptor = file.descriptor(section, SEMANTIC_TRANSFORM);
+        assertEquals(TYPE_DOUBLE, file.getInt(transformDescriptor + DESCRIPTOR_TYPE_OFFSET));
+        assertEquals(MATRIX_SIZE * MATRIX_SIZE, file.getInt(transformDescriptor + DESCRIPTOR_COMPONENTS_OFFSET));
+        assertEquals(1, file.getInt(transformDescriptor + DESCRIPTOR_COMPONENTS_OFFSET + Integer.BYTES));
+        final var stored = transform.asMatrix();
+        for (var column = 0; column < MATRIX_SIZE; column++) {
+            for (var row = 0; row < MATRIX_SIZE; row++) {
+                final var position = section + file.getLong(transformDescriptor + DESCRIPTOR_OFFSET_OFFSET)
+                        + (long) (column * MATRIX_SIZE + row) * Double.BYTES;
+                assertEquals(stored.getElementAt(row, column), file.getDouble(position), 0.0);
+            }
+        }
+        // global box uses the transformed corners, and the box of the chunk stays local
+        final var minX = file.getFloat(HEADER_BOX_OFFSET);
+        assertEquals(chunk.getMinX() + TRANSLATION_X, minX, BOX_TOLERANCE);
+        assertEquals(chunk.getMinX(), file.getFloat(section + CHUNK_BOX_OFFSET), 0.0f);
+        // material
+        assertEquals(PBR_TAGS, materialTags(file, file.entryOffset(1)));
+        assertCrcWhenEnabled(file, checksum);
+    }
+
+    /**
+     * Checks that a chunk without new fields has 32-byte descriptors and the same bytes as before, which are the ones
+     * of the specification written by the test builder.
+     *
+     * @param endianType byte order of the file.
+     * @param checksum   true to write CRC32.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{index} - endianType = {0}, checksum = {1}")
+    @CsvSource({"LITTLE_ENDIAN_TYPE,false", "LITTLE_ENDIAN_TYPE,true", "BIG_ENDIAN_TYPE,false",
+            "BIG_ENDIAN_TYPE,true"})
+    void write_whenChunkHasNoNewFields_writesDescriptorsOf32BytesAndSameBytesAsBefore(
+            final EndianType endianType, final boolean checksum) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var colors = new int[chunk.getColorData().length];
+        for (var i = 0; i < colors.length; i++) {
+            colors[i] = chunk.getColorData()[i];
+        }
+        final var order = endianType == EndianType.BIG_ENDIAN_TYPE ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        final var expected = new BinaryV3TestFileBuilder().byteOrder(order).crc(checksum)
+                .addChunk(new BinaryV3TestFileBuilder.Chunk().positions(chunk.getVerticesCoordinatesData())
+                        .normals(chunk.getNormalsData()).textureCoordinates(chunk.getTextureCoordinatesData())
+                        .colors(RGB, colors).indices(chunk.getIndicesData())
+                        .boundingBox(chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(), chunk.getMaxX(),
+                                chunk.getMaxY(), chunk.getMaxZ()))
+                .build();
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(outF, List.of(chunk), null);
+        writer.setEndianType(endianType);
+        writer.setChecksumEnabled(checksum);
+
+        writer.write();
+
+        final var file = new V3File(outF);
+        assertEquals(DESCRIPTOR_SIZE, file.getInt(file.entryOffset(0) + CHUNK_DESCRIPTOR_SIZE_OFFSET));
+        assertArrayEquals(expected, file.bytes);
+    }
+
+    /**
+     * Checks that a chunk of lines is stored with the primitive type 1 and its indices as 16-bit values.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenChunkIsLines_writesLinesPrimitiveType() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0});
+        chunk.setIndicesData(new int[]{0, 1, 1, 2});
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+
+        final var outF = write(chunk);
+
+        final var file = new V3File(outF);
+        final var section = file.entryOffset(0);
+        assertEquals(1, file.getInt(section + CHUNK_PRIMITIVE_TYPE_OFFSET));
+        assertEquals(DESCRIPTOR_SIZE, file.getInt(section + CHUNK_DESCRIPTOR_SIZE_OFFSET));
+        assertEquals(4L * Short.BYTES,
+                file.getLong(file.descriptor(section, SEMANTIC_INDICES) + DESCRIPTOR_SIZE_OFFSET));
+    }
+
+    /**
+     * Checks that a chunk of lines with an odd number of indices fails, and that the writer is unlocked.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenLinesHaveOddNumberOfIndices_throwsLoaderExceptionAndUnlocks() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertFalse(writer.isLocked());
+    }
+
+    /**
      * Checks that textures are stored as sections after the header, before the chunks, with the image of the file.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1596,6 +1944,70 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks that version 2 fails with lines, and that the writer is unlocked.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion2AndChunkHasLines_throwsLoaderException() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0});
+        chunk.setIndicesData(new int[]{0, 1});
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(outF, List.of(chunk), null);
+        writer.setVersion(MeshWriterBinary.VERSION_2);
+
+        final var ex = assertThrows(LoaderException.class, writer::write);
+
+        assertTrue(ex.getMessage().contains("version 3"));
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that version 2 fails with points that have indices.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion2AndChunkHasIndexedPoints_throwsLoaderException() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0});
+        chunk.setIndicesData(new int[]{0, 1});
+        chunk.setPrimitiveType(PrimitiveType.POINTS);
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(outF, List.of(chunk), null);
+        writer.setVersion(MeshWriterBinary.VERSION_2);
+
+        final var ex = assertThrows(LoaderException.class, writer::write);
+
+        assertTrue(ex.getMessage().contains("version 3"));
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that version 2 writes a chunk with a name and attributes, without them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion2AndChunkHasNameAndAttributes_writesChunkWithoutThem() throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), RGB, RGB, true);
+        chunk.setName("named");
+        chunk.addVertexAttribute(new VertexAttribute("confidence", 1, new float[]{1.0f, 2.0f, 3.0f}));
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(outF, List.of(chunk), null);
+        writer.setVersion(MeshWriterBinary.VERSION_2);
+
+        writer.write();
+
+        final var read = readFirstChunk(outF);
+        assertChunkEquals(chunk, read);
+        assertNull(read.getName());
+        assertTrue(read.getVertexAttributes().isEmpty());
+    }
+
+    /**
      * Checks that version 2 writes the version byte and a chunk with the maximum number of vertices that loads back.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1751,6 +2163,126 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks that chunks with every new field written as binary v3 are read back unchanged, both whole and split into
+     * chunks with a limited number of vertices.
+     *
+     * @param maxVertices maximum number of vertices in a chunk of the loader, or 0 to read them whole.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{index} - maxVertices = {0}")
+    @CsvSource({"0", "6"})
+    void write_whenChunksHaveEveryNewField_loadsThemWithLoaderBinary(final int maxVertices) throws Exception {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var triangles = createChunk(randomizer, SMALL_VERTICES, RGB, true);
+        addNewFields(triangles, randomizer, SMALL_VERTICES, CHUNK_NAME);
+        final var lines = createChunk(randomizer, LINE_VERTICES, RGB, true);
+        lines.setPrimitiveType(PrimitiveType.LINES);
+        addNewFields(lines, randomizer, LINE_VERTICES, OTHER_CHUNK_NAME);
+        final var outF = write(triangles, lines);
+
+        final var read = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderBinary(outF)) {
+            if (maxVertices > 0) {
+                loader.setMaxVerticesInChunk(maxVertices);
+            }
+            final var it = loader.load();
+            while (it.hasNext()) {
+                read.add(it.next());
+            }
+        }
+
+        if (maxVertices == 0) {
+            assertEquals(2, read.size());
+            assertChunkEquals(triangles, read.get(0));
+            assertNewFieldsEqual(triangles, read.get(0));
+            assertChunkEquals(lines, read.get(1));
+            assertNewFieldsEqual(lines, read.get(1));
+        } else {
+            assertTrue(read.size() > 2);
+            var linePieces = 0;
+            for (final var piece : read) {
+                final var expected = piece.getPrimitiveType() == PrimitiveType.LINES ? lines : triangles;
+                linePieces += expected == lines ? 1 : 0;
+                final var vertices = piece.getVerticesCoordinatesData().length / 3;
+                assertTrue(vertices <= maxVertices);
+                assertEquals(expected.getName(), piece.getName());
+                assertEquals(expected.getPrimitiveType(), piece.getPrimitiveType());
+                assertArrayEquals(expected.getTransform().asMatrix().getBuffer(),
+                        piece.getTransform().asMatrix().getBuffer(), 0.0);
+                assertEquals(vertices * 2, piece.getSecondTextureCoordinatesData().length);
+                assertEquals(vertices * RGB, piece.getFloatColorData().length);
+                final var attribute = piece.getVertexAttribute(ATTRIBUTE_NAME);
+                assertEquals(vertices, attribute.getVertexCount());
+                assertEquals(1, attribute.getComponents());
+            }
+            assertTrue(linePieces > 0);
+            assertTrue(linePieces < read.size());
+        }
+    }
+
+    /**
+     * Checks that an OBJ file with named objects, lines and points keeps names and primitive types through binary v3.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenSourceIsObjWithNamesLinesAndPoints_roundTripsThroughBinary() throws Exception {
+        final var obj = tempDir.resolve("names.obj");
+        Files.writeString(obj, OBJ_WITH_NAMES);
+
+        final var chunks = roundTrip(() -> {
+            final var loader = new LoaderOBJ(obj.toFile());
+            loader.setSplitByNameEnabled(true);
+            loader.setLinesAndPointsEnabled(true);
+            return loader;
+        });
+
+        assertTrue(chunks.size() >= MIN_OBJ_CHUNKS);
+        assertEquals("first", chunks.get(0).getName());
+        assertEquals("second", chunks.get(1).getName());
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.getPrimitiveType() == PrimitiveType.LINES));
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.getPrimitiveType() == PrimitiveType.POINTS));
+    }
+
+    /**
+     * Checks that a PLY file with an extra attribute, face colors and edges keeps them through binary v3.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenSourceIsPlyWithAttributesEdgesAndFaceColors_roundTripsThroughBinary() throws Exception {
+        final var ply = tempDir.resolve("extras.ply");
+        Files.writeString(ply, PLY_WITH_EXTRAS);
+
+        final var chunks = roundTrip(() -> {
+            final var loader = new LoaderPLY(ply.toFile());
+            loader.setEdgesEnabled(true);
+            loader.setFaceColorsEnabled(true);
+            return loader;
+        });
+
+        assertTrue(chunks.size() >= 2);
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.getPrimitiveType() == PrimitiveType.LINES));
+        assertTrue(chunks.stream().anyMatch(chunk -> chunk.getVertexAttribute("intensity") != null));
+        assertTrue(chunks.stream().anyMatch(DataChunk::isColorDataAvailable));
+    }
+
+    /**
+     * Checks that an STL file with a named solid keeps its name through binary v3.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenSourceIsStlWithName_roundTripsThroughBinary() throws Exception {
+        final var stl = tempDir.resolve("named.stl");
+        Files.writeString(stl, STL_WITH_NAME);
+
+        final var chunks = roundTrip(() -> new LoaderSTL(stl.toFile()));
+
+        assertEquals(1, chunks.size());
+    }
+
+    /**
      * Creates the loader matching the extension of a mesh file.
      *
      * @param file mesh file.
@@ -1765,6 +2297,85 @@ class MeshWriterBinaryTest {
             return new LoaderOBJ(file);
         } else {
             return new LoaderSTL(file);
+        }
+    }
+
+    /**
+     * Loads a mesh, writes it as binary v3 and loads the file, checking that every chunk keeps every field.
+     *
+     * @param factory creates the loader of the source, which is created twice.
+     * @return chunks read from the binary file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private List<DataChunk> roundTrip(final Callable<Loader> factory) throws Exception {
+        final var expected = new ArrayList<DataChunk>();
+        try (final var loader = factory.call()) {
+            final var it = loader.load();
+            while (it.hasNext()) {
+                expected.add(it.next());
+            }
+        }
+        final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
+        try (final var loader = factory.call()) {
+            new MeshWriterBinary(loader, outF).write();
+        }
+        final var actual = readAll(outF);
+
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            assertChunkEquals(expected.get(i), actual.get(i));
+            assertNewFieldsEqual(expected.get(i), actual.get(i));
+        }
+        return actual;
+    }
+
+    /**
+     * Sets every new field of a chunk.
+     *
+     * @param chunk      chunk to set.
+     * @param randomizer randomizer.
+     * @param vertices   number of vertices of the chunk.
+     * @param name       name of the chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static void addNewFields(
+            final DataChunk chunk, final UniformRandomizer randomizer, final int vertices, final String name)
+            throws Exception {
+        final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+        for (var i = 0; i < MATRIX_SIZE; i++) {
+            matrix.setElementAt(i, i, 1.0);
+        }
+        matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
+        matrix.setElementAt(1, MATRIX_SIZE - 1, TRANSLATION_Y);
+        chunk.setName(name);
+        chunk.setSecondTextureCoordinatesData(randomFloats(randomizer, vertices * 2));
+        chunk.setFloatColorData(randomFloats(randomizer, vertices * RGB));
+        chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, 1, randomFloats(randomizer, vertices)));
+        chunk.setTransform(new ProjectiveTransformation3D(matrix));
+    }
+
+    /**
+     * Checks the fields added to chunks: primitive type, name, second texture coordinates, float colors, extra
+     * attributes and transform.
+     *
+     * @param expected expected chunk.
+     * @param actual   actual chunk.
+     */
+    private static void assertNewFieldsEqual(final DataChunk expected, final DataChunk actual) {
+        assertEquals(expected.getPrimitiveType(), actual.getPrimitiveType());
+        assertEquals(expected.getName(), actual.getName());
+        assertArrayEquals(expected.getSecondTextureCoordinatesData(), actual.getSecondTextureCoordinatesData(), 0.0f);
+        assertArrayEquals(expected.getFloatColorData(), actual.getFloatColorData(), 0.0f);
+        assertEquals(expected.getVertexAttributes().size(), actual.getVertexAttributes().size());
+        for (final var attribute : expected.getVertexAttributes()) {
+            final var read = actual.getVertexAttribute(attribute.getName());
+            assertEquals(attribute.getComponents(), read.getComponents());
+            assertArrayEquals(attribute.getValues(), read.getValues(), 0.0f);
+        }
+        assertEquals(expected.isTransformAvailable(), actual.isTransformAvailable());
+        if (expected.isTransformAvailable()) {
+            assertArrayEquals(expected.getTransform().asMatrix().getBuffer(),
+                    actual.getTransform().asMatrix().getBuffer(), 0.0);
         }
     }
 
@@ -2220,6 +2831,67 @@ class MeshWriterBinaryTest {
     }
 
     /**
+     * Checks that the floats of an array are the expected ones.
+     *
+     * @param file       file read.
+     * @param section    offset of the chunk section.
+     * @param descriptor position of the descriptor of the array.
+     * @param expected   expected values.
+     */
+    private static void assertFloats(
+            final V3File file, final long section, final long descriptor, final float[] expected) {
+        final var offset = section + file.getLong(descriptor + DESCRIPTOR_OFFSET_OFFSET);
+        assertEquals((long) expected.length * Float.BYTES, file.getLong(descriptor + DESCRIPTOR_SIZE_OFFSET));
+        for (var i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], file.getFloat(offset + (long) i * Float.BYTES), 0.0f);
+        }
+    }
+
+    /**
+     * Gets the tags of the properties of a material section.
+     *
+     * @param file    file read.
+     * @param section offset of the material section.
+     * @return tags in order.
+     */
+    private static List<Integer> materialTags(final V3File file, final long section) {
+        final var tags = new ArrayList<Integer>();
+        final var count = file.getInt(section + MATERIAL_PROPERTY_COUNT_OFFSET);
+        var position = section + MATERIAL_FIRST_PROPERTY_OFFSET;
+        for (var i = 0; i < count; i++) {
+            tags.add(file.getInt(position));
+            final var elementSize = file.getInt(position + DESCRIPTOR_TYPE_OFFSET) == TYPE_UNSIGNED_BYTE ? 1
+                    : Integer.BYTES;
+            final var components = file.getInt(position + DESCRIPTOR_COMPONENTS_OFFSET);
+            position += PROPERTY_HEADER_SIZE + (((long) components * elementSize + ALIGNMENT - 1) / ALIGNMENT)
+                    * ALIGNMENT;
+        }
+        return tags;
+    }
+
+    /**
+     * Checks the CRC32 of every section and of the table of contents when they are enabled.
+     *
+     * @param file     file read.
+     * @param checksum true if CRC32 must be stored.
+     */
+    private static void assertCrcWhenEnabled(final V3File file, final boolean checksum) {
+        assertEquals(checksum ? 1 : 0, file.getShort(HEADER_FLAGS_OFFSET) & FLAG_CRC);
+        if (!checksum) {
+            return;
+        }
+        final var entries = file.getInt(HEADER_ENTRY_COUNT_OFFSET);
+        final var tocOffset = (int) file.getLong(HEADER_TOC_OFFSET_OFFSET);
+        assertEquals(crc(file.bytes, tocOffset, entries * ENTRY_SIZE), file.getInt(HEADER_TOC_CRC_OFFSET) & INT_MASK);
+        for (var i = 0; i < entries; i++) {
+            final var entry = file.entryPosition(i);
+            final var offset = (int) file.getLong(entry + ENTRY_OFFSET_OFFSET);
+            final var size = (int) file.getLong(entry + ENTRY_SIZE_OFFSET);
+            assertEquals(crc(file.bytes, offset, size), file.getInt(entry + ENTRY_CRC_OFFSET) & INT_MASK);
+        }
+    }
+
+    /**
      * Action executed by the loader of a test when it starts loading.
      */
     @FunctionalInterface
@@ -2303,6 +2975,16 @@ class MeshWriterBinaryTest {
         }
 
         /**
+         * Gets a 64-bit float.
+         *
+         * @param position position in the file.
+         * @return value.
+         */
+        private double getDouble(final long position) {
+            return buffer.getDouble((int) position);
+        }
+
+        /**
          * Gets the position of an entry of the table of contents.
          *
          * @param index position of the entry.
@@ -2332,7 +3014,8 @@ class MeshWriterBinaryTest {
         private long descriptor(final long section, final int semantic) {
             final var count = getInt(section + CHUNK_ATTRIBUTE_COUNT_OFFSET);
             for (var i = 0; i < count; i++) {
-                final var position = section + CHUNK_DESCRIPTORS_OFFSET + (long) i * DESCRIPTOR_SIZE;
+                final var position = section + CHUNK_DESCRIPTORS_OFFSET
+                        + (long) i * getInt(section + CHUNK_DESCRIPTOR_SIZE_OFFSET);
                 if (getInt(position) == semantic) {
                     return position;
                 }

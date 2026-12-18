@@ -51,9 +51,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `LoaderBinary` supports `maxVerticesInChunk`. It returns the chunks as stored by default
   (`UNLIMITED_VERTICES`), and splits those over a lower limit (v2 and v3) with bounded memory.
 - `LoaderBinary.getMeshFormat()` returns the version of its file.
+- Extended data model. `DataChunk` has `getPrimitiveType`/`setPrimitiveType`/`isPrimitiveTypeAvailable` (`PrimitiveType`:
+  `POINTS`, `LINES`, `TRIANGLES`; derived as points for vertices without indices and triangles otherwise when it is not
+  set), `getName`/`setName`, `get/setSecondTextureCoordinatesData`, `get/setFloatColorData`, `addVertexAttribute`,
+  `getVertexAttributes`, `getVertexAttribute`, `removeVertexAttribute`, `areVertexAttributesAvailable`,
+  `get/setTransform` (a `ProjectiveTransformation3D` of `irurueta-geometry`, the identity when `null`, never applied
+  by loaders) and `applyTransform()`, with the matching `isXAvailable()` methods. New public types: `PrimitiveType`,
+  `VertexAttribute` (a named array of `float` values), `AlphaMode`, `TextureWrapMode` and `MaterialConverter`.
+- `Material` has PBR fields: base colour (RGBA), metallic and roughness factors, emissive colour, alpha mode and cutoff,
+  double-sided and the base colour, metallic, roughness, emissive, normal and occlusion texture maps, plus
+  `isPbrAvailable()`. `Texture` stores scale, offset, wrap modes, the UV set (0 or 1) and has `isSamplingDefault()`.
+- `MaterialConverter.fillPbr` and `fillPhong` convert between the Phong and PBR models, filling only the fields that are
+  not available (formulas in the documentation). No loader or writer calls them.
+- `LoaderOBJ` reads object and group names (`o`, `g`): a chunk gets a name when all its faces share it, and
+  `setSplitByNameEnabled(true)` (`DEFAULT_SPLIT_BY_NAME_ENABLED`, `false`) starts a new chunk for each name.
+- `LoaderOBJ.setLinesAndPointsEnabled(true)` (`DEFAULT_LINES_AND_POINTS_ENABLED`, `false`) reads `l` and `p` statements as
+  chunks of lines (independent segments) and points that follow those of faces. The file is read once more for each kind
+  of statement.
+- `MaterialLoaderOBJ` reads `Pm`, `Pr`, `Ke`, `map_Pm`, `map_Pr`, `map_Ke` and `norm`, and stores the texture options
+  `-s`, `-o` and `-clamp` in the `Texture`.
+- `LoaderPLY` returns extra scalar vertex properties as vertex attributes (`setExtraAttributesEnabled`,
+  `DEFAULT_EXTRA_ATTRIBUTES_ENABLED`, `true`), reads the `edge` element as chunks of lines (`setEdgesEnabled`,
+  `DEFAULT_EDGES_ENABLED`, `false`) and applies the colours of faces to their vertices (`setFaceColorsEnabled`,
+  `DEFAULT_FACE_COLORS_ENABLED`, `false`). Attribute values are `float`, so `double` values and integers above 2^24 lose
+  precision.
+- `LoaderSTL` sets the name of the chunks to the name of the solid.
+- Binary v3 and `MeshWriterJson` store the primitive type, name, second texture coordinates, float colours, extra
+  attributes, transform, PBR fields and texture sampling. Files that do not use them keep exactly the same bytes. The v3
+  specification adds primitive type 1, component type 5130, chunk semantics 6 to 10, 40-byte descriptors for chunks with
+  extra attributes, material properties 7 to 13 and 21 to 26, and sampling properties `t + 32` and `t + 64`.
+- `MeshWriterJson` escapes quotes, backslashes and control characters in names.
 
 ### Changed
 
+- Binary v2 drops the fields of the extended data model, and its writer throws `LoaderException` for a chunk whose
+  primitive type it would misread (lines, triangles without indices, points with indices). Write v3 to keep them.
+- `MaterialLoaderOBJ` calls `onValidateTexture` also for the PBR maps, so a listener can get more calls than before for
+  the same file. A PBR map rejected by the listener is dropped instead of failing the load.
+- `LoaderPLY` reads extra vertex properties by default, which costs time and memory on files with many of them (a
+  Gaussian splat with 59 extra properties and 1 million vertices: 565 ms and 81 MB, against 216 ms without them). Use
+  `setExtraAttributesEnabled(false)` to skip them.
+- `irurueta-algebra` 1.7.0 is declared in `pom.xml` (compile scope). It already came with `irurueta-geometry`, so no new
+  jar is added.
 - `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` while loading (source-incompatible, like
   the other setters).
 - The OBJ triangle order for polygon faces is now deterministic.

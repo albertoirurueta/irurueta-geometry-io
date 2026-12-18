@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +29,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +60,31 @@ import static org.mockito.Mockito.verify;
  * Unit tests for {@link MeshWriterJson}.
  */
 class MeshWriterJsonTest {
+
+    /**
+     * One half.
+     */
+    private static final float HALF = 0.5f;
+
+    /**
+     * One quarter.
+     */
+    private static final float QUARTER = 0.25f;
+
+    /**
+     * Three quarters.
+     */
+    private static final float THREE_QUARTERS = 0.75f;
+
+    /**
+     * Three.
+     */
+    private static final float THREE = 3.0f;
+
+    /**
+     * Identifier of the material of the PBR test.
+     */
+    private static final int MATERIAL_ID = 5;
 
     /**
      * Folder containing the input files used by tests.
@@ -112,6 +141,26 @@ class MeshWriterJsonTest {
      */
     private static final String[] NON_FINITE_OBJ_LINES = {"mtllib mesh.mtl", "g default", "v NaN 0 0", "v 1 0 0",
             "v 0 1 0", "vt NaN 0", "vt 1 0", "vt 0 1", "vn NaN 0 1", "usemtl m1", "f 1/1/1 2/2/1 3/3/1"};
+
+    /**
+     * Name of the chunks written by tests.
+     */
+    private static final String CHUNK_NAME = "mesh";
+
+    /**
+     * Size of the transformation matrices.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Translation along X of the transformations.
+     */
+    private static final double TRANSLATION_X = 2.0;
+
+    /**
+     * Translation along Y of the transformations.
+     */
+    private static final double TRANSLATION_Y = 3.0;
 
     /**
      * Minimum value of the progress notifications.
@@ -833,6 +882,310 @@ class MeshWriterJsonTest {
         // texture cannot be read and the material loader reports it as invalid
         assertThrows(LoaderException.class, writer::write);
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
+    }
+
+    /**
+     * Checks that every field added after the original format is written.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenChunkHasAllNewFields_writesEveryField() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setName(CHUNK_NAME);
+        chunk.setPrimitiveType(PrimitiveType.LINES);
+        chunk.setSecondTextureCoordinatesData(new float[]{0.0f, 0.5f, 1.0f, 0.5f, 0.0f, 1.0f});
+        chunk.setFloatColorData(new float[]{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f});
+        chunk.addVertexAttribute(new VertexAttribute("intensity", 1, new float[]{0.25f, Float.NaN, 0.75f}));
+        chunk.addVertexAttribute(new VertexAttribute("scale", 2, new float[]{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f}));
+        final var transform = createTranslation();
+        chunk.setTransform(transform);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"vertexPositions\":[0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0],"
+                + "\"minCorner\":[0.0,0.0,0.0],\"maxCorner\":[1.0,1.0,0.0],\"name\":\"mesh\","
+                + "\"primitiveType\":\"LINES\","
+                + "\"vertexTextureCoords2\":[0.0,0.5,1.0,0.5,0.0,1.0],"
+                + "\"vertexFloatColors\":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0],\"colorComponents\": 3,"
+                + "\"attributes\":[{\"name\":\"intensity\",\"components\":1,\"values\":[0.25,"
+                + Float.MAX_VALUE + ",0.75]},{\"name\":\"scale\",\"components\":2,"
+                + "\"values\":[1.0,2.0,3.0,4.0,5.0,6.0]}],"
+                + "\"transform\":" + expectedTransformJson(transform) + "}"));
+        assertFalse(json.contains("NaN"));
+    }
+
+    /**
+     * Checks that a name with quotes, control characters and non-ASCII text is escaped.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenNameHasQuotesAndNonAsciiText_escapesName() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setName("a \"b\" \\ \n caf\u00e9 \u65e5\u672c");
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("{\"name\":\"a \\\"b\\\" \\\\ \\n caf\u00e9 \u65e5\u672c\"}"));
+    }
+
+    /**
+     * Checks that separators are only written between the fields that are present.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenOnlySomeNewFieldsPresent_writesValidSeparators() throws Exception {
+        final var onlyName = new DataChunk();
+        onlyName.setName(CHUNK_NAME);
+        final var onlyType = new DataChunk();
+        onlyType.setPrimitiveType(PrimitiveType.POINTS);
+        final var nameAndTransform = new DataChunk();
+        nameAndTransform.setName(CHUNK_NAME);
+        final var transform = createTranslation();
+        nameAndTransform.setTransform(transform);
+        final var triangles = new DataChunk();
+        triangles.setPrimitiveType(PrimitiveType.TRIANGLES);
+        final var attributeOnly = new DataChunk();
+        attributeOnly.addVertexAttribute(new VertexAttribute("w", 1, new float[]{1.0f}));
+
+        final var json = write(onlyName, onlyType, nameAndTransform, triangles, attributeOnly);
+
+        assertTrue(json.contains("\"chunks\":[{\"name\":\"mesh\"},{\"primitiveType\":\"POINTS\"},"
+                + "{\"name\":\"mesh\",\"transform\":" + expectedTransformJson(transform) + "},"
+                + "{},{\"attributes\":[{\"name\":\"w\",\"components\":1,\"values\":[1.0]}]}],"));
+    }
+
+    /**
+     * Checks that color components are written once when both short and float colors are present, and that
+     * they are written with float colors alone.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenShortAndFloatColors_writesColorComponentsOnce() throws Exception {
+        final var both = new DataChunk();
+        both.setColorData(new short[]{1, 2, 3});
+        both.setFloatColorData(new float[]{0.5f, 0.25f, 0.125f});
+        final var floatsOnly = new DataChunk();
+        floatsOnly.setFloatColorData(new float[]{0.5f});
+        floatsOnly.setColorComponents(1);
+
+        final var json = write(both, floatsOnly);
+
+        assertTrue(json.contains("{\"vertexColors\":[1,2,3],\"colorComponents\": 3,"
+                + "\"vertexFloatColors\":[0.5,0.25,0.125]},{\"vertexFloatColors\":[0.5],\"colorComponents\": 1}"));
+    }
+
+    /**
+     * Checks that a triangle mesh using only the original fields gives the same output as before.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTriangleMeshWithOriginalFields_outputIsUnchanged() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        chunk.setColorData(new short[]{1, 2, 3});
+
+        final var json = write(chunk);
+
+        assertTrue(json.startsWith("{\"textures\":[],\"chunks\":[{\"indices\":[0,1,2],"
+                + "\"vertexPositions\":[0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0],"
+                + "\"minCorner\":[0.0,0.0,0.0],\"maxCorner\":[1.0,1.0,0.0],"
+                + "\"vertexColors\":[1,2,3],\"colorComponents\": 3}],"));
+        assertFalse(json.contains("primitiveType"));
+    }
+
+    /**
+     * Checks that the physically based properties of a material and non-default sampling are written.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenMaterialHasPbrProperties_writesThem() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setBaseColor(1.0f, HALF, QUARTER, 1.0f);
+        material.setMetallicFactor(HALF);
+        material.setRoughnessFactor(THREE_QUARTERS);
+        material.setEmissiveColor(0.0f, HALF, 1.0f);
+        material.setAlphaMode(AlphaMode.MASK);
+        material.setAlphaCutoff(HALF);
+        material.setDoubleSided(true);
+        material.setBaseColorTextureMap(new Texture(1));
+        material.setMetallicTextureMap(new Texture(2));
+        material.setRoughnessTextureMap(new Texture(3));
+        material.setEmissiveTextureMap(new Texture(4));
+        material.setOcclusionTextureMap(new Texture(6));
+        final var normal = new Texture(7);
+        normal.setScaleU(2.0f);
+        normal.setScaleV(THREE);
+        normal.setOffsetU(HALF);
+        normal.setOffsetV(QUARTER);
+        normal.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);
+        normal.setWrapModeV(TextureWrapMode.MIRRORED_REPEAT);
+        normal.setTextureCoordinatesSet(1);
+        material.setNormalTextureMap(normal);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"material\":{\"id\":5,\"baseColor\":[1.0,0.5,0.25,1.0],\"metallic\":0.5,"
+                + "\"roughness\":0.75,\"emissiveColor\":[0.0,0.5,1.0],\"alphaMode\":\"MASK\",\"alphaCutoff\":0.5,"
+                + "\"doubleSided\":true,\"baseColorTextureId\":1,\"metallicTextureId\":2,\"roughnessTextureId\":3,"
+                + "\"emissiveTextureId\":4,\"normalTextureId\":7,\"normalTextureSampling\":{\"scale\":[2.0,3.0],"
+                + "\"offset\":[0.5,0.25],\"wrap\":[\"CLAMP_TO_EDGE\",\"MIRRORED_REPEAT\"],"
+                + "\"textureCoordinatesSet\":1},\"occlusionTextureId\":6}"));
+        assertFalse(json.contains("baseColorTextureSampling"));
+    }
+
+    /**
+     * Checks that a material without physically based properties does not write them.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenMaterialHasNoPbrProperties_writesOnlyOriginalFields() throws Exception {
+        final var material = new Material();
+        material.setId(2);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"chunks\":[{\"material\":{\"id\":2}}]"));
+        assertFalse(json.contains("doubleSided"));
+    }
+
+    /**
+     * Checks that a triangle chunk without indices writes its primitive type, so that it is not read as points.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenTrianglesWithoutIndices_writesTrianglesType() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"primitiveType\":\"TRIANGLES\""));
+    }
+
+    /**
+     * Checks that a base color with only some components available is written, with the missing components as 1.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenBaseColorPartlyAvailable_writesDefaultsForMissingComponents() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setBaseColorRed(HALF);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"baseColor\":[0.5,1.0,1.0,1.0]"));
+    }
+
+    /**
+     * Checks that an emissive color with only some components available is written, with the missing components as 0.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenEmissiveColorPartlyAvailable_writesDefaultsForMissingComponents() throws Exception {
+        final var material = new Material();
+        material.setId(MATERIAL_ID);
+        material.setEmissiveColorGreen(HALF);
+        final var chunk = new DataChunk();
+        chunk.setMaterial(material);
+
+        final var json = write(chunk);
+
+        assertTrue(json.contains("\"emissiveColor\":[0.0,0.5,0.0]"));
+    }
+
+    /**
+     * Writes chunks into JSON through a mocked loader.
+     *
+     * @param chunks chunks to be written.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private static String write(final DataChunk... chunks) throws Exception {
+        final var loader = mock(Loader.class);
+        final var iterator = chunks.length == 0 ? List.<DataChunk>of().iterator() : Arrays.asList(chunks).iterator();
+        doReturn(new LoaderIterator() {
+            @Override
+            public boolean hasNext() {
+                return iterator.hasNext();
+            }
+
+            @Override
+            public DataChunk next() {
+                return iterator.next();
+            }
+        }).when(loader).load();
+        final var out = new ByteArrayOutputStream();
+
+        new MeshWriterJson(loader, out).write();
+
+        return out.toString(Charset.defaultCharset());
+    }
+
+    /**
+     * Creates a chunk with one triangle, indices and bounding box.
+     *
+     * @return created chunk.
+     */
+    private static DataChunk createTriangleChunk() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setMinX(0.0f);
+        chunk.setMinY(0.0f);
+        chunk.setMinZ(0.0f);
+        chunk.setMaxX(1.0f);
+        chunk.setMaxY(1.0f);
+        chunk.setMaxZ(0.0f);
+        return chunk;
+    }
+
+    /**
+     * Builds the expected JSON of a transformation: its matrix in column-major order.
+     *
+     * @param transform transformation.
+     * @return expected JSON array.
+     */
+    private static String expectedTransformJson(final ProjectiveTransformation3D transform) {
+        final var matrix = transform.asMatrix();
+        final var values = new ArrayList<String>();
+        for (var column = 0; column < MATRIX_SIZE; column++) {
+            for (var row = 0; row < MATRIX_SIZE; row++) {
+                values.add(Double.toString(matrix.getElementAt(row, column)));
+            }
+        }
+        return "[" + String.join(",", values) + "]";
+    }
+
+    /**
+     * Creates a translation of 2 along X and 3 along Y.
+     *
+     * @return created transformation.
+     * @throws WrongSizeException never thrown.
+     */
+    private static ProjectiveTransformation3D createTranslation() throws WrongSizeException {
+        final var matrix = Matrix.identity(MATRIX_SIZE, MATRIX_SIZE);
+        matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
+        matrix.setElementAt(1, MATRIX_SIZE - 1, TRANSLATION_Y);
+        return new ProjectiveTransformation3D(matrix);
     }
 
     /**

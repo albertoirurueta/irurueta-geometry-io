@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -256,6 +257,198 @@ class BinaryV3TestFileBuilderTest {
     private static final byte[] IMAGE = {1, 2, 3, 4, 5};
 
     /**
+     * Name of the chunk.
+     */
+    private static final String CHUNK_NAME = "mesh";
+
+    /**
+     * Name of the extra attribute.
+     */
+    private static final String ATTRIBUTE_NAME = "conf";
+
+    /**
+     * Size in bytes of the descriptors of a chunk with named attributes.
+     */
+    private static final int NAMED_DESCRIPTOR_SIZE = 40;
+
+    /**
+     * Number of attributes of the chunk with the new attributes: positions, indices, name, second texture
+     * coordinates, float colours, transform and extra attribute.
+     */
+    private static final int NEW_ATTRIBUTES = 7;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of components of the base colour.
+     */
+    private static final int BASE_COLOR_COMPONENTS = 4;
+
+    /**
+     * Number of properties of the material with PBR properties.
+     */
+    private static final int PBR_PROPERTIES = 10;
+
+    /**
+     * Size of the material with PBR properties: 8 bytes, then properties of 32, 24, 24, 32, 24, 24, 24, 32, 32 and 32
+     * bytes.
+     */
+    private static final int PBR_MATERIAL_SIZE = 288;
+
+    /**
+     * Sizes of the properties of the material with PBR properties.
+     */
+    private static final int[] PBR_PROPERTY_SIZES = {32, 24, 24, 32, 24, 24, 24, 32, 32, 32};
+
+    /**
+     * Tags of the properties of the material with PBR properties.
+     */
+    private static final int[] PBR_PROPERTY_TAGS = {7, 8, 9, 10, 11, 12, 13, 21, 53, 85};
+
+    /**
+     * Size of the header of a material section (identifier and number of properties).
+     */
+    private static final int MATERIAL_HEADER_SIZE = 8;
+
+    /**
+     * Offset of the number of properties in a material section.
+     */
+    private static final int PROPERTY_COUNT_IN_MATERIAL_OFFSET = 4;
+
+    /**
+     * Offset of the component type in a property.
+     */
+    private static final int PROPERTY_TYPE_OFFSET = 4;
+
+    /**
+     * Offset of the number of components in a property.
+     */
+    private static final int PROPERTY_COMPONENTS_OFFSET = 8;
+
+    /**
+     * Offset of the data in a property.
+     */
+    private static final int PROPERTY_DATA_OFFSET = 16;
+
+    /**
+     * Position of the double sided property in the PBR test material.
+     */
+    private static final int DOUBLE_SIDED_INDEX = 6;
+
+    /**
+     * Position of the scale and offset property in the PBR test material.
+     */
+    private static final int SCALE_OFFSET_INDEX = 8;
+
+    /**
+     * Position of the wrap property in the PBR test material.
+     */
+    private static final int WRAP_INDEX = 9;
+
+    /**
+     * Value of the blend alpha mode.
+     */
+    private static final int ALPHA_MODE_BLEND = 2;
+
+    /**
+     * Wrap mode value of clamp to edge.
+     */
+    private static final int WRAP_CLAMP_TO_EDGE = 1;
+
+    /**
+     * Wrap mode value of mirrored repeat.
+     */
+    private static final int WRAP_MIRRORED_REPEAT = 2;
+
+    /**
+     * Second set of texture coordinates.
+     */
+    private static final int SECOND_COORDINATES_SET = 1;
+
+    /**
+     * Offset of the first array of the chunk with the new attributes (descriptors, then the name, aligned).
+     */
+    private static final int FIRST_ARRAY_OFFSET = 336;
+
+    /**
+     * Offset of the transform of the chunk with the new attributes.
+     */
+    private static final int TRANSFORM_OFFSET = 456;
+
+    /**
+     * Offset of the name of the extra attribute (right after the descriptors).
+     */
+    private static final int NAME_OFFSET = 328;
+
+    /**
+     * Size of the matrix of the transform in bytes.
+     */
+    private static final int TRANSFORM_SIZE = 128;
+
+    /**
+     * Second texture coordinates.
+     */
+    private static final float[] SECOND_UV = {1, 2, 3, 4, 5, 6};
+
+    /**
+     * Float colours.
+     */
+    private static final float[] FLOAT_COLORS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+
+    /**
+     * Values of the extra attribute.
+     */
+    private static final float[] CONFIDENCE = {1, 2, 3};
+
+    /**
+     * Number of attributes of a chunk with name and transform (positions, indices, name and transform).
+     */
+    private static final int NAME_TRANSFORM_ATTRIBUTES = 4;
+
+    /**
+     * Value that fills the bytes added to descriptors.
+     */
+    private static final byte JUNK_BYTE = (byte) 0xAB;
+
+    /**
+     * Base colour of the material.
+     */
+    private static final float[] BASE_COLOR = {0.1f, 0.2f, 0.3f, 0.4f};
+
+    /**
+     * Metallic factor of the material.
+     */
+    private static final float METALLIC = 0.5f;
+
+    /**
+     * Roughness factor of the material.
+     */
+    private static final float ROUGHNESS = 0.6f;
+
+    /**
+     * Emissive colour of the material.
+     */
+    private static final float[] EMISSIVE = {1.5f, 2.5f, 3.5f};
+
+    /**
+     * Alpha cutoff of the material.
+     */
+    private static final float ALPHA_CUTOFF = 0.7f;
+
+    /**
+     * Scale u, scale v, offset u and offset v of a texture.
+     */
+    private static final float[] SCALE_OFFSET = {2.0f, 3.0f, 0.25f, 0.5f};
+
+    /**
+     * Index of the fourth value of the base colour and of the scale and offset.
+     */
+    private static final int FOURTH_VALUE = 3;
+
+    /**
      * Temporary folder.
      */
     @TempDir
@@ -443,6 +636,180 @@ class BinaryV3TestFileBuilderTest {
     }
 
     /**
+     * Checks that a chunk with names, second texture coordinates, float colours, a transform and an extra attribute
+     * has 40-byte descriptors, the name of the extra attribute right after them and the arrays aligned after it.
+     *
+     * @param order byte order.
+     */
+    @ParameterizedTest
+    @EnumSource(Endian.class)
+    void build_whenChunkHasNewAttributes_writesNamedDescriptorsAndNamesBeforeArrays(final Endian order) {
+        final var matrix = new double[MATRIX_VALUES];
+        for (var i = 0; i < matrix.length; i++) {
+            matrix[i] = i + 1;
+        }
+        final var chunk = BinaryV3TestFileBuilder.Chunk.triangle().name(CHUNK_NAME)
+                .secondTextureCoordinates(SECOND_UV)
+                .floatColors(TRIANGLE_VERTICES, FLOAT_COLORS).transform(matrix)
+                .namedAttribute(ATTRIBUTE_NAME, 1, CONFIDENCE);
+        final var builder = new BinaryV3TestFileBuilder().byteOrder(order.order).addChunk(chunk);
+        final var bytes = builder.build();
+        final var b = ByteBuffer.wrap(bytes).order(order.order);
+        final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_CHUNK, 0);
+        final var first = section + FIRST_DESCRIPTOR_OFFSET;
+        final var semantics = new int[NEW_ATTRIBUTES];
+        for (var i = 0; i < semantics.length; i++) {
+            semantics[i] = b.getInt(first + i * NAMED_DESCRIPTOR_SIZE);
+        }
+
+        assertEquals(NEW_ATTRIBUTES, b.getInt(section + ATTRIBUTE_COUNT_OFFSET));
+        assertEquals(NAMED_DESCRIPTOR_SIZE, b.getInt(section + ATTRIBUTE_COUNT_OFFSET + 4));
+        assertArrayEquals(new int[]{1, 5, 6, 7, 8, 9, 10}, semantics);
+        // positions start after the descriptors and the name
+        assertEquals(FIRST_ARRAY_OFFSET, b.getLong(first + 16));
+        // name of the chunk is an array of bytes, without name in the descriptor
+        final var nameDescriptor = first + 2 * NAMED_DESCRIPTOR_SIZE;
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_BYTE, b.getInt(nameDescriptor + 4));
+        assertEquals(CHUNK_NAME.length(), b.getInt(nameDescriptor + 12));
+        assertEquals(0, b.getInt(nameDescriptor + 32));
+        assertEquals(0, b.getInt(nameDescriptor + 36));
+        assertEquals(CHUNK_NAME, new String(bytes, section + (int) b.getLong(nameDescriptor + 16),
+                CHUNK_NAME.length(), StandardCharsets.UTF_8));
+        // transform
+        final var transformDescriptor = first + 5 * NAMED_DESCRIPTOR_SIZE;
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_DOUBLE, b.getInt(transformDescriptor + 4));
+        assertEquals(MATRIX_VALUES, b.getInt(transformDescriptor + 8));
+        assertEquals(1, b.getInt(transformDescriptor + 12));
+        assertEquals(TRANSFORM_OFFSET, b.getLong(transformDescriptor + 16));
+        assertEquals(TRANSFORM_SIZE, b.getLong(transformDescriptor + 24));
+        assertEquals(MATRIX_VALUES, b.getDouble(section + TRANSFORM_OFFSET + (MATRIX_VALUES - 1) * Double.BYTES));
+        // extra attribute with its name
+        final var extraDescriptor = first + 6 * NAMED_DESCRIPTOR_SIZE;
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, b.getInt(extraDescriptor + 4));
+        assertEquals(NAME_OFFSET, b.getInt(extraDescriptor + 32));
+        assertEquals(ATTRIBUTE_NAME.length(), b.getInt(extraDescriptor + 36));
+        assertEquals(ATTRIBUTE_NAME, new String(bytes, section + NAME_OFFSET, ATTRIBUTE_NAME.length(),
+                StandardCharsets.UTF_8));
+        assertEquals(CONFIDENCE[2], b.getFloat(section + (int) b.getLong(extraDescriptor + 16) + 2 * Float.BYTES));
+        // second texture coordinates and float colours
+        final var secondDescriptor = first + 3 * NAMED_DESCRIPTOR_SIZE;
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_SECOND_TEXTURE_COORDINATES, b.getInt(secondDescriptor));
+        assertEquals(2, b.getInt(secondDescriptor + 8));
+        assertEquals(SECOND_UV[5], b.getFloat(section + (int) b.getLong(secondDescriptor + 16) + 5 * Float.BYTES));
+        final var colorsDescriptor = first + 4 * NAMED_DESCRIPTOR_SIZE;
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, b.getInt(colorsDescriptor + 4));
+        assertEquals(TRIANGLE_VERTICES, b.getInt(colorsDescriptor + 8));
+        assertEquals(FLOAT_COLORS[8], b.getFloat(section + (int) b.getLong(colorsDescriptor + 16) + 8 * Float.BYTES));
+    }
+
+    /**
+     * Checks that descriptors keep 32 bytes when no attribute has a name, even with a chunk name and a transform.
+     */
+    @Test
+    void build_whenChunkHasNameAndTransformButNoNamedAttribute_keepsDescriptorsOf32Bytes() {
+        final var chunk = BinaryV3TestFileBuilder.Chunk.triangle().name(CHUNK_NAME)
+                .transform(new double[MATRIX_VALUES]);
+        final var builder = new BinaryV3TestFileBuilder().addChunk(chunk);
+        final var b = ByteBuffer.wrap(builder.build()).order(ByteOrder.LITTLE_ENDIAN);
+        final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_CHUNK, 0);
+
+        assertEquals(NAME_TRANSFORM_ATTRIBUTES, b.getInt(section + ATTRIBUTE_COUNT_OFFSET));
+        assertEquals(BinaryV3TestFileBuilder.DESCRIPTOR_SIZE, b.getInt(section + ATTRIBUTE_COUNT_OFFSET + 4));
+        assertEquals(BinaryV3TestFileBuilder.SEMANTIC_TRANSFORM,
+                b.getInt(section + FIRST_DESCRIPTOR_OFFSET + 3 * BinaryV3TestFileBuilder.DESCRIPTOR_SIZE));
+    }
+
+    /**
+     * Checks that the name offset and length of a descriptor can be corrupted, and that larger descriptors keep junk
+     * after the name fields.
+     */
+    @Test
+    void build_whenNameFieldsOverwrittenAndDescriptorsLarger_writesOverwrittenValues() {
+        final var chunk = BinaryV3TestFileBuilder.Chunk.triangle().namedAttribute(ATTRIBUTE_NAME, 1, CONFIDENCE)
+                .descriptorExtra(DESCRIPTOR_EXTRA)
+                .setDescriptorField(2, BinaryV3TestFileBuilder.DescriptorField.NAME_OFFSET, OVERWRITTEN)
+                .setDescriptorField(2, BinaryV3TestFileBuilder.DescriptorField.NAME_LENGTH, OVERWRITTEN + 1);
+        final var builder = new BinaryV3TestFileBuilder().addChunk(chunk);
+        final var b = ByteBuffer.wrap(builder.build()).order(ByteOrder.LITTLE_ENDIAN);
+        final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_CHUNK, 0);
+        final var size = NAMED_DESCRIPTOR_SIZE + DESCRIPTOR_EXTRA;
+        final var extraDescriptor = section + FIRST_DESCRIPTOR_OFFSET + 2 * size;
+
+        assertEquals(size, b.getInt(section + ATTRIBUTE_COUNT_OFFSET + 4));
+        assertEquals(OVERWRITTEN, b.getInt(extraDescriptor + 32));
+        assertEquals(OVERWRITTEN + 1, b.getInt(extraDescriptor + 36));
+        assertEquals(JUNK_BYTE, b.get(extraDescriptor + NAMED_DESCRIPTOR_SIZE));
+    }
+
+    /**
+     * Checks that lines can be written as the primitive type.
+     */
+    @Test
+    void build_whenPrimitiveTypeIsLines_writesLinesValue() {
+        final var chunk = BinaryV3TestFileBuilder.Chunk.triangle()
+                .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_LINES);
+        final var builder = new BinaryV3TestFileBuilder().addChunk(chunk);
+        final var b = ByteBuffer.wrap(builder.build()).order(ByteOrder.LITTLE_ENDIAN);
+        final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_CHUNK, 0);
+
+        assertEquals(1, b.getInt(section + 8));
+    }
+
+    /**
+     * Checks the PBR properties and the sampling properties of a texture, written after it.
+     *
+     * @param order byte order.
+     */
+    @ParameterizedTest
+    @EnumSource(Endian.class)
+    void build_whenMaterialHasPbrAndSamplingProperties_writesThemInOrderPadded(final Endian order) {
+        final var o = order.order;
+        final var material = new BinaryV3TestFileBuilder.Material(MATERIAL_ID)
+                .floats(BinaryV3TestFileBuilder.TAG_BASE_COLOR, o, BASE_COLOR)
+                .floats(BinaryV3TestFileBuilder.TAG_METALLIC, o, METALLIC)
+                .floats(BinaryV3TestFileBuilder.TAG_ROUGHNESS, o, ROUGHNESS)
+                .floats(BinaryV3TestFileBuilder.TAG_EMISSIVE_COLOR, o, EMISSIVE)
+                .ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, o, ALPHA_MODE_BLEND)
+                .floats(BinaryV3TestFileBuilder.TAG_ALPHA_CUTOFF, o, ALPHA_CUTOFF)
+                .doubleSided(true)
+                .texture(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, o)
+                .scaleAndOffset(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, o, SCALE_OFFSET[0], SCALE_OFFSET[1],
+                        SCALE_OFFSET[2], SCALE_OFFSET[FOURTH_VALUE])
+                .wrap(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, o, WRAP_CLAMP_TO_EDGE, WRAP_MIRRORED_REPEAT,
+                        SECOND_COORDINATES_SET);
+        final var builder = new BinaryV3TestFileBuilder().byteOrder(o).addMaterial(material);
+        final var b = ByteBuffer.wrap(builder.build()).order(o);
+        final var section = (int) builder.getSectionOffset(BinaryV3TestFileBuilder.TYPE_MATERIAL, 0);
+
+        assertEquals(PBR_PROPERTIES, PBR_PROPERTY_SIZES.length);
+        assertEquals(PBR_PROPERTIES, b.getInt(section + PROPERTY_COUNT_IN_MATERIAL_OFFSET));
+        assertEquals(PBR_MATERIAL_SIZE, builder.getSectionSize(BinaryV3TestFileBuilder.TYPE_MATERIAL, 0));
+        var position = section + MATERIAL_HEADER_SIZE;
+        for (var i = 0; i < PBR_PROPERTY_SIZES.length; i++) {
+            assertEquals(PBR_PROPERTY_TAGS[i], b.getInt(position));
+            position += PBR_PROPERTY_SIZES[i];
+        }
+        // base colour
+        final var baseColor = propertyOffset(section, 0);
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, b.getInt(baseColor + PROPERTY_TYPE_OFFSET));
+        assertEquals(BASE_COLOR_COMPONENTS, b.getInt(baseColor + PROPERTY_COMPONENTS_OFFSET));
+        assertEquals(BASE_COLOR[FOURTH_VALUE], b.getFloat(baseColor + PROPERTY_DATA_OFFSET
+                + FOURTH_VALUE * Float.BYTES));
+        // double sided is an unsigned byte padded to 8
+        final var doubleSided = propertyOffset(section, DOUBLE_SIDED_INDEX);
+        assertEquals(BinaryV3TestFileBuilder.TAG_DOUBLE_SIDED, b.getInt(doubleSided));
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_BYTE, b.getInt(doubleSided + PROPERTY_TYPE_OFFSET));
+        assertEquals(1, b.get(doubleSided + PROPERTY_DATA_OFFSET));
+        // scale and offset, then wrap modes and set
+        final var scale = propertyOffset(section, SCALE_OFFSET_INDEX);
+        assertEquals(SCALE_OFFSET[FOURTH_VALUE], b.getFloat(scale + PROPERTY_DATA_OFFSET
+                + FOURTH_VALUE * Float.BYTES));
+        final var wrap = propertyOffset(section, WRAP_INDEX);
+        assertEquals(BinaryV3TestFileBuilder.COMPONENT_INT, b.getInt(wrap + PROPERTY_TYPE_OFFSET));
+        assertEquals(WRAP_MIRRORED_REPEAT, b.getInt(wrap + PROPERTY_DATA_OFFSET + Integer.BYTES));
+    }
+
+    /**
      * Checks the texture section with a larger header.
      */
     @Test
@@ -617,6 +984,21 @@ class BinaryV3TestFileBuilderTest {
         assertTrue(file.exists());
         assertArrayEquals(builder.build(), Files.readAllBytes(file.toPath()));
         assertEquals(ByteOrder.LITTLE_ENDIAN, builder.getByteOrder());
+    }
+
+    /**
+     * Computes the offset of a property of the PBR test material from the sizes of the properties before it.
+     *
+     * @param section offset of the material section.
+     * @param index   position of the property.
+     * @return offset of the property.
+     */
+    private static int propertyOffset(final int section, final int index) {
+        var offset = section + MATERIAL_HEADER_SIZE;
+        for (var i = 0; i < index; i++) {
+            offset += PBR_PROPERTY_SIZES[i];
+        }
+        return offset;
     }
 
     /**

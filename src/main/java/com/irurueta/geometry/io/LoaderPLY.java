@@ -104,6 +104,26 @@ public class LoaderPLY extends Loader {
     public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
 
     /**
+     * Constant defining whether extra vertex properties are read by default. Extra properties are the scalar
+     * properties of the {@code vertex} element that are not coordinates, normals, colors or texture coordinates
+     * (e.g. {@code confidence}, {@code intensity} or the values of Gaussian splats). Each one is returned as a
+     * {@link VertexAttribute} of one component. By default, they are read.
+     */
+    public static final boolean DEFAULT_EXTRA_ATTRIBUTES_ENABLED = true;
+
+    /**
+     * Default value indicating whether the {@code edge} element is read and returned as chunks of lines. By default,
+     * the element is skipped.
+     */
+    public static final boolean DEFAULT_EDGES_ENABLED = false;
+
+    /**
+     * Default value indicating whether the colors of faces ({@code red}, {@code green}, {@code blue} and optionally
+     * {@code alpha} properties of the {@code face} element) are read. By default, they are ignored.
+     */
+    public static final boolean DEFAULT_FACE_COLORS_ENABLED = false;
+
+    /**
      * Constant defining when progress change should be notified. When progress
      * is increased by this value from previous notification, then progress will
      * be notified again.
@@ -136,6 +156,31 @@ public class LoaderPLY extends Loader {
     private static final short OPAQUE_ALPHA = 255;
 
     /**
+     * Mask to treat a color component as an unsigned 16 bits value when packing colors.
+     */
+    private static final long COLOR_MASK = 0xFFFFL;
+
+    /**
+     * Bits to shift the red component when packing the color of a face.
+     */
+    private static final int RED_SHIFT = 48;
+
+    /**
+     * Bits to shift the green component when packing the color of a face.
+     */
+    private static final int GREEN_SHIFT = 32;
+
+    /**
+     * Bits to shift the blue component when packing the color of a face.
+     */
+    private static final int BLUE_SHIFT = 16;
+
+    /**
+     * Name of the alpha property of colors.
+     */
+    private static final String ALPHA_PROPERTY = "alpha";
+
+    /**
      * Name of the vertex element in a PLY header.
      */
     private static final String VERTEX_ELEMENT = "vertex";
@@ -144,6 +189,26 @@ public class LoaderPLY extends Loader {
      * Name of the face element in a PLY header.
      */
     private static final String FACE_ELEMENT = "face";
+
+    /**
+     * Name of the element containing the edges.
+     */
+    private static final String EDGE_ELEMENT = "edge";
+
+    /**
+     * Name of the property of an edge containing the index of its first vertex.
+     */
+    private static final String EDGE_VERTEX1_PROPERTY = "vertex1";
+
+    /**
+     * Name of the property of an edge containing the index of its second vertex.
+     */
+    private static final String EDGE_VERTEX2_PROPERTY = "vertex2";
+
+    /**
+     * Number of vertices of an edge.
+     */
+    private static final int EDGE_VERTICES = 2;
 
     /**
      * Name of the element containing triangle strips in a PLY header, which is not supported.
@@ -274,6 +339,21 @@ public class LoaderPLY extends Loader {
      * fails. If false, a {@link LoaderException} is raised instead.
      */
     private boolean continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;
+
+    /**
+     * Indicates whether extra scalar vertex properties are returned as vertex attributes.
+     */
+    private boolean extraAttributesEnabled = DEFAULT_EXTRA_ATTRIBUTES_ENABLED;
+
+    /**
+     * Indicates whether the {@code edge} element is returned as chunks of lines.
+     */
+    private boolean edgesEnabled = DEFAULT_EDGES_ENABLED;
+
+    /**
+     * Indicates whether the colors of faces are applied to their vertices.
+     */
+    private boolean faceColorsEnabled = DEFAULT_FACE_COLORS_ENABLED;
 
     /**
      * Number of faces skipped during the last load because they were not
@@ -724,6 +804,87 @@ public class LoaderPLY extends Loader {
             throw new LockedException();
         }
         this.triangulationEnabled = triangulationEnabled;
+    }
+
+    /**
+     * Determines whether extra scalar vertex properties (the ones that are not coordinates, normals, colors or
+     * texture coordinates, such as {@code confidence}, {@code intensity} or {@code opacity}) are returned as
+     * {@link VertexAttribute} of one component, named as the property. List properties are always dropped, and
+     * when a name is repeated the first property is kept. By default, it is enabled.
+     *
+     * @return true if extra vertex properties are read, false if they are dropped.
+     */
+    public boolean isExtraAttributesEnabled() {
+        return extraAttributesEnabled;
+    }
+
+    /**
+     * Sets whether extra scalar vertex properties are returned as vertex attributes.
+     *
+     * @param extraAttributesEnabled true to read extra vertex properties, false to drop them.
+     * @throws LockedException Raised if this instance is locked because loading
+     *                         is in progress.
+     */
+    public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.extraAttributesEnabled = extraAttributesEnabled;
+    }
+
+    /**
+     * Determines whether the {@code edge} element is read. When enabled, after the faces (or the points of a point
+     * cloud) the loader returns chunks of type {@link PrimitiveType#LINES} built from the scalar properties
+     * {@code vertex1} and {@code vertex2} of each edge, with the same vertex data as the other chunks. Other
+     * properties of edges are dropped. Finding the element can require reading the file once more, so when it is
+     * disabled the element is skipped without any extra reading. By default, it is disabled.
+     *
+     * @return true if edges are read, false if they are skipped.
+     */
+    public boolean isEdgesEnabled() {
+        return edgesEnabled;
+    }
+
+    /**
+     * Sets whether the {@code edge} element is read and returned as chunks of lines.
+     *
+     * @param edgesEnabled true to read edges, false to skip them.
+     * @throws LockedException Raised if this instance is locked because loading
+     *                         is in progress.
+     */
+    public void setEdgesEnabled(final boolean edgesEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.edgesEnabled = edgesEnabled;
+    }
+
+    /**
+     * Determines whether the colors of faces are read. When enabled and the {@code face} element has the scalar
+     * properties {@code red}, {@code green} and {@code blue} (and optionally {@code alpha}), each vertex of a face
+     * takes the color of that face, which wins over the color of the vertex (the alpha of the vertex is kept when
+     * faces have no {@code alpha}). Values are converted as the colors of vertices are. Two faces only share a vertex
+     * of a chunk when they also have the same color, so enabling this setting can increase the number of vertices.
+     * By default, it is disabled.
+     *
+     * @return true if colors of faces are read, false if they are ignored.
+     */
+    public boolean isFaceColorsEnabled() {
+        return faceColorsEnabled;
+    }
+
+    /**
+     * Sets whether the colors of faces are applied to their vertices.
+     *
+     * @param faceColorsEnabled true to read colors of faces, false to ignore them.
+     * @throws LockedException Raised if this instance is locked because loading
+     *                         is in progress.
+     */
+    public void setFaceColorsEnabled(final boolean faceColorsEnabled) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.faceColorsEnabled = faceColorsEnabled;
     }
 
     /**
@@ -1534,6 +1695,55 @@ public class LoaderPLY extends Loader {
         private PropertyPLY texnumberProperty;
 
         /**
+         * Scalar face property containing the red component of the color of the face. It is null when colors of faces
+         * are disabled or not available.
+         */
+        private PropertyPLY faceRedProperty;
+
+        /**
+         * Scalar face property containing the green component of the color of the face. It is null when colors of
+         * faces are disabled or not available.
+         */
+        private PropertyPLY faceGreenProperty;
+
+        /**
+         * Scalar face property containing the blue component of the color of the face. It is null when colors of
+         * faces are disabled or not available.
+         */
+        private PropertyPLY faceBlueProperty;
+
+        /**
+         * Scalar face property containing the alpha component of the color of the face. It is null when colors of
+         * faces are disabled or faces have no alpha.
+         */
+        private PropertyPLY faceAlphaProperty;
+
+        /**
+         * Indicates whether faces are read with a color that is applied to their vertices.
+         */
+        private boolean faceColorsActive;
+
+        /**
+         * Red component of the face being added to the chunk.
+         */
+        private short faceRed;
+
+        /**
+         * Green component of the face being added to the chunk.
+         */
+        private short faceGreen;
+
+        /**
+         * Blue component of the face being added to the chunk.
+         */
+        private short faceBlue;
+
+        /**
+         * Alpha component of the face being added to the chunk.
+         */
+        private short faceAlpha;
+
+        /**
          * Materials created from the {@code TextureFile} comments of the header, in file order.
          */
         private final List<Material> materials = new ArrayList<>();
@@ -1620,6 +1830,47 @@ public class LoaderPLY extends Loader {
         private long currentVertex;
 
         /**
+         * Header element containing the edges. It is null when edges are disabled or the file has none.
+         */
+        private ElementPLY edgeElement;
+
+        /**
+         * Edge property containing the index of the first vertex. It is null when there are no edges.
+         */
+        private PropertyPLY edgeVertex1Property;
+
+        /**
+         * Edge property containing the index of the second vertex. It is null when there are no edges.
+         */
+        private PropertyPLY edgeVertex2Property;
+
+        /**
+         * Number of edges to read, which is zero when edges are disabled.
+         */
+        private long numberOfEdges;
+
+        /**
+         * Current edge being read.
+         */
+        private long currentEdge;
+
+        /**
+         * Stores position where the first edge is located.
+         */
+        private long firstEdgeStreamPosition;
+
+        /**
+         * Indicates whether the position of the first edge has been found.
+         */
+        private boolean firstEdgeStreamPositionAvailable;
+
+        /**
+         * Indicates whether the chunk being read contains edges, which happens once all faces (or points) have been
+         * read.
+         */
+        private boolean readingEdges;
+
+        /**
          * Face property containing the list of vertex indices, which is the
          * list named {@code vertex_indices} or {@code vertex_index}. It is null
          * when the file has no faces.
@@ -1681,6 +1932,12 @@ public class LoaderPLY extends Loader {
          * They are stored sequentially for each vertex like this: u1, v1, u2, v2, etc.
          */
         private float[] textureCoordsInChunkArray;
+
+        /**
+         * Readers of the extra vertex properties, in file order. It is empty when there are none or when extra
+         * attributes are disabled. Each one keeps the last value read and the values of the current chunk.
+         */
+        private final List<ExtraAttributeReader> extraReaders = new ArrayList<>();
 
         /**
          * Chunk vertex indices of the vertices of the chunk when faces have texture coordinates. A vertex of the
@@ -1768,6 +2025,8 @@ public class LoaderPLY extends Loader {
             normalsInChunkArray = null;
             textureCoordsInChunkArray = null;
             texcoordProperty = texnumberProperty = null;
+            faceRedProperty = faceGreenProperty = faceBlueProperty = faceAlphaProperty = null;
+            faceColorsActive = false;
             textureCoordinatesAvailable = false;
             chunkMaterialIndex = -1;
             verticesInChunk = indicesInChunk = 0;
@@ -1801,10 +2060,7 @@ public class LoaderPLY extends Loader {
          */
         @Override
         public boolean hasNext() {
-            if (isPointCloud()) {
-                return currentVertex < numberOfVertices;
-            }
-            return currentFace < numberOfFaces;
+            return !isPrimitivesDone() || currentEdge < numberOfEdges;
         }
 
         /**
@@ -1851,6 +2107,19 @@ public class LoaderPLY extends Loader {
          * @throws IOException           if an I/O error occurs.
          */
         private DataChunk readNextChunk() throws NotAvailableException, LoaderException, IOException {
+            if (!readingEdges && isPrimitivesDone()) {
+                // faces are over: texture coordinates of faces do not apply to edges
+                readingEdges = true;
+                texcoordProperty = null;
+                texU = 0.0f;
+                texV = 0.0f;
+                if (faceColorsActive) {
+                    // colors of faces do not apply to edges, whose vertices keep their own color
+                    faceColorsActive = false;
+                    red = green = blue = 0;
+                    alpha = OPAQUE_ALPHA;
+                }
+            }
             initChunkArrays();
 
             // reset chunk bounding box values
@@ -1859,13 +2128,25 @@ public class LoaderPLY extends Loader {
 
             final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
 
-            if (isPointCloud()) {
+            if (isPrimitivesDone()) {
+                readEdgesIntoChunk(buffer);
+            } else if (isPointCloud()) {
                 readVerticesIntoChunk(buffer);
             } else {
                 readFacesIntoChunk(buffer);
             }
 
             return buildDataChunk();
+        }
+
+        /**
+         * Indicates whether all faces (or all points of a point cloud) have already been read, so that only edges
+         * can remain.
+         *
+         * @return true if no more faces or points remain.
+         */
+        private boolean isPrimitivesDone() {
+            return isPointCloud() ? currentVertex >= numberOfVertices : currentFace >= numberOfFaces;
         }
 
         /**
@@ -1904,7 +2185,8 @@ public class LoaderPLY extends Loader {
          */
         private void readVerticesIntoChunk(final ByteBuffer buffer)
                 throws NotAvailableException, LoaderException, IOException {
-            final var progressStep = Math.max((long) (PROGRESS_DELTA * numberOfVertices), 1);
+            final var progressTotal = numberOfVertices + numberOfEdges;
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
 
             while ((currentVertex < numberOfVertices) && (verticesInChunk < loader.getEffectiveMaxVerticesInChunk())) {
                 readVertexData(buffer);
@@ -1917,7 +2199,7 @@ public class LoaderPLY extends Loader {
                 verticesInChunk++;
                 currentVertex++;
 
-                notifyProgress(currentVertex, numberOfVertices, progressStep);
+                notifyProgress(currentVertex, progressTotal, progressStep);
             }
         }
 
@@ -1932,7 +2214,8 @@ public class LoaderPLY extends Loader {
         private void readFacesIntoChunk(final ByteBuffer buffer)
                 throws NotAvailableException, LoaderException, IOException {
             final var nElems = faceElement.getNumberOfInstances();
-            final var progressStep = Math.max((long) (PROGRESS_DELTA * nElems), 1);
+            final var progressTotal = nElems + numberOfEdges;
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
 
             var end = false;
             while ((currentFace < nElems) && !end) {
@@ -1944,8 +2227,119 @@ public class LoaderPLY extends Loader {
                     currentFace++;
                 }
 
-                notifyProgress(currentFace, nElems, progressStep);
+                notifyProgress(currentFace, progressTotal, progressStep);
             }
+        }
+
+        /**
+         * Reads edges until the chunk is full or no more edges are available. Each edge adds its two vertices to
+         * the chunk, sharing the ones that are already in it.
+         *
+         * @param buffer temporal buffer to read values.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readEdgesIntoChunk(final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var primitives = isPointCloud() ? numberOfVertices : numberOfFaces;
+            final var progressTotal = primitives + numberOfEdges;
+            final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
+            final var maxVertices = loader.getEffectiveMaxVerticesInChunk();
+
+            if (currentEdge == 0) {
+                reader.seek(firstEdgeStreamPosition);
+            }
+
+            var end = false;
+            while ((currentEdge < numberOfEdges) && !end) {
+                final var edgeStreamPos = reader.getPosition();
+                final var edgeIndices = readEdgeIndices(buffer);
+
+                if ((verticesInChunk + EDGE_VERTICES > maxVertices)
+                        || ((long) indicesInChunk + EDGE_VERTICES > ChunkArrays.MAX_ARRAY_LENGTH)) {
+                    // the edge does not fit: it starts the next chunk
+                    reader.seek(edgeStreamPos);
+                    end = true;
+                } else {
+                    currentStreamPosition = reader.getPosition();
+                    for (final var edgeIndex : edgeIndices) {
+                        addEdgeVertexToChunk(buffer, edgeIndex);
+                    }
+                    // reset edge stream position
+                    reader.seek(currentStreamPosition);
+                    currentEdge++;
+                }
+
+                notifyProgress(primitives + currentEdge, progressTotal, progressStep);
+            }
+        }
+
+        /**
+         * Adds a vertex of an edge to the chunk, reading its data if it is not already there.
+         *
+         * @param buffer      temporal buffer to read values.
+         * @param vertexIndex original index of the vertex in the file.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addEdgeVertexToChunk(final ByteBuffer buffer, final long vertexIndex)
+                throws NotAvailableException, LoaderException, IOException {
+            index = vertexIndex;
+            final var chunkIndex = loader.allowDuplicateVerticesInChunk ? -1 : searchIndexInChunk(index);
+            if (chunkIndex >= 0) {
+                addExistingVertexToChunk(chunkIndex);
+            } else {
+                fetchVertexListener.fetch(index);
+                readVertexData(buffer);
+                addNewVertexDataToChunk();
+            }
+        }
+
+        /**
+         * Reads all properties of an edge, keeping the indices of its two vertices and dropping the others.
+         *
+         * @param buffer temporal buffer to read values.
+         * @return original indices of the two vertices of the edge.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt or an index is out of range.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private long[] readEdgeIndices(final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            final var result = new long[EDGE_VERTICES];
+            for (final var property : edgeElement.getProperties()) {
+                if (property == edgeVertex1Property) {
+                    result[0] = readEdgeVertexIndex(property, buffer);
+                } else if (property == edgeVertex2Property) {
+                    result[1] = readEdgeVertexIndex(property, buffer);
+                } else {
+                    skipProperty(property, buffer);
+                }
+            }
+            return result;
+        }
+
+        /**
+         * Reads the index of a vertex of an edge and checks that it exists.
+         *
+         * @param property scalar property containing the index.
+         * @param buffer   temporal buffer to read values.
+         * @return the index.
+         * @throws NotAvailableException if a listener is not available.
+         * @throws LoaderException       if file data is corrupt or the index is out of range.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private long readEdgeVertexIndex(final PropertyPLY property, final ByteBuffer buffer)
+                throws NotAvailableException, LoaderException, IOException {
+            property.getReadValueFromStreamListener().readFromStream(buffer);
+            checkFaceNotTruncated();
+            final var value = toDouble(property.getValueType(), buffer);
+            if (!(value >= 0 && value < numberOfVertices) || value != Math.rint(value)) {
+                throw new LoaderException();
+            }
+            return (long) value;
         }
 
         /**
@@ -1991,8 +2385,22 @@ public class LoaderPLY extends Loader {
                     continue;
                 }
 
+                if (faceColorsActive && isFaceColorProperty(property)) {
+                    final var component = (short) readFaceScalar(property, buffer);
+                    if (property == faceRedProperty) {
+                        faceRed = component;
+                    } else if (property == faceGreenProperty) {
+                        faceGreen = component;
+                    } else if (property == faceBlueProperty) {
+                        faceBlue = component;
+                    } else {
+                        faceAlpha = component;
+                    }
+                    continue;
+                }
+
                 if (property == texnumberProperty) {
-                    final var textureNumber = readFaceTextureNumber(property, buffer);
+                    final var textureNumber = readFaceScalar(property, buffer);
                     if (materials.size() > 1) {
                         faceMaterialIndex = (textureNumber >= 0 && textureNumber < materials.size()
                                 && textureNumber == Math.rint(textureNumber)) ? (int) textureNumber : -1;
@@ -2089,16 +2497,40 @@ public class LoaderPLY extends Loader {
         }
 
         /**
-         * Reads the texture number of a face.
+         * Indicates whether a face property is one of the color components of the face.
          *
-         * @param property scalar property containing the texture number.
+         * @param property face property.
+         * @return true if it is a color component that is read.
+         */
+        private boolean isFaceColorProperty(final PropertyPLY property) {
+            return property == faceRedProperty || property == faceGreenProperty || property == faceBlueProperty
+                    || property == faceAlphaProperty;
+        }
+
+        /**
+         * Packs the color of the face being added to the chunk into a single value.
+         *
+         * @return packed color of the face, or 0 when colors of faces are not used.
+         */
+        private long packedFaceColor() {
+            if (!faceColorsActive) {
+                return 0L;
+            }
+            return ((faceRed & COLOR_MASK) << RED_SHIFT) | ((faceGreen & COLOR_MASK) << GREEN_SHIFT)
+                    | ((faceBlue & COLOR_MASK) << BLUE_SHIFT) | (faceAlpha & COLOR_MASK);
+        }
+
+        /**
+         * Reads a scalar property of a face (texture number or color component).
+         *
+         * @param property scalar property to read.
          * @param buffer   temporal buffer to read values.
-         * @return texture number.
+         * @return value of the property.
          * @throws NotAvailableException if a listener is not available.
          * @throws LoaderException       if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
-        private double readFaceTextureNumber(final PropertyPLY property, final ByteBuffer buffer)
+        private double readFaceScalar(final PropertyPLY property, final ByteBuffer buffer)
                 throws NotAvailableException, LoaderException, IOException {
             property.getReadValueFromStreamListener().readFromStream(buffer);
             checkFaceNotTruncated();
@@ -2243,7 +2675,9 @@ public class LoaderPLY extends Loader {
          * @throws IOException     if an I/O error occurs.
          */
         private void checkFaceNotTruncated() throws LoaderException, IOException {
-            if (reader.isEndOfStream() && (currentFace < (faceElement.getNumberOfInstances() - 1))) {
+            final var truncated = readingEdges ? currentEdge < (numberOfEdges - 1)
+                    : currentFace < (faceElement.getNumberOfInstances() - 1);
+            if (reader.isEndOfStream() && truncated) {
                 throw new LoaderException();
             }
         }
@@ -2318,6 +2752,15 @@ public class LoaderPLY extends Loader {
                     final var cornerV = texV;
                     fetchVertexListener.fetch(index);
                     readVertexData(buffer);
+                    if (faceColorsActive) {
+                        // the color of the face wins over the color of the vertex
+                        red = faceRed;
+                        green = faceGreen;
+                        blue = faceBlue;
+                        if (faceAlphaProperty != null) {
+                            alpha = faceAlpha;
+                        }
+                    }
                     if (texcoordProperty != null) {
                         // texture coordinates of the face win over those of the vertex
                         texU = cornerU;
@@ -2387,7 +2830,7 @@ public class LoaderPLY extends Loader {
                 colorsInChunkArray = null;
             }
 
-            if (indicesAvailable) {
+            if (indicesAvailable || readingEdges) {
                 dataChunk.setIndicesData(indicesInChunkArray);
             } else {
                 // so it can be garbage collected
@@ -2406,6 +2849,21 @@ public class LoaderPLY extends Loader {
             } else {
                 // so it can be garbage collected
                 textureCoordsInChunkArray = null;
+            }
+
+            for (var i = 0; i < extraReaders.size(); i++) {
+                final var extraReader = extraReaders.get(i);
+                if (extraReader.values != null) {
+                    dataChunk.addVertexAttribute(new VertexAttribute(extraReader.name, 1, extraReader.values));
+                    // so it can be garbage collected
+                    extraReader.values = null;
+                }
+            }
+
+            if (readingEdges) {
+                dataChunk.setPrimitiveType(PrimitiveType.LINES);
+            } else if (isPointCloud()) {
+                dataChunk.setPrimitiveType(PrimitiveType.POINTS);
             }
 
             if (chunkMaterialIndex >= 0 && chunkMaterialIndex < materials.size()) {
@@ -2462,18 +2920,22 @@ public class LoaderPLY extends Loader {
             coordsInChunkArray = new float[capacity * COORDS_PER_VERTEX];
             colorsInChunkArray = new short[capacity * colorComponents];
             // point clouds have no indices
-            indicesInChunkArray = isPointCloud() ? null : new int[capacity];
-            originalIndicesInChunkArray = isPointCloud() ? null : new long[capacity];
+            final var hasIndices = readingEdges || !isPointCloud();
+            indicesInChunkArray = hasIndices ? new int[capacity] : null;
+            originalIndicesInChunkArray = hasIndices ? new long[capacity] : null;
             normalsInChunkArray = new float[capacity * COORDS_PER_VERTEX];
             textureCoordsInChunkArray = textureCoordinatesAvailable
                     ? new float[capacity * TEXTURE_COORDS_PER_VERTEX] : null;
+            for (var i = 0; i < extraReaders.size(); i++) {
+                extraReaders.get(i).values = new float[capacity];
+            }
             verticesInChunk = 0;
             indicesInChunk = 0;
             verticesCapacity = capacity;
             indicesInChunkSize = capacity;
             indicesMap.clear();
             texturedVerticesMap.clear();
-            chunkMaterialIndex = materials.isEmpty() ? -1 : 0;
+            chunkMaterialIndex = (materials.isEmpty() || readingEdges) ? -1 : 0;
         }
 
         /**
@@ -2484,9 +2946,10 @@ public class LoaderPLY extends Loader {
          * @return Vertex index in current chunk of data.
          */
         private int searchIndexInChunk(final long originalIndex) {
-            if (texcoordProperty != null) {
-                // vertices are only shared when they also have the same texture coordinates
-                final var texturedIndex = texturedVerticesMap.get(new TexturedVertexKey(originalIndex, texU, texV));
+            if (texcoordProperty != null || faceColorsActive) {
+                // vertices are only shared when they also have the same texture coordinates and face color
+                final var texturedIndex = texturedVerticesMap.get(
+                        new TexturedVertexKey(originalIndex, texU, texV, packedFaceColor()));
                 return texturedIndex != null ? texturedIndex : -1;
             }
 
@@ -2531,8 +2994,8 @@ public class LoaderPLY extends Loader {
             // store original index in map, so we can search chunk index by
             // original index
             indicesMap.put(index, indicesInChunk);
-            if (texcoordProperty != null) {
-                texturedVerticesMap.put(new TexturedVertexKey(index, texU, texV), verticesInChunk);
+            if (texcoordProperty != null || faceColorsActive) {
+                texturedVerticesMap.put(new TexturedVertexKey(index, texU, texV, packedFaceColor()), verticesInChunk);
             }
 
             // store vertex stream position in ascii mode
@@ -2587,6 +3050,11 @@ public class LoaderPLY extends Loader {
             if (colorComponents >= RGBA_COMPONENTS) {
                 colorPos++;
                 colorsInChunkArray[colorPos] = alpha;
+            }
+
+            for (var i = 0; i < extraReaders.size(); i++) {
+                final var extraReader = extraReaders.get(i);
+                extraReader.values[verticesInChunk] = extraReader.value;
             }
 
             // update bounding box values
@@ -2667,6 +3135,10 @@ public class LoaderPLY extends Loader {
                 textureCoordsInChunkArray = Arrays.copyOf(textureCoordsInChunkArray,
                         newCapacity * TEXTURE_COORDS_PER_VERTEX);
             }
+            for (var i = 0; i < extraReaders.size(); i++) {
+                final var extraReader = extraReaders.get(i);
+                extraReader.values = Arrays.copyOf(extraReader.values, newCapacity);
+            }
             verticesCapacity = newCapacity;
         }
 
@@ -2690,6 +3162,11 @@ public class LoaderPLY extends Loader {
                     textureCoordsInChunkArray = newTextureCoordsInChunkArray;
                 }
 
+                for (var i = 0; i < extraReaders.size(); i++) {
+                    final var extraReader = extraReaders.get(i);
+                    extraReader.values = Arrays.copyOf(extraReader.values, verticesInChunk);
+                }
+
                 // copy contents of old arrays
                 System.arraycopy(coordsInChunkArray, 0, newCoordsInChunkArray, 0, elems);
                 System.arraycopy(colorsInChunkArray, 0, newColorsInChunkArray, 0, colorElems);
@@ -2705,6 +3182,9 @@ public class LoaderPLY extends Loader {
                 colorsInChunkArray = null;
                 normalsInChunkArray = null;
                 textureCoordsInChunkArray = null;
+                for (var i = 0; i < extraReaders.size(); i++) {
+                    extraReaders.get(i).values = null;
+                }
             }
 
             if (indicesInChunk > 0) {
@@ -2974,7 +3454,7 @@ public class LoaderPLY extends Loader {
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
-                                case "alpha" -> {
+                                case ALPHA_PROPERTY -> {
                                     colorsAvailable = true;
                                     colorComponents++;
                                     final var bufferListener = switch (property.getValueType()) {
@@ -3038,6 +3518,19 @@ public class LoaderPLY extends Loader {
                                 continue;
                             }
 
+                            if (loader.faceColorsEnabled && numberOfFaces > 0
+                                    && property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_SCALAR) {
+                                switch (property.getName()) {
+                                    case RED_PROPERTY -> faceRedProperty = property;
+                                    case GREEN_PROPERTY -> faceGreenProperty = property;
+                                    case BLUE_PROPERTY -> faceBlueProperty = property;
+                                    case ALPHA_PROPERTY -> faceAlphaProperty = property;
+                                    default -> {
+                                        // not a color component
+                                    }
+                                }
+                            }
+
                             if (!isIndexList(property)) {
                                 // other face properties are read and discarded
                                 continue;
@@ -3071,20 +3564,26 @@ public class LoaderPLY extends Loader {
                             throw new LoaderException();
                         }
                         indicesAvailable = numberOfFaces > 0 && indexProperty != null;
-
-                        if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII) {
-                            // Binary storage mode (either Little endian or Big
-                            // endian)
-                            fetchVertexListener = new BinaryVertexFetcherListener();
-                        } else {
-                            // ASCII storage mode
-                            fetchVertexListener = new AsciiVertexFetcherListener();
-                        }
                     } else {
                         // other elements are skipped, so their values must be
                         // read when they are located before vertices or faces
                         setUpSkippedElement(element);
+                        if (loader.edgesEnabled && edgeElement == null && EDGE_ELEMENT.equals(element.getName())
+                                && element.getNumberOfInstances() > 0) {
+                            setUpEdgeElement(element);
+                        }
                     }
+                }
+
+                setUpFaceColors();
+
+                if (loader.header.getStorageMode() != PLYStorageMode.PLY_ASCII) {
+                    // Binary storage mode (either Little endian or Big
+                    // endian)
+                    fetchVertexListener = new BinaryVertexFetcherListener();
+                } else {
+                    // ASCII storage mode
+                    fetchVertexListener = new AsciiVertexFetcherListener();
                 }
 
                 // find first vertex and face positions in stream
@@ -3117,6 +3616,24 @@ public class LoaderPLY extends Loader {
 
             } catch (final NotAvailableException e) {
                 throw new LoaderException(e);
+            }
+        }
+
+        /**
+         * Activates the colors of faces when faces have red, green and blue components, making chunks have at least
+         * as many color components as faces. Otherwise, the candidate properties are dropped, so they are skipped.
+         */
+        private void setUpFaceColors() {
+            if (faceRedProperty == null || faceGreenProperty == null || faceBlueProperty == null) {
+                faceRedProperty = faceGreenProperty = faceBlueProperty = faceAlphaProperty = null;
+                return;
+            }
+
+            faceColorsActive = true;
+            colorsAvailable = true;
+            final var faceComponents = faceAlphaProperty != null ? RGBA_COMPONENTS : RGB_COMPONENTS;
+            if (colorComponents < faceComponents) {
+                colorComponents = faceComponents;
             }
         }
 
@@ -3155,7 +3672,9 @@ public class LoaderPLY extends Loader {
         /**
          * Sets the listener of a vertex property that is a texture coordinate or a diffuse color component. Diffuse
          * components are only used when the vertex has no component of the same color named {@code red},
-         * {@code green} or {@code blue}. Other properties are left without listener, so they are ignored.
+         * {@code green} or {@code blue}. Other scalar properties become extra attributes when they are enabled
+         * (the first property of each name only), and the remaining ones are left without listener, so they are
+         * ignored.
          *
          * @param property            vertex property.
          * @param vertexPropertyNames names of all vertex properties.
@@ -3183,6 +3702,12 @@ public class LoaderPLY extends Loader {
             } else if (textureNames != null && name.equals(textureNames[1])) {
                 property.setReadValueFromBufferListener(new TextureCoordinateReadValueFromBufferListener(type,
                         false));
+            } else if (loader.extraAttributesEnabled
+                    && property.getPropertyType() == PropertyTypePLY.PROPERTY_PLY_SCALAR
+                    && extraReaders.stream().noneMatch(r -> r.name.equals(name))) {
+                final var extraReader = new ExtraAttributeReader(name, type);
+                extraReaders.add(extraReader);
+                property.setReadValueFromBufferListener(extraReader);
             }
         }
 
@@ -3233,6 +3758,36 @@ public class LoaderPLY extends Loader {
         }
 
         /**
+         * Finds the properties of the edge element holding the vertices of each edge, and checks that edges can be
+         * read.
+         *
+         * @param element element containing the edges.
+         * @throws LoaderException       if a vertex property is missing or is a list, or the limit of vertices in a
+         *                               chunk is below 2.
+         * @throws NotAvailableException if a property of the element is not valid.
+         */
+        private void setUpEdgeElement(final ElementPLY element) throws LoaderException, NotAvailableException {
+            for (final var property : element.getProperties()) {
+                if (property.getPropertyType() != PropertyTypePLY.PROPERTY_PLY_SCALAR) {
+                    continue;
+                }
+                if (EDGE_VERTEX1_PROPERTY.equals(property.getName()) && edgeVertex1Property == null) {
+                    edgeVertex1Property = property;
+                } else if (EDGE_VERTEX2_PROPERTY.equals(property.getName()) && edgeVertex2Property == null) {
+                    edgeVertex2Property = property;
+                }
+            }
+
+            if (edgeVertex1Property == null || edgeVertex2Property == null
+                    || loader.getEffectiveMaxVerticesInChunk() < EDGE_VERTICES) {
+                throw new LoaderException();
+            }
+
+            edgeElement = element;
+            numberOfEdges = element.getNumberOfInstances();
+        }
+
+        /**
          * Gets the size in bytes of each instance of an element of a binary file.
          *
          * @param element element of the header.
@@ -3259,10 +3814,11 @@ public class LoaderPLY extends Loader {
         /**
          * Finds in file stream the location of the first vertex and face.
          * Elements are traversed in the order of the header. The ones located before vertices and faces are skipped,
-         * without reading them when their size is constant.
+         * without reading them when their size is constant. When edges are enabled and the file has them, the first
+         * edge is also located, so the elements located before it are skipped too.
          *
          * @throws LoaderException       Raised if file is corrupted and location of
-         *                               first vertex or face cannot be found.
+         *                               first vertex, face or edge cannot be found.
          * @throws NotAvailableException Raised if header does not contain a
          *                               given element.
          * @throws IOException           if an I/O error occurs.
@@ -3280,7 +3836,6 @@ public class LoaderPLY extends Loader {
                     throw new LoaderException();
                 }
 
-                var stop = false;
                 if (VERTEX_ELEMENT.equals(element.getName())) {
                     // FIRST VERTEX FOUND!
                     firstVertexStreamPosition = reader.getPosition();
@@ -3288,18 +3843,16 @@ public class LoaderPLY extends Loader {
 
                     vertexElement = element;
 
-                    // stop if both 1st vertex and face are known. Point clouds
-                    // do not need the position of the first face
-                    stop = firstFaceStreamPositionAvailable || isPointCloud();
                 } else if (FACE_ELEMENT.equals(element.getName())) {
                     // FIRST FACE FOUND!
                     firstFaceStreamPosition = reader.getPosition();
                     firstFaceStreamPositionAvailable = true;
 
                     faceElement = element;
-
-                    // stop if both 1st vertex and face are known
-                    stop = firstVertexStreamPositionAvailable;
+                } else if (element == edgeElement) {
+                    // FIRST EDGE FOUND!
+                    firstEdgeStreamPosition = reader.getPosition();
+                    firstEdgeStreamPositionAvailable = true;
                 }
 
                 nElems = element.getNumberOfInstances();
@@ -3312,6 +3865,11 @@ public class LoaderPLY extends Loader {
                     throw new LoaderException();
                 }
 
+                // stop once the first vertex, the first face (point clouds do not need it) and, when edges are
+                // read, the first edge are known
+                final var stop = firstVertexStreamPositionAvailable
+                        && (firstFaceStreamPositionAvailable || isPointCloud())
+                        && (edgeElement == null || firstEdgeStreamPositionAvailable);
                 if (stop) {
                     break;
                 }
@@ -3549,14 +4107,15 @@ public class LoaderPLY extends Loader {
         }
 
         /**
-         * Key of a vertex of the chunk when faces have texture coordinates: the vertex of the file and the
-         * texture coordinates of the corner.
+         * Key of a vertex of the chunk when faces have texture coordinates or colors: the vertex of the file, the
+         * texture coordinates of the corner and the packed color of the face.
          *
          * @param index original index of the vertex in the file.
          * @param u     horizontal texture coordinate.
          * @param v     vertical texture coordinate.
+         * @param color packed color of the face, or 0 when colors of faces are not used.
          */
-        private record TexturedVertexKey(long index, float u, float v) {
+        private record TexturedVertexKey(long index, float u, float v, long color) {
         }
 
         /**
@@ -3598,6 +4157,55 @@ public class LoaderPLY extends Loader {
                 } else {
                     texV = value;
                 }
+            }
+        }
+
+        /**
+         * Reads an extra scalar property of a vertex from the temporal buffer, whatever its data type is, and
+         * keeps the values of the current chunk. A local class is used because values are converted to
+         * {@code float} directly into the arrays of the chunk, without boxing.
+         */
+        private static final class ExtraAttributeReader implements PLYReadValueFromBufferListener {
+
+            /**
+             * Name of the property.
+             */
+            private final String name;
+
+            /**
+             * Data type of the value stored in the buffer.
+             */
+            private final DataTypePLY type;
+
+            /**
+             * Last value that was read.
+             */
+            private float value;
+
+            /**
+             * Values of the vertices of the current chunk, or null when there is no chunk being read.
+             */
+            private float[] values;
+
+            /**
+             * Constructor.
+             *
+             * @param name name of the property.
+             * @param type data type of the value stored in the buffer.
+             */
+            ExtraAttributeReader(final String name, final DataTypePLY type) {
+                this.name = name;
+                this.type = type;
+            }
+
+            /**
+             * Reads the value from temporal buffer and keeps it.
+             *
+             * @param buffer Temporal buffer.
+             */
+            @Override
+            public void readValueFromBuffer(final ByteBuffer buffer) {
+                value = (float) toDouble(type, buffer);
             }
         }
 

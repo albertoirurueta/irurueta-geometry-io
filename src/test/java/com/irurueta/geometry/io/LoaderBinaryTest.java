@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.BinaryV3TestFileBuilder.Chunk;
 import com.irurueta.geometry.io.BinaryV3TestFileBuilder.ChunkField;
 import com.irurueta.geometry.io.BinaryV3TestFileBuilder.DescriptorField;
@@ -660,6 +661,11 @@ class LoaderBinaryTest {
     private static final int ARRAYS_PER_CHUNK = 5;
 
     /**
+     * Value of a primitive type that does not exist (1 is lines, which are supported).
+     */
+    private static final int INVALID_PRIMITIVE_TYPE = 2;
+
+    /**
      * Index of the descriptor of the positions in the chunk of {@link #fullChunk()}.
      */
     private static final int POSITIONS_DESCRIPTOR = 0;
@@ -800,9 +806,209 @@ class LoaderBinaryTest {
     private static final int TAG_ILLUMINATION = 6;
 
     /**
+     * Tags of the properties that are made of floats.
+     */
+    private static final int[] FLOAT_TAGS = {4, 7, 8, 9, 10, 12};
+
+    /**
      * Tags of the properties that have a fixed type and number of components.
      */
-    private static final int[] KNOWN_TAGS = {1, 2, 3, 4, 5, 6, 16, 17, 18, 19, 20};
+    private static final int[] KNOWN_TAGS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21,
+            22, 23, 24, 25, 26};
+
+    /**
+     * Number of vertices of the chunks that have every new field and are split.
+     */
+    private static final int NEW_SPLIT_VERTEX_COUNT = 30;
+
+    /**
+     * Distance between the two vertices of a line of the chunks that have every new field and are split.
+     */
+    private static final int NEW_SPLIT_LINE_STEP = 7;
+
+    /**
+     * Distances of the second and third vertices of a triangle of the chunks that have every new field and are split.
+     */
+    private static final int[] NEW_SPLIT_TRIANGLE_STEPS = {3, 11};
+
+    /**
+     * Factor of the value of the second texture coordinates of the chunks that are split, which depends on the
+     * vertex.
+     */
+    private static final int NEW_SPLIT_UV_FACTOR = 100;
+
+    /**
+     * Factor of the value of the positions of the chunks that are split, which depends on the vertex.
+     */
+    private static final int NEW_SPLIT_POSITION_FACTOR = 10;
+
+    /**
+     * Factor of the value of the first extra attribute of the chunks that are split, which depends on the vertex.
+     */
+    private static final float NEW_SPLIT_CONFIDENCE_FACTOR = 0.25f;
+
+    /**
+     * Positions of the vertices of the chunk that has every new field.
+     */
+    private static final float[] NEW_POSITIONS = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+            0.0f};
+
+    /**
+     * Indices of the lines of the chunk that has every new field.
+     */
+    private static final int[] NEW_LINE_INDICES = {0, 1, 1, 2, 2, 3, 3, 0};
+
+    /**
+     * Colours of the vertices of the chunk that has every new field.
+     */
+    private static final int[] NEW_COLORS = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 1, 2, 3, 4};
+
+    /**
+     * Float colours of the vertices of the chunk that has every new field.
+     */
+    private static final float[] NEW_FLOAT_COLORS = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+            1.0f, 1.0f, 0.5f, 0.25f, 0.125f, 0.0625f};
+
+    /**
+     * Second texture coordinates of the chunk that has every new field.
+     */
+    private static final float[] NEW_SECOND_UVS = {0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+
+    /**
+     * Values of the first extra attribute of the chunk that has every new field.
+     */
+    private static final float[] NEW_CONFIDENCE_VALUES = {0.1f, 0.2f, 0.3f, 0.4f};
+
+    /**
+     * Values of the second extra attribute of the chunk that has every new field.
+     */
+    private static final float[] NEW_MOTION_VALUES = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+
+    /**
+     * Transform of the chunk that has every new field, in column-major order.
+     */
+    private static final double[] NEW_TRANSFORM = {1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 4.0,
+            5.0, 6.0, 1.0};
+
+    /**
+     * Name of the chunk that has every new field, with characters that need more than one byte.
+     */
+    private static final String NEW_NAME = "caf\u00e9 \u4e2d";
+
+    /**
+     * Name of the first extra attribute.
+     */
+    private static final String CONFIDENCE_NAME = "confidence";
+
+    /**
+     * Name of the second extra attribute.
+     */
+    private static final String MOTION_NAME = "motion";
+
+    /**
+     * Maximum difference between the expected and the read values of a transform.
+     */
+    private static final double TRANSFORM_TOLERANCE = 1e-12;
+
+    /**
+     * Number of vertices of the chunks used to corrupt the new fields.
+     */
+    private static final int NEW_VERTEX_COUNT = 4;
+
+    /**
+     * Index of the descriptor of the name, in the chunk used to corrupt the new fields.
+     */
+    private static final int NAME_DESCRIPTOR = 1;
+
+    /**
+     * Index of the descriptor of the second texture coordinates, in the chunk used to corrupt the new fields.
+     */
+    private static final int SECOND_UV_DESCRIPTOR = 2;
+
+    /**
+     * Index of the descriptor of the float colours, in the chunk used to corrupt the new fields.
+     */
+    private static final int FLOAT_COLORS_DESCRIPTOR = 3;
+
+    /**
+     * Index of the descriptor of the transform, in the chunk used to corrupt the new fields.
+     */
+    private static final int TRANSFORM_DESCRIPTOR = 4;
+
+    /**
+     * Index of the descriptor of the first extra attribute, in the chunk used to corrupt the new fields.
+     */
+    private static final int EXTRA_DESCRIPTOR = 5;
+
+    /**
+     * Index of the descriptor of the colours in the chunk with colours and float colours.
+     */
+    private static final int COLORS_AND_FLOATS_COLORS_DESCRIPTOR = 1;
+
+    /**
+     * Length in bytes of a name that is longer than allowed.
+     */
+    private static final int TOO_LONG_NAME = 65536;
+
+    /**
+     * Length in bytes of a name that does not fit in the section of a small chunk.
+     */
+    private static final long LONG_NAME_LENGTH = 60000;
+
+    /**
+     * Number of components of a transform that is not a 4x4 matrix.
+     */
+    private static final long TRANSFORM_COMPONENTS = 15;
+
+    /**
+     * Size in bytes of the colours of three components of the vertices of the chunks used to corrupt the new fields.
+     */
+    private static final long THREE_COMPONENT_COLORS_SIZE = 12;
+
+    /**
+     * Value of a texture wrap mode that does not exist.
+     */
+    private static final int INVALID_WRAP_MODE = 3;
+
+    /**
+     * Value of a texture coordinates set that does not exist.
+     */
+    private static final int INVALID_COORDINATES_SET = 2;
+
+    /**
+     * Value of an alpha mode that does not exist.
+     */
+    private static final int INVALID_ALPHA_MODE = 3;
+
+    /**
+     * Value of the alpha mode that is read in the tests.
+     */
+    private static final int BLEND_ALPHA_MODE = 2;
+
+    /**
+     * Factors of the base colour, metallic, roughness, emissive colour and alpha cutoff of the materials.
+     */
+    private static final float[] PBR_VALUES = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.45f};
+
+    /**
+     * Scale and offset of the textures of the materials.
+     */
+    private static final float[] SCALE_OFFSET = {2.0f, 3.0f, 0.25f, 0.5f};
+
+    /**
+     * Identifier of the textures of the materials that have sampling.
+     */
+    private static final int SAMPLING_TEXTURE_ID = 3;
+
+    /**
+     * Size in pixels of the textures of the materials that have sampling.
+     */
+    private static final int SAMPLING_TEXTURE_SIZE = 16;
+
+    /**
+     * Tags of the properties that are not known, and that must be skipped.
+     */
+    private static final int[] SKIPPED_TAGS = {14, 15, 27, 47, 59, 79, 91, 99};
 
     /**
      * Folder where generated files are stored. It is removed once each test finishes.
@@ -1654,6 +1860,276 @@ class LoaderBinaryTest {
     }
 
     /**
+     * Checks that a chunk of lines with a name, second texture coordinates, float colours, a transform and extra
+     * attributes is read with all of them, in either byte order.
+     *
+     * @param bigEndian true to write the file in big-endian order.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenV3ChunkHasNewFields_returnsThem(final boolean bigEndian) throws Exception {
+        final var order = bigEndian ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        final var f = writeV3(new BinaryV3TestFileBuilder().byteOrder(order).addChunk(newFieldsChunk()));
+
+        final var chunks = loadChunks(f);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.getFirst();
+        assertEquals(PrimitiveType.LINES, chunk.getPrimitiveType());
+        assertTrue(chunk.isPrimitiveTypeAvailable());
+        assertEquals(NEW_NAME, chunk.getName());
+        assertArrayEquals(NEW_POSITIONS, chunk.getVerticesCoordinatesData());
+        assertArrayEquals(NEW_LINE_INDICES, chunk.getIndicesData());
+        assertArrayEquals(NEW_SECOND_UVS, chunk.getSecondTextureCoordinatesData());
+        assertArrayEquals(NEW_FLOAT_COLORS, chunk.getFloatColorData());
+        assertEquals(MESH_COLOR_COMPONENTS, chunk.getColorComponents());
+        assertEquals(NEW_COLORS.length, chunk.getColorData().length);
+        for (var i = 0; i < NEW_COLORS.length; i++) {
+            assertEquals(NEW_COLORS[i], chunk.getColorData()[i]);
+        }
+        assertEquals(2, chunk.getVertexAttributes().size());
+        assertEquals(CONFIDENCE_NAME, chunk.getVertexAttributes().get(0).getName());
+        assertEquals(1, chunk.getVertexAttributes().get(0).getComponents());
+        assertArrayEquals(NEW_CONFIDENCE_VALUES, chunk.getVertexAttribute(CONFIDENCE_NAME).getValues());
+        assertEquals(UV, chunk.getVertexAttribute(MOTION_NAME).getComponents());
+        assertArrayEquals(NEW_MOTION_VALUES, chunk.getVertexAttribute(MOTION_NAME).getValues());
+        assertTransformEquals(NEW_TRANSFORM, chunk.getTransform());
+    }
+
+    /**
+     * Checks that a chunk of points that has a name and a transform, and no more new fields, is read with them.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3ChunkHasOnlyNameAndTransform_returnsThemAndNoOtherField() throws Exception {
+        final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.pointCloud(NEW_POSITIONS).name(NEW_NAME)
+                .transform(NEW_TRANSFORM)));
+
+        final var chunk = loadChunks(f).getFirst();
+
+        assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
+        assertEquals(NEW_NAME, chunk.getName());
+        assertTransformEquals(NEW_TRANSFORM, chunk.getTransform());
+        assertFalse(chunk.isSecondTextureCoordinatesDataAvailable());
+        assertFalse(chunk.isFloatColorDataAvailable());
+        assertFalse(chunk.areVertexAttributesAvailable());
+    }
+
+    /**
+     * Checks that a chunk without new fields is read without them, and that descriptors larger than needed and
+     * semantics above the known ones are skipped.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3ChunkHasNoNewFieldsAndUnknownSemantic_returnsChunkWithoutThem() throws Exception {
+        final var unknown = new BinaryV3TestFileBuilder.Attribute(BinaryV3TestFileBuilder.SEMANTIC_EXTRA + 1,
+                TYPE_F32, 1, NEW_VERTEX_COUNT, new byte[NEW_VERTEX_COUNT * Float.BYTES]);
+        final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.pointCloud(NEW_POSITIONS)
+                .addAttribute(unknown).descriptorExtra(UV)));
+
+        final var chunk = loadChunks(f).getFirst();
+
+        assertArrayEquals(NEW_POSITIONS, chunk.getVerticesCoordinatesData());
+        assertFalse(chunk.isNameAvailable());
+        assertFalse(chunk.isTransformAvailable());
+        assertFalse(chunk.areVertexAttributesAvailable());
+    }
+
+    /**
+     * Checks that the chunk used to corrupt the new fields is valid before being corrupted.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3NewFieldsAreNotCorrupted_returnsThem() throws Exception {
+        final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(corruptibleNewFieldsChunk()));
+
+        final var chunk = loadChunks(f).getFirst();
+
+        assertEquals(NEW_NAME, chunk.getName());
+        assertEquals(2, chunk.getVertexAttributes().size());
+    }
+
+    /**
+     * Checks that new fields that are not valid are rejected with a {@link LoaderException}, and that the loader is
+     * not left locked.
+     *
+     * @param name    description of the case.
+     * @param builder builder of the corrupted file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("corruptedNewFields")
+    void load_whenNewFieldsAreCorrupted_throwsLoaderExceptionAndUnlocks(
+            final String name, final Supplier<BinaryV3TestFileBuilder> builder) throws Exception {
+        final var f = writeV3(builder.get());
+
+        assertFails(f);
+    }
+
+    /**
+     * Checks that a chunk of points, lines or triangles with every new array is split keeping the type, the name and
+     * the transform in every piece, and the values of the arrays of the vertices of the piece.
+     *
+     * @param order byte order of the file.
+     * @param type  type of the primitives of the chunk.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("newFieldsSplitConfigurations")
+    void next_whenV3ChunkHasNewFieldsAndMoreVerticesThanLimit_splitsKeepingThem(
+            final ByteOrder order, final PrimitiveType type) throws Exception {
+        final var f = writeV3(new BinaryV3TestFileBuilder().byteOrder(order).addChunk(splitChunk(type)));
+
+        final var chunks = loadChunks(f, SMALL_LIMIT);
+
+        assertTrue(chunks.size() > 1);
+        var vertices = 0;
+        var indices = 0;
+        for (final var chunk : chunks) {
+            assertEquals(type, chunk.getPrimitiveType());
+            assertEquals(NEW_NAME, chunk.getName());
+            assertTransformEquals(NEW_TRANSFORM, chunk.getTransform());
+            assertTrue(chunk.getVerticesCoordinatesData().length / XYZ <= SMALL_LIMIT);
+            assertSplitArrays(chunk);
+            vertices += chunk.getVerticesCoordinatesData().length / XYZ;
+            indices += chunk.getIndicesData() != null ? chunk.getIndicesData().length : 0;
+        }
+        if (type == PrimitiveType.POINTS) {
+            assertEquals(NEW_SPLIT_VERTEX_COUNT, vertices);
+        } else {
+            assertEquals(NEW_SPLIT_VERTEX_COUNT * type.verticesPerPrimitive(), indices);
+        }
+    }
+
+    /**
+     * Checks that a material with PBR factors is read with all of them, in either byte order.
+     *
+     * @param bigEndian true to write the file in big-endian order.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void next_whenV3MaterialHasPbrFactors_returnsThem(final boolean bigEndian) throws Exception {
+        final var order = bigEndian ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;
+        final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
+                .floats(BinaryV3TestFileBuilder.TAG_BASE_COLOR, order, PBR_VALUES[0], PBR_VALUES[1], PBR_VALUES[2],
+                        PBR_VALUES[3])
+                .floats(BinaryV3TestFileBuilder.TAG_METALLIC, order, PBR_VALUES[4])
+                .floats(BinaryV3TestFileBuilder.TAG_ROUGHNESS, order, PBR_VALUES[5])
+                .floats(BinaryV3TestFileBuilder.TAG_EMISSIVE_COLOR, order, PBR_VALUES[6], PBR_VALUES[7],
+                        PBR_VALUES[8])
+                .ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, order, BLEND_ALPHA_MODE)
+                .floats(BinaryV3TestFileBuilder.TAG_ALPHA_CUTOFF, order, PBR_VALUES[9])
+                .doubleSided(true);
+        final var f = writeV3(new BinaryV3TestFileBuilder().byteOrder(order).addMaterial(material)
+                .addChunk(Chunk.triangle().materialIndex(0)));
+
+        final var result = loadChunks(f).getFirst().getMaterial();
+
+        assertEquals(PBR_VALUES[0], result.getBaseColorRed());
+        assertEquals(PBR_VALUES[1], result.getBaseColorGreen());
+        assertEquals(PBR_VALUES[2], result.getBaseColorBlue());
+        assertEquals(PBR_VALUES[3], result.getBaseColorAlpha());
+        assertEquals(PBR_VALUES[4], result.getMetallicFactor());
+        assertEquals(PBR_VALUES[5], result.getRoughnessFactor());
+        assertEquals(PBR_VALUES[6], result.getEmissiveColorRed());
+        assertEquals(PBR_VALUES[7], result.getEmissiveColorGreen());
+        assertEquals(PBR_VALUES[8], result.getEmissiveColorBlue());
+        assertEquals(AlphaMode.BLEND, result.getAlphaMode());
+        assertEquals(PBR_VALUES[9], result.getAlphaCutoff());
+        assertTrue(result.isDoubleSided());
+    }
+
+    /**
+     * Checks that every texture map with its scale, offset, wrap modes and coordinates set is read, in either byte
+     * order.
+     *
+     * @param tag   tag of the texture property.
+     * @param order byte order of the file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("textureTagsAndOrders")
+    void next_whenV3TextureHasSampling_returnsIt(final int tag, final ByteOrder order) throws Exception {
+        final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
+                .texture(tag, SAMPLING_TEXTURE_ID, SAMPLING_TEXTURE_SIZE, SAMPLING_TEXTURE_SIZE, order)
+                .scaleAndOffset(tag, order, SCALE_OFFSET[0], SCALE_OFFSET[1], SCALE_OFFSET[2], SCALE_OFFSET[3])
+                .wrap(tag, order, TextureWrapMode.CLAMP_TO_EDGE.value(), TextureWrapMode.MIRRORED_REPEAT.value(), 1);
+        final var f = writeV3(new BinaryV3TestFileBuilder().byteOrder(order).addMaterial(material)
+                .addChunk(Chunk.triangle().materialIndex(0)));
+
+        final var texture = textureOf(loadChunks(f).getFirst().getMaterial(), tag);
+
+        assertEquals(SAMPLING_TEXTURE_ID, texture.getId());
+        assertEquals(SCALE_OFFSET[0], texture.getScaleU());
+        assertEquals(SCALE_OFFSET[1], texture.getScaleV());
+        assertEquals(SCALE_OFFSET[2], texture.getOffsetU());
+        assertEquals(SCALE_OFFSET[3], texture.getOffsetV());
+        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, texture.getWrapModeU());
+        assertEquals(TextureWrapMode.MIRRORED_REPEAT, texture.getWrapModeV());
+        assertEquals(1, texture.getTextureCoordinatesSet());
+    }
+
+    /**
+     * Checks that a texture without sampling properties keeps the default sampling.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenV3TextureHasNoSampling_returnsDefaultSampling() throws Exception {
+        final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
+                .texture(BinaryV3TestFileBuilder.TAG_NORMAL_TEXTURE, SAMPLING_TEXTURE_ID, SAMPLING_TEXTURE_SIZE,
+                        SAMPLING_TEXTURE_SIZE, ByteOrder.LITTLE_ENDIAN);
+        final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material)
+                .addChunk(Chunk.triangle().materialIndex(0)));
+
+        final var texture = loadChunks(f).getFirst().getMaterial().getNormalTextureMap();
+
+        assertTrue(texture.isSamplingDefault());
+    }
+
+    /**
+     * Checks that properties with an unknown tag are skipped, including the sampling of textures that do not exist.
+     *
+     * @param tag tag of the property.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("skippedTags")
+    void next_whenV3MaterialHasUnknownProperty_skipsIt(final int tag) throws Exception {
+        final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
+                .add(new Property(tag, TYPE_U8, 1, new byte[]{1})).diffuse(DIFFUSE_RED, DIFFUSE_GREEN, DIFFUSE_BLUE);
+        final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material)
+                .addChunk(Chunk.triangle().materialIndex(0)));
+
+        final var result = loadChunks(f).getFirst().getMaterial();
+
+        assertEquals(DIFFUSE_RED, result.getDiffuseRedColor());
+        assertFalse(result.isPbrAvailable());
+    }
+
+    /**
+     * Checks that PBR and sampling properties that are not valid are rejected.
+     *
+     * @param name     description of the case.
+     * @param material material that is not valid.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidPbrMaterials")
+    void load_whenPbrOrSamplingIsNotValid_throwsLoaderExceptionAndUnlocks(
+            final String name, final Supplier<BinaryV3TestFileBuilder.Material> material) throws Exception {
+        final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material.get())
+                .addChunk(Chunk.triangle().materialIndex(0)));
+
+        assertFails(f);
+    }
+
+    /**
      * Checks that the indices are read with each supported width, as unsigned values.
      *
      * @param indexType component type of the indices.
@@ -1988,7 +2464,8 @@ class LoaderBinaryTest {
     @Test
     void next_whenSecondChunkIsCorrupted_returnsFirstAndThrowsLoaderExceptionAndUnlocks() throws Exception {
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.triangle())
-                .addChunk(Chunk.triangle().setField(BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE, 1)));
+                .addChunk(Chunk.triangle().setField(BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE,
+                        INVALID_PRIMITIVE_TYPE)));
 
         try (final var loader = new LoaderBinary(f)) {
             final var iterator = loader.load();
@@ -2213,9 +2690,10 @@ class LoaderBinaryTest {
     void load_whenKnownPropertyHasWrongComponentCount_throwsLoaderExceptionAndUnlocks(final int tag)
             throws Exception {
         final int type;
-        if (tag == TAG_COEFFICIENT) {
+        if (Arrays.stream(FLOAT_TAGS).anyMatch(floatTag -> floatTag == tag)) {
             type = TYPE_F32;
-        } else if (tag == TAG_ILLUMINATION || tag >= FIRST_TEXTURE_TAG) {
+        } else if (tag == TAG_ILLUMINATION || tag == BinaryV3TestFileBuilder.TAG_ALPHA_MODE
+                || tag >= FIRST_TEXTURE_TAG) {
             type = TYPE_I32;
         } else {
             type = TYPE_U8;
@@ -3088,6 +3566,333 @@ class LoaderBinaryTest {
     }
 
     /**
+     * Creates a chunk of lines with every new field.
+     *
+     * @return chunk.
+     */
+    private static Chunk newFieldsChunk() {
+        return Chunk.pointCloud(NEW_POSITIONS).indices(NEW_LINE_INDICES)
+                .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_LINES).colors(MESH_COLOR_COMPONENTS, NEW_COLORS)
+                .name(NEW_NAME).secondTextureCoordinates(NEW_SECOND_UVS)
+                .floatColors(MESH_COLOR_COMPONENTS, NEW_FLOAT_COLORS).transform(NEW_TRANSFORM)
+                .namedAttribute(CONFIDENCE_NAME, 1, NEW_CONFIDENCE_VALUES)
+                .namedAttribute(MOTION_NAME, UV, NEW_MOTION_VALUES);
+    }
+
+    /**
+     * Creates a chunk of points with every new field and no indices, and the descriptors in the order of the
+     * constants {@code *_DESCRIPTOR}, to be corrupted.
+     *
+     * @return chunk.
+     */
+    private static Chunk corruptibleNewFieldsChunk() {
+        return Chunk.pointCloud(NEW_POSITIONS).name(NEW_NAME).secondTextureCoordinates(NEW_SECOND_UVS)
+                .floatColors(XYZ, Arrays.copyOf(NEW_FLOAT_COLORS, NEW_VERTEX_COUNT * XYZ)).transform(NEW_TRANSFORM)
+                .namedAttribute(CONFIDENCE_NAME, 1, NEW_CONFIDENCE_VALUES)
+                .namedAttribute(MOTION_NAME, UV, NEW_MOTION_VALUES);
+    }
+
+    /**
+     * Creates a chunk of points, lines or triangles with every new array, whose values depend on the vertex.
+     *
+     * @param type type of the primitives.
+     * @return chunk.
+     */
+    private static Chunk splitChunk(final PrimitiveType type) {
+        final var positions = new float[NEW_SPLIT_VERTEX_COUNT * XYZ];
+        final var secondUvs = new float[NEW_SPLIT_VERTEX_COUNT * UV];
+        final var floatColors = new float[NEW_SPLIT_VERTEX_COUNT * XYZ];
+        final var confidence = new float[NEW_SPLIT_VERTEX_COUNT];
+        final var motion = new float[NEW_SPLIT_VERTEX_COUNT * UV];
+        for (var v = 0; v < NEW_SPLIT_VERTEX_COUNT; v++) {
+            for (var k = 0; k < XYZ; k++) {
+                positions[v * XYZ + k] = v * NEW_SPLIT_POSITION_FACTOR + k;
+                floatColors[v * XYZ + k] = v + k * 0.5f;
+            }
+            for (var k = 0; k < UV; k++) {
+                secondUvs[v * UV + k] = v * NEW_SPLIT_UV_FACTOR + k;
+            }
+            confidence[v] = v * NEW_SPLIT_CONFIDENCE_FACTOR;
+            motion[v * UV] = v;
+            motion[v * UV + 1] = -v;
+        }
+        final var chunk = Chunk.pointCloud(positions).primitiveType(type.value()).name(NEW_NAME)
+                .secondTextureCoordinates(secondUvs).floatColors(XYZ, floatColors).transform(NEW_TRANSFORM)
+                .namedAttribute(CONFIDENCE_NAME, 1, confidence).namedAttribute(MOTION_NAME, UV, motion);
+        if (type != PrimitiveType.POINTS) {
+            final var size = type.verticesPerPrimitive();
+            final var indices = new int[NEW_SPLIT_VERTEX_COUNT * size];
+            for (var i = 0; i < NEW_SPLIT_VERTEX_COUNT; i++) {
+                indices[i * size] = i;
+                if (type == PrimitiveType.LINES) {
+                    indices[i * size + 1] = (i + NEW_SPLIT_LINE_STEP) % NEW_SPLIT_VERTEX_COUNT;
+                } else {
+                    indices[i * size + 1] = (i + NEW_SPLIT_TRIANGLE_STEPS[0]) % NEW_SPLIT_VERTEX_COUNT;
+                    indices[i * size + 2] = (i + NEW_SPLIT_TRIANGLE_STEPS[1]) % NEW_SPLIT_VERTEX_COUNT;
+                }
+            }
+            chunk.indices(indices);
+        }
+        return chunk;
+    }
+
+    /**
+     * Checks the arrays of a piece of the chunk created by {@link #splitChunk(PrimitiveType)}.
+     *
+     * @param piece piece to be checked.
+     */
+    private static void assertSplitArrays(final DataChunk piece) {
+        final var positions = piece.getVerticesCoordinatesData();
+        final var count = positions.length / XYZ;
+        final var confidence = piece.getVertexAttribute(CONFIDENCE_NAME);
+        final var motion = piece.getVertexAttribute(MOTION_NAME);
+
+        assertEquals(count * UV, piece.getSecondTextureCoordinatesData().length);
+        assertEquals(count * XYZ, piece.getFloatColorData().length);
+        assertEquals(count, confidence.getVertexCount());
+        assertEquals(count, motion.getVertexCount());
+        for (var j = 0; j < count; j++) {
+            final var v = (int) (positions[j * XYZ] / NEW_SPLIT_POSITION_FACTOR);
+            for (var k = 0; k < UV; k++) {
+                assertEquals(v * NEW_SPLIT_UV_FACTOR + k, piece.getSecondTextureCoordinatesData()[j * UV + k]);
+            }
+            for (var k = 0; k < XYZ; k++) {
+                assertEquals(v + k * 0.5f, piece.getFloatColorData()[j * XYZ + k]);
+            }
+            assertEquals(v * NEW_SPLIT_CONFIDENCE_FACTOR, confidence.getValues()[j]);
+            assertEquals(v, motion.getValues()[j * UV]);
+            assertEquals(-v, motion.getValues()[j * UV + 1]);
+        }
+    }
+
+    /**
+     * Checks that a transformation has the normalised matrix of a matrix given in column-major order.
+     *
+     * @param expected  values of the matrix, in column-major order.
+     * @param transform transformation to be checked.
+     */
+    private static void assertTransformEquals(final double[] expected, final ProjectiveTransformation3D transform) {
+        var sum = 0.0;
+        for (final var value : expected) {
+            sum += value * value;
+        }
+        final var norm = Math.sqrt(sum);
+        final var matrix = transform.asMatrix();
+        for (var column = 0; column < XYZ + 1; column++) {
+            for (var row = 0; row < XYZ + 1; row++) {
+                assertEquals(expected[column * (XYZ + 1) + row] / norm, matrix.getElementAt(row, column),
+                        TRANSFORM_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Gets the texture map of a material for the tag of a texture property.
+     *
+     * @param material material to be read.
+     * @param tag      tag of the texture property.
+     * @return texture map.
+     */
+    private static Texture textureOf(final Material material, final int tag) {
+        return switch (tag) {
+            case BinaryV3TestFileBuilder.TAG_AMBIENT_TEXTURE -> material.getAmbientTextureMap();
+            case BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE -> material.getDiffuseTextureMap();
+            case BinaryV3TestFileBuilder.TAG_SPECULAR_TEXTURE -> material.getSpecularTextureMap();
+            case BinaryV3TestFileBuilder.TAG_ALPHA_TEXTURE -> material.getAlphaTextureMap();
+            case BinaryV3TestFileBuilder.TAG_BUMP_TEXTURE -> material.getBumpTextureMap();
+            case BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE -> material.getBaseColorTextureMap();
+            case BinaryV3TestFileBuilder.TAG_METALLIC_TEXTURE -> material.getMetallicTextureMap();
+            case BinaryV3TestFileBuilder.TAG_ROUGHNESS_TEXTURE -> material.getRoughnessTextureMap();
+            case BinaryV3TestFileBuilder.TAG_EMISSIVE_TEXTURE -> material.getEmissiveTextureMap();
+            case BinaryV3TestFileBuilder.TAG_NORMAL_TEXTURE -> material.getNormalTextureMap();
+            default -> material.getOcclusionTextureMap();
+        };
+    }
+
+    /**
+     * Provides the byte orders and types of primitives used to split chunks with the new arrays.
+     *
+     * @return configurations of the tests.
+     */
+    private static Stream<Arguments> newFieldsSplitConfigurations() {
+        return Stream.of(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)
+                .flatMap(order -> Arrays.stream(PrimitiveType.values()).map(type -> Arguments.of(order, type)));
+    }
+
+    /**
+     * Provides the tags of the texture properties and the byte orders.
+     *
+     * @return configurations of the tests.
+     */
+    private static Stream<Arguments> textureTagsAndOrders() {
+        return Stream.of(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)
+                .flatMap(order -> IntStream.rangeClosed(BinaryV3TestFileBuilder.TAG_AMBIENT_TEXTURE,
+                        BinaryV3TestFileBuilder.TAG_OCCLUSION_TEXTURE).mapToObj(tag -> Arguments.of(tag, order)));
+    }
+
+    /**
+     * Provides the tags of properties that are skipped.
+     *
+     * @return skipped tags.
+     */
+    private static IntStream skippedTags() {
+        return Arrays.stream(SKIPPED_TAGS);
+    }
+
+    /**
+     * Provides materials with PBR or sampling properties that are not valid.
+     *
+     * @return materials that are not valid, with their description.
+     */
+    private static Stream<Arguments> invalidPbrMaterials() {
+        final var order = ByteOrder.LITTLE_ENDIAN;
+        final var texture = BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE;
+        return Stream.of(
+                pbr("scale and offset without texture", () -> newMaterial()
+                        .floats(texture + BinaryV3TestFileBuilder.SCALE_OFFSET_DELTA, order, SCALE_OFFSET)),
+                pbr("wrap without texture", () -> newMaterial().wrap(texture, order, 0, 0, 0)),
+                pbr("alpha mode", () -> newMaterial().ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, order,
+                        INVALID_ALPHA_MODE)),
+                pbr("negative alpha mode", () -> newMaterial().ints(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, order,
+                        -1)),
+                pbr("wrap mode u", () -> texturedMaterial(texture).wrap(texture, order, INVALID_WRAP_MODE, 0, 0)),
+                pbr("wrap mode v", () -> texturedMaterial(texture).wrap(texture, order, 0, INVALID_WRAP_MODE, 0)),
+                pbr("coordinates set", () -> texturedMaterial(texture).wrap(texture, order, 0, 0,
+                        INVALID_COORDINATES_SET)),
+                pbr("scale and offset type", () -> texturedMaterial(texture).ints(
+                        texture + BinaryV3TestFileBuilder.SCALE_OFFSET_DELTA, order, 0, 0, 0, 0)),
+                pbr("wrap type", () -> texturedMaterial(texture).floats(
+                        texture + BinaryV3TestFileBuilder.WRAP_DELTA, order, 0.0f, 0.0f, 0.0f)));
+    }
+
+    /**
+     * Creates a case with a material that is not valid.
+     *
+     * @param name     description of the case.
+     * @param material creator of the material.
+     * @return arguments of the test.
+     */
+    private static Arguments pbr(final String name, final Supplier<BinaryV3TestFileBuilder.Material> material) {
+        return Arguments.of(name, material);
+    }
+
+    /**
+     * Creates an empty material.
+     *
+     * @return material.
+     */
+    private static BinaryV3TestFileBuilder.Material newMaterial() {
+        return new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID);
+    }
+
+    /**
+     * Creates a material with a texture.
+     *
+     * @param tag tag of the texture property.
+     * @return material.
+     */
+    private static BinaryV3TestFileBuilder.Material texturedMaterial(final int tag) {
+        return newMaterial().texture(tag, SAMPLING_TEXTURE_ID, SAMPLING_TEXTURE_SIZE, SAMPLING_TEXTURE_SIZE,
+                ByteOrder.LITTLE_ENDIAN);
+    }
+
+    /**
+     * Provides files with new fields that are corrupted.
+     *
+     * @return builders of the corrupted files, with their description.
+     */
+    private static Stream<Arguments> corruptedNewFields() {
+        final var name = Stream.of(
+                newFields("name empty", c -> c.name("")),
+                newFields("name too long", c -> c.name("a".repeat(TOO_LONG_NAME))),
+                newFields("name count", c -> c.setDescriptorField(NAME_DESCRIPTOR, DescriptorField.ELEMENT_COUNT,
+                        0)),
+                newFields("name type", c -> c.setDescriptorField(NAME_DESCRIPTOR, DescriptorField.COMPONENT_TYPE,
+                        TYPE_F32)),
+                newFields("name offset", c -> c.setDescriptorField(NAME_DESCRIPTOR, DescriptorField.OFFSET, 0)),
+                newFields("duplicated name", c -> c.setDescriptorField(SECOND_UV_DESCRIPTOR,
+                        DescriptorField.SEMANTIC, BinaryV3TestFileBuilder.SEMANTIC_NAME)));
+        final var vertexFields = Stream.of(
+                newFields("second texture coordinates components", c -> c.setDescriptorField(SECOND_UV_DESCRIPTOR,
+                        DescriptorField.COMPONENTS, XYZ)),
+                newFields("second texture coordinates type", c -> c.setDescriptorField(SECOND_UV_DESCRIPTOR,
+                        DescriptorField.COMPONENT_TYPE, TYPE_U8)),
+                newFields("second texture coordinates count", c -> c.setDescriptorField(SECOND_UV_DESCRIPTOR,
+                        DescriptorField.ELEMENT_COUNT, TOO_MANY)),
+                newFields("float colors components", c -> c.setDescriptorField(FLOAT_COLORS_DESCRIPTOR,
+                        DescriptorField.COMPONENTS, TOO_MANY_COMPONENTS)),
+                newFields("float colors type", c -> c.setDescriptorField(FLOAT_COLORS_DESCRIPTOR,
+                        DescriptorField.COMPONENT_TYPE, TYPE_U8)),
+                newFields("duplicated second texture coordinates", c -> c.setDescriptorField(
+                        FLOAT_COLORS_DESCRIPTOR, DescriptorField.SEMANTIC,
+                        BinaryV3TestFileBuilder.SEMANTIC_SECOND_TEXTURE_COORDINATES)),
+                newFields("colors and float colors with different components", c -> Chunk.pointCloud(NEW_POSITIONS)
+                        .colors(MESH_COLOR_COMPONENTS, NEW_COLORS).floatColors(MESH_COLOR_COMPONENTS, NEW_FLOAT_COLORS)
+                        .setDescriptorField(COLORS_AND_FLOATS_COLORS_DESCRIPTOR, DescriptorField.COMPONENTS, XYZ)
+                        .setDescriptorField(COLORS_AND_FLOATS_COLORS_DESCRIPTOR, DescriptorField.SIZE,
+                                THREE_COMPONENT_COLORS_SIZE)));
+        final var transform = Stream.of(
+                newFields("transform components", c -> c.setDescriptorField(TRANSFORM_DESCRIPTOR,
+                        DescriptorField.COMPONENTS, TRANSFORM_COMPONENTS)),
+                newFields("transform count", c -> c.setDescriptorField(TRANSFORM_DESCRIPTOR,
+                        DescriptorField.ELEMENT_COUNT, UV)),
+                newFields("transform type", c -> c.setDescriptorField(TRANSFORM_DESCRIPTOR,
+                        DescriptorField.COMPONENT_TYPE, TYPE_F32)),
+                newFields("transform offset", c -> c.setDescriptorField(TRANSFORM_DESCRIPTOR,
+                        DescriptorField.OFFSET, MISALIGNED_OFFSET)),
+                newFields("transform with NaN", c -> c.transform(transformWith(Double.NaN))),
+                newFields("transform with infinity", c -> c.transform(transformWith(Double.POSITIVE_INFINITY))));
+        final var extras = Stream.of(
+                newFields("extra components zero", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.COMPONENTS, 0)),
+                newFields("extra components huge", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.COMPONENTS, HUGE_U32)),
+                newFields("extra type", c -> c.setDescriptorField(EXTRA_DESCRIPTOR, DescriptorField.COMPONENT_TYPE,
+                        TYPE_U8)),
+                newFields("extra name length zero", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.NAME_LENGTH, 0)),
+                newFields("extra name length beyond maximum", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.NAME_LENGTH, TOO_LONG_NAME)),
+                newFields("extra name length beyond section", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.NAME_LENGTH, LONG_NAME_LENGTH)),
+                newFields("extra name offset over descriptors", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.NAME_OFFSET, 0)),
+                newFields("extra name offset beyond section", c -> c.setDescriptorField(EXTRA_DESCRIPTOR,
+                        DescriptorField.NAME_OFFSET, HUGE_U32)),
+                newFields("extra without name", c -> Chunk.pointCloud(NEW_POSITIONS).addAttribute(
+                        new BinaryV3TestFileBuilder.Attribute(BinaryV3TestFileBuilder.SEMANTIC_EXTRA, TYPE_F32, 1,
+                                NEW_VERTEX_COUNT, new byte[NEW_VERTEX_COUNT * Float.BYTES]))),
+                newFields("repeated extra name", c -> Chunk.pointCloud(NEW_POSITIONS)
+                        .namedAttribute(CONFIDENCE_NAME, 1, NEW_CONFIDENCE_VALUES)
+                        .namedAttribute(CONFIDENCE_NAME, 1, NEW_CONFIDENCE_VALUES)));
+        return Stream.of(name, vertexFields, transform, extras).flatMap(stream -> stream);
+    }
+
+    /**
+     * Creates a case with a chunk with new fields that is corrupted.
+     *
+     * @param name    description of the case.
+     * @param corrupt operation that corrupts the chunk, which receives a valid chunk and can return another one.
+     * @return arguments of the test.
+     */
+    private static Arguments newFields(final String name, final UnaryOperator<Chunk> corrupt) {
+        return Arguments.of("new fields " + name, (Supplier<BinaryV3TestFileBuilder>) () ->
+                new BinaryV3TestFileBuilder().addChunk(corrupt.apply(corruptibleNewFieldsChunk())));
+    }
+
+    /**
+     * Creates the values of a transform with a value that is not valid.
+     *
+     * @param value value that is not valid.
+     * @return values of the transform.
+     */
+    private static double[] transformWith(final double value) {
+        final var result = NEW_TRANSFORM.clone();
+        result[0] = value;
+        return result;
+    }
+
+    /**
      * Serializes values in big endian order.
      *
      * @param items values (Boolean, Byte, Short, Integer, Long, Float or byte arrays).
@@ -3153,7 +3958,7 @@ class LoaderBinaryTest {
                         .setDescriptorField(POSITIONS_DESCRIPTOR, DescriptorField.ELEMENT_COUNT, HUGE_U32)),
                 chunk("index count zero", c -> c.setField(ChunkField.INDEX_COUNT, 0)),
                 chunk("index count high", c -> c.setField(ChunkField.INDEX_COUNT, TOO_MANY)),
-                chunk("primitive", c -> c.setField(ChunkField.PRIMITIVE_TYPE, 1)),
+                chunk("primitive", c -> c.setField(ChunkField.PRIMITIVE_TYPE, INVALID_PRIMITIVE_TYPE)),
                 chunk("material index", c -> c.setField(ChunkField.MATERIAL_INDEX, 1)),
                 chunk("negative material index", c -> c.setField(ChunkField.MATERIAL_INDEX, NEGATIVE_MATERIAL_INDEX)),
                 chunk("attribute count", c -> c.setField(ChunkField.ATTRIBUTE_COUNT, HUGE_U32)),

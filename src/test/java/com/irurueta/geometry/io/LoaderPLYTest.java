@@ -50,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -198,6 +199,117 @@ class LoaderPLYTest {
      * Default maximum number of stream positions.
      */
     private static final long DEFAULT_STREAMS = LoaderPLY.DEFAULT_MAX_STREAM_POSITIONS;
+
+    /**
+     * Names of the extra vertex properties used in tests.
+     */
+    private static final String[] EXTRA_NAMES = {"confidence", "intensity"};
+
+    /**
+     * Names of the extra vertex properties of a Gaussian splat file.
+     */
+    private static final String[] SPLAT_NAMES = {"f_dc_0", "f_dc_1", "f_dc_2", "opacity", "scale_0", "scale_1",
+            "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"};
+
+    /**
+     * Value of the first extra vertex property of the first vertex of generated files.
+     */
+    private static final float FIRST_EXTRA_VALUE = 7.0f;
+
+    /**
+     * Increment of the extra vertex values from a vertex to the next.
+     */
+    private static final float EXTRA_VALUE_STEP = PLYTestFileBuilder.EXTRA_VALUE_STEP;
+
+    /**
+     * Number of vertices of generated files.
+     */
+    private static final int EXTRA_TEST_VERTICES = 5;
+
+    /**
+     * Number of color components of the files that also have extra properties.
+     */
+    private static final int RGBA_TEST_COMPONENTS = 4;
+
+    /**
+     * Maximum number of vertices in a chunk that holds two chunks of the edges of a ring of five vertices.
+     */
+    private static final int EDGE_CHUNK_VERTICES = 4;
+
+    /**
+     * Header start of ASCII files with five vertices (x, y, z and an extra attribute) and one triangle.
+     */
+    private static final String EDGE_FILE_START = "ply\nformat ascii 1.0\nelement vertex 5\n"
+            + "property float x\nproperty float y\nproperty float z\nproperty float conf\n"
+            + "element face 1\nproperty list uchar int vertex_indices\n";
+
+    /**
+     * Vertices of the ASCII files with edges: vertex i is at (i, 0, 0) and has the attribute 10 * i.
+     */
+    private static final String EDGE_FILE_VERTICES = "0 0 0 0\n1 0 0 10\n2 0 0 20\n3 0 0 30\n4 0 0 40\n";
+
+    /**
+     * Number of vertices of a chunk of the quad of the face color files when its two triangles share vertices.
+     */
+    private static final int QUAD_SHARED_VERTICES = 4;
+
+    /**
+     * Number of vertices of a chunk of the quad of the face color files when its two triangles do not share vertices.
+     */
+    private static final int QUAD_SPLIT_VERTICES = 6;
+
+    /**
+     * Maximum number of vertices in a chunk that cannot hold the two triangles of the quad of the face color files.
+     */
+    private static final int QUAD_LIMITED_CHUNK_VERTICES = 3;
+
+    /**
+     * Number of vertices of the first chunk of the quad when the limit is {@link #QUAD_LIMITED_CHUNK_VERTICES}.
+     */
+    private static final int QUAD_LIMITED_FIRST_VERTICES = 3;
+
+    /**
+     * Number of color components of the face color files when faces have red, green and blue.
+     */
+    private static final int FACE_RGB_COMPONENTS = 3;
+
+    /**
+     * Header and vertices of the ASCII files with a quad made of two triangles (0, 1, 2) and (0, 2, 3), up to the
+     * properties of vertices that follow the coordinates.
+     */
+    private static final String QUAD_START = "ply\nformat ascii 1.0\nelement vertex 4\n"
+            + "property float x\nproperty float y\nproperty float z\n";
+
+    /**
+     * Coordinates of the vertices of the quad: (0, 0, 0), (1, 0, 0), (1, 1, 0) and (0, 1, 0).
+     */
+    private static final String[] QUAD_COORDINATES = {"0 0 0", "1 0 0", "1 1 0", "0 1 0"};
+
+    /**
+     * Coordinates of the vertices of the quad of the chunks that repeat the shared vertices.
+     */
+    private static final float[] QUAD_SPLIT_COORDINATES = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0};
+
+    /**
+     * Number of different property names of the file with repeated names.
+     */
+    private static final int REPEATED_FILE_ATTRIBUTES = 3;
+
+    /**
+     * Maximum number of vertices in a chunk that is large enough to hold generated files in one chunk.
+     */
+    private static final int LARGE_CHUNK_VERTICES = 100;
+
+    /**
+     * Number of vertices in a chunk used to split generated files.
+     */
+    private static final int SMALL_CHUNK_VERTICES = 3;
+
+    /**
+     * Coordinates of the vertices of generated files.
+     */
+    private static final float[][] GENERATED_COORDINATES = {
+            {0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}, {5, 5, 10}};
 
     /**
      * Existing file used in tests.
@@ -1108,6 +1220,939 @@ class LoaderPLYTest {
     }
 
     /**
+     * Checks the default value of the setting to read edges and that it can be changed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setEdgesEnabled_whenCalled_changesSetting() throws Exception {
+        final var loader = new LoaderPLY();
+
+        assertFalse(LoaderPLY.DEFAULT_EDGES_ENABLED);
+        assertFalse(loader.isEdgesEnabled());
+
+        loader.setEdgesEnabled(true);
+
+        assertTrue(loader.isEdgesEnabled());
+    }
+
+    /**
+     * Checks that edges are skipped by default.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesNotEnabled_returnsOnlyTriangles(@TempDir final Path dir) throws Exception {
+        final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n", "0 1\n1 2\n");
+
+        final var chunks = loadChunks(file, LARGE_CHUNK_VERTICES);
+
+        assertEquals(1, chunks.size());
+        assertEquals(PrimitiveType.TRIANGLES, chunks.get(0).getPrimitiveType());
+    }
+
+    /**
+     * Checks that edges are returned after the faces, in chunks of lines that share vertices and respect the limit
+     * of vertices, with the extra attributes of the vertices.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesEnabledAndSeveralChunks_returnsLinesSharingVertices(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n",
+                "0 1\n1 2\n2 3\n3 4\n4 0\n");
+
+        try (final var loader = new LoaderPLY(file, EDGE_CHUNK_VERTICES)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            final var triangles = iterator.next();
+            final var first = iterator.next();
+            final var second = iterator.next();
+            final var third = iterator.next();
+
+            assertFalse(iterator.hasNext());
+            assertEquals(PrimitiveType.TRIANGLES, triangles.getPrimitiveType());
+            assertEquals(PrimitiveType.LINES, first.getPrimitiveType());
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 2, 0, 0}, first.getVerticesCoordinatesData());
+            assertArrayEquals(new int[]{0, 1, 1, 2}, first.getIndicesData());
+            assertArrayEquals(new float[]{0, 10, 20}, first.getVertexAttribute("conf").getValues());
+            assertEquals(PrimitiveType.LINES, second.getPrimitiveType());
+            assertArrayEquals(new float[]{2, 0, 0, 3, 0, 0, 4, 0, 0}, second.getVerticesCoordinatesData());
+            assertArrayEquals(new int[]{0, 1, 1, 2}, second.getIndicesData());
+            assertArrayEquals(new float[]{20, 30, 40}, second.getVertexAttribute("conf").getValues());
+            assertEquals(PrimitiveType.LINES, third.getPrimitiveType());
+            assertArrayEquals(new float[]{4, 0, 0, 0, 0, 0}, third.getVerticesCoordinatesData());
+            assertArrayEquals(new int[]{0, 1}, third.getIndicesData());
+            assertNull(third.getMaterial());
+        }
+    }
+
+    /**
+     * Checks that vertices are repeated for each edge when duplicates are allowed, and that properties of edges
+     * other than the vertices (including lists) are dropped, whatever their position is.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesHaveOtherPropertiesAndDuplicatesAllowed_dropsThem(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeEdgeFile(dir, "property uchar red\nproperty list uchar int others\n"
+                        + "property double vertex2\nproperty int vertex1\n",
+                "9 2 5 6 1 0\n9 0 3 2\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+            loader.setAllowDuplicateVerticesInChunk(true);
+            final var iterator = loader.load();
+            iterator.next();
+            final var lines = iterator.next();
+
+            assertFalse(iterator.hasNext());
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0}, lines.getVerticesCoordinatesData());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, lines.getIndicesData());
+        }
+    }
+
+    /**
+     * Checks that the progress reaches one only when the last edge has been read.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesEnabled_progressIncludesEdges(@TempDir final Path dir) throws Exception {
+        final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n", "0 1\n1 2\n");
+        final var listener = mock(LoaderListener.class);
+
+        try (final var loader = new LoaderPLY(file, listener)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            iterator.next();
+
+            verify(listener, times(0)).onLoadProgressChange(any(), eq(1.0f));
+
+            iterator.next();
+
+            verify(listener, times(1)).onLoadProgressChange(any(), eq(1.0f));
+        }
+    }
+
+    /**
+     * Checks that edges of a point cloud follow the points, and that edges are not read for an empty element.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesEnabledInPointCloud_returnsPointsThenLines(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "cloud.ply",
+                "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+                        + "element edge 1\nproperty int vertex1\nproperty int vertex2\nend_header\n"
+                        + "0 0 0\n1 0 0\n2 0 0\n2 0\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            final var points = iterator.next();
+            final var lines = iterator.next();
+
+            assertFalse(iterator.hasNext());
+            assertEquals(PrimitiveType.POINTS, points.getPrimitiveType());
+            assertNull(points.getIndicesData());
+            assertEquals(PrimitiveType.LINES, lines.getPrimitiveType());
+            assertArrayEquals(new float[]{2, 0, 0, 0, 0, 0}, lines.getVerticesCoordinatesData());
+            assertArrayEquals(new int[]{0, 1}, lines.getIndicesData());
+        }
+    }
+
+    /**
+     * Checks that an edge element without instances does not add chunks even if its properties are missing.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesEnabledAndNoEdges_returnsOnlyTriangles(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "empty.ply",
+                EDGE_FILE_START + "element edge 0\nproperty int other\nend_header\n" + EDGE_FILE_VERTICES
+                        + "3 0 1 2\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            iterator.next();
+
+            assertFalse(iterator.hasNext());
+        }
+    }
+
+    /**
+     * Checks that a file whose edges have no valid vertex properties is rejected, and that the loader is not left
+     * locked.
+     *
+     * @param properties properties of the edge element.
+     * @param dir        temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"property int vertex1\nproperty int other\n",
+            "property int other\nproperty int vertex2\n",
+            "property list uchar int vertex1\nproperty int vertex2\n"})
+    void load_whenEdgeVertexPropertyMissing_throwsLoaderException(final String properties, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeEdgeFile(dir, properties, "0 1\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that repeated edge vertex properties are ignored after the first one.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgeVertexPropertiesRepeated_keepsFirstOnes(@TempDir final Path dir) throws Exception {
+        final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n"
+                + "property int vertex1\nproperty int vertex2\n", "0 1 3 4\n");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            iterator.next();
+            final var lines = iterator.next();
+
+            assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0}, lines.getVerticesCoordinatesData());
+        }
+    }
+
+    /**
+     * Checks that a limit of vertices in a chunk below 2 is rejected when there are edges.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenEdgesEnabledAndLimitBelowTwo_throwsLoaderException(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "limit.ply",
+                "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\n"
+                        + "element edge 1\nproperty int vertex1\nproperty int vertex2\nend_header\n"
+                        + "0 0 0\n1 0 0\n0 1\n");
+
+        try (final var loader = new LoaderPLY(file, 1)) {
+            loader.setEdgesEnabled(true);
+
+            assertThrows(LoaderException.class, loader::load);
+            assertFalse(loader.isLocked());
+        }
+    }
+
+    /**
+     * Checks that edges with indices that are not valid vertices are rejected.
+     *
+     * @param edges text of the edges.
+     * @param dir   temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"0 5\n", "-1 2\n", "0 1.5\n", "0 nan\n"})
+    void next_whenEdgeIndexIsInvalid_throwsLoaderException(final String edges, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeEdgeFile(dir, "property float vertex1\nproperty float vertex2\n", edges);
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            iterator.next();
+
+            assertThrows(LoaderException.class, iterator::next);
+        }
+    }
+
+    /**
+     * Checks that a file with less edges than declared is rejected.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenEdgesAreTruncated_throwsLoaderException(@TempDir final Path dir) throws Exception {
+        final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n", "0 1\n1\n", 3);
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setEdgesEnabled(true);
+
+            assertThrows(LoaderException.class, () -> {
+                final var iterator = loader.load();
+                iterator.next();
+                iterator.next();
+            });
+        }
+    }
+
+    /**
+     * Checks the default value of the setting to read extra vertex attributes and that it can be changed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setExtraAttributesEnabled_whenCalled_changesSetting() throws Exception {
+        final var loader = new LoaderPLY();
+
+        assertTrue(LoaderPLY.DEFAULT_EXTRA_ATTRIBUTES_ENABLED);
+        assertTrue(loader.isExtraAttributesEnabled());
+
+        loader.setExtraAttributesEnabled(false);
+
+        assertFalse(loader.isExtraAttributesEnabled());
+    }
+
+    /**
+     * Checks that extra vertex scalar properties of every data type become attributes of one component, in
+     * every storage mode.
+     *
+     * @param format storage format name.
+     * @param type   data type of the extra properties.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("formatsAndTypes")
+    void load_whenExtraVertexScalars_returnsAttributes(final String format, final String type,
+                                                       @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format).extraVertexScalars(type, EXTRA_NAMES)
+                .varyingExtraVertexValues().write(dir, "extra.ply");
+
+        final var chunks = loadChunks(file, LARGE_CHUNK_VERTICES);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+        assertEquals(EXTRA_NAMES.length, chunk.getVertexAttributes().size());
+        for (var i = 0; i < EXTRA_NAMES.length; i++) {
+            final var attribute = chunk.getVertexAttributes().get(i);
+            assertEquals(EXTRA_NAMES[i], attribute.getName());
+            assertEquals(1, attribute.getComponents());
+            assertEquals(EXTRA_TEST_VERTICES, attribute.getVertexCount());
+            for (var v = 0; v < EXTRA_TEST_VERTICES; v++) {
+                assertEquals(FIRST_EXTRA_VALUE + i + EXTRA_VALUE_STEP * v, attribute.getValues()[v]);
+            }
+        }
+    }
+
+    /**
+     * Checks that extra attributes of a point cloud are read and that the chunk has an explicit points type.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenPointCloudHasExtraVertexScalars_returnsAttributesAndPointsType(
+            final String format, @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format).extraVertexScalars("float", EXTRA_NAMES)
+                .varyingExtraVertexValues().withoutFaceElement().write(dir, "cloud.ply");
+
+        final var chunks = loadChunks(file, LARGE_CHUNK_VERTICES);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        assertFalse(chunk.isIndicesDataAvailable());
+        assertTrue(chunk.isPrimitiveTypeAvailable());
+        assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
+        for (var i = 0; i < EXTRA_NAMES.length; i++) {
+            final var attribute = chunk.getVertexAttribute(EXTRA_NAMES[i]);
+            assertNotNull(attribute);
+            for (var v = 0; v < EXTRA_TEST_VERTICES; v++) {
+                assertEquals(FIRST_EXTRA_VALUE + i + EXTRA_VALUE_STEP * v, attribute.getValues()[v]);
+            }
+        }
+    }
+
+    /**
+     * Checks that each vertex shared by several faces is stored once along with its attribute values.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenVerticesAreSharedByFaces_attributesHaveOneValuePerVertex(
+            final String format, @TempDir final Path dir) throws Exception {
+        // vertices are first used in the order 4, 0, 3, 1
+        final var file = new PLYTestFileBuilder(format).extraVertexScalars("float", EXTRA_NAMES)
+                .varyingExtraVertexValues().faces(new int[][]{{4, 0, 3}, {0, 3, 1}}).write(dir, "shared.ply");
+
+        final var chunks = loadChunks(file, LARGE_CHUNK_VERTICES);
+
+        assertEquals(1, chunks.size());
+        final var chunk = chunks.get(0);
+        final var attribute = chunk.getVertexAttribute(EXTRA_NAMES[0]);
+        assertArrayEquals(new float[]{FIRST_EXTRA_VALUE + EXTRA_VALUE_STEP * 4, FIRST_EXTRA_VALUE,
+                FIRST_EXTRA_VALUE + EXTRA_VALUE_STEP * 3, FIRST_EXTRA_VALUE + EXTRA_VALUE_STEP}, attribute.getValues());
+        assertEquals(chunk.getVerticesCoordinatesData().length / COORDINATES_PER_VERTEX, attribute.getVertexCount());
+    }
+
+    /**
+     * Checks that attributes follow the repeated vertices when duplicate vertices are allowed in a chunk.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenDuplicateVerticesAreAllowed_attributesFollowCorners(@TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(PLYTestFileBuilder.LITTLE).extraVertexScalars("float", EXTRA_NAMES)
+                .varyingExtraVertexValues().faces(new int[][]{{2, 0, 2}}).write(dir, "duplicates.ply");
+
+        try (final var loader = new LoaderPLY(file, LARGE_CHUNK_VERTICES, true)) {
+            final var chunk = loader.load().next();
+
+            assertArrayEquals(new float[]{FIRST_EXTRA_VALUE + 2 * EXTRA_VALUE_STEP, FIRST_EXTRA_VALUE,
+                            FIRST_EXTRA_VALUE + 2 * EXTRA_VALUE_STEP},
+                    chunk.getVertexAttribute(EXTRA_NAMES[0]).getValues());
+        }
+    }
+
+    /**
+     * Checks that every chunk has the values of its own vertices when a file is split in several chunks.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenSeveralChunks_attributesMatchVerticesOfEachChunk(
+            final String format, @TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(format).extraVertexScalars("float", EXTRA_NAMES)
+                .varyingExtraVertexValues().write(dir, "chunks.ply");
+
+        final var chunks = loadChunks(file, SMALL_CHUNK_VERTICES);
+
+        assertTrue(chunks.size() > 1);
+        for (final var chunk : chunks) {
+            final var coords = chunk.getVerticesCoordinatesData();
+            final var attribute = chunk.getVertexAttribute(EXTRA_NAMES[0]);
+            assertNotNull(attribute);
+            assertEquals(coords.length / COORDINATES_PER_VERTEX, attribute.getVertexCount());
+            for (var i = 0; i < attribute.getVertexCount(); i++) {
+                final var vertex = indexOfVertex(coords, i);
+                assertEquals(FIRST_EXTRA_VALUE + EXTRA_VALUE_STEP * vertex, attribute.getValues()[i]);
+            }
+        }
+    }
+
+    /**
+     * Checks that the properties of a Gaussian splat file that are not coordinates, normals or colors are
+     * returned with their names, in file order.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenGaussianSplatFile_returnsNamedAttributes(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).normals("float").extraVertexScalars("float", SPLAT_NAMES)
+                .varyingExtraVertexValues().withoutFaceElement().write(dir, "splat.ply");
+
+        final var chunk = loadChunks(file, LARGE_CHUNK_VERTICES).get(0);
+
+        assertNotNull(chunk.getNormalsData());
+        final var names = new ArrayList<String>();
+        for (final var attribute : chunk.getVertexAttributes()) {
+            names.add(attribute.getName());
+        }
+        assertEquals(List.of(SPLAT_NAMES), names);
+        assertEquals(FIRST_EXTRA_VALUE + 3 + EXTRA_VALUE_STEP * 2, chunk.getVertexAttribute("opacity").getValues()[2]);
+    }
+
+    /**
+     * Checks that properties with another meaning (coordinates, normals, colors and texture coordinates) are
+     * not returned as attributes.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenPropertiesHaveAnotherMeaning_onlyExtraOnesAreAttributes(@TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).normals("float")
+                .colors("uchar", RGBA_TEST_COMPONENTS).texture("float").extraVertexScalars("float", EXTRA_NAMES)
+                .write(dir, "meaning.ply");
+
+        final var chunk = loadChunks(file, LARGE_CHUNK_VERTICES).get(0);
+
+        assertEquals(EXTRA_NAMES.length, chunk.getVertexAttributes().size());
+        assertNotNull(chunk.getColorData());
+        assertNotNull(chunk.getTextureCoordinatesData());
+    }
+
+    /**
+     * Checks that the first of several properties with the same name is kept, and the others are dropped.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenPropertyNamesAreRepeated_keepsFirstOne(@TempDir final Path dir)
+            throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "repeated.ply",
+                "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\n"
+                        + "property float z\nproperty float conf\nproperty float lst\n"
+                        + "property float conf\nproperty float other\nend_header\n"
+                        + "0 0 0 1 2 3 9\n1 1 1 11 12 13 19\n");
+
+        final var chunk = loadChunks(file, LARGE_CHUNK_VERTICES).get(0);
+
+        assertEquals(REPEATED_FILE_ATTRIBUTES, chunk.getVertexAttributes().size());
+        assertArrayEquals(new float[]{1, 11}, chunk.getVertexAttribute("conf").getValues());
+        assertArrayEquals(new float[]{9, 19}, chunk.getVertexAttribute("other").getValues());
+        assertArrayEquals(new float[]{2, 12}, chunk.getVertexAttribute("lst").getValues());
+    }
+
+    /**
+     * Checks that no attribute is returned when the setting is turned off, but the rest of the data is.
+     *
+     * @param format storage format name.
+     * @param dir    temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG})
+    void load_whenExtraAttributesDisabled_returnsNoAttributes(final String format, @TempDir final Path dir)
+            throws Exception {
+        final var file = new PLYTestFileBuilder(format).extraVertexScalars("float", EXTRA_NAMES)
+                .write(dir, "disabled.ply");
+
+        try (final var loader = new LoaderPLY(file)) {
+            loader.setExtraAttributesEnabled(false);
+            final var chunk = loader.load().next();
+
+            assertFalse(chunk.areVertexAttributesAvailable());
+            assertNotNull(chunk.getVerticesCoordinatesData());
+        }
+    }
+
+    /**
+     * Checks that files without extra properties have no attributes.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void load_whenNoExtraProperties_returnsNoAttributes(@TempDir final Path dir) throws Exception {
+        final var file = new PLYTestFileBuilder(PLYTestFileBuilder.LITTLE).write(dir, "plain.ply");
+
+        final var chunk = loadChunks(file, LARGE_CHUNK_VERTICES).get(0);
+
+        assertFalse(chunk.areVertexAttributesAvailable());
+        assertFalse(chunk.isPrimitiveTypeAvailable());
+    }
+
+    /**
+     * Finds which vertex of generated files has the coordinates stored at a position.
+     *
+     * @param coords   coordinates of the vertices of a chunk.
+     * @param position position of the vertex in the chunk.
+     * @return index of the vertex in the generated file.
+     */
+    private static int indexOfVertex(final float[] coords, final int position) {
+        for (var i = 0; i < GENERATED_COORDINATES.length; i++) {
+            final var expected = GENERATED_COORDINATES[i];
+            if (expected[0] == coords[COORDINATES_PER_VERTEX * position]
+                    && expected[1] == coords[COORDINATES_PER_VERTEX * position + 1]
+                    && expected[2] == coords[COORDINATES_PER_VERTEX * position + 2]) {
+                return i;
+            }
+        }
+        return fail("Unknown vertex");
+    }
+
+    /**
+     * Checks the default value of the setting to read the colors of faces and that it can be changed.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void setFaceColorsEnabled_whenCalled_changesSetting() throws Exception {
+        final var loader = new LoaderPLY();
+
+        assertFalse(LoaderPLY.DEFAULT_FACE_COLORS_ENABLED);
+        assertFalse(loader.isFaceColorsEnabled());
+
+        loader.setFaceColorsEnabled(true);
+
+        assertTrue(loader.isFaceColorsEnabled());
+    }
+
+    /**
+     * Checks that the colors of faces are ignored by default, so vertices are shared and there are no colors.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsNotEnabled_ignoresFaceColors(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20 30", "40 50 60"}, false);
+
+        final var chunks = loadChunks(file, LARGE_CHUNK_VERTICES);
+
+        assertEquals(1, chunks.size());
+        assertEquals(QUAD_SHARED_VERTICES, chunks.getFirst().getVerticesCoordinatesData().length
+                / COORDINATES_PER_VERTEX);
+        assertNull(chunks.getFirst().getColorData());
+    }
+
+    /**
+     * Checks that faces with the same color share vertices, whose color is the one of the face, whether the color is
+     * before or after the list of vertex indices.
+     *
+     * @param leading true if the color is before the list of vertex indices.
+     * @param dir     temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void next_whenFaceColorsEqual_sharesVerticesWithFaceColor(final boolean leading, @TempDir final Path dir)
+            throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20 30", "10 20 30"}, leading);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertEquals(FACE_RGB_COMPONENTS, chunk.getColorComponents());
+        assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0}, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(new int[]{0, 1, 2, 0, 2, 3}, chunk.getIndicesData());
+        assertArrayEquals(new short[]{10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that a vertex shared by faces with different colors is repeated, once for each color.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsDiffer_repeatsSharedVertices(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20 30", "40 50 60"}, false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertArrayEquals(QUAD_SPLIT_COORDINATES, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(new int[]{0, 1, 2, 3, 4, 5}, chunk.getIndicesData());
+        assertEquals(FACE_RGB_COMPONENTS, chunk.getColorComponents());
+        assertArrayEquals(new short[]{10, 20, 30, 10, 20, 30, 10, 20, 30, 40, 50, 60, 40, 50, 60, 40, 50, 60},
+                chunk.getColorData());
+    }
+
+    /**
+     * Checks that colors with alpha are read, and that faces with the same RGB but different alpha do not share
+     * vertices.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsHaveAlpha_readsRgbaAndSplitsByAlpha(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+                + "property uchar alpha\n", new String[]{"", "", "", ""}, new String[]{"1 2 3 100", "1 2 3 200"},
+                true);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertEquals(RGBA_TEST_COMPONENTS, chunk.getColorComponents());
+        assertArrayEquals(QUAD_SPLIT_COORDINATES, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(new short[]{1, 2, 3, 100, 1, 2, 3, 100, 1, 2, 3, 100, 1, 2, 3, 200, 1, 2, 3, 200,
+                1, 2, 3, 200}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that the color of faces wins over the color of vertices, and that the alpha of the vertices is kept when
+     * faces have no alpha.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenVerticesAndFacesHaveColors_faceColorWins(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+                        + "property uchar alpha\n", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{" 9 9 9 77", " 9 9 9 78", " 9 9 9 79", " 9 9 9 80"},
+                new String[]{"10 20 30", "10 20 30"}, false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertEquals(RGBA_TEST_COMPONENTS, chunk.getColorComponents());
+        assertArrayEquals(new short[]{10, 20, 30, 77, 10, 20, 30, 78, 10, 20, 30, 79, 10, 20, 30, 80},
+                chunk.getColorData());
+    }
+
+    /**
+     * Checks that vertices with RGB colors get the alpha of the faces when only faces have it.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenOnlyFacesHaveAlpha_addsAlphaToVertexColors(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                "property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\n",
+                new String[]{" 9 9 9", " 9 9 9", " 9 9 9", " 9 9 9"}, new String[]{"10 20 30 40", "10 20 30 40"},
+                false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertEquals(RGBA_TEST_COMPONENTS, chunk.getColorComponents());
+        assertArrayEquals(new short[]{10, 20, 30, 40, 10, 20, 30, 40, 10, 20, 30, 40, 10, 20, 30, 40},
+                chunk.getColorData());
+    }
+
+    /**
+     * Checks that faces having only some of the color components are read as if they had no color.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFacesHaveIncompleteColor_ignoresFaceColors(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20", "40 50"}, false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        assertNull(chunk.getColorData());
+        assertEquals(QUAD_SHARED_VERTICES, chunk.getVerticesCoordinatesData().length / COORDINATES_PER_VERTEX);
+    }
+
+    /**
+     * Checks that vertices are not shared when duplicates are allowed, and that each one has the color of its face.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsAndDuplicatesAllowed_repeatsVerticesWithFaceColor(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20 30", "10 20 30"}, false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, true).getFirst();
+
+        assertArrayEquals(QUAD_SPLIT_COORDINATES, chunk.getVerticesCoordinatesData(), 0.0f);
+        assertEquals(QUAD_SPLIT_VERTICES * FACE_RGB_COMPONENTS, chunk.getColorData().length);
+        assertArrayEquals(new short[]{10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30},
+                chunk.getColorData());
+    }
+
+    /**
+     * Checks that faces are split into several chunks when the limit of vertices does not hold them, each chunk
+     * having the colors of its faces.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsAndLimitOfVertices_splitsChunks(@TempDir final Path dir) throws Exception {
+        final var file = writeQuadFile(dir, "", "property uchar red\nproperty uchar green\nproperty uchar blue\n",
+                new String[]{"", "", "", ""}, new String[]{"10 20 30", "40 50 60"}, false);
+
+        final var chunks = loadFaceColorChunks(file, QUAD_LIMITED_CHUNK_VERTICES, false);
+
+        assertEquals(2, chunks.size());
+        assertEquals(QUAD_LIMITED_FIRST_VERTICES, chunks.getFirst().getColorData().length / FACE_RGB_COMPONENTS);
+        assertArrayEquals(new short[]{10, 20, 30, 10, 20, 30, 10, 20, 30}, chunks.getFirst().getColorData());
+        assertArrayEquals(new float[]{0, 0, 0, 1, 1, 0, 0, 1, 0}, chunks.get(1).getVerticesCoordinatesData(), 0.0f);
+        assertArrayEquals(new short[]{40, 50, 60, 40, 50, 60, 40, 50, 60}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Checks that vertices are only shared when both the texture coordinates and the face color are equal.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsAndTexcoords_sharesOnlyEqualTexcoordsAndColors(@TempDir final Path dir)
+            throws Exception {
+        final var file = writeQuadFile(dir, "", "property list uchar float texcoord\nproperty uchar red\n"
+                        + "property uchar green\nproperty uchar blue\n", new String[]{"", "", "", ""},
+                new String[]{"6 0 0 1 0 1 1 10 20 30", "6 0 0 0 1 0 1 10 20 30"}, false);
+
+        final var chunk = loadFaceColorChunks(file, LARGE_CHUNK_VERTICES, false).getFirst();
+
+        // vertex 0 is shared, vertex 2 has different texture coordinates in each face
+        assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0}, chunk.getVerticesCoordinatesData(),
+                0.0f);
+        assertArrayEquals(new int[]{0, 1, 2, 0, 3, 4}, chunk.getIndicesData());
+        assertArrayEquals(new float[]{0, 0, 1, 0, 1, 1, 0, 1, 0, 1}, chunk.getTextureCoordinatesData(), 0.0f);
+        assertEquals(5 * FACE_RGB_COMPONENTS, chunk.getColorData().length);
+    }
+
+    /**
+     * Checks that edges keep the colors of their vertices, since colors of faces do not apply to them.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsAndEdgesEnabled_edgesKeepVertexColors(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "face-colors-edges.ply", QUAD_START
+                + "property uchar red\nproperty uchar green\nproperty uchar blue\n"
+                + "element face 1\nproperty list uchar int vertex_indices\nproperty uchar red\n"
+                + "property uchar green\nproperty uchar blue\nelement edge 1\nproperty int vertex1\n"
+                + "property int vertex2\nend_header\n0 0 0 1 2 3\n1 0 0 4 5 6\n1 1 0 7 8 9\n0 1 0 1 1 1\n"
+                + "3 0 1 2 200 201 202\n1 3\n");
+
+        final var chunks = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderPLY(file, LARGE_CHUNK_VERTICES)) {
+            loader.setFaceColorsEnabled(true);
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                chunks.add(iterator.next());
+            }
+        }
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new short[]{200, 201, 202, 200, 201, 202, 200, 201, 202}, chunks.getFirst().getColorData());
+        assertEquals(PrimitiveType.LINES, chunks.get(1).getPrimitiveType());
+        assertArrayEquals(new short[]{4, 5, 6, 1, 1, 1}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Checks that edges of files whose vertices have no color get zero colors when faces have colors.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenFaceColorsEdgesAndNoVertexColors_edgesHaveZeroColors(@TempDir final Path dir) throws Exception {
+        final var file = PLYTestFileBuilder.writeText(dir, "face-colors-edges-plain.ply", QUAD_START
+                + "element face 1\nproperty list uchar int vertex_indices\nproperty uchar red\n"
+                + "property uchar green\nproperty uchar blue\nelement edge 1\nproperty int vertex1\n"
+                + "property int vertex2\nend_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n3 0 1 2 200 201 202\n1 3\n");
+
+        final var chunks = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderPLY(file, LARGE_CHUNK_VERTICES)) {
+            loader.setFaceColorsEnabled(true);
+            loader.setEdgesEnabled(true);
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                chunks.add(iterator.next());
+            }
+        }
+
+        assertEquals(2, chunks.size());
+        assertArrayEquals(new short[]{0, 0, 0, 0, 0, 0}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Provides every storage mode combined with every data type.
+     *
+     * @return arguments: format and data type.
+     */
+    private static Stream<Arguments> formatsAndTypes() {
+        final var formats = List.of(PLYTestFileBuilder.ASCII, PLYTestFileBuilder.LITTLE, PLYTestFileBuilder.BIG);
+        return formats.stream().flatMap(format -> PLYTestFileBuilder.TYPES.stream()
+                .map(type -> Arguments.of(format, type)));
+    }
+
+    /**
+     * Writes an ASCII file with five vertices, one triangle and edges, declaring as many edges as lines are given.
+     *
+     * @param dir            temporary directory.
+     * @param edgeProperties header lines declaring the properties of edges.
+     * @param edges          text of the edges, one per line.
+     * @return written file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeEdgeFile(final Path dir, final String edgeProperties, final String edges)
+            throws IOException {
+        return writeEdgeFile(dir, edgeProperties, edges, edges.split("\n").length);
+    }
+
+    /**
+     * Writes an ASCII file with five vertices, one triangle and edges.
+     *
+     * @param dir            temporary directory.
+     * @param edgeProperties header lines declaring the properties of edges.
+     * @param edges          text of the edges, one per line.
+     * @param declaredEdges  number of edges declared in the header.
+     * @return written file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeEdgeFile(final Path dir, final String edgeProperties, final String edges,
+                                      final int declaredEdges) throws IOException {
+        return PLYTestFileBuilder.writeText(dir, "edges.ply", EDGE_FILE_START + "element edge " + declaredEdges
+                + "\n" + edgeProperties + "end_header\n" + EDGE_FILE_VERTICES + "3 0 1 2\n" + edges);
+    }
+
+    /**
+     * Writes an ASCII file with a quad made of two triangles, (0, 1, 2) and (0, 2, 3).
+     *
+     * @param dir            temporary directory.
+     * @param vertexProps    header lines declaring the color properties of vertices.
+     * @param faceProps      header lines declaring the properties of faces that are not the list of indices.
+     * @param vertexValues   values of the vertex properties following the coordinates, one for each vertex.
+     * @param faceValues     values of the properties of faces, one for each face.
+     * @param leading        true to write the values of faces before the list of vertex indices.
+     * @return written file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeQuadFile(final Path dir, final String vertexProps, final String faceProps,
+                                      final String[] vertexValues, final String[] faceValues,
+                                      final boolean leading) throws IOException {
+        final var text = new StringBuilder(QUAD_START).append(vertexProps).append("element face 2\n");
+        final var list = "property list uchar int vertex_indices\n";
+        text.append(leading ? faceProps + list : list + faceProps).append("end_header\n");
+        for (var i = 0; i < QUAD_COORDINATES.length; i++) {
+            text.append(QUAD_COORDINATES[i]).append(vertexValues[i]).append('\n');
+        }
+        final var faces = new String[]{"3 0 1 2", "3 0 2 3"};
+        for (var i = 0; i < faces.length; i++) {
+            text.append(leading ? faceValues[i] + " " + faces[i] : faces[i] + " " + faceValues[i]).append('\n');
+        }
+        return PLYTestFileBuilder.writeText(dir, "face-colors.ply", text.toString());
+    }
+
+    /**
+     * Loads all chunks of a file reading the colors of faces.
+     *
+     * @param file       file to be loaded.
+     * @param limit      maximum number of vertices in a chunk.
+     * @param duplicates true to allow duplicate vertices in a chunk.
+     * @return loaded chunks.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static List<DataChunk> loadFaceColorChunks(final File file, final int limit, final boolean duplicates)
+            throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (final var loader = new LoaderPLY(file, limit)) {
+            loader.setFaceColorsEnabled(true);
+            loader.setAllowDuplicateVerticesInChunk(duplicates);
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
      * Loads all chunks of a file.
      *
      * @param file  file to be loaded.
@@ -1479,6 +2524,9 @@ class LoaderPLYTest {
         assertTrue(loader.isLocked());
         assertThrows(LockedException.class, () -> loader.setMaxVerticesInChunk(0));
         assertThrows(LockedException.class, () -> loader.setAllowDuplicateVerticesInChunk(false));
+        assertThrows(LockedException.class, () -> loader.setExtraAttributesEnabled(false));
+        assertThrows(LockedException.class, () -> loader.setEdgesEnabled(true));
+        assertThrows(LockedException.class, () -> loader.setFaceColorsEnabled(true));
         assertThrows(LockedException.class, () -> loader.setMaxStreamPositions(1));
         assertThrows(LockedException.class, loader::isValidFile);
         assertThrows(LockedException.class, loader::load);

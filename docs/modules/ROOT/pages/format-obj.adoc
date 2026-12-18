@@ -92,8 +92,22 @@ clamped to 0-100.
 | Illumination model.
 
 | `map_Kd`, `map_Ka`, `map_Ks`, `map_d`, `map_bump` / `bump`
-| Diffuse, ambient, specular, alpha and bump texture maps. Texture options (such as `-s` or `-o`) are parsed and
-dropped, because `Texture` has no field to keep them (planned, see #46).
+| Diffuse, ambient, specular, alpha and bump texture maps. The options `-s u [v [w]]` (scale, `Texture.setScaleU/V`),
+`-o u [v [w]]` (offset) and `-clamp on` (both wrap modes become `CLAMP_TO_EDGE`; `off` keeps `REPEAT`) are stored in the
+`Texture`. A missing `v` is `1` for `-s` and `0` for `-o`. The other options (`-bm`, `-mm`, `-t`, `-blendu`...) are parsed
+and dropped.
+
+| `Pm`, `Pr`
+| Metallic and roughness factors (`Material.setMetallicFactor`, `setRoughnessFactor`), one `float` each. A statement
+with a missing or malformed value is ignored.
+
+| `Ke`
+| Emissive colour, 3 linear `float` values (`setEmissiveColor`).
+
+| `map_Pm`, `map_Pr`, `map_Ke`, `norm`
+| Metallic, roughness, emissive and normal texture maps, with the same options as the others. They are validated like the
+other maps, but a map rejected by `onValidateTexture` is dropped instead of failing the load (see the note in
+xref:index.adoc#_material[Material]), so a listener can get more `onValidateTexture` calls than before.
 
 | `Ni`
 | Ignored. Before, it overwrote the specular coefficient set by `Ns`.
@@ -151,7 +165,7 @@ dropped, because `Texture` has no field to keep them (planned, see #46).
 
 == Triangulating polygon faces
 
-Faces with more than 3 vertices are split into triangles, because `DataChunk` only holds triangles. `LoaderOBJ` has
+Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `LoaderOBJ` has
 these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
 
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
@@ -184,6 +198,42 @@ final long skipped = loader.getSkippedFaces();
 
 NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
 of keeping them.
+
+== Names, lines and points
+
+Two settings, both off by default so that the chunks returned by existing code do not change, and which can only be
+changed while the loader is not loading (`LockedException` otherwise):
+
+* `splitByNameEnabled` (`setSplitByNameEnabled`, default `DEFAULT_SPLIT_BY_NAME_ENABLED` = `false`). When it is `true`, a
+  face with another object or group name than the faces of the current chunk starts a new chunk, so that every chunk has
+  one name. When it is `false`, chunks are split as always (by material or by `maxVerticesInChunk`) and a chunk has a
+  name only if all its faces share it: with a mix of names it has none.
+* `linesAndPointsEnabled` (`setLinesAndPointsEnabled`, default `DEFAULT_LINES_AND_POINTS_ENABLED` = `false`). When it is
+  `true`, the chunks of lines and then those of points follow those of faces. A polyline `l 1 2 3` becomes the
+  independent segments `1-2` and `2-3`, so each chunk has 2 indices for each segment and `getPrimitiveType()` is `LINES`.
+  Each vertex of a `p` statement is a point, in a chunk of `POINTS` (with indices). A chunk of lines or points has the
+  material and the name in force, a line with fewer than 2 vertices makes the load fail with `LoaderException`, and a
+  file without faces is valid when it has lines or points.
+
+Because the chunks of lines and points come after all the faces, the file is read once for each kind of statement that it
+has (faces, lines, points: up to three passes), and a pass is skipped when the file has no statement of that kind. The
+loader remembers at the start of each pass the material, the name and the counts used by negative indices. Memory stays
+bounded by `maxVerticesInChunk`, but time grows with every pass: in a benchmark an OBJ with 3 million `l` statements took
+2.6 s with the default (lines ignored) and 6.3 s with lines enabled, and returned 276 chunks instead of 92 (lines are
+returned in separate chunks).
+
+[source,java]
+----
+final var loader = new LoaderOBJ(new File("model.obj"));
+loader.setSplitByNameEnabled(true);
+loader.setLinesAndPointsEnabled(true);
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final var type = chunk.getPrimitiveType();    // TRIANGLES, LINES or POINTS
+    final var name = chunk.getName();             // null without o or g
+}
+----
 
 == What is read
 
@@ -228,9 +278,23 @@ vertices are triangulated (see <<_triangulating_polygon_faces>>).
 | Selects the material of the following faces. A change of material starts a new chunk. Faces before the first
 `usemtl` have no material.
 
-| `g`, `o`, `s`, `mg`, `vp`, `p`, `l`, `usemap`, `maplib` and the free-form statements (`cstype`, `curv`, `surf`, ...)
+| `o`, `g`
+| Read
+| The latest `o` or `g` is the name of the following faces (`chunk.getName()`). A `g` without arguments goes back to the
+name of the latest `o`. By default a chunk gets a name only if all its faces share it and a change of name does not start
+a chunk; see <<_names_lines_and_points>>.
+
+| `l`
+| Read if enabled
+| Lines, as chunks of `PrimitiveType.LINES` (see <<_names_lines_and_points>>). Ignored by default.
+
+| `p`
+| Read if enabled
+| Points, as chunks of `PrimitiveType.POINTS`. Ignored by default.
+
+| `s`, `mg`, `vp`, `usemap`, `maplib` and the free-form statements (`cstype`, `curv`, `surf`, ...)
 | Ignored
-| Names and groups are not kept: they need new `DataChunk` fields (planned, see #46).
+|
 
 | Unknown statements
 | Ignored

@@ -19,8 +19,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.function.Consumer;
 
 /**
  * MaterialLoader implementation for OBJ files, which is capable of reading its
@@ -42,6 +44,21 @@ public class MaterialLoaderOBJ extends MaterialLoader {
      * Maximum number of numeric values accepted by the -o, -s and -t texture options.
      */
     private static final int MAX_TRANSFORM_VALUES = 3;
+
+    /**
+     * Texture option that sets the scale.
+     */
+    private static final String OPTION_SCALE = "-s";
+
+    /**
+     * Texture option that sets the offset.
+     */
+    private static final String OPTION_OFFSET = "-o";
+
+    /**
+     * Texture option that sets clamping.
+     */
+    private static final String OPTION_CLAMP = "-clamp";
 
     /**
      * Set of materials loaded in MTL file.
@@ -297,6 +314,18 @@ public class MaterialLoaderOBJ extends MaterialLoader {
                     requireMaterial(command).setAlphaTextureMap(parseTexture(line, commandPos, command));
                 case "map_bump", "bump" ->
                     requireMaterial(command).setBumpTextureMap(parseTexture(line, commandPos, command));
+                case "pm" -> parseFloats(tokenizer, 1, v -> currentMaterial.setMetallicFactor(v[0]));
+                case "pr" -> parseFloats(tokenizer, 1, v -> currentMaterial.setRoughnessFactor(v[0]));
+                case "ke" -> parseFloats(tokenizer, MAX_TRANSFORM_VALUES,
+                        v -> currentMaterial.setEmissiveColor(v[0], v[1], v[2]));
+                case "map_pm" -> parseOptionalTexture(line, commandPos, command,
+                        t -> currentMaterial.setMetallicTextureMap(t));
+                case "map_pr" -> parseOptionalTexture(line, commandPos, command,
+                        t -> currentMaterial.setRoughnessTextureMap(t));
+                case "map_ke" -> parseOptionalTexture(line, commandPos, command,
+                        t -> currentMaterial.setEmissiveTextureMap(t));
+                case "norm" -> parseOptionalTexture(line, commandPos, command,
+                        t -> currentMaterial.setNormalTextureMap(t));
                 default -> {
                     // unknown commands are ignored
                 }
@@ -345,6 +374,51 @@ public class MaterialLoaderOBJ extends MaterialLoader {
     }
 
     /**
+     * Reads the numeric values of a PBR statement and passes them to the consumer. The statement is
+     * ignored when there is no current material or when the values are missing or malformed, as it was
+     * before PBR statements were supported.
+     *
+     * @param tokenizer tokenizer positioned after the command.
+     * @param count     number of values required.
+     * @param consumer  receives the values.
+     */
+    private void parseFloats(final StringTokenizer tokenizer, final int count, final Consumer<float[]> consumer) {
+        if (currentMaterial == null) {
+            return;
+        }
+        final var values = new float[count];
+        try {
+            for (var i = 0; i < count; i++) {
+                values[i] = Float.parseFloat(tokenizer.nextToken());
+            }
+        } catch (final NoSuchElementException | NumberFormatException e) {
+            return;
+        }
+        consumer.accept(values);
+    }
+
+    /**
+     * Creates the texture of a PBR statement and passes it to the consumer. The statement is ignored when
+     * there is no current material or no file name, and a texture rejected by validation is left out
+     * instead of failing the load.
+     *
+     * @param line       line being parsed.
+     * @param commandPos position of the command within the line.
+     * @param command    command found in the line.
+     * @param consumer   receives the texture.
+     */
+    private void parseOptionalTexture(final String line, final int commandPos, final String command,
+                                      final Consumer<Texture> consumer) {
+        if (currentMaterial == null || line.substring(commandPos + command.length()).isBlank()) {
+            return;
+        }
+        final var tex = createTexture(line.substring(commandPos + command.length()));
+        if (isValid(tex)) {
+            consumer.accept(tex);
+        }
+    }
+
+    /**
      * Creates a texture from the text following the command in provided line, validating it
      * if validation is enabled.
      *
@@ -356,29 +430,37 @@ public class MaterialLoaderOBJ extends MaterialLoader {
      */
     private Texture parseTexture(final String line, final int commandPos, final String command)
             throws InvalidTextureException {
-        final var textureName = removeTextureOptions(line.substring(commandPos + command.length()));
-        final var tex = new Texture(textureName, textureCounter);
-        textureCounter++;
-
-        var valid = true;
-        if (textureValidationEnabled && listener != null) {
-            valid = listener.onValidateTexture(this, tex);
-        }
-        if (!valid) {
+        final var tex = createTexture(line.substring(commandPos + command.length()));
+        if (!isValid(tex)) {
             throw new InvalidTextureException();
         }
         return tex;
     }
 
     /**
-     * Removes the leading options (such as "-bm 0.5" or "-o 0 0 0") of a texture command, returning the
-     * file name. At least one token is always kept as name, and a name starting with an unknown
-     * "-word" is kept whole. Inner spaces of the name are preserved.
+     * Validates a texture if validation is enabled.
+     *
+     * @param tex texture to be validated.
+     * @return true if texture is valid or validation is disabled, false otherwise.
+     */
+    private boolean isValid(final Texture tex) {
+        if (textureValidationEnabled && listener != null) {
+            return listener.onValidateTexture(this, tex);
+        }
+        return true;
+    }
+
+    /**
+     * Creates a texture from the arguments of a texture command, setting the file name and the options
+     * that a texture can store (-s, -o and -clamp) before it is validated. The other options are parsed
+     * and dropped.
+     * At least one token is always kept as name, and a name starting with an unknown "-word" is kept
+     * whole. Inner spaces of the name are preserved.
      *
      * @param arguments text following the texture command.
-     * @return file name of the texture.
+     * @return created texture.
      */
-    private static String removeTextureOptions(final String arguments) {
+    private Texture createTexture(final String arguments) {
         final var tokens = TextLines.split(arguments);
         var index = 0;
         while (index < tokens.length - 1) {
@@ -397,7 +479,47 @@ public class MaterialLoaderOBJ extends MaterialLoader {
             }
             rest = rest.substring(end).stripLeading();
         }
-        return rest;
+
+        final var tex = new Texture(rest, textureCounter);
+        textureCounter++;
+
+        var i = 0;
+        while (i < index) {
+            final var values = optionValues(tokens, i);
+            applyOption(tex, tokens, i, values);
+            i += 1 + values;
+        }
+        return tex;
+    }
+
+    /**
+     * Applies an option to a texture when the texture can store it.
+     *
+     * @param tex    texture to be updated.
+     * @param tokens tokens of the texture command arguments.
+     * @param index  position of the option.
+     * @param values number of values following the option.
+     */
+    private static void applyOption(final Texture tex, final String[] tokens, final int index, final int values) {
+        switch (tokens[index]) {
+            case OPTION_SCALE -> {
+                tex.setScaleU(Float.parseFloat(tokens[index + 1]));
+                tex.setScaleV(values > 1 ? Float.parseFloat(tokens[index + 2]) : 1.0f);
+            }
+            case OPTION_OFFSET -> {
+                tex.setOffsetU(Float.parseFloat(tokens[index + 1]));
+                tex.setOffsetV(values > 1 ? Float.parseFloat(tokens[index + 2]) : 0.0f);
+            }
+            case OPTION_CLAMP -> {
+                if ("on".equalsIgnoreCase(tokens[index + 1])) {
+                    tex.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);
+                    tex.setWrapModeV(TextureWrapMode.CLAMP_TO_EDGE);
+                }
+            }
+            default -> {
+                // the other options cannot be stored by a texture
+            }
+        }
     }
 
     /**
@@ -413,10 +535,11 @@ public class MaterialLoaderOBJ extends MaterialLoader {
         final var option = tokens[index];
         final int expected;
         switch (option) {
-            case "-blendu", "-blendv", "-cc", "-clamp", "-boost", "-bm", "-texres", "-imfchan", "-type" ->
+            case "-blendu", "-blendv", "-cc", OPTION_CLAMP, "-boost", "-bm", "-texres", "-imfchan",
+                 "-type" ->
                 expected = 1;
             case "-mm" -> expected = 2;
-            case "-o", "-s", "-t" -> {
+            case OPTION_OFFSET, OPTION_SCALE, "-t" -> {
                 var count = 0;
                 while (count < MAX_TRANSFORM_VALUES && count < available && isNumber(tokens[index + 1 + count])) {
                     count++;

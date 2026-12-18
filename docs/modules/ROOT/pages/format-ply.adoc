@@ -120,9 +120,73 @@ of being loaded as a point cloud.
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotAvailableException.html[Javadoc]
 |===
 
+== Extra attributes, edges and face colours
+
+`LoaderPLY` has three settings, which can only be changed while it is not loading (`LockedException` otherwise):
+
+[cols="2,1,4", options="header"]
+|===
+| Setting | Default | Effect
+
+| `extraAttributesEnabled` (`setExtraAttributesEnabled`, `DEFAULT_EXTRA_ATTRIBUTES_ENABLED`)
+| `true`
+| Returns the extra scalar vertex properties as `VertexAttribute` values of each chunk.
+
+| `edgesEnabled` (`setEdgesEnabled`, `DEFAULT_EDGES_ENABLED`)
+| `false`
+| Returns the `edge` element as chunks of lines.
+
+| `faceColorsEnabled` (`setFaceColorsEnabled`, `DEFAULT_FACE_COLORS_ENABLED`)
+| `false`
+| Applies the colours of the faces to their vertices.
+|===
+
+*Extra attributes.* Every scalar vertex property that is not a coordinate, a normal, a colour or a texture coordinate is
+an attribute of one component, in the order of the header. When a name is repeated, only the first property is kept;
+list properties are always dropped. The values are `float`: `double` values and integers above 2^24 (`int` and `uint`
+over 16,777,216) lose precision. They are read for point clouds and for meshes, and each chunk holds the values of its own
+vertices.
+
+IMPORTANT: Unlike the other new settings, this one is *on* by default, because it only fills a getter that was empty
+before. It costs time and memory on files with many properties that were skipped before: every chunk now keeps
+`4 * vertices` bytes for each attribute. With the default limit of 65535 vertices that is about 256 KB for each attribute and
+chunk. In a benchmark of a Gaussian splat with 62 `float` properties per vertex (59 of them extra) and 1 million
+vertices, the default took 565 ms and 81 MB of live heap, against 216 ms and no extra memory when the properties are
+skipped (+162% in time). A file with 4 unknown scalar properties and 5 million vertices took the same time (+0.9%) but
+its live heap went from 22 to 33 MB. Call `setExtraAttributesEnabled(false)` to get the previous behaviour and speed when you
+only need the positions.
+
+*Edges.* When enabled, after the faces (or the points of a point cloud) the loader returns chunks of
+`PrimitiveType.LINES`, with the segments of the scalar properties `vertex1` and `vertex2` of each edge, and with the vertex
+data (positions, colours, attributes...) of the chunk. A file with edges but without `vertex1` and `vertex2`, or with a
+limit of vertices under 2, fails with `LoaderException`. Finding the element can need an extra pass over the file, so when
+it is disabled the element is skipped without any extra reading. In a benchmark of 1 million vertices, 2 million faces
+and 3 million edges, loading took 486 ms ignoring the edges and 1174 ms reading them, because the edges become a second
+set of chunks.
+
+*Face colours.* When enabled and the `face` element has `red`, `green` and `blue` (and optionally `alpha`), every vertex
+of a face takes the colour of the face, which wins over the colour of the vertex (the alpha of the vertex is kept when
+the faces have no `alpha`). Values are converted like those of vertices. Two faces only share a vertex of a chunk when
+they also have the same colour, so the number of vertices can grow a lot: in the same benchmark, enabling it turned 1.0
+million vertices into 9.0 million and the time into 1607 ms. That is why it is off by default.
+
+[source,java]
+----
+final var loader = new LoaderPLY(new File("splat.ply"));
+loader.setEdgesEnabled(true);
+loader.setFaceColorsEnabled(true);
+// loader.setExtraAttributesEnabled(false);   // only positions needed: faster and lighter
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final var opacity = chunk.getVertexAttribute("opacity");   // null if missing
+    final var lines = chunk.getPrimitiveType() == PrimitiveType.LINES;
+}
+----
+
 == Triangulating polygon faces
 
-Faces with more than 3 vertices are split into triangles, because `DataChunk` only holds triangles. `LoaderPLY` has
+Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `LoaderPLY` has
 these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
 
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
@@ -207,9 +271,15 @@ of keeping them.
 | Ignored
 |
 
-| Other vertex properties
+| Other scalar vertex properties
+| Read
+| For example `confidence`, `intensity`, `opacity` or the values of a Gaussian splat. Each one becomes a
+`VertexAttribute` of one component named as the property (`chunk.getVertexAttribute("confidence")`), unless
+`extraAttributesEnabled` is `false`. See <<_extra_attributes_edges_and_face_colours>>.
+
+| List vertex properties
 | Ignored
-| For example `intensity` or `confidence`.
+| Read and discarded.
 
 | `element tristrips`
 | Not supported
@@ -219,9 +289,14 @@ of keeping them.
 | Ignored
 | Elements can be in any order: `face` can be placed before `vertex`, and other elements before, between or after them.
 
-| Per-face colours, data of `edge` and other elements, material properties in `DataChunk`
-| Planned
-| See #46.
+| `element face`: `red`, `green`, `blue`, `alpha`
+| Read if enabled
+| Per-face colour, applied to the vertices of the face. Ignored by default. See
+<<_extra_attributes_edges_and_face_colours>>.
+
+| `element edge`: `vertex1`, `vertex2`
+| Read if enabled
+| Edges, as chunks of `PrimitiveType.LINES`. Skipped by default. Other properties of edges are dropped.
 |===
 
 == Notes
