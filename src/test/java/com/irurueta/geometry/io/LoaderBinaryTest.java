@@ -741,7 +741,7 @@ class LoaderBinaryTest {
     private static final int FIRST_PROPERTY = 0;
 
     /**
-     * Number of textures of the material of {@link #fullMaterial()}.
+     * Number of textures of the material of {@link #fullMaterial(ByteOrder)}.
      */
     private static final int TEXTURE_PROPERTY_COUNT = 5;
 
