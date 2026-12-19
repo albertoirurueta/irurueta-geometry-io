@@ -186,7 +186,7 @@ abstract class AbstractFileLoader implements Closeable {
      * @throws IOException raised if provided file does not exist or an I/O
      *                     exception occurs.
      */
-    private AbstractFileReaderAndWriter createReader(final File f) throws IOException {
+    AbstractFileReaderAndWriter createReader(final File f) throws IOException {
         if (f.length() < fileSizeLimitToKeepInMemory) {
             return new MappedFileReaderAndWriter(f, FileChannel.MapMode.READ_ONLY);
         } else {

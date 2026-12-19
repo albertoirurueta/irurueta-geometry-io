@@ -133,7 +133,7 @@ interface JsonGeometryReader {
     /**
      * Reads the next chunk, which is not returned whole when it has more vertices than a limit: its arrays are copied
      * by blocks to the staging file (so they are never held in the heap) and the description of the stored chunk is
-     * returned, to be divided by a {@link ChunkSplitter} over {@link JsonStaging#openReader()}.
+     * returned, to be divided by a {@link ChunkSplitter} over {@link ChunkStaging#openReader()}.
      * {@link #hasNextChunk()} must have returned true. A chunk whose number of vertices is not known before its first
      * array (version 1, or a document written by hand) is staged and then compared with the limit.
      *
@@ -143,7 +143,7 @@ interface JsonGeometryReader {
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the chunk is not valid.
      */
-    ChunkResult readChunk(int maxVertices, JsonStaging staging) throws IOException, LoaderException;
+    ChunkResult readChunk(int maxVertices, ChunkStaging staging) throws IOException, LoaderException;
 
     /**
      * Result of reading a chunk with a limit of vertices.

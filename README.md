@@ -66,18 +66,18 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2) and JSON (version 2, which also loads version 1), and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) and glTF 2.0 (`.glb` and `.gltf`), and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
-  `PLYLoader`, the binary format's `BinaryLoader` and `JsonLoader`). A loader is pointed at a `File`, and its `load()` method
+  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader` and `GLTFLoader`). A loader is pointed at a `File`, and its `load()` method
   returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
   loader reads into a different format (`BinaryWriter`, which writes a `File`, for the library's own binary
-  format, `JsonWriter` for JSON, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
+  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
   format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
@@ -93,6 +93,15 @@ writer.write();
 
 `JsonWriter` writes JSON version 2 by default, which `JsonLoader` reads back without loss (it changed from version 1 in this
 release). To keep the previous output call `writer.setVersion(JsonWriter.VERSION_1)`.
+
+`GLTFWriter` writes a `.glb` by default, or a `.gltf` with its `.bin` files or with everything embedded
+(`setStorageMode(GLTFStorageMode.SEPARATE)` or `EMBEDDED`), and `GLTFLoader` reads both. Draco and meshopt compressed files are rejected with a clear error.
+V of the texture coordinates has its origin at the bottom in the library and glTF at the top, so both classes flip it.
+
+```java
+final var writer = new GLTFWriter(GeometryLoader.create(new File("input.ply")), new File("output.glb"));
+writer.write();
+```
 
 See the [documentation site](https://albertoirurueta.github.io/irurueta-geometry-io/) for the full list of
 supported formats and further usage details.

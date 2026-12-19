@@ -505,7 +505,7 @@ abstract class AbstractJsonGeometryReader implements JsonGeometryReader {
      * @throws LoaderException if the chunk is not valid.
      */
     @Override
-    public ChunkResult readChunk(final int maxVertices, final JsonStaging staging)
+    public ChunkResult readChunk(final int maxVertices, final ChunkStaging staging)
             throws IOException, LoaderException {
         final var chunk = new DataChunk();
         final var state = new ChunkState();

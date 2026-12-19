@@ -458,15 +458,53 @@ class GeometryFormatDetectorTest {
     }
 
     /**
-     * Checks that glTF and Meshroom files are not detected as JSON meshes by content.
+     * Checks that a glTF file is detected by content, whatever its extension, and is not taken for a JSON mesh.
      *
-     * @param content content of the file.
+     * @param name file name.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
-    @ValueSource(strings = {GLTF, MESHROOM})
-    void detect_whenOtherJsonContent_returnsNull(final String content) throws IOException {
-        final var f = write("other.dat", content.getBytes(StandardCharsets.UTF_8));
+    @CsvSource({"mesh.dat", "mesh.json", "mesh.obj", "mesh"})
+    void detect_whenGltfContent_returnsGltf(final String name) throws IOException {
+        final var f = write(name, GLTF.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.GLTF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a GLB is detected by its magic, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenGlbMagic_returnsGltf() throws IOException {
+        final var f = write("mesh.dat", new byte[]{'g', 'l', 'T', 'F', 2, 0, 0, 0, 12, 0, 0, 0});
+
+        assertEquals(GeometryFormat.GLTF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extensions of glTF are used, ignoring case, when the content is not recognised.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.gltf", "a.GLTF", "a.glb", "a.GlB"})
+    void detect_whenUnknownContentWithGltfExtension_usesExtension(final String name) throws IOException {
+        final var f = write(name, "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.GLTF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that other JSON files are not detected by content.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOtherJsonContent_returnsNull() throws IOException {
+        final var f = write("other.dat", MESHROOM.getBytes(StandardCharsets.UTF_8));
 
         assertNull(GeometryFormatDetector.detect(f));
     }
@@ -478,7 +516,7 @@ class GeometryFormatDetectorTest {
      */
     @Test
     void detect_whenOtherJsonContentWithJsonExtension_usesExtension() throws IOException {
-        final var f = write("scene.json", GLTF.getBytes(StandardCharsets.UTF_8));
+        final var f = write("scene.json", MESHROOM.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(GeometryFormat.JSON, GeometryFormatDetector.detect(f));
     }

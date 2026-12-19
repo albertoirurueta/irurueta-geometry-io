@@ -226,7 +226,7 @@ public final class MaterialConverter {
      * @param component sRGB component.
      * @return linear value.
      */
-    private static float toLinear(final short component) {
+    static float toLinear(final short component) {
         final double c = component / MAX_COLOR;
         return (float) (c <= SRGB_LINEAR_LIMIT ? c / SRGB_SLOPE : Math.pow((c + SRGB_OFFSET) / SRGB_SCALE, SRGB_GAMMA));
     }
@@ -237,7 +237,7 @@ public final class MaterialConverter {
      * @param linear linear value, clamped to the range 0 to 1.
      * @return sRGB component.
      */
-    private static short toSrgb(final float linear) {
+    static short toSrgb(final float linear) {
         final double l = Math.min(Math.max(linear, 0.0f), 1.0f);
         final var c = l <= LINEAR_LIMIT ? l * SRGB_SLOPE : SRGB_SCALE * Math.pow(l, 1.0 / SRGB_GAMMA) - SRGB_OFFSET;
         return (short) Math.round(c * MAX_COLOR);

@@ -261,7 +261,9 @@ class FormatConversionTest {
                     lost(GeometryFeature.MATERIAL_NAMES),
                     UNSUPPORTED,
                     lost(GeometryFeature.MATERIAL_NAMES),
-                    lost(GeometryFeature.MATERIAL_NAMES)),
+                    lost(GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES)),
             Source.PLY, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
                             GeometryFeature.EXTRA_ATTRIBUTES),
@@ -275,7 +277,8 @@ class FormatConversionTest {
                     lost(),
                     UNSUPPORTED,
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS)),
             Source.STL_ASCII, List.of(
                     lost(),
                     lost(GeometryFeature.NAMES),
@@ -284,12 +287,14 @@ class FormatConversionTest {
                     lost(),
                     lost(GeometryFeature.NAMES),
                     lost(),
+                    lost(),
                     lost()),
             Source.STL_BINARY, List.of(
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(GeometryFeature.VERTEX_COLORS),
+                    lost(),
                     lost(),
                     lost(),
                     lost(),
@@ -316,7 +321,9 @@ class FormatConversionTest {
                     lost(),
                     UNSUPPORTED,
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES)),
             Source.BINARY_V2, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.TEXTURES),
                     lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
@@ -327,7 +334,9 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES)),
             Source.JSON_V2, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -350,7 +359,9 @@ class FormatConversionTest {
                     lost(),
                     UNSUPPORTED,
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES)),
             Source.JSON_V1, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -372,6 +383,24 @@ class FormatConversionTest {
                             GeometryFeature.TEXTURE_SAMPLING),
                     lost(),
                     UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES)),
+            Source.GLTF, List.of(
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
                     lost(),
                     lost())));
 
@@ -436,7 +465,12 @@ class FormatConversionTest {
         /**
          * JSON version 1 written from the binary version 3 source.
          */
-        JSON_V1
+        JSON_V1,
+
+        /**
+         * glTF binary (.glb) written from the binary version 3 source, with every kind of data.
+         */
+        GLTF
     }
 
     /**
@@ -481,7 +515,12 @@ class FormatConversionTest {
         /**
          * JSON version 1.
          */
-        JSON_V1
+        JSON_V1,
+
+        /**
+         * glTF binary (.glb).
+         */
+        GLTF
     }
 
     /**
@@ -711,6 +750,110 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a binary version 3 file converted to glTF and back to binary version 3 keeps its data, except what
+     * the mapping of glTF changes: the transform is applied to the coordinates and normals, only one set of colours
+     * is written (the float one, which replaces the one from 0 to 255), and V is flipped twice, so it is equal within
+     * the precision of {@code float}.
+     *
+     * @param mode storage mode of the glTF file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(GLTFStorageMode.class)
+    void write_whenBinaryToGltfToBinary_keepsDataExceptWhatTheMappingChanges(final GLTFStorageMode mode)
+            throws Exception {
+        final var source = createRichV3(folder, false);
+        final var gltf = folder.resolve("round" + (mode == GLTFStorageMode.GLB ? ".glb" : ".gltf")).toFile();
+        final var back = folder.resolve("back.bin").toFile();
+        final var listener = listener(folder.toFile());
+
+        try (var loader = openSource(source, true)) {
+            final var writer = new GLTFWriter(loader, gltf, listener);
+            writer.setStorageMode(mode);
+            writer.write();
+            assertEquals(lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.VERTEX_COLORS),
+                    writer.getLostFeatures());
+        }
+        writeBinary(gltf, back, listener);
+
+        final var expected = loadChunks(source);
+        final var actual = loadChunks(back);
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            assertChunkKeptThroughGltf(expected.get(i), actual.get(i));
+        }
+    }
+
+    /**
+     * Loads every chunk of a file.
+     *
+     * @param file file to be read.
+     * @return chunks of the file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static List<DataChunk> loadChunks(final File file) throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (var loader = openSource(file, true)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Checks that a chunk read back after a conversion to glTF has the data of the original one, once the transform
+     * has been applied to it.
+     *
+     * @param original chunk of the source.
+     * @param actual   chunk read back.
+     */
+    private static void assertChunkKeptThroughGltf(final DataChunk original, final DataChunk actual) {
+        final var expected = original.isTransformAvailable() ? original.withTransformApplied() : original;
+        assertFalse(actual.isTransformAvailable());
+        assertEquals(expected.getPrimitiveType(), actual.getPrimitiveType());
+        assertEquals(expected.isNameAvailable() ? expected.getName() : null,
+                actual.isNameAvailable() ? actual.getName() : null);
+        assertArrayEquals(expected.getVerticesCoordinatesData(), actual.getVerticesCoordinatesData(),
+                ABSOLUTE_ERROR);
+        assertEquals(expected.isIndicesDataAvailable(), actual.isIndicesDataAvailable());
+        if (expected.isIndicesDataAvailable()) {
+            assertArrayEquals(expected.getIndicesData(), actual.getIndicesData());
+        }
+        assertEquals(expected.isNormalsDataAvailable(), actual.isNormalsDataAvailable());
+        if (expected.isNormalsDataAvailable()) {
+            assertArrayEquals(expected.getNormalsData(), actual.getNormalsData(), ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isTextureCoordinatesDataAvailable(), actual.isTextureCoordinatesDataAvailable());
+        if (expected.isTextureCoordinatesDataAvailable()) {
+            assertArrayEquals(expected.getTextureCoordinatesData(), actual.getTextureCoordinatesData(),
+                    ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isSecondTextureCoordinatesDataAvailable(),
+                actual.isSecondTextureCoordinatesDataAvailable());
+        if (expected.isSecondTextureCoordinatesDataAvailable()) {
+            assertArrayEquals(expected.getSecondTextureCoordinatesData(), actual.getSecondTextureCoordinatesData(),
+                    ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isFloatColorDataAvailable() || expected.isColorDataAvailable(),
+                actual.isFloatColorDataAvailable() || actual.isColorDataAvailable());
+        if (expected.isFloatColorDataAvailable()) {
+            assertFalse(actual.isColorDataAvailable());
+            assertArrayEquals(expected.getFloatColorData(), actual.getFloatColorData(), ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.getVertexAttributes().size(), actual.getVertexAttributes().size());
+        for (final var attribute : expected.getVertexAttributes()) {
+            final var read = actual.getVertexAttribute(attribute.getName());
+            assertNotNull(read);
+            assertEquals(attribute.getComponents(), read.getComponents());
+            assertArrayEquals(attribute.getValues(), read.getValues(), ABSOLUTE_ERROR);
+        }
+        // a chunk without a material gets the one that replaces the metallic default of glTF
+        assertTrue(actual.isMaterialAvailable());
+    }
+
+    /**
      * Writes a file in binary version 3.
      *
      * @param file     file to be read.
@@ -804,7 +947,7 @@ class FormatConversionTest {
      */
     private static Stream<Arguments> fixtureConversions() {
         return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY,
-                Target.STL_BINARY, Target.JSON, Target.JSON_V1)
+                Target.STL_BINARY, Target.JSON, Target.JSON_V1, Target.GLTF)
                 .map(target -> Arguments.of(fixture, target)));
     }
 
@@ -856,6 +999,7 @@ class FormatConversionTest {
             case STL_ASCII, STL_BINARY -> "stl";
             case BINARY_V3, BINARY_V2 -> "bin";
             case JSON, JSON_V1 -> "json";
+            case GLTF -> "glb";
         }).toFile();
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
@@ -877,6 +1021,7 @@ class FormatConversionTest {
                     writer = binary;
                 }
                 case JSON -> writer = new JsonWriter(loader, stream, listener);
+                case GLTF -> writer = new GLTFWriter(loader, out, listener);
                 default -> {
                     final var json = new JsonWriter(loader, stream, listener);
                     json.setVersion(JsonWriter.VERSION_1);
@@ -1007,6 +1152,7 @@ class FormatConversionTest {
             case BINARY_V2 -> createV2(dir);
             case JSON_V2 -> createJson(dir, JsonWriter.VERSION_2);
             case JSON_V1 -> createJson(dir, JsonWriter.VERSION_1);
+            case GLTF -> createGltf(dir);
         };
     }
 
@@ -1175,6 +1321,22 @@ class FormatConversionTest {
             final var writer = new JsonWriter(loader, stream, listener(dir.toFile()));
             writer.setVersion(version);
             writer.write();
+        }
+        return file;
+    }
+
+    /**
+     * Creates a glTF binary file from the binary version 3 source with its lines and points.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createGltf(final Path dir) throws Exception {
+        final var binary = createV3(dir, true);
+        final var file = dir.resolve("source.glb").toFile();
+        try (var loader = openSource(binary, true)) {
+            new GLTFWriter(loader, file, listener(dir.toFile())).write();
         }
         return file;
     }

@@ -47,5 +47,10 @@ public enum GeometryFormat {
     /**
      * JSON format, in any of its versions.
      */
-    JSON
+    JSON,
+
+    /**
+     * glTF 2.0 format, either a {@code .gltf} file or a binary {@code .glb} container.
+     */
+    GLTF
 }

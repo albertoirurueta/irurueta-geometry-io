@@ -417,6 +417,23 @@ class GeometryLoaderTest {
     }
 
     /**
+     * Checks that a glTF file is read by a glTF loader.
+     *
+     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenGltfContent_returnsGltfLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("mesh.txt");
+        Files.writeString(f, "{\"asset\":{\"version\":\"2.0\"}}");
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(GLTFLoader.class, loader);
+            assertEquals(GeometryFormat.GLTF, loader.getGeometryFormat());
+        }
+    }
+
+    /**
      * Checks that the extension is used, ignoring case, when content is not recognised.
      *
      * @throws IOException if an I/O error occurs.

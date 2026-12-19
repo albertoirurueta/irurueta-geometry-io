@@ -424,6 +424,21 @@ final class JsonParser {
     private static final String INVALID_BASE64 = "Invalid base64 string";
 
     /**
+     * Scheme that starts a data URI.
+     */
+    private static final String DATA_URI_SCHEME = "data:";
+
+    /**
+     * Marker that ends the prefix of a base64 data URI, before the comma.
+     */
+    private static final String DATA_URI_BASE64_MARKER = ";base64";
+
+    /**
+     * Message for a string that is not a base64 data URI.
+     */
+    private static final String INVALID_DATA_URI = "Invalid data URI: base64 data URI expected";
+
+    /**
      * Message for a string over the limit.
      */
     private static final String STRING_TOO_LONG = "String over the limit of " + MAX_STRING_LENGTH + " characters";
@@ -997,49 +1012,71 @@ final class JsonParser {
     long nextBase64(final Base64Sink sink) throws IOException, LoaderException {
         expect(Token.STRING);
         bufferPos++;
-        if (base64Block == null) {
-            base64Block = new byte[BASE64_BLOCK_SIZE];
+        return decodeBase64(sink);
+    }
+
+    /**
+     * Consumes a string that is a base64 data URI ({@code data:<media type>;base64,<data>}), decoding the data by
+     * blocks that are given to the sink, as {@link #nextBase64(Base64Sink)} does. The prefix is limited to
+     * {@link #MAX_STRING_LENGTH} characters and the data is never kept in memory. Escapes of the string are decoded
+     * first (for instance {@code \/}). The media type is returned as it is written (neither percent decoded nor
+     * validated).
+     *
+     * @param sink receives the decoded bytes.
+     * @return media type, including its parameters, or an empty string if it is omitted.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the next token is not a string, or it is not a base64 data URI, or the base64 is
+     *                         not valid, or the sink fails with it.
+     */
+    String nextDataUri(final Base64Sink sink) throws IOException, LoaderException {
+        expect(Token.STRING);
+        bufferPos++;
+        for (var i = 0; i < DATA_URI_SCHEME.length(); i++) {
+            if (readStringUnit() != DATA_URI_SCHEME.charAt(i)) {
+                throw errorAt(getPosition() - 1, INVALID_DATA_URI);
+            }
         }
-        var total = 0L;
-        var length = 0;
-        var accumulated = 0;
-        var digits = 0;
+        text.setLength(0);
         var unit = readStringUnit();
-        while (unit != END_OF_STRING) {
-            if (unit == '=') {
-                readBase64Padding(digits);
-                length = flushPartialGroup(accumulated, digits, length);
-                digits = 0;
-                break;
+        while (unit != ',') {
+            if (unit == END_OF_STRING) {
+                throw errorAt(getPosition() - 1, INVALID_DATA_URI);
             }
-            final var value = unit < ASCII_SIZE ? BASE64_VALUES[unit] : -1;
-            if (value < 0) {
-                throw errorAt(getPosition() - 1, INVALID_BASE64);
-            }
-            accumulated = (accumulated << BASE64_BITS) | value;
-            if (++digits == BASE64_GROUP) {
-                base64Block[length++] = (byte) (accumulated >> (2 * BYTE_BITS));
-                base64Block[length++] = (byte) (accumulated >> BYTE_BITS);
-                base64Block[length++] = (byte) accumulated;
-                accumulated = 0;
-                digits = 0;
-                if (length == BASE64_BLOCK_SIZE) {
-                    sink.accept(base64Block, length);
-                    total += length;
-                    length = 0;
-                }
+            text.appendCodePoint(unit);
+            if (text.length() > MAX_STRING_LENGTH) {
+                throw error(STRING_TOO_LONG);
             }
             unit = readStringUnit();
         }
-        if (digits != 0) {
-            throw error("Base64 string without the required padding");
+        final var prefixLength = text.length() - DATA_URI_BASE64_MARKER.length();
+        if (prefixLength < 0 || !text.substring(prefixLength).equals(DATA_URI_BASE64_MARKER)) {
+            throw errorAt(getPosition() - 1, INVALID_DATA_URI);
         }
-        if (length > 0) {
-            sink.accept(base64Block, length);
-            total += length;
+        final var mediaType = text.substring(0, prefixLength);
+        decodeBase64(sink);
+        return mediaType;
+    }
+
+    /**
+     * Checks whether the next token is a string that starts with a text, without consuming it. Escapes are not
+     * decoded, so a string that spells the prefix with escapes does not match.
+     *
+     * @param prefix ASCII text, which must not contain quotes, backslashes nor control characters and must be much
+     *               shorter than the internal buffer.
+     * @return true if the next token is a string that starts with the prefix, false otherwise.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the document is malformed.
+     */
+    boolean peekStringStartsWith(final String prefix) throws IOException, LoaderException {
+        if (peek() != Token.STRING || !ensure(prefix.length() + 1)) {
+            return false;
         }
-        valueDone();
-        return total;
+        for (var i = 0; i < prefix.length(); i++) {
+            if ((buffer[bufferPos + 1 + i] & BYTE_MASK) != prefix.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1463,6 +1500,61 @@ final class JsonParser {
             codePoint = (codePoint << CONTINUATION_BITS) | (c & CONTINUATION_MASK);
         }
         return codePoint;
+    }
+
+    /**
+     * Decodes the base64 characters of a string, from the current position up to the closing quote, giving the
+     * decoded bytes to the sink by blocks, and completes the value.
+     *
+     * @param sink receives the decoded bytes.
+     * @return number of decoded bytes.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the base64 is not valid, or the sink fails with it.
+     */
+    private long decodeBase64(final Base64Sink sink) throws IOException, LoaderException {
+        if (base64Block == null) {
+            base64Block = new byte[BASE64_BLOCK_SIZE];
+        }
+        var total = 0L;
+        var length = 0;
+        var accumulated = 0;
+        var digits = 0;
+        var unit = readStringUnit();
+        while (unit != END_OF_STRING) {
+            if (unit == '=') {
+                readBase64Padding(digits);
+                length = flushPartialGroup(accumulated, digits, length);
+                digits = 0;
+                break;
+            }
+            final var value = unit < ASCII_SIZE ? BASE64_VALUES[unit] : -1;
+            if (value < 0) {
+                throw errorAt(getPosition() - 1, INVALID_BASE64);
+            }
+            accumulated = (accumulated << BASE64_BITS) | value;
+            if (++digits == BASE64_GROUP) {
+                base64Block[length++] = (byte) (accumulated >> (2 * BYTE_BITS));
+                base64Block[length++] = (byte) (accumulated >> BYTE_BITS);
+                base64Block[length++] = (byte) accumulated;
+                accumulated = 0;
+                digits = 0;
+                if (length == BASE64_BLOCK_SIZE) {
+                    sink.accept(base64Block, length);
+                    total += length;
+                    length = 0;
+                }
+            }
+            unit = readStringUnit();
+        }
+        if (digits != 0) {
+            throw error("Base64 string without the required padding");
+        }
+        if (length > 0) {
+            sink.accept(base64Block, length);
+            total += length;
+        }
+        valueDone();
+        return total;
     }
 
     /**

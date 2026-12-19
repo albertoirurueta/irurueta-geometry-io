@@ -29,9 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for {@link JsonStaging}.
+ * Unit tests for {@link ChunkStaging}.
  */
-class JsonStagingTest {
+class ChunkStagingTest {
 
     /**
      * Number of values written by the tests that need more than one block.
@@ -58,7 +58,7 @@ class JsonStagingTest {
      */
     @Test
     void getPath_whenNothingWritten_returnsNull() {
-        final var staging = new JsonStaging();
+        final var staging = new ChunkStaging();
 
         assertNull(staging.getPath());
         staging.close();
@@ -72,7 +72,7 @@ class JsonStagingTest {
      */
     @Test
     void read_whenValuesWritten_returnsSameValues() throws Exception {
-        final var staging = new JsonStaging();
+        final var staging = new ChunkStaging();
         try {
             staging.begin();
             final var floatsOffset = staging.position();
@@ -122,7 +122,7 @@ class JsonStagingTest {
      */
     @Test
     void readFloats_whenFileIsShorter_throwsLoaderException() throws Exception {
-        final var staging = new JsonStaging();
+        final var staging = new ChunkStaging();
         try {
             staging.begin();
             staging.putFloat(FLOAT_VALUE);
@@ -142,7 +142,7 @@ class JsonStagingTest {
      */
     @Test
     void begin_whenCalledAgain_reusesFileAndStartsFromTheBeginning() throws IOException {
-        final var staging = new JsonStaging();
+        final var staging = new ChunkStaging();
         try {
             staging.begin();
             staging.putInt(1);
@@ -170,7 +170,7 @@ class JsonStagingTest {
      */
     @Test
     void close_whenWriting_deletesFileAndCanBeUsedAgain() throws IOException {
-        final var staging = new JsonStaging();
+        final var staging = new ChunkStaging();
         staging.begin();
         staging.putByte(1);
         final var path = staging.getPath();

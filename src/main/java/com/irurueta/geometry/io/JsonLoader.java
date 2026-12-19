@@ -73,31 +73,6 @@ public class JsonLoader extends GeometryLoader {
     private static final String ID_KEY = JsonV2Format.KEY_ID;
 
     /**
-     * First byte of the UTF-8 byte order mark.
-     */
-    private static final int BOM_0 = 0xEF;
-
-    /**
-     * Second byte of the UTF-8 byte order mark.
-     */
-    private static final int BOM_1 = 0xBB;
-
-    /**
-     * Third byte of the UTF-8 byte order mark.
-     */
-    private static final int BOM_2 = 0xBF;
-
-    /**
-     * Mask to get an unsigned byte.
-     */
-    private static final int BYTE_MASK = 0xFF;
-
-    /**
-     * Length of the UTF-8 byte order mark.
-     */
-    private static final int BOM_LENGTH = 3;
-
-    /**
      * Last progress notified while loading. Progress never goes back.
      */
     private float lastProgress;
@@ -116,7 +91,7 @@ public class JsonLoader extends GeometryLoader {
      * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no loading has
      * started.
      */
-    private JsonStaging staging;
+    private ChunkStaging staging;
 
     /**
      * Constructor.
@@ -302,8 +277,8 @@ public class JsonLoader extends GeometryLoader {
      * are not the start of a JSON mesh.
      */
     static int jsonVersion(final byte[] head, final int length) {
-        var pos = hasBom(head, length) ? BOM_LENGTH : 0;
-        pos = skipWhiteSpace(head, pos, length);
+        var pos = JsonHeadScanner.hasBom(head, length) ? JsonHeadScanner.BOM_LENGTH : 0;
+        pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
         if (pos >= length || head[pos] != '{') {
             return 0;
         }
@@ -313,20 +288,20 @@ public class JsonLoader extends GeometryLoader {
         var version = 0;
         var first = true;
         while (true) {
-            pos = skipWhiteSpace(head, pos, length);
+            pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
             if (pos >= length || head[pos] != '"') {
                 return version;
             }
-            final var keyEnd = skipString(head, pos, length);
+            final var keyEnd = JsonHeadScanner.skipString(head, pos, length);
             if (keyEnd < 0) {
                 return version;
             }
             final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);
-            pos = skipWhiteSpace(head, keyEnd, length);
+            pos = JsonHeadScanner.skipWhiteSpace(head, keyEnd, length);
             if (pos >= length || head[pos] != ':') {
                 return version;
             }
-            pos = skipWhiteSpace(head, pos + 1, length);
+            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
             if (pos >= length) {
                 return version;
             }
@@ -339,11 +314,11 @@ public class JsonLoader extends GeometryLoader {
             }
             first = false;
 
-            final var valueEnd = skipValue(head, pos, length);
+            final var valueEnd = JsonHeadScanner.skipValue(head, pos, length);
             if (valueEnd < 0) {
                 return version;
             }
-            pos = skipWhiteSpace(head, valueEnd, length);
+            pos = JsonHeadScanner.skipWhiteSpace(head, valueEnd, length);
             if (pos >= length || head[pos] != ',') {
                 return version;
             }
@@ -385,7 +360,7 @@ public class JsonLoader extends GeometryLoader {
         meshReader.readTextures(this::processTexture);
         meshReader.readMaterials();
         releaseStaging();
-        staging = new JsonStaging();
+        staging = new ChunkStaging();
         return new JsonLoaderIterator(meshReader, createRestartingIteratorListener());
     }
 
@@ -476,114 +451,6 @@ public class JsonLoader extends GeometryLoader {
     }
 
     /**
-     * Indicates whether the bytes start with the UTF-8 byte order mark.
-     *
-     * @param head   bytes to be checked.
-     * @param length number of valid bytes.
-     * @return true if there is a byte order mark.
-     */
-    private static boolean hasBom(final byte[] head, final int length) {
-        return length >= BOM_LENGTH && (head[0] & BYTE_MASK) == BOM_0 && (head[1] & BYTE_MASK) == BOM_1
-                && (head[2] & BYTE_MASK) == BOM_2;
-    }
-
-    /**
-     * Skips the white space of JSON.
-     *
-     * @param head   bytes to be checked.
-     * @param from   first position to be checked.
-     * @param length number of valid bytes.
-     * @return position of the first byte that is not white space, or {@code length}.
-     */
-    private static int skipWhiteSpace(final byte[] head, final int from, final int length) {
-        var pos = from;
-        while (pos < length && isWhiteSpace(head[pos])) {
-            pos++;
-        }
-        return pos;
-    }
-
-    /**
-     * Indicates whether a byte is white space of JSON.
-     *
-     * @param value byte to be checked.
-     * @return true if it is a space, tab, line feed or carriage return.
-     */
-    private static boolean isWhiteSpace(final byte value) {
-        return value == ' ' || value == '\t' || value == '\n' || value == '\r';
-    }
-
-    /**
-     * Skips a string.
-     *
-     * @param head   bytes to be checked.
-     * @param from   position of the opening quote.
-     * @param length number of valid bytes.
-     * @return position after the closing quote, or -1 if the string is not closed in the bytes.
-     */
-    private static int skipString(final byte[] head, final int from, final int length) {
-        var pos = from + 1;
-        while (pos < length) {
-            final var value = head[pos];
-            if (value == '\\') {
-                pos += 2;
-            } else if (value == '"') {
-                return pos + 1;
-            } else {
-                pos++;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Skips a value of any type.
-     *
-     * @param head   bytes to be checked.
-     * @param from   position of the first byte of the value.
-     * @param length number of valid bytes.
-     * @return position after the value, or -1 if the value is not complete in the bytes.
-     */
-    private static int skipValue(final byte[] head, final int from, final int length) {
-        final var first = head[from];
-        if (first == '"') {
-            return skipString(head, from, length);
-        }
-
-        var pos = from;
-        if (first == '{' || first == '[') {
-            var depth = 0;
-            while (pos < length) {
-                final var value = head[pos];
-                if (value == '"') {
-                    pos = skipString(head, pos, length);
-                    if (pos < 0) {
-                        return -1;
-                    }
-                    continue;
-                }
-                if (value == '{' || value == '[') {
-                    depth++;
-                } else if (value == '}' || value == ']') {
-                    depth--;
-                    if (depth == 0) {
-                        return pos + 1;
-                    }
-                }
-                pos++;
-            }
-            return -1;
-        }
-
-        // number, true, false or null: it cannot be empty, and it must be followed by something
-        while (pos < length && head[pos] != ',' && head[pos] != '}' && head[pos] != ']'
-                && !isWhiteSpace(head[pos])) {
-            pos++;
-        }
-        return pos > from && pos < length ? pos : -1;
-    }
-
-    /**
      * Indicates whether the value that starts at a position is the name of the format of version 2.
      *
      * @param head   bytes to be checked.
@@ -592,7 +459,7 @@ public class JsonLoader extends GeometryLoader {
      * @return true if the value is the name of the format.
      */
     private static boolean isFormatName(final byte[] head, final int from, final int length) {
-        return startsWith(head, from, length, '"' + JsonV2Format.FORMAT_NAME + '"');
+        return JsonHeadScanner.startsWith(head, from, length, '"' + JsonV2Format.FORMAT_NAME + '"');
     }
 
     /**
@@ -608,44 +475,23 @@ public class JsonLoader extends GeometryLoader {
         if (head[from] != '[') {
             return false;
         }
-        var pos = skipWhiteSpace(head, from + 1, length);
+        var pos = JsonHeadScanner.skipWhiteSpace(head, from + 1, length);
         if (pos >= length) {
             return false;
         }
         if (head[pos] == ']') {
-            pos = skipWhiteSpace(head, pos + 1, length);
+            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
             if (pos >= length || head[pos] != ',') {
                 return false;
             }
-            pos = skipWhiteSpace(head, pos + 1, length);
-            return startsWith(head, pos, length, '"' + CHUNKS_KEY + '"');
+            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
+            return JsonHeadScanner.startsWith(head, pos, length, '"' + CHUNKS_KEY + '"');
         }
         if (head[pos] != '{') {
             return false;
         }
-        pos = skipWhiteSpace(head, pos + 1, length);
-        return startsWith(head, pos, length, '"' + ID_KEY + '"');
-    }
-
-    /**
-     * Indicates whether the bytes at a position are some text.
-     *
-     * @param head   bytes to be checked.
-     * @param from   position of the first byte to be compared.
-     * @param length number of valid bytes.
-     * @param text   ASCII text to be found.
-     * @return true if the text is found.
-     */
-    private static boolean startsWith(final byte[] head, final int from, final int length, final String text) {
-        if (from + text.length() > length) {
-            return false;
-        }
-        for (var i = 0; i < text.length(); i++) {
-            if (head[from + i] != text.charAt(i)) {
-                return false;
-            }
-        }
-        return true;
+        pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
+        return JsonHeadScanner.startsWith(head, pos, length, '"' + ID_KEY + '"');
     }
 
     /**

@@ -68,6 +68,16 @@ final class GeometryFormatDetector {
     private static final String OBJ_EXTENSION = ".obj";
 
     /**
+     * Extension of glTF files, in lower case and including the dot.
+     */
+    private static final String GLTF_EXTENSION = ".gltf";
+
+    /**
+     * Extension of GLB files, in lower case and including the dot.
+     */
+    private static final String GLB_EXTENSION = ".glb";
+
+    /**
      * Constructor. Prevents instantiation of this utility class.
      */
     private GeometryFormatDetector() {
@@ -78,7 +88,8 @@ final class GeometryFormatDetector {
      * Content is checked first, in this order: PLY (first line is {@code ply}),
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
-     * JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
+     * GLB (the magic bytes), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
+     * {@link GLTFLoader#isGltfHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
      * ignoring case.
      *
      * @param file file to be inspected.
@@ -94,11 +105,18 @@ final class GeometryFormatDetector {
         if (startsWithBinaryV3Magic(head)) {
             return GeometryFormat.BINARY3;
         }
+        if (GLTFLoader.isGlbHead(head, head.length)) {
+            return GeometryFormat.GLTF;
+        }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return GeometryFormat.BINARY2;
         }
-        if (hasJsonHead(file)) {
+        final var jsonHead = readJsonHead(file);
+        if (JsonLoader.isJsonHead(jsonHead, jsonHead.length)) {
             return GeometryFormat.JSON;
+        }
+        if (GLTFLoader.isGltfHead(jsonHead, jsonHead.length)) {
+            return GeometryFormat.GLTF;
         }
         if (isValidStl(file)) {
             return GeometryFormat.STL;
@@ -168,17 +186,16 @@ final class GeometryFormatDetector {
     }
 
     /**
-     * Indicates whether the first bytes of the file are the start of a JSON document written by this library
-     * (see {@link JsonLoader#isJsonHead(byte[], int)}).
+     * Reads the leading bytes of a file that are inspected to detect JSON documents (see
+     * {@link JsonLoader#HEAD_SIZE}).
      *
-     * @param file file to be checked.
-     * @return true if the head of the file looks like a JSON mesh, false otherwise.
+     * @param file file to be read.
+     * @return read bytes.
      * @throws IOException if an I/O error occurs.
      */
-    private static boolean hasJsonHead(final File file) throws IOException {
+    private static byte[] readJsonHead(final File file) throws IOException {
         try (InputStream in = Files.newInputStream(file.toPath())) {
-            final var head = in.readNBytes(JsonLoader.HEAD_SIZE);
-            return JsonLoader.isJsonHead(head, head.length);
+            return in.readNBytes(JsonLoader.HEAD_SIZE);
         }
     }
 
@@ -233,6 +250,9 @@ final class GeometryFormatDetector {
         }
         if (lower.endsWith(JSON_EXTENSION)) {
             return GeometryFormat.JSON;
+        }
+        if (lower.endsWith(GLTF_EXTENSION) || lower.endsWith(GLB_EXTENSION)) {
+            return GeometryFormat.GLTF;
         }
         return null;
     }

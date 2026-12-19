@@ -1,13 +1,13 @@
 = Overview
-:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2) and JSON formats.
-:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, GeometryLoader, GeometryWriter, 3D file format conversion
+:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2), JSON and glTF formats.
+:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, glTF GLB reader and writer, mesh converter, GeometryLoader, GeometryWriter, 3D file format conversion
 :stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 irurueta-geometry-io is a Java library that reads, writes and converts 3D mesh files between different formats.
 It reads and writes the OBJ, STL and PLY formats and a custom binary format (binary v3, which
-also loads v2), reads and writes JSON (version 2, which also loads version 1), and is built
+also loads v2), reads and writes JSON (version 2, which also loads version 1) and glTF 2.0 (`.glb` and `.gltf`), and is built
 so that a large 3D file can be processed a small chunk at a time instead of being held entirely in memory.
 
 == Why it exists
@@ -22,7 +22,7 @@ Two abstractions carry the whole library:
 
 `GeometryLoader`::
 An abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`, `PLYLoader`, the
-binary format's `BinaryLoader` and `JsonLoader`). A loader is pointed at a `File`, validated, and then driven through a
+binary format's `BinaryLoader`, `JsonLoader` and `GLTFLoader`). A loader is pointed at a `File`, validated, and then driven through a
 `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
 larger than available memory can still be processed. The size of each chunk is limited by `maxVerticesInChunk` (65535 by default, see
 xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `GeometryLoader` memory-maps files of any size by default
@@ -33,15 +33,15 @@ instead (`FileReaderAndWriter`), which is much slower.
 An abstract class that pairs a `GeometryLoader` with an output (an `OutputStream` for `JsonWriter`, a `File` for
 `BinaryWriter`, a `File` or an `OutputStream` for `OBJWriter`, `PLYWriter` and `STLWriter`) and re-encodes whatever the
 loader reads into a different format — `BinaryWriter` for the library's own binary format (v3 by default, v2 on
-request), `JsonWriter` for JSON (version 2 by default, version 1 on request), and `OBJWriter`, `PLYWriter` and `STLWriter`. When the output cannot hold some data, the
+request), `JsonWriter` for JSON (version 2 by default, version 1 on request), `GLTFWriter` for glTF (`.glb` by default, `.gltf` with its `.bin` files or embedded), and `OBJWriter`, `PLYWriter` and `STLWriter`. When the output cannot hold some data, the
 writer goes on and reports it (`getLostFeatures()`, `GeometryWriterListener.onFeatureLost`), or throws `LostDataException` when
 `setStrict(true)`; see xref:conversion.adoc[]. Progress and
 lifecycle are reported through `GeometryWriterListener` / `GeometryLoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
 Instead of choosing the loader class yourself, `GeometryLoader.create(File)` and `GeometryLoader.create(File, GeometryLoaderListener)` return
-the right one for a file. The format is taken from the file content (PLY, then binary v3 or v2, then JSON, then STL, then OBJ) and, when
-the content is not recognised, from the file extension (`.ply`, `.stl`, `.obj` or `.json`, ignoring case). They throw
+the right one for a file. The format is taken from the file content (PLY, binary v3, glTF `.glb`, binary v2, JSON, glTF `.gltf`, STL, then OBJ) and, when
+the content is not recognised, from the file extension (`.ply`, `.stl`, `.obj`, `.json`, `.gltf` or `.glb`, ignoring case). They throw
 `IOException` when the file does not exist and `LoaderException` when neither the content nor the extension identify the
 format. Close the returned loader when it is no longer needed.
 
@@ -57,15 +57,15 @@ try (final var loader = GeometryLoader.create(new File("model.stl"))) {
 ----
 
 The format a `GeometryLoader` or `GeometryWriter` targets is identified by the `GeometryFormat` enum
-(`OBJ`, `STL`, `PLY`, `BINARY2`, `BINARY3`, `JSON`).
+(`OBJ`, `STL`, `PLY`, `BINARY2`, `BINARY3`, `JSON`, `GLTF`).
 
 [mermaid]
 ....
 flowchart LR
-    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON] --> L(GeometryLoader)
+    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON / glTF] --> L(GeometryLoader)
     L -->|GeometryLoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
     C --> W(GeometryWriter)
-    W --> O[Output file or stream<br/>OBJ / PLY / STL / binary v3, v2 / JSON]
+    W --> O[Output file or stream<br/>OBJ / PLY / STL / binary v3, v2 / JSON / glTF]
     W -.->|lost data| R[Lost features report<br/>or LostDataException]
 ....
 
@@ -117,23 +117,24 @@ classDiagram
 | OBJ (`vn`), STL, PLY (`nx`, `ny`, `nz`), binary.
 
 | `getTextureCoordinatesData()`
-| `float[]`, 2 values (u, v) for each vertex. `null` if not available.
-| OBJ (`vt`), PLY, binary. STL has none.
+| `float[]`, 2 values (u, v) for each vertex. `null` if not available. *V has its origin at the bottom of the image* (as in
+OBJ): the glTF loader and writer flip it (`1 - v`), because glTF has it at the top, see xref:format-gltf.adoc[].
+| OBJ (`vt`), PLY, binary, JSON, glTF. STL has none.
 
 | `getSecondTextureCoordinatesData()`
 | `float[]`, 2 values for each vertex, for the second UV set (`Texture.getTextureCoordinatesSet()` is `1`). `null` if
 not available.
-| Binary only. No other loader reads a second set.
+| Binary, JSON and glTF (`TEXCOORD_1`). No other loader reads a second set.
 
 | `getColorData()`, `getColorComponents()`
 | `short[]` with 0 to 255 values (`getColorComponents()` is 3 for RGB or 4 for RGBA, and 3 by default). `null` if not
 available.
-| OBJ (`v x y z r g b`), STL, PLY, binary.
+| OBJ (`v x y z r g b`), STL, PLY, binary, JSON, glTF (`COLOR_0` of normalised integers, converted from linear to sRGB).
 
 | `getFloatColorData()`
 | `float[]`, linear values from 0 to 1, with `getColorComponents()` values for each vertex. It is independent from
 `getColorData()`: neither is computed from the other. `null` if not available.
-| Binary only. Writers keep it, and it is for sources with colour precision above 8 bits.
+| Binary, JSON and glTF (`COLOR_0` of `FLOAT`). Writers keep it, and it is for sources with colour precision above 8 bits.
 
 | `getIndicesData()`
 | `int[]`, indices of the vertices of the chunk. `null` for a point cloud.
@@ -143,21 +144,21 @@ available.
 | `PrimitiveType`: `POINTS` (no indices), `LINES` (independent segments, 2 indices each) or `TRIANGLES` (3 indices each).
 When it has not been set (`isPrimitiveTypeAvailable()` is `false`) it is derived: `POINTS` for a chunk with vertices and
 no indices, `TRIANGLES` otherwise, so chunks made by older code keep their meaning.
-| `LINES`: OBJ `l` and PLY `edge`, when enabled, and binary. `POINTS`: OBJ `p`, when enabled, and binary.
+| `LINES`: OBJ `l` and PLY `edge`, when enabled, binary, JSON and glTF (`mode` 1, and strips and loops). `POINTS`: OBJ `p`, when enabled, binary, JSON and glTF (`mode` 0).
 
 | `getName()`
 | Object, group or solid name. `null` if not available (`isNameAvailable()`).
-| OBJ (`o`, `g`), STL (`solid <name>` of ASCII files), binary.
+| OBJ (`o`, `g`), STL (`solid <name>` of ASCII files), binary, JSON, glTF (name of the node, or of the mesh).
 
 | `getVertexAttributes()`
 | List of `VertexAttribute` (name, components and `float[]` values), in insertion order, never `null`. Adding an
 attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
-| PLY (extra scalar properties), binary.
+| PLY (extra scalar properties), binary, JSON, glTF (`_NAME` attributes).
 
 | `getTransform()`
 | `ProjectiveTransformation3D` (`irurueta-geometry`), the node transformation. `null` (the default) is the identity. See
 <<_node_transform>>.
-| Binary only.
+| Binary and JSON. `GLTFLoader` applies the transforms of the nodes to the data, so its chunks have none; `GLTFWriter` writes them as the `matrix` of the node.
 
 | `getMinX()` ... `getMaxZ()`
 | Local bounding box of the vertices.
@@ -165,7 +166,7 @@ attribute with an existing name replaces it. See <<_extra_vertex_attributes>>.
 
 | `getMaterial()`
 | `Material`, or `null`.
-| OBJ (`usemtl`), STL (`COLOR=`, `MATERIAL=`), PLY (`TextureFile`, `texnumber`), binary.
+| OBJ (`usemtl`), STL (`COLOR=`, `MATERIAL=`), PLY (`TextureFile`, `texnumber`), binary, JSON, glTF.
 |===
 
 ==== Extra vertex attributes
@@ -230,7 +231,7 @@ Colours of the Phong model are `short` values (0 to 255, sRGB) and `-1` means no
 
 | Base colour (`getBaseColorRed()` ... `getBaseColorAlpha()`, `setBaseColor`)
 | Linear `float` from 0 to 1, RGBA. `-1`. `isBaseColorAvailable()` needs the four components.
-| Binary only. OBJ has no base colour statement.
+| Binary, JSON and glTF (`baseColorFactor`). OBJ has no base colour statement.
 
 | Metallic and roughness factors
 | `float` from 0 to 1. `-1`.
@@ -242,16 +243,16 @@ Colours of the Phong model are `short` values (0 to 255, sRGB) and `-1` means no
 
 | `getAlphaMode()` and `getAlphaCutoff()`
 | `AlphaMode` (`OPAQUE`, `MASK`, `BLEND`), `null` if not available, and a `float` cutoff, `-1`.
-| Binary only.
+| Binary, JSON and glTF.
 
 | `isDoubleSided()`
 | `boolean`, `false`.
-| Binary only.
+| Binary, JSON and glTF.
 
 | Base colour, metallic, roughness, emissive, normal and occlusion texture maps
 | `Texture`, `null`. If the metallic and roughness maps refer to the same texture id, roughness is the green channel and
 metallic the blue one (as in glTF).
-| OBJ (`map_Pm`, `map_Pr`, `map_Ke`, `norm`: metallic, roughness, emissive and normal), binary (all six).
+| OBJ (`map_Pm`, `map_Pr`, `map_Ke`, `norm`: metallic, roughness, emissive and normal), binary, JSON and glTF (all six).
 
 | `isPbrAvailable()`
 | `true` if any PBR field is available.
@@ -275,75 +276,83 @@ it is sampled:
 
 | `getScaleU()`, `getScaleV()`
 | `float`, `1` by default.
-| OBJ (`-s u [v [w]]`; a missing `v` is `1`), binary.
+| OBJ (`-s u [v [w]]`; a missing `v` is `1`), binary, JSON, glTF (`KHR_texture_transform`).
 
 | `getOffsetU()`, `getOffsetV()`
 | `float`, `0` by default.
-| OBJ (`-o u [v [w]]`; a missing `v` is `0`), binary.
+| OBJ (`-o u [v [w]]`; a missing `v` is `0`), binary, JSON, glTF (`KHR_texture_transform`, V converted).
 
 | `getWrapModeU()`, `getWrapModeV()`
 | `TextureWrapMode`: `REPEAT` (default), `CLAMP_TO_EDGE` or `MIRRORED_REPEAT`. Setting `null` throws
 `IllegalArgumentException`.
-| OBJ (`-clamp on` sets both to `CLAMP_TO_EDGE`; `-clamp off` keeps `REPEAT`), binary. `MIRRORED_REPEAT` has no OBJ
+| OBJ (`-clamp on` sets both to `CLAMP_TO_EDGE`; `-clamp off` keeps `REPEAT`), binary, JSON, glTF (`sampler`). `MIRRORED_REPEAT` has no OBJ
 option.
 
 | `getTextureCoordinatesSet()`
 | `0` (default) or `1`, the UV set that the texture samples. Any other value throws `IllegalArgumentException`.
-| Binary only.
+| Binary, JSON and glTF (`texCoord`).
 
 | `isSamplingDefault()`
 | `true` if scale, offset, wrap modes and set are the defaults.
 |
 |===
 
-The sampled coordinate is `offset + scale * uv`. The other MTL options (`-bm`, `-mm`, `-blendu`, `-t`...) are still
+The sampled coordinate is `offset + scale * uv`, with V having its origin at the bottom of the image, as in OBJ (glTF has it
+at the top, so `GLTFLoader` and `GLTFWriter` convert the V of the coordinates and of the offset, see xref:format-gltf.adoc[]; the
+rotation of `KHR_texture_transform` cannot be held and is ignored). The other MTL options (`-bm`, `-mm`, `-blendu`, `-t`...) are still
 parsed and dropped.
 
 === Which writer keeps what
 
-This table compares the formats that hold the whole data model. `OBJWriter`, `PLYWriter` and `STLWriter` keep less, and
+This table compares the formats that hold most of the data model (glTF keeps less: see xref:conversion.adoc[]). `OBJWriter`, `PLYWriter` and `STLWriter` keep less, and
 the complete source-to-target matrix, with what each conversion loses, is in xref:conversion.adoc[].
 
-[cols="2,1,1,1", options="header"]
+[cols="2,1,1,1,1", options="header"]
 |===
-| Data | Binary v3 | Binary v2 | JSON v2 and v1
+| Data | Binary v3 | Binary v2 | JSON v2 and v1 | glTF
 
 | Positions, normals, texture coordinates, 0 to 255 colours, indices, bounding box, Phong material and textures
 | yes
 | yes
 | yes
+| yes (the Phong material is approximated as PBR; PNG and JPEG images)
 
 | Primitive type `LINES`
 | yes
 | no: `write()` throws `LoaderException`
 | yes (`"primitiveType"`)
+| yes (`mode` 1)
 
 | Primitive type `POINTS`, a chunk with vertices and no indices
 | yes
 | yes (as before)
 | yes (only if set explicitly)
+| yes (`mode` 0)
 
 | Name, second texture coordinates, float colours, extra attributes, transform
 | yes
 | dropped
 | yes
+| yes (extra attributes up to 4 components; the transform as the `matrix` of the node)
 
 | PBR fields and texture sampling
 | yes
 | dropped
 | yes
+| yes
 |===
+
 
 Binary v2 cannot hold the new fields, so it drops them; but it refuses a chunk whose primitive type it would misread as
 another one (lines, or points or triangles with the wrong indices) by throwing `LoaderException` that suggests v3.
-See xref:format-binary.adoc[] and xref:format-json.adoc[]. No loader or writer converts between material models by
+See xref:format-binary.adoc[], xref:format-json.adoc[] and xref:format-gltf.adoc[]. No loader or writer converts between material models by
 itself, `MaterialConverter` does it on request.
 
 === Phong and PBR conversion
 
 `MaterialConverter` is a public final class with two static methods, `fillPbr(Material)` and `fillPhong(Material)`. Each
 only fills the fields of the other model that are *not available* and never overwrites a value that is already
-available. `OBJWriter` calls `fillPhong` to approximate the PBR base colour of a material in the `.mtl` (the PBR data is still reported as lost). Other writers do not call them.
+available. `OBJWriter` calls `fillPhong` to approximate the PBR base colour of a material in the `.mtl` (the PBR data is still reported as lost), and `GLTFWriter` calls `fillPbr` on a copy of a material that has Phong data (reported as `MATERIALS`). Other writers do not call them.
 
 In both directions, `lerp(a, b, t) = a + (b - a) t`, and sRGB values are converted to and from linear ones with the
 standard transfer function:
@@ -395,6 +404,6 @@ N_s = \frac{2}{r^4} - 2
 
 * xref:installation.adoc[] — add the library as a dependency to your own project.
 * xref:format-obj.adoc[], xref:format-stl.adoc[], xref:format-ply.adoc[] and xref:format-binary.adoc[] — how to
-  load and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default).
+  load and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`).
 * xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

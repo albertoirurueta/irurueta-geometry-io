@@ -509,6 +509,63 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that a file is provided for an embedded image of a glTF source.
+     */
+    @Test
+    void onTextureReceived_whenGltfSourceAndListener_returnsListenerFile() {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+
+        assertSame(file, gltfListener(writer).onTextureReceived(mock(GLTFLoader.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that no file is provided for an embedded image of a glTF source without a listener.
+     */
+    @Test
+    void onTextureReceived_whenGltfSourceAndNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+
+        assertNull(gltfListener(other).onTextureReceived(mock(GLTFLoader.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that the data of an image of a glTF source is converted by the listener and processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenGltfSourceAndListenerConverts_processesConvertedFile() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var converted = new File(tempDir, CONVERTED_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+
+        assertTrue(gltfListener(writer).onTextureDataAvailable(mock(GLTFLoader.class), file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(captor.capture(), eq(converted));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that a failure processing the data of an image of a glTF source is reported.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenGltfSourceAndProcessingFails_returnsFalse() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        doThrow(IOException.class).when(other).processTextureFile(any(), any());
+
+        assertFalse(gltfListener(other).onTextureDataAvailable(mock(GLTFLoader.class),
+                new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
      * Checks that the default hook does not keep remote textures.
      *
      * @throws IOException never happens.
@@ -1384,6 +1441,16 @@ class GeometryWriterTest {
      */
     private static JsonLoaderListener jsonListener(final GeometryWriter target) {
         return assertInstanceOf(JsonLoaderListener.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the glTF loader listener of a writer.
+     *
+     * @param target writer.
+     * @return glTF loader listener.
+     */
+    private static GLTFLoaderListener gltfListener(final GeometryWriter target) {
+        return assertInstanceOf(GLTFLoaderListener.class, target.getInternalListeners());
     }
 
     /**
