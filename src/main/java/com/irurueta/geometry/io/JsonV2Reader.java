@@ -46,7 +46,7 @@ import java.util.stream.Stream;
  * would have been skipped. Instances are not thread safe, and the textures, materials and chunks must not be read
  * while chunks are being iterated.
  */
-final class JsonV2Reader extends AbstractJsonMeshReader {
+final class JsonV2Reader extends AbstractJsonGeometryReader {
 
     /**
      * Number of bytes at the end of the document that are read to find {@code footerOffset}.

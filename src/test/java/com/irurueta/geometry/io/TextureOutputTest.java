@@ -358,7 +358,7 @@ class TextureOutputTest {
         final var image = write(new File(dir, "tex"), WOOD, CONTENT);
         final var source = write(dir, "mesh.obj", "v 0 0 0\n".getBytes());
 
-        try (var loader = new LoaderOBJ(source)) {
+        try (var loader = new OBJLoader(source)) {
             assertEquals(image.getCanonicalFile(),
                     TextureOutput.findImage(loader, new Texture("tex/wood.png", 1)).getCanonicalFile());
             assertEquals(image.getCanonicalFile(),
@@ -379,7 +379,7 @@ class TextureOutputTest {
         final var secret = write(dir, "secret.png", CONTENT);
         write(folder, "dir.png", CONTENT);
 
-        try (var loader = new LoaderOBJ(source)) {
+        try (var loader = new OBJLoader(source)) {
             assertNull(TextureOutput.findImage(loader, new Texture("../secret.png", 1)));
             assertNull(TextureOutput.findImage(loader, new Texture(secret.getAbsolutePath(), 2)));
             assertNull(TextureOutput.findImage(loader, new Texture("C:\\textures\\a.png", ID)));
@@ -400,7 +400,7 @@ class TextureOutputTest {
         final var image = write(dir, WOOD, CONTENT);
         final var source = write(dir, "mesh.obj", "v 0 0 0\n".getBytes());
 
-        try (var loader = new LoaderOBJ(source)) {
+        try (var loader = new OBJLoader(source)) {
             assertEquals(image.getCanonicalFile(), TextureOutput.findImage(loader,
                     new Texture(image.getCanonicalPath(), 1)).getCanonicalFile());
         }

@@ -1,0 +1,892 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Set;
+
+/**
+ * Abstract class that defines the interface for writers. A GeometryWriter will be
+ * able to transcode a given 3D file into another format.
+ */
+public abstract class GeometryWriter {
+
+    /**
+     * Default value of the strict option: lost features are reported but writing goes on.
+     */
+    public static final boolean DEFAULT_STRICT = false;
+
+    /**
+     * Loader to load a file to be trans-coded.
+     */
+    protected final GeometryLoader loader;
+
+    /**
+     * Stream where trans-coded data will be written to.
+     */
+    protected final OutputStream stream;
+
+    /**
+     * Listener to be notified when transcoding process starts, stops or when
+     * progress changes.
+     */
+    protected GeometryWriterListener listener;
+
+    /**
+     * Indicates if mesh writer is locked because a file is being processed.
+     */
+    protected boolean locked;
+
+    /**
+     * Indicates if texture validation will be ignored or not. If not ignored,
+     * it will be ensured that textures are valid image files.
+     */
+    protected boolean ignoreTextureValidation;
+
+    /**
+     * Internal class implementing specific listeners for some specific loader
+     * implementations.
+     */
+    private final Listeners internalListeners;
+
+    /**
+     * Features that the output could not hold during the last call to {@link #write()}.
+     */
+    private final EnumSet<GeometryFeature> lostFeatures = EnumSet.noneOf(GeometryFeature.class);
+
+    /**
+     * Indicates if writing must fail when a feature is lost.
+     */
+    private boolean strict = DEFAULT_STRICT;
+
+    /**
+     * Failure found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     */
+    private LostDataException pendingLoss;
+
+    /**
+     * I/O error found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     */
+    private IOException pendingFailure;
+
+    /**
+     * Remote URL that a JSON source gives to the texture whose image is being processed, or null.
+     */
+    private String sourceRemoteUrl;
+
+    /**
+     * Remote identifier that a JSON source gives to the texture whose image is being processed, or null.
+     */
+    private String sourceRemoteId;
+
+    /**
+     * Constructor.
+     *
+     * @param loader loader to load a 3D file.
+     * @param stream stream where trans-coded data will be written to.
+     */
+    protected GeometryWriter(final GeometryLoader loader, final OutputStream stream) {
+        this.loader = loader;
+        this.stream = stream;
+        listener = null;
+        locked = false;
+
+        internalListeners = new Listeners(this);
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param stream   stream where trans-coded data will be written to.
+     * @param listener listener to be notified of progress changes or when
+     *                 transcoding process starts or finishes.
+     */
+    protected GeometryWriter(final GeometryLoader loader, final OutputStream stream,
+            final GeometryWriterListener listener) {
+        this.loader = loader;
+        this.stream = stream;
+        this.listener = listener;
+        locked = false;
+
+        internalListeners = new Listeners(this);
+    }
+
+    /**
+     * Boolean indicating whether this mesh writer is locked because a file is
+     * being processed.
+     *
+     * @return true if this instance is locked, false otherwise.
+     */
+    public boolean isLocked() {
+        return locked;
+    }
+
+    /**
+     * Returns stream where trans-coded data will be written to.
+     *
+     * @return stream where trans-coded data will be written to.
+     */
+    public OutputStream getStream() {
+        return stream;
+    }
+
+    /**
+     * Returns listener to be notified when transcoding process starts, stops or
+     * when progress changes.
+     *
+     * @return listener of this mesh writer.
+     */
+    public GeometryWriterListener getListener() {
+        return listener;
+    }
+
+    /**
+     * Sets listener to be notified when transcoding process starts, stops or
+     * when progress changes.
+     *
+     * @param listener listener to be set.
+     * @throws LockedException if this instance is locked because this mesh
+     *                         writer is already processing a file.
+     */
+    public void setListener(final GeometryWriterListener listener) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.listener = listener;
+    }
+
+    /**
+     * Indicates if writing fails with a {@link LostDataException} as soon as a feature that the output cannot hold is
+     * found, instead of dropping it and reporting it. Output can be incomplete after such failure.
+     *
+     * @return true if strict, false (default) otherwise.
+     */
+    public boolean isStrict() {
+        return strict;
+    }
+
+    /**
+     * Sets whether writing fails with a {@link LostDataException} when a feature that the output cannot hold is found.
+     *
+     * @param strict true to fail, false to drop the feature and report it.
+     * @throws LockedException if this instance is locked because this mesh writer is already processing a file.
+     */
+    public void setStrict(final boolean strict) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        this.strict = strict;
+    }
+
+    /**
+     * Gets the features that the output could not hold during the last call to {@link #write()}, which are kept after
+     * a failure and cleared by the next call.
+     *
+     * @return unmodifiable copy of the lost features.
+     */
+    public Set<GeometryFeature> getLostFeatures() {
+        return Collections.unmodifiableSet(lostFeatures.clone());
+    }
+
+    /**
+     * Indicates if this mesh writer is ready because a file and a loader have
+     * been provided.
+     *
+     * @return true if mesh writer is ready, false otherwise.
+     */
+    public boolean isReady() {
+        return (stream != null) && (loader != null);
+    }
+
+    /**
+     * Abstract method to process input file and write it into output stream.
+     *
+     * @throws LoaderException   if 3D file loading fails.
+     * @throws IOException       if an I/O error occurs.
+     * @throws NotReadyException if mesh writer is not ready because either a
+     *                           loader has not been provided or an output stream has not been provided.
+     * @throws LockedException   if this mesh writer is locked processing a file.
+     */
+    public abstract void write() throws LoaderException, IOException, NotReadyException, LockedException;
+
+    /**
+     * Abstract method to processes texture file. Usually this will imply
+     * validating that image file is not corrupt and has proper size (power of
+     * 2). If not image will be resized.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file where texture is temporarily copied.
+     * @throws IOException if an I/O error occurs.
+     */
+    protected abstract void processTextureFile(Texture texture, File textureFile) throws IOException;
+
+    /**
+     * Gets internal listeners to be attached to loaders.
+     *
+     * @return internal listeners.
+     */
+    GeometryLoaderListener getInternalListeners() {
+        return internalListeners;
+    }
+
+    /**
+     * Processes a texture that a JSON source does not embed but references by a remote URL, a remote identifier or
+     * both. By default, the output cannot refer to remote textures, so the texture is lost.
+     *
+     * @param texture reference to the texture, which has its id and size (-1 if not known).
+     * @param url     remote URL of the texture, or null if it has none.
+     * @param id      remote identifier of the texture, or null if it has none.
+     * @return true if the output keeps the reference to the remote texture, false if it is lost (which is recorded
+     * as {@link GeometryFeature#TEXTURES}).
+     * @throws IOException if an I/O error occurs.
+     */
+    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
+        return false;
+    }
+
+    /**
+     * Gets the remote URL that a JSON source gives to the texture whose image is being processed.
+     *
+     * @return remote URL, or null if there is none.
+     */
+    final String getSourceRemoteUrl() {
+        return sourceRemoteUrl;
+    }
+
+    /**
+     * Gets the remote identifier that a JSON source gives to the texture whose image is being processed.
+     *
+     * @return remote identifier, or null if there is none.
+     */
+    final String getSourceRemoteId() {
+        return sourceRemoteId;
+    }
+
+    /**
+     * Reports that a feature is lost. The listener is notified once for each feature and writing.
+     *
+     * @param feature feature that the output cannot hold.
+     * @throws LostDataException if this writer is strict.
+     */
+    void reportLost(final GeometryFeature feature) throws LostDataException {
+        if (lostFeatures.add(feature)) {
+            if (listener != null) {
+                listener.onFeatureLost(this, feature);
+            }
+            if (strict) {
+                throw new LostDataException(feature);
+            }
+        }
+    }
+
+    /**
+     * Reports that a feature is lost from a callback that cannot throw. If this writer is strict, the failure is kept
+     * pending until {@link #throwPendingLoss()} is called.
+     *
+     * @param feature feature that the output cannot hold.
+     */
+    void recordLost(final GeometryFeature feature) {
+        if (lostFeatures.add(feature)) {
+            if (listener != null) {
+                listener.onFeatureLost(this, feature);
+            }
+            if (strict && pendingLoss == null) {
+                pendingLoss = new LostDataException(feature);
+            }
+        }
+    }
+
+    /**
+     * Throws the failure kept by a callback that cannot throw, if any: an I/O error writing a remote texture, or the
+     * one of {@link #recordLost(GeometryFeature)}. It must be called after loading and before writing each chunk.
+     *
+     * @throws LostDataException if a feature was lost while this writer was strict.
+     * @throws IOException       if a remote texture could not be written.
+     */
+    void throwPendingLoss() throws LostDataException, IOException {
+        if (pendingFailure != null) {
+            final var failure = pendingFailure;
+            pendingFailure = null;
+            throw failure;
+        }
+        if (pendingLoss != null) {
+            final var failure = pendingLoss;
+            pendingLoss = null;
+            throw failure;
+        }
+    }
+
+    /**
+     * Runs the life cycle shared by writers: checks, notification of start, attachment of the internal listeners to
+     * the loader, the operation, and notification of end. Unexpected exceptions are wrapped in a
+     * {@link LoaderException}. The loader is abandoned if it was used and the writer is unlocked at the end.
+     *
+     * @param operation operation that loads and writes the mesh.
+     * @throws LoaderException   if 3D file loading or writing fails, including {@link LostDataException}.
+     * @throws IOException       if an I/O error occurs.
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    final void runWriting(final WritingOperation operation)
+            throws LoaderException, IOException, NotReadyException, LockedException {
+        checkCanWrite();
+
+        locked = true;
+        var loaderUsed = false;
+        try {
+            lostFeatures.clear();
+            pendingLoss = null;
+            pendingFailure = null;
+            internalListeners.resetTextures();
+            ignoreTextureValidation = false;
+            if (listener != null) {
+                listener.onWriteStart(this);
+            }
+
+            // fails if the loader is being used elsewhere
+            loader.setListener(getInternalListeners());
+            loaderUsed = true;
+
+            operation.run();
+            throwPendingLoss();
+
+            if (listener != null) {
+                listener.onWriteEnd(this);
+            }
+        } catch (final LoaderException | IOException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new LoaderException(e);
+        } finally {
+            if (loaderUsed) {
+                // a failure leaves the iterator unfinished, which would keep the loader locked
+                loader.abandonLoading();
+            }
+            locked = false;
+        }
+    }
+
+    /**
+     * Checks that this writer can start writing. Writers that release their own state when writing ends must call it
+     * before anything else, so that a call made while writing does not release the state of the writing in progress.
+     *
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    final void checkCanWrite() throws NotReadyException, LockedException {
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+        if (isLocked()) {
+            throw new LockedException();
+        }
+    }
+
+    /**
+     * Indicates whether a file is the one read by the loader.
+     *
+     * @param output file to be checked.
+     * @return true if both are the same file.
+     * @throws IOException if files cannot be compared.
+     */
+    boolean isLoaderFile(final File output) throws IOException {
+        final var source = loader.file;
+        return source != null && output.exists() && source.exists()
+                && Files.isSameFile(source.toPath(), output.toPath());
+    }
+
+    /**
+     * Gets the material loader to be used when there is no listener to provide the material file.
+     * By default, there is none and materials are lost.
+     *
+     * @param sourceLoader OBJ loader requesting the material library.
+     * @param path         path of the material library as found in the OBJ file.
+     * @return material loader, or null to ignore materials.
+     */
+    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+        return null;
+    }
+
+    /**
+     * Called when the material library of the source mesh is provided by the listener. By default, it does nothing.
+     * Writers that must not overwrite the material libraries of the source override it.
+     *
+     * @param materialFile material library of the source mesh.
+     */
+    void onSourceMaterialFile(final File materialFile) {
+        // no action by default
+    }
+
+    /**
+     * Gets the image of a texture when there is no listener to provide it. By default, there is none.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available.
+     */
+    File defaultTextureFile(final Texture texture) {
+        return null;
+    }
+
+    /**
+     * Indicates if the output refers to textures by name even when their image is not available, so they are kept in
+     * the material of a PLY file instead of being removed.
+     *
+     * @return true to keep texture names, false (default) to remove textures without image.
+     */
+    boolean keepsTextureNames() {
+        return false;
+    }
+
+    /**
+     * Writes the textures declared in the header of a PLY file. Unlike OBJ files, they are not announced by a material
+     * loader, so they are requested here to the listener once the file has started loading.
+     * Textures that are not provided or are not valid are removed from their material, so the output never refers to a
+     * texture that it does not contain, unless {@link #keepsTextureNames()} is true and the listener did not reject
+     * the texture. Removed textures are recorded as lost.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void writePlyTextures() throws IOException {
+        if (loader instanceof final PLYLoader loaderPly) {
+            for (final var material : loaderPly.getTextureMaterials()) {
+                final var result = writePlyTexture(material.getDiffuseTextureMap());
+                if (result == PlyTextureResult.WRITTEN) {
+                    continue;
+                }
+                if (result == PlyTextureResult.MISSING && keepsTextureNames()) {
+                    continue;
+                }
+                material.setDiffuseTextureMap(null);
+                recordLost(GeometryFeature.TEXTURES);
+            }
+        }
+    }
+
+    /**
+     * Requests the image of a texture to the listener (or finds it by default without a listener) and writes it.
+     *
+     * @param texture texture to be written.
+     * @return result of the operation.
+     * @throws IOException if an I/O error occurs.
+     */
+    private PlyTextureResult writePlyTexture(final Texture texture) throws IOException {
+        if (ignoreTextureValidation) {
+            return PlyTextureResult.MISSING;
+        }
+
+        final var textureFile = listener != null ? listener.onValidateTexture(this, texture)
+                : defaultTextureFile(texture);
+        if (textureFile == null) {
+            return PlyTextureResult.MISSING;
+        }
+        // only a listener can reject a texture: without one, the image found by default is accepted
+        if (listener != null && !texture.isValid()) {
+            return PlyTextureResult.REJECTED;
+        }
+
+        final var exists = textureFile.exists();
+        if (exists) {
+            processTextureFile(texture, textureFile);
+        }
+        // notify in case that texture file needs to be removed
+        if (listener != null) {
+            listener.onDidValidateTexture(this, textureFile);
+        }
+        return exists ? PlyTextureResult.WRITTEN : PlyTextureResult.MISSING;
+    }
+
+    /**
+     * Internal class implementing listeners for different specific loaders.
+     */
+    private class Listeners implements GeometryLoaderListener, OBJLoaderListener, BinaryLoaderListener,
+            JsonLoaderListener, MaterialLoaderListener {
+
+        /**
+         * Reference to mesh writer.
+         */
+        private final GeometryWriter writer;
+
+        /**
+         * Id of the last embedded texture that has been written, or null if there is none. A JSON source notifies
+         * the remote reference of an embedded texture after its image, which must not be written twice.
+         */
+        private Integer lastEmbeddedTextureId;
+
+        /**
+         * Constructor.
+         *
+         * @param writer reference to mesh writer.
+         */
+        Listeners(final GeometryWriter writer) {
+            this.writer = writer;
+        }
+
+        //Loader listener
+
+        /**
+         * Method called when the loader starts processing a file.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadStart(final GeometryLoader sourceLoader) {
+            //no action needed
+        }
+
+        /**
+         * Called when material loader starts processing materials.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadStart(final MaterialLoader sourceLoader) {
+            // no action required
+        }
+
+        /**
+         * Method called when the loader ends processing a file.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadEnd(final GeometryLoader sourceLoader) {
+            //no action needed
+        }
+
+        /**
+         * Called when material loader finishes processing materials.
+         *
+         * @param sourceLoader reference to loader.
+         */
+        @Override
+        public void onLoadEnd(final MaterialLoader sourceLoader) {
+            // no action required
+        }
+
+        /**
+         * Method called when loading progress changes enough to be notified.
+         *
+         * @param sourceLoader   reference to loader.
+         * @param progress progress amount as a value between 0.0 and 1.0.
+         */
+        @Override
+        public void onLoadProgressChange(final GeometryLoader sourceLoader, final float progress) {
+            if (listener != null) {
+                listener.onWriteProgressChange(writer, progress);
+            }
+        }
+
+        // OBJ loader listener (requesting a material loader for a given path)
+
+        /**
+         * Called when an OBJ loader requires a material loader to load the
+         * associated material (MTL) file.
+         *
+         * @param sourceLoader reference to loader.
+         * @param path   path where MTL file should be found. It's up to the
+         *               final implementation to determine where the file will be finally
+         *               found.
+         * @return an instance of a material loader.
+         */
+        @Override
+        public OBJMaterialLoader onMaterialLoaderRequested(final OBJLoader sourceLoader, final String path) {
+            OBJMaterialLoader result = null;
+            if (listener != null) {
+                final var materialFile = listener.onMaterialFileRequested(writer, path);
+
+                if (materialFile != null) {
+                    onSourceMaterialFile(materialFile);
+                    try {
+                        // when instantiating material loader it checks if file
+                        // exists, if not we return null
+                        result = new OBJMaterialLoader(materialFile, this);
+                    } catch (final IOException ex) {
+                        result = null;
+                    }
+                }
+            } else {
+                result = defaultMaterialLoader(sourceLoader, path);
+            }
+
+            if (result == null) {
+                recordLost(GeometryFeature.MATERIALS);
+            }
+            return result;
+        }
+
+        /**
+         * Called when a texture has been found.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image that has been found.
+         * @param textureImageHeight height of texture image that has been found.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final BinaryLoader sourceLoader, final int textureId, final int textureImageWidth,
+                                      final int textureImageHeight) {
+            return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when a JSON loader has found an embedded texture.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final JsonLoader sourceLoader, final int textureId,
+                                      final int textureImageWidth, final int textureImageHeight) {
+            return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when texture data is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final BinaryLoader sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when texture data of a JSON loader is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final JsonLoader sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            sourceRemoteUrl = sourceLoader.getTextureRemoteUrl();
+            sourceRemoteId = sourceLoader.getTextureRemoteId();
+            try {
+                return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+            } finally {
+                sourceRemoteUrl = null;
+                sourceRemoteId = null;
+            }
+        }
+
+        /**
+         * Called when a JSON loader finds a texture that has a remote URL or identifier. When its image was
+         * embedded too, it has already been written (with the remote reference if the output can hold it) and
+         * nothing is done.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @param remoteUrl          remote URL of the texture, or null.
+         * @param remoteId           remote identifier of the texture, or null.
+         */
+        @Override
+        public void onRemoteTexture(final JsonLoader sourceLoader, final int textureId, final int textureImageWidth,
+                                    final int textureImageHeight, final String remoteUrl, final String remoteId) {
+            if (pendingFailure != null) {
+                // the output is already incomplete
+                return;
+            }
+            if (lastEmbeddedTextureId != null && lastEmbeddedTextureId == textureId) {
+                lastEmbeddedTextureId = null;
+                return;
+            }
+
+            final var tex = new Texture(textureId);
+            tex.setWidth(textureImageWidth);
+            tex.setHeight(textureImageHeight);
+            tex.setValid(true);
+
+            try {
+                if (!processRemoteTexture(tex, remoteUrl, remoteId)) {
+                    recordLost(GeometryFeature.TEXTURES);
+                }
+            } catch (final IOException ex) {
+                // this callback cannot throw: the failure is thrown after loading
+                pendingFailure = ex;
+            }
+        }
+
+        /**
+         * Forgets the textures of a previous writing.
+         */
+        void resetTextures() {
+            lastEmbeddedTextureId = null;
+        }
+
+        /**
+         * Requests the file where an embedded texture is stored.
+         *
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return File where texture data will be copied to, or null.
+         */
+        private File textureReceived(final int textureImageWidth, final int textureImageHeight) {
+            if (listener != null) {
+                return listener.onTextureReceived(writer, textureImageWidth, textureImageHeight);
+            }
+
+            return null;
+        }
+
+        /**
+         * Processes the data of an embedded texture.
+         *
+         * @param textureFile        file where texture data has been temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return false if the texture cannot be processed.
+         */
+        private boolean textureDataAvailable(final File textureFile, final int textureId,
+                                             final int textureImageWidth, final int textureImageHeight) {
+            var valid = true;
+            var convertedFile = textureFile;
+            if (textureFile != null) {
+                if (listener != null) {
+                    // notify that texture data has been copied into texture file
+                    // in case it needs to be handled elsewhere (to transform it
+                    // into another format)
+                    convertedFile = listener.onTextureDataAvailable(writer, textureFile, textureImageWidth,
+                            textureImageHeight);
+                }
+
+                if (convertedFile != null) {
+                    final var tex = new Texture(textureId);
+                    tex.setWidth(textureImageWidth);
+                    tex.setHeight(textureImageHeight);
+                    tex.setValid(true);
+
+                    try {
+                        processTextureFile(tex, convertedFile);
+                        lastEmbeddedTextureId = textureId;
+                    } catch (final IOException ex) {
+                        valid = false;
+                    }
+
+                    if (listener != null) {
+                        listener.onTextureDataProcessed(writer, textureFile, textureImageWidth,
+                                textureImageHeight);
+                    }
+                }
+            }
+            return valid;
+        }
+
+        // Material loader listener
+
+        /**
+         * Called when a texture assigned to a material must be validated to
+         * ensure that texture is valid.
+         *
+         * @param sourceLoader  reference to loader.
+         * @param texture texture reference to be validated.
+         * @return true if texture is valid, false otherwise.
+         */
+        @Override
+        public boolean onValidateTexture(final MaterialLoader sourceLoader, final Texture texture) {
+            var valid = true;
+            File textureFile = null;
+            if (listener == null) {
+                textureFile = defaultTextureFile(texture);
+            } else if (!ignoreTextureValidation) {
+                textureFile = listener.onValidateTexture(writer, texture);
+                valid = texture.isValid();
+            }
+
+            if (valid && textureFile != null) {
+                try {
+                    processTextureFile(texture, textureFile);
+                } catch (final IOException ex) {
+                    valid = false;
+                }
+
+                // notify that texture was validated in case that texture
+                // file needs to be removed
+                if (listener != null) {
+                    listener.onDidValidateTexture(writer, textureFile);
+                }
+            }
+
+            if (!valid || (textureFile == null && !keepsTextureNames())) {
+                recordLost(GeometryFeature.TEXTURES);
+            }
+            return valid;
+        }
+    }
+
+    /**
+     * Operation executed by {@link #runWriting(WritingOperation)}.
+     */
+    @FunctionalInterface
+    interface WritingOperation {
+
+        /**
+         * Loads the mesh and writes it.
+         *
+         * @throws GeometryIOException if loading or writing fails.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
+    }
+
+    /**
+     * Result of writing the image of a texture declared in a PLY file.
+     */
+    private enum PlyTextureResult {
+        /**
+         * Image has been written.
+         */
+        WRITTEN,
+
+        /**
+         * No image has been provided.
+         */
+        MISSING,
+
+        /**
+         * The listener provided an image but rejected the texture.
+         */
+        REJECTED
+    }
+}

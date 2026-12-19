@@ -36,7 +36,7 @@ import static org.mockito.Mockito.mock;
 
 /**
  * Unit tests for {@link BinaryV3Reader}. The behaviour with real files is also checked through
- * {@link LoaderBinaryTest}, so these tests cover the cases that {@link LoaderBinary} filters before using the
+ * {@link BinaryLoaderTest}, so these tests cover the cases that {@link BinaryLoader} filters before using the
  * reader.
  */
 class BinaryV3ReaderTest {

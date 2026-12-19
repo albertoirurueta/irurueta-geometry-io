@@ -1,16 +1,16 @@
 = JSON Format
-:description: JSON mesh format version 2 of irurueta-geometry-io: how WriterJson writes it, how LoaderJson reads it, its specification and JSON Schema, base64 arrays, textures, footerOffset and the older version 1.
-:keywords: JSON mesh format, WriterJson, LoaderJson, JSON Schema, base64 arrays, footerOffset, NaN as null, texture embedding, JSON v2, JSON v1
+:description: JSON mesh format version 2 of irurueta-geometry-io: how JsonWriter writes it, how JsonLoader reads it, its specification and JSON Schema, base64 arrays, textures, footerOffset and the older version 1.
+:keywords: JSON mesh format, JsonWriter, JsonLoader, JSON Schema, base64 arrays, footerOffset, NaN as null, texture embedding, JSON v2, JSON v1
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-`WriterJson` re-encodes a mesh into a JSON document and `LoaderJson` reads it back, so a mesh goes through JSON and returns
+`JsonWriter` re-encodes a mesh into a JSON document and `JsonLoader` reads it back, so a mesh goes through JSON and returns
 without loss. Version 2 of the format has the same data model as xref:format-binary.adoc[binary v3]: primitive types,
 names, second texture coordinates, float colours, extra attributes, node transforms, PBR materials and the sampling of
 textures. A binary v3 file converted to JSON v2 and back to binary v3 gives the same bytes.
 
-IMPORTANT: *The default output of `WriterJson` is now version 2.* Version 1 (the output of previous releases) is still
-written with `setVersion(WriterJson.VERSION_1)`, and `LoaderJson` reads both versions. Code that consumed the v1
+IMPORTANT: *The default output of `JsonWriter` is now version 2.* Version 1 (the output of previous releases) is still
+written with `setVersion(JsonWriter.VERSION_1)`, and `JsonLoader` reads both versions. Code that consumed the v1
 document directly (for example a JavaScript client) must read the new keys, or keep writing v1. See <<_version_1>>.
 
 == Writing a JSON file
@@ -18,32 +18,32 @@ document directly (for example a JavaScript client) must read the new keys, or k
 What a conversion into JSON keeps and loses is listed in xref:conversion.adoc[]: the writer reports it through
 `getLostFeatures()` (and throws `LostDataException` after `setStrict(true)`), without changing the output.
 
-Like `WriterBinary`, `WriterJson` wraps *any* `Loader` (already pointed at its own source file, in any
+Like `BinaryWriter`, `JsonWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any
 supported format, JSON included) and drives it internally -- you do not call `loader.load()` yourself:
 
 [source,java]
 ----
-final var sourceLoader = new LoaderPLY(new File("model.ply"));
+final var sourceLoader = new PLYLoader(new File("model.ply"));
 try (final var outStream = new FileOutputStream("model.json")) {
-    final var writer = new WriterJson(sourceLoader, outStream);
+    final var writer = new JsonWriter(sourceLoader, outStream);
     writer.write();                        // JSON v2, numbers
 }
 
 try (final var outStream = new FileOutputStream("model-compact.json")) {
-    final var writer = new WriterJson(new LoaderPLY(new File("model.ply")), outStream);
+    final var writer = new JsonWriter(new PLYLoader(new File("model.ply")), outStream);
     writer.setBase64ArraysEnabled(true);   // arrays as base64 of little-endian values
     writer.write();
 }
 
 try (final var outStream = new FileOutputStream("model-v1.json")) {
-    final var writer = new WriterJson(new LoaderPLY(new File("model.ply")), outStream);
-    writer.setVersion(WriterJson.VERSION_1); // the previous format
+    final var writer = new JsonWriter(new PLYLoader(new File("model.ply")), outStream);
+    writer.setVersion(JsonWriter.VERSION_1); // the previous format
     writer.write();
 }
 ----
 
-`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. Any `Loader` can be the
-source: `LoaderOBJ`, `LoaderSTL`, `LoaderPLY`, `LoaderBinary` or `LoaderJson`.
+`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. Any `GeometryLoader` can be the
+source: `OBJLoader`, `STLLoader`, `PLYLoader`, `BinaryLoader` or `JsonLoader`.
 
 [cols="2,1,3", options="header"]
 |===
@@ -60,11 +60,11 @@ to write, 2 to 3 times faster to read, and every float is kept exactly, also `Na
 
 | `setEmbedTexturedEnabled(boolean)`
 | `DEFAULT_EMBED_TEXTURES` (`true`)
-| Embeds the image of each texture as base64. The image comes from the `WriterListener` that provides the texture files.
+| Embeds the image of each texture as base64. The image comes from the `GeometryWriterListener` that provides the texture files.
 
 | `setRemoteTextureUrlEnabled(boolean)`, `setRemoteTextureIdEnabled(boolean)`
 | `false`
-| Ask the `WriterListenerJson` for a remote URL or id of each texture and write them (see <<_remote_textures>>).
+| Ask the `JsonWriterListener` for a remote URL or id of each texture and write them (see <<_remote_textures>>).
 
 | `setCharset(Charset)`
 | UTF-8
@@ -107,7 +107,7 @@ A document is a single JSON object (RFC 8259, UTF-8) written without white space
 (The example is wrapped and abbreviated; real documents have no spaces or line breaks.) The loader accepts any order of
 members and any white space, ignores unknown members and rejects repeated known ones. The machine-readable description
 is the link:{attachmentsdir}/mesh-v2.schema.json[JSON Schema] (draft 2020-12), checked against files written by
-`WriterJson` in both encodings (see <<_json_schema>>).
+`JsonWriter` in both encodings (see <<_json_schema>>).
 
 === Rules
 
@@ -129,7 +129,7 @@ xref:index.adoc#_node_transform[Node transform]. It has not been applied to the 
 * `colors` are integers from 0 to 255 with `colorComponents` (3 or 4) values per vertex. `floatColors` are linear from 0
 to 1.
 * The colours and the transparency of a material are limited to 0 to 255 when they are written (an OBJ material can have
-colours over 1). `LoaderJson` also limits the colours of version 1 files, because previous releases wrote them without
+colours over 1). `JsonLoader` also limits the colours of version 1 files, because previous releases wrote them without
 limit, and rejects them in version 2.
 * The names of chunks and extra attributes have up to 65535 characters. `write()` throws `LoaderException` for a longer one.
 * Names of materials are lost (`Material` has no name), as in binary v3.
@@ -149,7 +149,7 @@ transforms.
 
 The materials come after the chunks, but a loader needs them before it returns the first chunk. `footerOffset` is the
 last member and holds the byte position, from the start of the document, of the quote that opens the key `"materials"`.
-`LoaderJson` reads the last 64 bytes of the file, checks that `"materials"` really is at that position and after the start
+`JsonLoader` reads the last 64 bytes of the file, checks that `"materials"` really is at that position and after the start
 of the chunks, and jumps there, so opening a file takes about 20 ms whatever its size (measured from 142 MB to 7.2 GB).
 
 If the member is missing or wrong (a hand-made or reformatted file: any change of white space moves the position), the
@@ -161,19 +161,19 @@ The result is the same; only the opening is slower.
 The link:{attachmentsdir}/mesh-v2.schema.json[mesh-v2.schema.json] file is a JSON Schema (draft 2020-12) of version 2.
 It does not allow to say that members are not repeated, and it accepts additional members because the loader ignores them.
 It was validated with Ajv 8 (run from a scratch folder, no dependency of the project) against 13 files written by
-`WriterJson` and `JsonV2Writer`: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
+`JsonWriter` and `JsonV2Writer`: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
 65535 vertices (32-bit indices), every material field, sampling, embedded images, remote URL and id, `null` values, and
-the documents read and written again by `LoaderJson`. All of them are valid, and documents with another version,
+the documents read and written again by `JsonLoader`. All of them are valid, and documents with another version,
 format, a missing member, a wrong primitive type, a malformed base64 string or a negative index are rejected.
 
 == Loading a JSON file
 
-`LoaderJson` reads versions 2 and 1 (detected from the start of the file) and returns the chunks one at a time, so memory
+`JsonLoader` reads versions 2 and 1 (detected from the start of the file) and returns the chunks one at a time, so memory
 does not depend on the size of the file:
 
 [source,java]
 ----
-final var loader = new LoaderJson(new File("model.json"));
+final var loader = new JsonLoader(new File("model.json"));
 final var iterator = loader.load();
 while (iterator.hasNext()) {
     final var chunk = iterator.next();
@@ -186,7 +186,7 @@ material share the same `Material` instance (in version 1 each chunk has its own
 position reached in the file, and the end of the document (counts, position of the materials) is checked after the last
 chunk. The loader is unlocked at the end or on any failure, so `load()` can be called again.
 
-* *Strict parser.* `LoaderJson` uses its own small streaming parser (RFC 8259, no library added), which rejects leading
+* *Strict parser.* `JsonLoader` uses its own small streaming parser (RFC 8259, no library added), which rejects leading
 zeros, `+1`, `.5`, `1.`, `NaN`, comments, trailing commas, unescaped control characters, unknown escapes, documents deeper
 than 512 levels and strings longer than 1 MB held in memory. *Malformed UTF-8 is an error* (unlike the text readers of OBJ,
 STL and PLY, which replace it by `U+FFFD`); an unpaired surrogate escape becomes `U+FFFD`. A UTF-8 byte order mark is
@@ -198,20 +198,20 @@ before large allocations. Missing corners are computed from the positions.
 
 === Detection
 
-`Loader.create(File)` and `MeshFormatDetector` recognise a JSON mesh (`MeshFormat.MESH_FORMAT_JSON`) by content, before
+`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise a JSON mesh (`GeometryFormat.JSON`) by content, before
 STL and OBJ, looking at the first 64 KB: after white space and an optional byte order mark, an object with the member
 `"format":"irurueta-geometry-io"` (version 2), or whose first key is `"textures"` followed by `"chunks"` or by an element
 that starts with `"id"` (version 1). Other files that start with `{` (glTF, Meshroom) are not taken as a mesh by content.
-A version 2 document can also start with `"textures"`: `LoaderJson` then looks for the member `format` and for the keys of
+A version 2 document can also start with `"textures"`: `JsonLoader` then looks for the member `format` and for the keys of
 the first chunk to know its version, so the order of the members does not matter.
 The extension `.json` is used as the last resort.
 
 === Splitting chunks
 
-`LoaderJson` returns the chunks as stored (`UNLIMITED_VERTICES`), like `LoaderBinary`. When you set a lower
+`JsonLoader` returns the chunks as stored (`UNLIMITED_VERTICES`), like `BinaryLoader`. When you set a lower
 `setMaxVerticesInChunk` and a chunk is larger, its arrays are copied by blocks to a temporary little-endian file (JSON
 numbers have no fixed size, so they cannot be read by position) and divided with the same algorithm as the binary loader:
-the pieces are equal to those of `LoaderBinary` for the same mesh and limit. A chunk is never held whole in the heap. The
+the pieces are equal to those of `BinaryLoader` for the same mesh and limit. A chunk is never held whole in the heap. The
 file is reused by every chunk and deleted at the end, on failure, and in `close()` or when the load is abandoned. A limit
 lower than the vertices of a primitive fails with `LoaderException`. A chunk that does not give its number of vertices
 before its first array (version 1) is copied first and compared afterwards. Loading with a limit of 10000 vertices costs
@@ -221,45 +221,45 @@ about 1.3 to 1.5 times the time of the default.
 
 [source,java]
 ----
-final var loader = new LoaderJson(new File("model.json"), new LoaderListenerJson() {
+final var loader = new JsonLoader(new File("model.json"), new JsonLoaderListener() {
     @Override
-    public File onTextureReceived(final LoaderJson loader, final int id, final int width, final int height) {
+    public File onTextureReceived(final JsonLoader loader, final int id, final int width, final int height) {
         return new File("textures", id + ".png");   // the image is copied here; null skips the texture
     }
 
     @Override
-    public boolean onTextureDataAvailable(final LoaderJson loader, final File file, final int id,
+    public boolean onTextureDataAvailable(final JsonLoader loader, final File file, final int id,
                                           final int width, final int height) {
         return true;
     }
 
     @Override
-    public void onRemoteTexture(final LoaderJson loader, final int id, final int width, final int height,
+    public void onRemoteTexture(final JsonLoader loader, final int id, final int width, final int height,
                                 final String remoteUrl, final String remoteId) {
         // the loader never downloads anything
     }
-    // ... the methods of LoaderListener
+    // ... the methods of GeometryLoaderListener
 });
 ----
 
 The embedded image is copied by blocks to the file the listener returns from `onTextureReceived` (the size is -1 when the
 document does not give it), and `onTextureDataAvailable` returning `false` fails the load with `LoaderException`. Without a
-`LoaderListenerJson`, embedded images are skipped. `onRemoteTexture` is called for every texture with a remote URL or id,
+`JsonLoaderListener`, embedded images are skipped. `onRemoteTexture` is called for every texture with a remote URL or id,
 also when its image is embedded.
 
 === Remote textures
 
 The loader *never downloads* a remote texture: it calls `onRemoteTexture` with the id, size, URL and remote id found in
-the document. When `WriterJson` has a JSON source, it always writes the URL and the id of the source, together with the
+the document. When `JsonWriter` has a JSON source, it always writes the URL and the id of the source, together with the
 image if it is embedded. If `setRemoteTextureUrlEnabled` or `setRemoteTextureIdEnabled` is on, the URL or id that the
-`WriterListenerJson` gives for a texture with an image replaces the one of the source. Other writers (binary, OBJ, PLY, STL)
+`JsonWriterListener` gives for a texture with an image replaces the one of the source. Other writers (binary, OBJ, PLY, STL)
 cannot store them, and report `TEXTURES` as lost when the image is not available either. An I/O error writing a remote
 texture makes `write()` fail.
 
 == Version 1
 
-Version 1 is the format that `WriterJson` wrote before version 2 (`setVersion(WriterJson.VERSION_1)` still writes it
-with the same bytes as before, except that remote URLs and ids are escaped and material colours are limited to 0 to 255). `LoaderJson` reads it: it shares the parser and most material keys with version 2. It is written as
+Version 1 is the format that `JsonWriter` wrote before version 2 (`setVersion(JsonWriter.VERSION_1)` still writes it
+with the same bytes as before, except that remote URLs and ids are escaped and material colours are limited to 0 to 255). `JsonLoader` reads it: it shares the parser and most material keys with version 2. It is written as
 `{"textures":[...],"chunks":[...],"minCorner":[...],"maxCorner":[...]}` and its limits are:
 
 * No `format`, `version`, counts or `footerOffset`, no base64 arrays (numbers only) and no shared materials: each chunk
@@ -272,7 +272,7 @@ has its own complete `"material"` object, and a texture is referred to as `"<map
 from real values, and are read back as they are.
 * The charset is configurable (`setCharset`, UTF-8 by default).
 * The remote URL and id were not escaped before version 2 of the writer; they are now, with the rest of the strings.
-* A v1 file read by `LoaderJson` and written as v2 keeps its data (see xref:conversion.adoc[] for what each conversion loses).
+* A v1 file read by `JsonLoader` and written as v2 keeps its data (see xref:conversion.adoc[] for what each conversion loses).
 
 == Related classes
 
@@ -280,41 +280,41 @@ from real values, and are read back as they are.
 |===
 | Class | Source | Javadoc
 
-| `WriterJson`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterJson.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterJson.html[Javadoc]
+| `JsonWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonWriter.html[Javadoc]
 
-| `Loader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Loader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Loader.html[Javadoc]
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
 
-| `LoaderOBJ`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderOBJ.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderOBJ.html[Javadoc]
+| `OBJLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoader.html[Javadoc]
 
-| `LoaderSTL`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderSTL.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderSTL.html[Javadoc]
+| `STLLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/STLLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/STLLoader.html[Javadoc]
 
-| `LoaderPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderPLY.html[Javadoc]
+| `PLYLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html[Javadoc]
 
-| `LoaderJson`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderJson.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderJson.html[Javadoc]
+| `JsonLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonLoader.html[Javadoc]
 
-| `LoaderListenerJson`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderListenerJson.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderListenerJson.html[Javadoc]
+| `JsonLoaderListener`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonLoaderListener.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonLoaderListener.html[Javadoc]
 
-| `LoaderBinary`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderBinary.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderBinary.html[Javadoc]
+| `BinaryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoader.html[Javadoc]
 
-| `WriterListenerJson`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterListenerJson.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterListenerJson.html[Javadoc]
+| `JsonWriterListener`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonWriterListener.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonWriterListener.html[Javadoc]
 
 | `LoaderException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]

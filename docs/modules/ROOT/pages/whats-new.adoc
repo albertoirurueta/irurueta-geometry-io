@@ -6,51 +6,101 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
-* ⚠️ *Behaviour change:* `WriterJson` now writes JSON *version 2* by default. The document has other keys (`positions` instead of `vertexPositions`, `materialIndex` and a `materials` array instead of a material in each chunk, counts, `format`, `version` and `footerOffset`), so code that reads the old document directly must be updated. To keep the previous output, call `writer.setVersion(WriterJson.VERSION_1)`: it writes the same bytes as before, except for the changes of version 1 listed below. See xref:format-json.adoc[].
-* ✨ `LoaderJson` (and `LoaderListenerJson`, `MeshFormat.MESH_FORMAT_JSON`) reads JSON versions 2 and 1, and `Loader.create(File)` recognises JSON files. Its own strict streaming parser needs no new library, rejects malformed UTF-8, and keeps memory bounded with files of any size. Chunks over `maxVerticesInChunk` are divided as in `LoaderBinary`. Remote textures are never downloaded: the listener receives their URL and id.
-* ✨ JSON version 2 has the data model of binary v3 (binary v3 to JSON v2 and back gives the same bytes), `WriterJson.setBase64ArraysEnabled(true)` writes the numeric arrays as base64 (half the size, 10 times faster to write, every float kept), and non-finite values are written as `null` and read as `NaN` instead of `Float.MAX_VALUE`. The shared materials, the counts, the global bounding box and `footerOffset` go at the end, so the writer needs no temporary file. A JSON Schema is published with the documentation.
+* ⚠️ *Behaviour change:* `JsonWriter` now writes JSON *version 2* by default. The document has other keys (`positions` instead of `vertexPositions`, `materialIndex` and a `materials` array instead of a material in each chunk, counts, `format`, `version` and `footerOffset`), so code that reads the old document directly must be updated. To keep the previous output, call `writer.setVersion(JsonWriter.VERSION_1)`: it writes the same bytes as before, except for the changes of version 1 listed below. See xref:format-json.adoc[].
+* ✨ `JsonLoader` (and `JsonLoaderListener`, `GeometryFormat.JSON`) reads JSON versions 2 and 1, and `GeometryLoader.create(File)` recognises JSON files. Its own strict streaming parser needs no new library, rejects malformed UTF-8, and keeps memory bounded with files of any size. Chunks over `maxVerticesInChunk` are divided as in `BinaryLoader`. Remote textures are never downloaded: the listener receives their URL and id.
+* ✨ JSON version 2 has the data model of binary v3 (binary v3 to JSON v2 and back gives the same bytes), `JsonWriter.setBase64ArraysEnabled(true)` writes the numeric arrays as base64 (half the size, 10 times faster to write, every float kept), and non-finite values are written as `null` and read as `NaN` instead of `Float.MAX_VALUE`. The shared materials, the counts, the global bounding box and `footerOffset` go at the end, so the writer needs no temporary file. A JSON Schema is published with the documentation.
 * ✨ JSON is a source of every writer, and the conversion matrix has the JSON v2 and JSON v1 rows and columns. See xref:conversion.adoc[].
-* ♻️ With version 2, `WriterJson.write()` throws `LoaderException` if the charset is not UTF-8 (version 2 is always UTF-8). Remote URLs and ids are now escaped, and material colours limited to 0 to 255, in version 1 too.
+* ♻️ With version 2, `JsonWriter.write()` throws `LoaderException` if the charset is not UTF-8 (version 2 is always UTF-8). Remote URLs and ids are now escaped, and material colours limited to 0 to 255, in version 1 too.
 * ⚡ Measured with `-Xmx200m`: JSON files from 54 MB to 7.2 GB are written and read with a heap peak under 200 MB, and opening a file takes about 20 ms thanks to `footerOffset`. See xref:reference.adoc#_json_memory_and_speed[JSON: memory and speed].
 
-* ✨ `WriterOBJ`, `WriterPLY` and `WriterSTL` write a mesh to a `File` or an `OutputStream`: OBJ with its `.mtl` and textures (or a `WriterListenerOBJ` that supplies their streams), PLY as little-endian (default), big-endian or ASCII, and STL as binary (default) or ASCII. See xref:format-obj.adoc#_writing_an_obj_file[OBJ], xref:format-ply.adoc#_writing_a_ply_file[PLY] and xref:format-stl.adoc#_writing_an_stl_file[STL].
-* ✨ Every writer, also `WriterBinary` and `WriterJson`, reports the data that its format cannot hold (`Writer.getLostFeatures()`, `WriterListener.onFeatureLost`, `MeshFeature`), and `Writer.setStrict(true)` makes `write()` throw `LostDataException` instead. The files that `WriterBinary` and `WriterJson` write do not change. See xref:conversion.adoc[].
+* ✨ `OBJWriter`, `PLYWriter` and `STLWriter` write a mesh to a `File` or an `OutputStream`: OBJ with its `.mtl` and textures (or an `OBJWriterListener` that supplies their streams), PLY as little-endian (default), big-endian or ASCII, and STL as binary (default) or ASCII. See xref:format-obj.adoc#_writing_an_obj_file[OBJ], xref:format-ply.adoc#_writing_a_ply_file[PLY] and xref:format-stl.adoc#_writing_an_stl_file[STL].
+* ✨ Every writer, also `BinaryWriter` and `JsonWriter`, reports the data that its format cannot hold (`GeometryWriter.getLostFeatures()`, `GeometryWriterListener.onFeatureLost`, `GeometryFeature`), and `GeometryWriter.setStrict(true)` makes `write()` throw `LostDataException` instead. The files that `BinaryWriter` and `JsonWriter` write do not change. See xref:conversion.adoc[].
 * ✨ New page xref:conversion.adoc[] with what each format holds and what every conversion between OBJ, PLY, STL, binary and JSON keeps and loses.
-* ⚠️ Vertex colours in OBJ and facet colours in binary STL are non-standard extensions and are off by default (`setVertexColorsEnabled`, `setFacetColorsEnabled`): they are reported as lost unless enabled. `WriterPLY` needs free disk space of about the size of the mesh for a temporary file.
+* ⚠️ Vertex colours in OBJ and facet colours in binary STL are non-standard extensions and are off by default (`setVertexColorsEnabled`, `setFacetColorsEnabled`): they are reported as lost unless enabled. `PLYWriter` needs free disk space of about the size of the mesh for a temporary file.
 
-* ⚠️ Breaking change: writers follow the naming scheme of loaders, with no deprecated aliases. `MeshWriter` is now `Writer`, `MeshWriterBinary` is now `WriterBinary`, `MeshWriterJson` is now `WriterJson`, `MeshWriterListener` is now `WriterListener` and `MeshWriterJsonListener` is now `WriterListenerJson`. Behaviour and written files do not change. Code that imports both `com.irurueta.geometry.io.*` and `java.io.*` and uses `Writer` needs an explicit import.
+* ⚠️ *Breaking change:* the types are renamed, with no deprecated aliases. The file format is now always a prefix (`LoaderPLY` is now `PLYLoader`, `MeshWriterJson` is now `JsonWriter`), and the types shared by all formats start with `Geometry` (`Loader` is now `GeometryLoader`, `MeshFormat` is now `GeometryFormat`). Behaviour and written files do not change. See xref:whats-new.adoc#_migrating_from_1_7_1[Migrating from 1.7.1].
 * ✨ Extended data model: `DataChunk` has a primitive type (`PrimitiveType` points, lines or triangles), a name, a second set of texture coordinates, float colours, extra per-vertex attributes (`VertexAttribute`, `float` values only) and an optional node transform (`ProjectiveTransformation3D`) with `applyTransform()`. `Material` has PBR fields (base colour, metallic, roughness, emissive colour, alpha mode and cutoff, double-sided and six texture maps), and `Texture` stores scale, offset, wrap modes and the UV set. `MaterialConverter` converts between Phong and PBR. See xref:index.adoc#_data_model[Data model].
-* ✨ Binary v3 and `WriterJson` store all the new fields, with the same bytes as before for meshes that do not use them. Binary v2 drops them, and its writer throws `LoaderException` for chunks of lines (use v3). See xref:format-binary.adoc#_binary_v3_additions[Additions to v3] and xref:format-json.adoc[].
-* ✨ `LoaderOBJ` reads object and group names (`splitByNameEnabled`, off by default, starts a new chunk for each name), lines and points (`linesAndPointsEnabled`, off by default, the file is read once more for each kind) and the MTL statements `Pm`, `Pr`, `Ke`, `map_Pm`, `map_Pr`, `map_Ke` and `norm` and the texture options `-s`, `-o` and `-clamp`. See xref:format-obj.adoc[].
-* ✨ `LoaderPLY` returns extra scalar vertex properties as `VertexAttribute` values (`extraAttributesEnabled`, on by default), edges as chunks of lines (`edgesEnabled`, off by default) and face colours (`faceColorsEnabled`, off by default). See xref:format-ply.adoc[].
-* ✨ `LoaderSTL` sets the name of each chunk to the name of its solid. See xref:format-stl.adoc[].
+* ✨ Binary v3 and `JsonWriter` store all the new fields, with the same bytes as before for meshes that do not use them. Binary v2 drops them, and its writer throws `LoaderException` for chunks of lines (use v3). See xref:format-binary.adoc#_binary_v3_additions[Additions to v3] and xref:format-json.adoc[].
+* ✨ `OBJLoader` reads object and group names (`splitByNameEnabled`, off by default, starts a new chunk for each name), lines and points (`linesAndPointsEnabled`, off by default, the file is read once more for each kind) and the MTL statements `Pm`, `Pr`, `Ke`, `map_Pm`, `map_Pr`, `map_Ke` and `norm` and the texture options `-s`, `-o` and `-clamp`. See xref:format-obj.adoc[].
+* ✨ `PLYLoader` returns extra scalar vertex properties as `VertexAttribute` values (`extraAttributesEnabled`, on by default), edges as chunks of lines (`edgesEnabled`, off by default) and face colours (`faceColorsEnabled`, off by default). See xref:format-ply.adoc[].
+* ✨ `STLLoader` sets the name of each chunk to the name of its solid. See xref:format-stl.adoc[].
 * ⚠️ PLY extra attributes are on by default and cost time and memory on files with many unknown vertex properties (a Gaussian splat with 59 extra properties and 1 million vertices: 565 ms and 81 MB, against 216 ms and no extra memory). Call `setExtraAttributesEnabled(false)` to keep the previous speed.
-* ♻️ `MaterialLoaderOBJ` calls `onValidateTexture` also for the PBR maps (`map_Pm`, `map_Pr`, `map_Ke`, `norm`), so listeners can get more calls than before for the same file. A PBR map that the listener rejects is dropped instead of failing the load.
+* ♻️ `OBJMaterialLoader` calls `onValidateTexture` also for the PBR maps (`map_Pm`, `map_Pr`, `map_Ke`, `norm`), so listeners can get more calls than before for the same file. A PBR map that the listener rejects is dropped instead of failing the load.
 * ♻️ Declared `irurueta-algebra` 1.7.0 (compile scope) in `pom.xml`, which already came with `irurueta-geometry` at that version, so no new jar is added.
 
-* ✨ Binary v3 format, written by default by `WriterBinary` and read by `LoaderBinary`: 16 or 32-bit indices chosen for each chunk (chunks can have more than 65535 vertices), little-endian by default, aligned arrays, materials and textures stored once, a table of contents and an optional CRC32 for each section. `WriterBinary` can still write v2, and v2 files still load. See xref:format-binary.adoc[].
-* ✨ `maxVerticesInChunk` moves to the `Loader` base class, with the named limits `MAX_VERTICES_16_BIT_INDICES` (default), `MAX_VERTICES_24_BIT_INDICES` and `UNLIMITED_VERTICES`. `LoaderBinary` returns chunks as stored unless a lower limit is set, and then splits them with bounded memory. See xref:reference.adoc#_chunk_size_limits[Chunk size limits].
-* ♻️ The `WriterBinary` constructors that took an `OutputStream` are replaced by constructors that take a `File` (source-incompatible), and the default version is now 3.
+* ✨ Binary v3 format, written by default by `BinaryWriter` and read by `BinaryLoader`: 16 or 32-bit indices chosen for each chunk (chunks can have more than 65535 vertices), little-endian by default, aligned arrays, materials and textures stored once, a table of contents and an optional CRC32 for each section. `BinaryWriter` can still write v2, and v2 files still load. See xref:format-binary.adoc[].
+* ✨ `maxVerticesInChunk` moves to the `GeometryLoader` base class, with the named limits `MAX_VERTICES_16_BIT_INDICES` (default), `MAX_VERTICES_24_BIT_INDICES` and `UNLIMITED_VERTICES`. `BinaryLoader` returns chunks as stored unless a lower limit is set, and then splits them with bounded memory. See xref:reference.adoc#_chunk_size_limits[Chunk size limits].
+* ♻️ The `BinaryWriter` constructors that took an `OutputStream` are replaced by constructors that take a `File` (source-incompatible), and the default version is now 3.
 * 🐛 Writing a binary v2 file with a chunk of more than 65535 vertices silently corrupted it, because indices were written in 16 bits. The v2 writer now throws `LoaderException`; use v3 for such meshes.
-* 🐛 `isValidFile()` followed by `load()` on the same `LoaderBinary` now works, and `WriterBinary` always unlocks and closes the output after a failure.
-* ✨ `Loader.create(File)` and `Loader.create(File, LoaderListener)` pick the right loader from the file content, or from the extension when the content is not recognised. See xref:index.adoc[].
-* ✨ `LoaderSTL` can merge vertices with the same position and colour (`setMergeVerticesEnabled`), reads facet colours and the Materialise `COLOR=` and `MATERIAL=` header tokens, and loads every solid of an ASCII file, one chunk each. See xref:format-stl.adoc[].
-* ✨ `LoaderPLY` loads point clouds (files without faces, or `element face 0`), reads `texcoord` face coordinates, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates, `TextureFile` comments as materials, `texnumber`, and `diffuse_*` and `alpha` colours. See xref:format-ply.adoc[].
-* ✨ `LoaderOBJ` reads vertex colours (`v x y z r g b`), resolves `mtllib` against the folder of the OBJ file and handles tabs, indentation and line continuations. Each format page now has a "What is read" table. See xref:format-obj.adoc[].
+* 🐛 `isValidFile()` followed by `load()` on the same `BinaryLoader` now works, and `BinaryWriter` always unlocks and closes the output after a failure.
+* ✨ `GeometryLoader.create(File)` and `GeometryLoader.create(File, GeometryLoaderListener)` pick the right loader from the file content, or from the extension when the content is not recognised. See xref:index.adoc[].
+* ✨ `STLLoader` can merge vertices with the same position and colour (`setMergeVerticesEnabled`), reads facet colours and the Materialise `COLOR=` and `MATERIAL=` header tokens, and loads every solid of an ASCII file, one chunk each. See xref:format-stl.adoc[].
+* ✨ `PLYLoader` loads point clouds (files without faces, or `element face 0`), reads `texcoord` face coordinates, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates, `TextureFile` comments as materials, `texnumber`, and `diffuse_*` and `alpha` colours. See xref:format-ply.adoc[].
+* ✨ `OBJLoader` reads vertex colours (`v x y z r g b`), resolves `mtllib` against the folder of the OBJ file and handles tabs, indentation and line continuations. Each format page now has a "What is read" table. See xref:format-obj.adoc[].
 * ♻️ `Ni` in MTL files is ignored (it used to overwrite `Ns`) and `d` and `Tr` are stored as a transparency from 0 (opaque) to 100, like in STL files (`d` was stored as an opacity from 0 to 255). OBJ texture coordinate arrays have 2 values per vertex, and vertex reuse with duplicates disallowed now compares position, normal and texture coordinates.
 * ⚡ Files of any size are memory-mapped by default, so large files load much faster, also OBJ and ASCII PLY files with millions of vertices whose faces are in any order, with bounded memory. See xref:reference.adoc#_memory_and_size_limits[Memory and size limits].
-* 🐛 `LoaderSTL` no longer returns an empty chunk when the last facet of an ASCII solid fills a chunk.
-* 🐛 `LoaderPLY` loads files with elements in any order, and OBJ faces before the first `usemtl` no longer get its material. OBJ vertex colours from 0 to 255 are supported. See xref:format-ply.adoc[] and xref:format-obj.adoc[].
+* 🐛 `STLLoader` no longer returns an empty chunk when the last facet of an ASCII solid fills a chunk.
+* 🐛 `PLYLoader` loads files with elements in any order, and OBJ faces before the first `usemtl` no longer get its material. OBJ vertex colours from 0 to 255 are supported. See xref:format-ply.adoc[] and xref:format-obj.adoc[].
 * ♻️ PLY faces use only the `vertex_indices` or `vertex_index` list, and `isValidFile()` of the OBJ, STL and PLY loaders is stricter and checks the content. See xref:format-stl.adoc[].
-* ✨ `LoaderOBJ` and `LoaderPLY` can choose the `TriangulatorMethod` used for polygon faces (`setTriangulatorMethod`), including `AUTOMATIC_TRIANGULATOR`, and can turn triangulation off (`setTriangulationEnabled`). `getSkippedFaces()` reports skipped faces and `LoaderPLY` gets `continueIfTriangulationError`. The default behaviour is unchanged. See xref:format-obj.adoc[] and xref:format-ply.adoc[].
-* ♻️ `LoaderOBJ.setContinueIfTriangulationError` now throws `LockedException` (source-incompatible), and the OBJ triangle order is now deterministic.
+* ✨ `OBJLoader` and `PLYLoader` can choose the `TriangulatorMethod` used for polygon faces (`setTriangulatorMethod`), including `AUTOMATIC_TRIANGULATOR`, and can turn triangulation off (`setTriangulationEnabled`). `getSkippedFaces()` reports skipped faces and `PLYLoader` gets `continueIfTriangulationError`. The default behaviour is unchanged. See xref:format-obj.adoc[] and xref:format-ply.adoc[].
+* ♻️ `OBJLoader.setContinueIfTriangulationError` now throws `LockedException` (source-incompatible), and the OBJ triangle order is now deterministic.
 * 🐛 PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` was on.
 * ♻️ Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
 * 🐛 Text is now read as UTF-8 by both file readers, so non-ASCII text (for example material names in OBJ and MTL files) is no longer corrupted. Other encodings are not supported. See xref:format-obj.adoc[], xref:format-ply.adoc[] and xref:format-stl.adoc[].
-* 🐛 `WriterListener.onTextureDataProcessed` now receives the texture width instead of the texture identifier.
+* 🐛 `GeometryWriterListener.onTextureDataProcessed` now receives the texture width instead of the texture identifier.
 * 🐛 PLY files with Windows (CRLF) line endings now load correctly. See xref:format-ply.adoc[].
 * ♻️ Internal clean-up: static analysis (Checkstyle, PMD, CPD and SpotBugs) reports no findings and duplicated loader and writer code was removed. There is no public API change.
 * ♻️ Internal clean-up: code and test conventions were unified, and Checkstyle now checks most of them (report-only). There is no public API change.
+
+[#_migrating_from_1_7_1]
+=== Migrating from 1.7.1
+
+Replace the old names in your code and imports. The table lists every renamed type, from the names of 1.7.1 to the final ones.
+
+[cols="1,1,2", options="header"]
+|===
+| 1.7.1 | Now | Group
+
+| `Loader` | `GeometryLoader` | Shared
+| `LoaderListener` | `GeometryLoaderListener` | Shared
+| `LoaderIterator` | `GeometryLoaderIterator` | Shared
+| `LoaderIteratorListener` | `GeometryLoaderIteratorListener` | Shared
+| `MeshWriter` | `GeometryWriter` | Shared
+| `MeshWriterListener` | `GeometryWriterListener` | Shared
+| `MeshFormat` | `GeometryFormat` | Shared
+| `LoaderBinary` | `BinaryLoader` | Binary
+| `LoaderListenerBinary` | `BinaryLoaderListener` | Binary
+| `MeshWriterBinary` | `BinaryWriter` | Binary
+| `MeshWriterJson` | `JsonWriter` | JSON
+| `MeshWriterJsonListener` | `JsonWriterListener` | JSON
+| `LoaderOBJ` | `OBJLoader` | OBJ
+| `LoaderListenerOBJ` | `OBJLoaderListener` | OBJ
+| `MaterialOBJ` | `OBJMaterial` | OBJ
+| `MaterialLoaderOBJ` | `OBJMaterialLoader` | OBJ
+| `VertexOBJ` | `OBJVertex` | OBJ
+| `LoaderSTL` | `STLLoader` | STL
+| `LoaderPLY` | `PLYLoader` | PLY
+| `HeaderPLY` | `PLYHeader` | PLY
+| `ElementPLY` | `PLYElement` | PLY
+| `PropertyPLY` | `PLYProperty` | PLY
+| `PropertyTypePLY` | `PLYPropertyType` | PLY
+| `DataTypePLY` | `PLYDataType` | PLY
+| `Chunk3DS` | `ThreeDSChunk` | 3DS
+| `Material3DS` | `ThreeDSMaterial` | 3DS
+|===
+
+The members renamed with them:
+
+[cols="1,1", options="header"]
+|===
+| 1.7.1 | Now
+
+| `getMeshFormat()` | `getGeometryFormat()`
+| `MeshFormat.MESH_FORMAT_PLY` | `GeometryFormat.PLY`
+| `MeshFormat.MESH_FORMAT_OBJ` | `GeometryFormat.OBJ`
+| `MeshFormat.MESH_FORMAT_STL` | `GeometryFormat.STL`
+| `MeshFormat.MESH_FORMAT_BINARY2` | `GeometryFormat.BINARY2`
+|===
 
 == 1.7.1
 

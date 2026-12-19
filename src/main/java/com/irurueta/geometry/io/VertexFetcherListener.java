@@ -20,7 +20,7 @@ import java.io.IOException;
 /**
  * Interface defining method to be implemented for vertex fetchers.
  * Vertex fetchers must be able to move the stream position to the location
- * where requested so that a LoaderIterator can read vertex values.
+ * where requested so that a GeometryLoaderIterator can read vertex values.
  */
 public interface VertexFetcherListener {
 

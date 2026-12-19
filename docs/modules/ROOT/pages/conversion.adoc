@@ -1,26 +1,26 @@
 = Format conversion
 :description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2 and JSON v1 keeps and loses, how writers report lost data, and the strict option.
-:keywords: format conversion, lost data, MeshFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
+:keywords: format conversion, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-Every `Writer` re-encodes what a `Loader` reads, and no two formats hold the same data. This page lists what each format
+Every `GeometryWriter` re-encodes what a `GeometryLoader` reads, and no two formats hold the same data. This page lists what each format
 can hold, what each conversion keeps or loses, and how a writer tells you what it dropped.
 
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter` and `JsonWriter`. The report does not change what is written.
 
-* `WriterListener.onFeatureLost(Writer, MeshFeature)` is a `default` method, called once for each feature and `write()`.
-* `Writer.getLostFeatures()` returns the features reported by the latest `write()`.
-* `Writer.setStrict(true)` makes `write()` throw `LostDataException` (a subclass of `LoaderException`, whose
+* `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
+* `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
+* `GeometryWriter.setStrict(true)` makes `write()` throw `LostDataException` (a subclass of `LoaderException`, whose
   `getFeature()` is the first feature found) instead of going on. The output can then be incomplete, as after any other
-  failure. `Writer.isStrict()` is `false` by default (`Writer.DEFAULT_STRICT`).
+  failure. `GeometryWriter.isStrict()` is `false` by default (`GeometryWriter.DEFAULT_STRICT`).
 
 [source,java]
 ----
-final var writer = new WriterSTL(Loader.create(new File("model.ply")), new File("model.stl"));
+final var writer = new STLWriter(GeometryLoader.create(new File("model.ply")), new File("model.stl"));
 writer.setStrict(false);
 writer.write();
 for (final var feature : writer.getLostFeatures()) {
@@ -37,7 +37,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 
 [cols="2,3", options="header"]
 |===
-| `MeshFeature` | Present when
+| `GeometryFeature` | Present when
 
 | `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`
 | The array is available.
@@ -58,7 +58,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | The material has a Phong colour, specular coefficient, transparency or illumination.
 
 | `MATERIAL_NAMES`
-| `MaterialOBJ` or `Material3DS` with a name.
+| `OBJMaterial` or `ThreeDSMaterial` with a name.
 
 | `PBR_MATERIALS`
 | `isPbrAvailable()`, an alpha mode or double sided.
@@ -220,7 +220,7 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 Each row is a source loaded with every opt-in setting on (names, lines and points, edges) and with every feature that its
 format can hold. Each cell is the exact set of features that the writer reports as lost for that pair. `Full` means that
 nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines). The JSON v2 and
-JSON v1 rows are the sources that `LoaderJson` reads, written from the binary v3 source, so they equal the binary v3 row.
+JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
 The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
@@ -337,15 +337,15 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   lost for ASCII files, when `setFacetColorsEnabled(true)` was not called, or when a colour changes when stored. `NORMALS`
   are lost when the three normals of a facet differ. Chunks of points and lines are skipped and reported.
 * For every target, `MATERIALS` is lost when the source OBJ has an `mtllib` that could not be loaded.
-* Binary and JSON writers ignore the materials of a source without a `WriterListener` that provides the library and the
-  images, which is existing behaviour. `WriterOBJ`, `WriterPLY` and `WriterSTL` find the `.mtl` and the images in the
+* Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
+  images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY.
 
 == What loaders do not return
 
 The report only covers what reaches the writer. A conversion also loses data that the loader does not return:
 
-* Polygons are already triangulated by `LoaderOBJ` and `LoaderPLY`.
+* Polygons are already triangulated by `OBJLoader` and `PLYLoader`.
 * OBJ smoothing groups (`s`) are not read.
 * OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the loader
   (`linesAndPointsEnabled`, `edgesEnabled`, `splitByNameEnabled`, `faceColorsEnabled`). Without them the data is not read

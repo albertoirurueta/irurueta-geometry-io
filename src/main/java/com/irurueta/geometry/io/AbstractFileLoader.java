@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.nio.channels.FileChannel;
 
 /**
- * Base class sharing the file handling code of {@link Loader} and
+ * Base class sharing the file handling code of {@link GeometryLoader} and
  * {@link MaterialLoader}: reader selection (memory mapped or streamed), file
  * management and locking.
  */

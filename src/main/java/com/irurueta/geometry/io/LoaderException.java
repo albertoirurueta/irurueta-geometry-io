@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io;
 
 /**
- * Raised if a Loader fails to load a file. This is usually because the file is
+ * Raised if a GeometryLoader fails to load a file. This is usually because the file is
  * corrupted or cannot be interpreted.
  */
 public class LoaderException extends GeometryIOException {

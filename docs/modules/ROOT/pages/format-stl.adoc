@@ -1,17 +1,17 @@
 = STL Format
-:description: How to load STL mesh files in Java with LoaderSTL, including automatic ASCII/binary detection and this format's geometry-only data model.
-:keywords: STL format, LoaderSTL, stereolithography, ASCII STL, binary STL, Java STL loader, 3D mesh loading
+:description: How to load STL mesh files in Java with STLLoader, including automatic ASCII/binary detection and this format's geometry-only data model.
+:keywords: STL format, STLLoader, stereolithography, ASCII STL, binary STL, Java STL loader, 3D mesh loading
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The STL format (both its ASCII and binary variants) is read by `LoaderSTL`. It is written by `WriterSTL` (see <<_writing_an_stl_file>>). What each
+The STL format (both its ASCII and binary variants) is read by `STLLoader`. It is written by `STLWriter` (see <<_writing_an_stl_file>>). What each
 conversion keeps and loses is in xref:conversion.adoc[].
 
 == Loading an STL file
 
 [source,java]
 ----
-final var loader = new LoaderSTL(new File("model.stl"));
+final var loader = new STLLoader(new File("model.stl"));
 final var it = loader.load();
 while (it.hasNext()) {
     final var chunk = it.next();
@@ -22,8 +22,8 @@ while (it.hasNext()) {
 }
 ----
 
-The `LoaderSTL(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `LoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+The `STLLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
 and `IOException` (omitted above for brevity).
 
 ASCII vs. binary STL is detected automatically from the file's own content — the caller never needs to specify which
@@ -42,7 +42,7 @@ follows the triangle count.
 == Merging vertices
 
 By default every triangle has its own 3 vertices. Call `setMergeVerticesEnabled(true)` (the default is
-`LoaderSTL.DEFAULT_MERGE_VERTICES_ENABLED`, `false`) to merge, inside each chunk, the vertices that have the same
+`STLLoader.DEFAULT_MERGE_VERTICES_ENABLED`, `false`) to merge, inside each chunk, the vertices that have the same
 position and the same facet colour into one vertex shared by all the triangles that use it. The normals of the merged
 vertices are added up and normalised, so shading is smooth across edges instead of flat per facet. A vertex repeated in
 different chunks is not shared between them. `isMergeVerticesEnabled()` returns the current value and the setter throws
@@ -50,7 +50,7 @@ different chunks is not shared between them. `isMergeVerticesEnabled()` returns 
 
 [source,java]
 ----
-final var loader = new LoaderSTL(new File("model.stl"));
+final var loader = new STLLoader(new File("model.stl"));
 loader.setMergeVerticesEnabled(true);
 final var it = loader.load();
 ----
@@ -82,17 +82,17 @@ chunk that was read. The name of a non-empty solid is also the name of its chunk
 |===
 | Class | Source | Javadoc
 
-| `LoaderSTL`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderSTL.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderSTL.html[Javadoc]
+| `STLLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/STLLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/STLLoader.html[Javadoc]
 
-| `Loader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Loader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Loader.html[Javadoc]
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
 
-| `LoaderIterator`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderIterator.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderIterator.html[Javadoc]
+| `GeometryLoaderIterator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
@@ -178,11 +178,11 @@ chunk that was read. The name of a non-empty solid is also the name of its chunk
 
 == Writing an STL file
 
-`WriterSTL` writes binary STL by default, or ASCII with `setAsciiEnabled(true)`, to a `File` or an `OutputStream`.
+`STLWriter` writes binary STL by default, or ASCII with `setAsciiEnabled(true)`, to a `File` or an `OutputStream`.
 
 [source,java]
 ----
-final var writer = new WriterSTL(Loader.create(new File("model.obj")), new File("model.stl"));
+final var writer = new STLWriter(GeometryLoader.create(new File("model.obj")), new File("model.stl"));
 writer.write();
 ----
 

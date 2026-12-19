@@ -1,18 +1,18 @@
 = PLY Format
-:description: How to load PLY (Polygon File Format / Stanford Triangle Format) mesh files in Java with LoaderPLY, covering ASCII and binary variants and the self-describing header.
-:keywords: PLY format, Stanford Triangle Format, Polygon File Format, LoaderPLY, HeaderPLY, Java PLY loader, 3D mesh loading, ASCII binary PLY
+:description: How to load PLY (Polygon File Format / Stanford Triangle Format) mesh files in Java with PLYLoader, covering ASCII and binary variants and the self-describing header.
+:keywords: PLY format, Stanford Triangle Format, Polygon File Format, PLYLoader, PLYHeader, Java PLY loader, 3D mesh loading, ASCII binary PLY
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 The PLY (Polygon File Format / Stanford Triangle Format) format, in both its ASCII and binary
-(big- or little-endian) variants, is read by `LoaderPLY`. It is written by `WriterPLY` (see <<_writing_a_ply_file>>). What each
+(big- or little-endian) variants, is read by `PLYLoader`. It is written by `PLYWriter` (see <<_writing_a_ply_file>>). What each
 conversion keeps and loses is in xref:conversion.adoc[].
 
 == Loading a PLY file
 
 [source,java]
 ----
-final var loader = new LoaderPLY(new File("model.ply"));
+final var loader = new PLYLoader(new File("model.ply"));
 final var it = loader.load();
 while (it.hasNext()) {
     final var chunk = it.next();
@@ -25,8 +25,8 @@ while (it.hasNext()) {
 }
 ----
 
-The `LoaderPLY(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `LoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+The `PLYLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
 and `IOException` (omitted above for brevity).
 
 The storage mode (`ascii`, `binary_big_endian` or `binary_little_endian`) is declared in the file's own header
@@ -34,8 +34,8 @@ and detected automatically — the caller never needs to specify it.
 
 == Self-describing header
 
-PLY files declare their own structure in a header, modeled by `HeaderPLY` (a list of `ElementPLY`, each with its
-own list of `PropertyPLY`, plus free-form comments). Because of this, whether a chunk's colors, normals or
+PLY files declare their own structure in a header, modeled by `PLYHeader` (a list of `PLYElement`, each with its
+own list of `PLYProperty`, plus free-form comments). Because of this, whether a chunk's colors, normals or
 texture coordinates are populated depends entirely on what the *source file's* header actually declares:
 `chunk.getColorData()`, `chunk.getNormalsData()` and `chunk.getTextureCoordinatesData()` return `null` when the
 corresponding vertex property isn't present in that particular file.
@@ -65,8 +65,8 @@ of being loaded as a point cloud.
 * Vertex colours are read from `red`, `green`, `blue` and `alpha`. The `diffuse_red`, `diffuse_green` and
   `diffuse_blue` properties are used when the vertex has no component of the same colour named `red`, `green` or
   `blue`.
-* When the mesh is converted with `WriterBinary` or `WriterJson`, the image of each texture is requested with
-  `WriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
+* When the mesh is converted with `BinaryWriter` or `JsonWriter`, the image of each texture is requested with
+  `GeometryWriterListener.onValidateTexture`, which must return the file and call `texture.setValid(true)`. A texture
   without a valid image is left out of the output, and so is the reference to it in its material.
 
 == Related classes
@@ -75,33 +75,33 @@ of being loaded as a point cloud.
 |===
 | Class | Source | Javadoc
 
-| `LoaderPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderPLY.html[Javadoc]
+| `PLYLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html[Javadoc]
 
-| `Loader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Loader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Loader.html[Javadoc]
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
 
-| `LoaderIterator`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderIterator.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderIterator.html[Javadoc]
+| `GeometryLoaderIterator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
 
-| `HeaderPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/HeaderPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/HeaderPLY.html[Javadoc]
+| `PLYHeader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYHeader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYHeader.html[Javadoc]
 
-| `ElementPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ElementPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ElementPLY.html[Javadoc]
+| `PLYElement`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYElement.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYElement.html[Javadoc]
 
-| `PropertyPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PropertyPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PropertyPLY.html[Javadoc]
+| `PLYProperty`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYProperty.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYProperty.html[Javadoc]
 
 | `LoaderException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
@@ -122,7 +122,7 @@ of being loaded as a point cloud.
 
 == Extra attributes, edges and face colours
 
-`LoaderPLY` has three settings, which can only be changed while it is not loading (`LockedException` otherwise):
+`PLYLoader` has three settings, which can only be changed while it is not loading (`LockedException` otherwise):
 
 [cols="2,1,4", options="header"]
 |===
@@ -172,7 +172,7 @@ million vertices into 9.0 million and the time into 1607 ms. That is why it is o
 
 [source,java]
 ----
-final var loader = new LoaderPLY(new File("splat.ply"));
+final var loader = new PLYLoader(new File("splat.ply"));
 loader.setEdgesEnabled(true);
 loader.setFaceColorsEnabled(true);
 // loader.setExtraAttributesEnabled(false);   // only positions needed: faster and lighter
@@ -186,7 +186,7 @@ while (it.hasNext()) {
 
 == Triangulating polygon faces
 
-Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `LoaderPLY` has
+Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `PLYLoader` has
 these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
 
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
@@ -205,7 +205,7 @@ these options, which can only be changed while it is not loading (otherwise `Loc
 
 [source,java]
 ----
-final var loader = new LoaderPLY(new File("model.ply"));
+final var loader = new PLYLoader(new File("model.ply"));
 loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
 // loader.setTriangulationEnabled(false);   // skip polygon faces instead
 // loader.setContinueIfTriangulationError(false);   // fail instead of skipping
@@ -312,12 +312,12 @@ of keeping them.
 
 == Writing a PLY file
 
-`WriterPLY` writes a mesh as binary little-endian PLY by default (`PLYStorageMode.PLY_LITTLE_ENDIAN`), or as big-endian
+`PLYWriter` writes a mesh as binary little-endian PLY by default (`PLYStorageMode.PLY_LITTLE_ENDIAN`), or as big-endian
 or ASCII with `setStorageMode`. The output is a `File` or an `OutputStream`.
 
 [source,java]
 ----
-final var writer = new WriterPLY(Loader.create(new File("model.obj")), new File("model.ply"));
+final var writer = new PLYWriter(GeometryLoader.create(new File("model.obj")), new File("model.ply"));
 writer.setStorageMode(PLYStorageMode.PLY_ASCII);
 writer.write();
 ----
@@ -339,7 +339,7 @@ it goes (by default the folder of the output file, or the temporary folder of th
 | ASCII, little-endian or big-endian.
 | little-endian
 
-| `setTextureCoordinateNames(TextureCoordinateNamesPLY)`
+| `setTextureCoordinateNames(PLYTextureCoordinateNames)`
 | Property names of the coordinates: `U_V`, `S_T` or `TEXTURE_U_TEXTURE_V`.
 | `U_V`
 
@@ -356,4 +356,4 @@ Textures are referenced by `comment TextureFile` lines, and a face refers to its
 are several, or when only some of the faces have a texture (`-1` for the others). Images already in the output folder are
 never overwritten: an image with the same name and other contents gets a suffix. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
 without a file name, used by lines or not shared by all the points of a point cloud, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
-or OBJ. Reading edges back needs `edgesEnabled` in `LoaderPLY`. See xref:conversion.adoc[] for lost data.
+or OBJ. Reading edges back needs `edgesEnabled` in `PLYLoader`. See xref:conversion.adoc[] for lost data.

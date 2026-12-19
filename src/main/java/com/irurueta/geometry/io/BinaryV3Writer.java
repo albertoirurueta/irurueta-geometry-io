@@ -111,7 +111,7 @@ final class BinaryV3Writer implements Closeable {
     /**
      * Maximum number of vertices that use 16-bit indices.
      */
-    private static final int MAX_VERTICES_16_BIT = Loader.MAX_VERTICES_16_BIT_INDICES;
+    private static final int MAX_VERTICES_16_BIT = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
 
     /**
      * Channel of the output file.
