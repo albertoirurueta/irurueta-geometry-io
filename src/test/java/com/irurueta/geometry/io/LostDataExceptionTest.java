@@ -31,10 +31,10 @@ class LostDataExceptionTest {
      */
     @Test
     void constructor_whenFeature_keepsFeatureAndBuildsMessage() {
-        final var exception = new LostDataException(MeshFeature.NORMALS);
+        final var exception = new LostDataException(GeometryFeature.NORMALS);
 
-        assertEquals(MeshFeature.NORMALS, exception.getFeature());
-        assertTrue(exception.getMessage().contains(MeshFeature.NORMALS.name()));
+        assertEquals(GeometryFeature.NORMALS, exception.getFeature());
+        assertTrue(exception.getMessage().contains(GeometryFeature.NORMALS.name()));
     }
 
     /**
@@ -42,6 +42,6 @@ class LostDataExceptionTest {
      */
     @Test
     void constructor_whenCreated_isLoaderException() {
-        assertInstanceOf(LoaderException.class, new LostDataException(MeshFeature.NAMES));
+        assertInstanceOf(LoaderException.class, new LostDataException(GeometryFeature.NAMES));
     }
 }

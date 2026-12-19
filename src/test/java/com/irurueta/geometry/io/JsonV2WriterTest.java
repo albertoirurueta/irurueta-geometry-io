@@ -858,7 +858,7 @@ class JsonV2WriterTest {
         final var name = "n".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
         final var chunk = triangle();
         if (attribute) {
-            chunk.addVertexAttribute(new VertexAttribute(name, AbstractJsonMeshReader.XYZ,
+            chunk.addVertexAttribute(new VertexAttribute(name, AbstractJsonGeometryReader.XYZ,
                     chunk.getVerticesCoordinatesData()));
         } else {
             chunk.setName(name);

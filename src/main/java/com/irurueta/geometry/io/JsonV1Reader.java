@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Reads a JSON v1 document, which is the format that {@link WriterJson} writes with {@link WriterJson#VERSION_1},
+ * Reads a JSON v1 document, which is the format that {@link JsonWriter} writes with {@link JsonWriter#VERSION_1},
  * through a {@link JsonParser}.
  * <p>
  * A document has the members {@code textures} (id, size, remote URL and id, and base64 image of each one), {@code
@@ -42,9 +42,9 @@ import java.util.stream.Stream;
  * Version 1 does not need a footer: the textures come before the chunks, so the structure stops at the start of the
  * chunks without scanning them, and the members that follow them are read when the last chunk has been read. In a
  * document where the chunks go first they are skipped. The rest of the rules (any order of keys, unknown keys
- * ignored, repeated keys rejected, validation of the chunks) are those of {@link AbstractJsonMeshReader}.
+ * ignored, repeated keys rejected, validation of the chunks) are those of {@link AbstractJsonGeometryReader}.
  */
-final class JsonV1Reader extends AbstractJsonMeshReader {
+final class JsonV1Reader extends AbstractJsonGeometryReader {
 
     /**
      * Suffix of the key of the id of the texture of a map.

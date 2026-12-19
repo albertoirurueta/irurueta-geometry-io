@@ -1,12 +1,12 @@
 = Binary Format (v3 and v2)
-:description: How to read and write the binary v3 and v2 mesh formats with LoaderBinary and WriterBinary, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.
-:keywords: binary v3 format, binary v2 format, LoaderBinary, WriterBinary, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification
+:description: How to read and write the binary v3 and v2 mesh formats with BinaryLoader and BinaryWriter, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.
+:keywords: binary v3 format, binary v2 format, BinaryLoader, BinaryWriter, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 The binary format is this library's own compact, proprietary mesh format. Unlike OBJ, STL or PLY, it can be both
 written and read back by this library, making it a good target for re-saving a mesh loaded from another format into a
-smaller, faster-to-reload file. There are two versions, and `WriterBinary` writes *v3* by default:
+smaller, faster-to-reload file. There are two versions, and `BinaryWriter` writes *v3* by default:
 
 [cols="1,2,2", options="header"]
 |===
@@ -37,29 +37,29 @@ smaller, faster-to-reload file. There are two versions, and `WriterBinary` write
 | None.
 |===
 
-Binary v2 files still load, and a loader returns the version of its file in `getMeshFormat()`
-(`MESH_FORMAT_BINARY2` or `MESH_FORMAT_BINARY3`). `Loader.create(File)` recognises both.
+Binary v2 files still load, and a loader returns the version of its file in `getGeometryFormat()`
+(`GeometryFormat.BINARY2` or `GeometryFormat.BINARY3`). `GeometryLoader.create(File)` recognises both.
 
 == Writing a binary file
 
 What each conversion into binary keeps and loses is listed in xref:conversion.adoc[]: the writer reports it through
 `getLostFeatures()` (and throws `LostDataException` after `setStrict(true)`), without changing the bytes it writes.
 
-`WriterBinary` wraps *any* `Loader` (already pointed at its own source file, in any supported format) and
+`BinaryWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any supported format) and
 re-encodes what that loader reads into a binary file. You do not call `loader.load()` yourself — `write()` drives the
 source loader internally:
 
 [source,java]
 ----
-final var sourceLoader = new LoaderOBJ(new File("model.obj"));
-final var writer = new WriterBinary(sourceLoader, new File("model.bin"));
+final var sourceLoader = new OBJLoader(new File("model.obj"));
+final var writer = new BinaryWriter(sourceLoader, new File("model.bin"));
 writer.write();
 ----
 
 The output is a `File`, not an `OutputStream`, because the file is a random access file: the header is completed when
 the writing ends. `write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`.
 
-Any of `LoaderOBJ`, `LoaderSTL`, `LoaderPLY` or even another `LoaderBinary` can be used as the source loader —
+Any of `OBJLoader`, `STLLoader`, `PLYLoader` or even another `BinaryLoader` can be used as the source loader —
 this is how a mesh loaded from any supported format is converted into binary.
 
 Before `write()` the writer can be configured. The setters throw `LockedException` while the writer is writing:
@@ -69,8 +69,8 @@ Before `write()` the writer can be configured. The setters throw `LockedExceptio
 | Method | Meaning | Default
 
 | `setVersion(byte)`
-| `WriterBinary.VERSION_3` or `WriterBinary.VERSION_2`. Any other value throws `IllegalArgumentException`.
-| `VERSION_3` (`WriterBinary.VERSION`)
+| `BinaryWriter.VERSION_3` or `BinaryWriter.VERSION_2`. Any other value throws `IllegalArgumentException`.
+| `VERSION_3` (`BinaryWriter.VERSION`)
 
 | `setEndianType(EndianType)`
 | `LITTLE_ENDIAN_TYPE` or `BIG_ENDIAN_TYPE`. Ignored by v2, which is always big-endian.
@@ -83,13 +83,13 @@ Before `write()` the writer can be configured. The setters throw `LockedExceptio
 
 [source,java]
 ----
-final var writer = new WriterBinary(sourceLoader, new File("model.bin"));
+final var writer = new BinaryWriter(sourceLoader, new File("model.bin"));
 writer.setChecksumEnabled(true);
 writer.write();
 ----
 
-NOTE: The constructors that took an `OutputStream` were replaced by `WriterBinary(Loader, File)` and
-`WriterBinary(Loader, File, WriterListener)`. `getStream()` now returns `null` and `getFile()` returns the
+NOTE: The constructors that took an `OutputStream` were replaced by `BinaryWriter(GeometryLoader, File)` and
+`BinaryWriter(GeometryLoader, File, GeometryWriterListener)`. `getStream()` now returns `null` and `getFile()` returns the
 output file.
 
 When writing:
@@ -116,8 +116,8 @@ When writing:
 
 [source,java]
 ----
-final var writer = new WriterBinary(sourceLoader, new File("model-v2.bin"));
-writer.setVersion(WriterBinary.VERSION_2);
+final var writer = new BinaryWriter(sourceLoader, new File("model-v2.bin"));
+writer.setVersion(BinaryWriter.VERSION_2);
 writer.write();
 ----
 
@@ -131,17 +131,17 @@ with indices. Write v3 to keep everything.
 v2 stores each index in 16 bits. Earlier releases silently truncated the indices of chunks with more than 65535
 vertices and produced a corrupt file. The v2 writer now throws `LoaderException` (naming the limit and v3) before
 writing a chunk that has more than 65535 vertices or an index over 65535. To write such a mesh as v2, load it with
-`setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES)` (the default of the OBJ, PLY and STL loaders), or write v3.
+`setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES)` (the default of the OBJ, PLY and STL loaders), or write v3.
 
 === Converting between versions
 
-A `LoaderBinary` can be the source of a `WriterBinary`, so a v2 file is converted to v3 (and back) by choosing the
+A `BinaryLoader` can be the source of a `BinaryWriter`, so a v2 file is converted to v3 (and back) by choosing the
 version of the writer:
 
 [source,java]
 ----
-final var v2Loader = new LoaderBinary(new File("old.bin"));
-new WriterBinary(v2Loader, new File("new.bin")).write();                    // v3
+final var v2Loader = new BinaryLoader(new File("old.bin"));
+new BinaryWriter(v2Loader, new File("new.bin")).write();                    // v3
 ----
 
 A v3 file with chunks over 65535 vertices can be converted to v2 by splitting its chunks first (see
@@ -149,21 +149,21 @@ A v3 file with chunks over 65535 vertices can be converted to v2 by splitting it
 
 [source,java]
 ----
-final var v3Loader = new LoaderBinary(new File("big.bin"));
-v3Loader.setMaxVerticesInChunk(Loader.MAX_VERTICES_16_BIT_INDICES);
-final var writer = new WriterBinary(v3Loader, new File("big-v2.bin"));
-writer.setVersion(WriterBinary.VERSION_2);
+final var v3Loader = new BinaryLoader(new File("big.bin"));
+v3Loader.setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES);
+final var writer = new BinaryWriter(v3Loader, new File("big-v2.bin"));
+writer.setVersion(BinaryWriter.VERSION_2);
 writer.write();
 ----
 
 == Loading a binary file
 
-Reading a file previously written by `WriterBinary` uses the same `Loader`/`LoaderIterator` contract as
+Reading a file previously written by `BinaryWriter` uses the same `GeometryLoader`/`GeometryLoaderIterator` contract as
 every other format:
 
 [source,java]
 ----
-final var loader = new LoaderBinary(new File("model.bin"));
+final var loader = new BinaryLoader(new File("model.bin"));
 final var it = loader.load();
 while (it.hasNext()) {
     final var chunk = it.next();
@@ -172,8 +172,8 @@ while (it.hasNext()) {
 }
 ----
 
-The `LoaderBinary(File)` constructor throws `IOException`; `load()` throws `LockedException`,
-`NotReadyException`, `IOException` and `LoaderException`; `LoaderIterator.next()` throws
+The `BinaryLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`,
+`NotReadyException`, `IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws
 `NotAvailableException`, `LoaderException` and `IOException` (omitted above for brevity).
 
 * The version is detected when the file is set. `isValidFile()` of a v3 file checks the magic bytes, version, byte
@@ -184,14 +184,14 @@ The `LoaderBinary(File)` constructor throws `IOException`; `load()` throws `Lock
   throws `LoaderException`, leaving the loader unlocked.
 * The CRC32 of each section is verified before decoding it when the header says that the file has them.
 * Materials are read once and chunks share the same `Material` instance. Textures are delivered to a
-  `LoaderListenerBinary`, as in v2.
-* `isValidFile()` followed by `load()` on the same `LoaderBinary` works.
+  `BinaryLoaderListener`, as in v2.
+* `isValidFile()` followed by `load()` on the same `BinaryLoader` works.
 * Unknown sections, attributes, material properties, flags, and the extra bytes of a larger header, table entry or
   descriptor are skipped, so later extensions do not need a new version.
 
 === Splitting chunks
 
-`LoaderBinary` returns the chunks *as stored* by default: its limit is `Loader.UNLIMITED_VERTICES`. If you set a lower
+`BinaryLoader` returns the chunks *as stored* by default: its limit is `GeometryLoader.UNLIMITED_VERTICES`. If you set a lower
 limit with `setMaxVerticesInChunk`, every stored chunk (v2 or v3) with more vertices than the limit is returned as
 several chunks:
 
@@ -631,41 +631,41 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
 |===
 | Class | Source | Javadoc
 
-| `WriterBinary`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/WriterBinary.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/WriterBinary.html[Javadoc]
+| `BinaryWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryWriter.html[Javadoc]
 
-| `LoaderBinary`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderBinary.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderBinary.html[Javadoc]
+| `BinaryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoader.html[Javadoc]
 
-| `Loader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Loader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Loader.html[Javadoc]
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
 
-| `LoaderOBJ`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderOBJ.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderOBJ.html[Javadoc]
+| `OBJLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoader.html[Javadoc]
 
-| `LoaderSTL`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderSTL.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderSTL.html[Javadoc]
+| `STLLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/STLLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/STLLoader.html[Javadoc]
 
-| `LoaderPLY`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderPLY.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderPLY.html[Javadoc]
+| `PLYLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html[Javadoc]
 
-| `LoaderIterator`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderIterator.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderIterator.html[Javadoc]
+| `GeometryLoaderIterator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
 
-| `LoaderListenerBinary`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderListenerBinary.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderListenerBinary.html[Javadoc]
+| `BinaryLoaderListener`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoaderListener.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoaderListener.html[Javadoc]
 
 | `LoaderException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
@@ -682,12 +682,12 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
 
 == Notes
 
-* Embedded textures are only written out to disk on load if a `LoaderListenerBinary` is set on the `LoaderBinary`
+* Embedded textures are only written out to disk on load if a `BinaryLoaderListener` is set on the `BinaryLoader`
   instance to supply a destination file for each texture; without one, texture bytes in the file are simply
   skipped.
 * Files are memory-mapped by default, like every other loader in this library (see
   xref:index.adoc[]).
-* xref:format-json.adoc[JSON v2] has the same data model as binary v3 and can be read back by `LoaderJson`: binary v3 to
+* xref:format-json.adoc[JSON v2] has the same data model as binary v3 and can be read back by `JsonLoader`: binary v3 to
   JSON v2 and back to binary v3 gives the same bytes (with `setBase64ArraysEnabled(true)` also for non-finite values). Binary
   v3 is much smaller and 8 to 30 times faster to load than JSON; use JSON when the file must be read by web or scripting
   tools.

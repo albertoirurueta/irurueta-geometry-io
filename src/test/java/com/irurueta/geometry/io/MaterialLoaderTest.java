@@ -27,7 +27,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests the shared behaviour of {@link MaterialLoader} using {@link MaterialLoaderOBJ} as the concrete implementation.
+ * Tests the shared behaviour of {@link MaterialLoader} using {@link OBJMaterialLoader} as the concrete implementation.
  */
 class MaterialLoaderTest {
 
@@ -56,7 +56,7 @@ class MaterialLoaderTest {
     void constructor_whenSmallFile_usesMappedReader() throws IOException {
         final var f = createSmallFile("small.txt");
 
-        try (final var loader = new MaterialLoaderOBJ(f)) {
+        try (final var loader = new OBJMaterialLoader(f)) {
             assertTrue(loader.hasFile());
             assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
         }
@@ -71,7 +71,7 @@ class MaterialLoaderTest {
     void constructor_whenLargeFile_usesMappedReader() throws IOException {
         final var f = createLargeFile("large.txt");
 
-        try (final var loader = new MaterialLoaderOBJ(f)) {
+        try (final var loader = new OBJMaterialLoader(f)) {
             assertTrue(loader.hasFile());
             assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
         }
@@ -86,7 +86,7 @@ class MaterialLoaderTest {
     void constructor_whenLargeFileAndNullListener_usesMappedReader() throws IOException {
         final var f = createLargeFile("large.txt");
 
-        try (final var loader = new MaterialLoaderOBJ(f, (MaterialLoaderListener) null)) {
+        try (final var loader = new OBJMaterialLoader(f, (MaterialLoaderListener) null)) {
             assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
             assertNull(loader.getListener());
         }
@@ -101,7 +101,7 @@ class MaterialLoaderTest {
     void constructor_whenSmallFileAndNullListener_usesMappedReader() throws IOException {
         final var small = createSmallFile("small.txt");
 
-        try (final var loader = new MaterialLoaderOBJ(small, (MaterialLoaderListener) null)) {
+        try (final var loader = new OBJMaterialLoader(small, (MaterialLoaderListener) null)) {
             assertInstanceOf(MappedFileReaderAndWriter.class, loader.reader);
         }
     }
@@ -114,7 +114,7 @@ class MaterialLoaderTest {
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenUnlocked_storesValue() throws IOException, LockedException {
-        try (final var loader = new MaterialLoaderOBJ()) {
+        try (final var loader = new OBJMaterialLoader()) {
             assertEquals(MaterialLoader.DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY,
                     loader.getFileSizeLimitToKeepInMemory());
 
@@ -132,7 +132,7 @@ class MaterialLoaderTest {
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenLocked_throwsLockedException() throws IOException, LockedException {
-        try (final var loader = new MaterialLoaderOBJ()) {
+        try (final var loader = new OBJMaterialLoader()) {
             loader.setFileSizeLimitToKeepInMemory(1L);
             loader.setLocked(true);
             assertTrue(loader.isLocked());
@@ -152,7 +152,7 @@ class MaterialLoaderTest {
     void setFile_whenPreviousFileAndLimitChanges_replacesReader() throws IOException, LockedException {
         final var f = createSmallFile("small.txt");
 
-        try (final var loader = new MaterialLoaderOBJ()) {
+        try (final var loader = new OBJMaterialLoader()) {
             assertFalse(loader.hasFile());
 
             loader.setFile(f);
@@ -175,7 +175,7 @@ class MaterialLoaderTest {
     void setFile_whenLocked_throwsLockedException() throws IOException {
         final var f = createSmallFile("small.txt");
 
-        try (final var loader = new MaterialLoaderOBJ()) {
+        try (final var loader = new OBJMaterialLoader()) {
             loader.setLocked(true);
 
             assertThrows(LockedException.class, () -> loader.setFile(f));
@@ -190,7 +190,7 @@ class MaterialLoaderTest {
      */
     @Test
     void setListener_whenLocked_throwsLockedException() throws IOException {
-        try (final var loader = new MaterialLoaderOBJ()) {
+        try (final var loader = new OBJMaterialLoader()) {
             loader.setLocked(true);
 
             assertThrows(LockedException.class, () -> loader.setListener(null));
@@ -206,7 +206,7 @@ class MaterialLoaderTest {
     void close_whenCalledTwice_releasesReaderOnce() throws IOException {
         final var f = createSmallFile("small.txt");
 
-        final var loader = new MaterialLoaderOBJ(f);
+        final var loader = new OBJMaterialLoader(f);
         assertTrue(loader.hasFile());
 
         loader.close();

@@ -23,14 +23,14 @@ public class LostDataException extends LoaderException {
     /**
      * Feature that cannot be held by the output.
      */
-    private final MeshFeature feature;
+    private final GeometryFeature feature;
 
     /**
      * Constructor.
      *
      * @param feature feature that cannot be held by the output.
      */
-    public LostDataException(final MeshFeature feature) {
+    public LostDataException(final GeometryFeature feature) {
         super("The output format cannot hold the mesh feature " + feature);
         this.feature = feature;
     }
@@ -40,7 +40,7 @@ public class LostDataException extends LoaderException {
      *
      * @return feature that would be lost.
      */
-    public MeshFeature getFeature() {
+    public GeometryFeature getFeature() {
         return feature;
     }
 }

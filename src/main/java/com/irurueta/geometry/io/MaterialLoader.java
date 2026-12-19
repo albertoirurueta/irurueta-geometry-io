@@ -174,7 +174,7 @@ public abstract class MaterialLoader extends AbstractFileLoader {
      * @throws LoaderException if file is corrupted or cannot be interpreted.
      */
     protected <T> T loadReleasingLockOnFailure(
-            final Loader.LoadOperation<T> operation)
+            final GeometryLoader.LoadOperation<T> operation)
             throws IOException, LoaderException {
         try {
             return operation.run();

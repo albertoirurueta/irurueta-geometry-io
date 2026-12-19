@@ -83,7 +83,7 @@ A second load does not keep materials from the previous one.
 
 === Chunk size limits
 
-`maxVerticesInChunk` is a property of the `Loader` base class (`getMaxVerticesInChunk()` and `setMaxVerticesInChunk(int)`, which throws `LockedException` while loading and `IllegalArgumentException` below `MIN_MAX_VERTICES_IN_CHUNK`, 1). The loaders return chunks of at most that number of vertices. It has named values, chosen according to the indices that your renderer can use:
+`maxVerticesInChunk` is a property of the `GeometryLoader` base class (`getMaxVerticesInChunk()` and `setMaxVerticesInChunk(int)`, which throws `LockedException` while loading and `IllegalArgumentException` below `MIN_MAX_VERTICES_IN_CHUNK`, 1). The loaders return chunks of at most that number of vertices. It has named values, chosen according to the indices that your renderer can use:
 
 [cols="2,2,4", options="header"]
 |===
@@ -104,8 +104,8 @@ A second load does not keep materials from the previous one.
 | OpenGL ES 3.0, WebGL 2, desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32-bit indices. Each mesh (or each material of a mesh) is returned in one chunk, as long as Java arrays allow it (at most 536870909 vertices, because a chunk has up to 4 values per vertex).
 |===
 
-* `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
-* `LoaderBinary` and `LoaderJson` default to `UNLIMITED_VERTICES`: they return the chunks as stored in the file, and split them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks] and xref:format-json.adoc#_splitting_chunks[JSON splitting].
+* `OBJLoader`, `PLYLoader` and `STLLoader` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
+* `BinaryLoader` and `JsonLoader` default to `UNLIMITED_VERTICES`: they return the chunks as stored in the file, and split them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks] and xref:format-json.adoc#_splitting_chunks[JSON splitting].
 * A high limit costs nothing for a small mesh: chunk buffers start small (at most 65535 vertices) and grow by 1.5 times when needed. With a very high limit a chunk can need a large part of the Java heap, because all of its arrays are in memory at the same time (about 12 bytes per vertex for positions, plus normals, texture coordinates, colours and 4 bytes per index), so size the heap or choose a lower limit.
 * Writing a chunk with more than 65535 vertices needs binary v3 (see xref:format-binary.adoc[]).
 
@@ -122,47 +122,47 @@ A second load does not keep materials from the previous one.
 
 === Writers: memory and speed
 
-* `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
-* `WriterPLY` stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (`setTemporaryFolder` chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.
-* `WriterOBJ` allocates a `String` for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.
+* `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter` and `JsonWriter` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
+* `PLYWriter` stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (`setTemporaryFolder` chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.
+* `OBJWriter` allocates a `String` for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.
 
-Measured with JDK 21, `-Xmx200m`, 200000 vertices in a chunk, macOS and a local SSD, on generated strips of triangles with the faces in random order (PLY source is binary little endian). The ratio is the time against `WriterBinary` on the same source:
+Measured with JDK 21, `-Xmx200m`, 200000 vertices in a chunk, macOS and a local SSD, on generated strips of triangles with the faces in random order (PLY source is binary little endian). The ratio is the time against `BinaryWriter` on the same source:
 
 [cols="2,1,1,1,1,1", options="header"]
 |===
-| Writer and source | Triangles | Time (s) | Live heap (MB) | Output | vs `WriterBinary`
+| Writer and source | Triangles | Time (s) | Live heap (MB) | Output | vs `BinaryWriter`
 
-| `WriterBinary`, PLY | 1M | 0.5 | 95 | 24 MB | 1.0x
-| `WriterPLY`, PLY | 1M | 0.6 | 95 | 25 MB | 1.2x
-| `WriterSTL`, PLY | 1M | 0.5 | 92 | 50 MB | 1.0x
-| `WriterOBJ`, PLY | 1M | 0.7 | 95 | 40 MB | 1.4x
-| `WriterBinary`, OBJ | 1M | 0.9 | 25 | 48 MB | 1.0x
-| `WriterPLY`, OBJ | 1M | 1.0 | 25 | 49 MB | 1.1x
-| `WriterSTL`, OBJ | 1M | 0.9 | 25 | 50 MB | 1.0x
-| `WriterOBJ`, OBJ | 1M | 1.2 | 25 | 78 MB | 1.3x
-| `WriterBinary`, PLY | 10M | 4.5 | 196 | 240 MB | 1.0x
-| `WriterPLY`, PLY | 10M | 5.0 | 155 | 250 MB | 1.1x
-| `WriterSTL`, PLY | 10M | 5.6 | 187 | 500 MB | 1.2x
-| `WriterOBJ`, PLY | 10M | 7.3 | 153 | 434 MB | 1.6x
-| `WriterBinary`, OBJ | 10M | 10.6 | 25 | 480 MB | 1.0x
-| `WriterPLY`, OBJ | 10M | 11.4 | 25 | 490 MB | 1.1x
-| `WriterSTL`, OBJ | 10M | 14.0 | 25 | 500 MB | 1.3x
-| `WriterOBJ`, OBJ | 10M | 17.1 | 25 | 812 MB | 1.6x
-| `WriterBinary`, PLY | 100M | 55.3 | 199 | 2.4 GB | 1.0x
-| `WriterPLY`, PLY | 100M | 55.6 | 199 | 2.5 GB | 1.0x
-| `WriterSTL`, PLY | 100M | 49.6 | 198 | 5.0 GB | 0.9x
-| `WriterOBJ`, PLY | 100M | 70.3 | 183 | 4.6 GB | 1.3x
-| `WriterBinary`, OBJ | 60M | 170.5 | 25 | 2.9 GB | 1.0x
-| `WriterPLY`, OBJ | 60M | 139.2 | 25 | 2.9 GB | 0.8x
-| `WriterSTL`, OBJ | 60M | 133.3 | 26 | 3.0 GB | 0.8x
-| `WriterOBJ`, OBJ | 60M | 136.3 | 25 | 5.0 GB | 0.8x
+| `BinaryWriter`, PLY | 1M | 0.5 | 95 | 24 MB | 1.0x
+| `PLYWriter`, PLY | 1M | 0.6 | 95 | 25 MB | 1.2x
+| `STLWriter`, PLY | 1M | 0.5 | 92 | 50 MB | 1.0x
+| `OBJWriter`, PLY | 1M | 0.7 | 95 | 40 MB | 1.4x
+| `BinaryWriter`, OBJ | 1M | 0.9 | 25 | 48 MB | 1.0x
+| `PLYWriter`, OBJ | 1M | 1.0 | 25 | 49 MB | 1.1x
+| `STLWriter`, OBJ | 1M | 0.9 | 25 | 50 MB | 1.0x
+| `OBJWriter`, OBJ | 1M | 1.2 | 25 | 78 MB | 1.3x
+| `BinaryWriter`, PLY | 10M | 4.5 | 196 | 240 MB | 1.0x
+| `PLYWriter`, PLY | 10M | 5.0 | 155 | 250 MB | 1.1x
+| `STLWriter`, PLY | 10M | 5.6 | 187 | 500 MB | 1.2x
+| `OBJWriter`, PLY | 10M | 7.3 | 153 | 434 MB | 1.6x
+| `BinaryWriter`, OBJ | 10M | 10.6 | 25 | 480 MB | 1.0x
+| `PLYWriter`, OBJ | 10M | 11.4 | 25 | 490 MB | 1.1x
+| `STLWriter`, OBJ | 10M | 14.0 | 25 | 500 MB | 1.3x
+| `OBJWriter`, OBJ | 10M | 17.1 | 25 | 812 MB | 1.6x
+| `BinaryWriter`, PLY | 100M | 55.3 | 199 | 2.4 GB | 1.0x
+| `PLYWriter`, PLY | 100M | 55.6 | 199 | 2.5 GB | 1.0x
+| `STLWriter`, PLY | 100M | 49.6 | 198 | 5.0 GB | 0.9x
+| `OBJWriter`, PLY | 100M | 70.3 | 183 | 4.6 GB | 1.3x
+| `BinaryWriter`, OBJ | 60M | 170.5 | 25 | 2.9 GB | 1.0x
+| `PLYWriter`, OBJ | 60M | 139.2 | 25 | 2.9 GB | 0.8x
+| `STLWriter`, OBJ | 60M | 133.3 | 26 | 3.0 GB | 0.8x
+| `OBJWriter`, OBJ | 60M | 136.3 | 25 | 5.0 GB | 0.8x
 |===
 
-With a PLY source, the live heap is that of the cache of `LoaderPLY` (bounded, and it fills the available heap), the same as `WriterBinary` on `develop`; with an OBJ source it stays at 25 MB. `WriterBinary` and `WriterJson` take the same time as on `develop` within the noise, and write identical bytes for the fixtures.
+With a PLY source, the live heap is that of the cache of `PLYLoader` (bounded, and it fills the available heap), the same as `BinaryWriter` on `develop`; with an OBJ source it stays at 25 MB. `BinaryWriter` and `JsonWriter` take the same time as on `develop` within the noise, and write identical bytes for the fixtures.
 
 === JSON: memory and speed
 
-`WriterJson` (version 2) and `LoaderJson` use bounded memory whatever the size of the file: the heap peak stayed between 90 and 196 MB with `-Xmx200m` for files from 54 MB to 7.2 GB, never growing with the file. Measured with JDK 21 on an Apple silicon Mac and a local SSD, on generated grids of triangles (S: 2.25 M vertices and 4.5 M faces; B: 49 M vertices and 98 M faces; R: 36 M vertices and 72 M faces, faces in random order), with the default limit (the same files are written by binary sources with 65535 vertices):
+`JsonWriter` (version 2) and `JsonLoader` use bounded memory whatever the size of the file: the heap peak stayed between 90 and 196 MB with `-Xmx200m` for files from 54 MB to 7.2 GB, never growing with the file. Measured with JDK 21 on an Apple silicon Mac and a local SSD, on generated grids of triangles (S: 2.25 M vertices and 4.5 M faces; B: 49 M vertices and 98 M faces; R: 36 M vertices and 72 M faces, faces in random order), with the default limit (the same files are written by binary sources with 65535 vertices):
 
 [cols="3,1,1,1", options="header"]
 |===

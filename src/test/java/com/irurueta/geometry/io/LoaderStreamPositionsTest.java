@@ -102,13 +102,13 @@ class LoaderStreamPositionsTest {
      * @return a new loader.
      * @throws LockedException never happens.
      */
-    private static Loader createLoader(final boolean ply, final long maxPositions) throws LockedException {
+    private static GeometryLoader createLoader(final boolean ply, final long maxPositions) throws LockedException {
         if (ply) {
-            final var loader = new LoaderPLY();
+            final var loader = new PLYLoader();
             loader.setMaxStreamPositions(maxPositions);
             return loader;
         }
-        final var loader = new LoaderOBJ();
+        final var loader = new OBJLoader();
         loader.setMaxStreamPositions(maxPositions);
         return loader;
     }

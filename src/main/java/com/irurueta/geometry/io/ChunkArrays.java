@@ -30,7 +30,7 @@ final class ChunkArrays {
     /**
      * Initial capacity used when the limit is higher.
      */
-    private static final int INITIAL_CAPACITY = Loader.MAX_VERTICES_16_BIT_INDICES;
+    private static final int INITIAL_CAPACITY = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
 
     /**
      * Growth factor numerator (1.5 times the capacity).

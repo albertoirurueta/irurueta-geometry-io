@@ -96,7 +96,7 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `LoaderOBJ`, `LoaderPLY`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
 | `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix`, `Utils`, `AlgebraException` (`ChunkTransformer`) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
@@ -109,6 +109,12 @@ Update this table when an irurueta dependency is added, removed or rescoped.
 Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandatory-rules.md`, `code-style.md`,
 `class-member-ordering.md`, `testing.md`, `javadoc.md`). Summary:
 
+- **Type names**: the file format is always a prefix (`PLYLoader`, `JsonWriterListener`, `BinaryV3Reader`, never
+  `LoaderPLY`); `Abstract` goes before the format. It applies to nested types and tests too. A format that starts with a
+  digit is spelled out, because an identifier cannot start with one (`ThreeDSChunk`, `ThreeMFLoader`). The types shared by
+  all formats start with `Geometry` (`GeometryLoader`, `GeometryFormat`), not `Mesh`: the library also handles point clouds
+  and lines. Those of a format do not repeat it (`PLYLoader`, not `PLYGeometryLoader`). Exceptions: `Material`,
+  `MaterialLoader`, `MaterialLoaderListener` and `LoaderException`, whose names are already clear.
 - **Member order**: public, then protected, package-private and private; constants and fields first, then constructors,
   then methods, nested types last; overloads contiguous. Checkstyle enforces `DeclarationOrder`,
   `OverloadMethodsDeclarationOrder` and `InnerTypeLast`, but **not** the visibility order of methods, so keep it by hand.
@@ -154,9 +160,9 @@ Both readers (`FileReaderAndWriter`, `MappedFileReaderAndWriter`) decode text as
 same text and the same `getPosition()` (loaders seek back to stored positions). Lines end in LF, CRLF or a lone CR.
 Other encodings are not supported.
 
-The exception is `JsonParser` (used by `LoaderJson`), which is strict (RFC 8259): malformed UTF-8 is a `LoaderException`
+The exception is `JsonParser` (used by `JsonLoader`), which is strict (RFC 8259): malformed UTF-8 is a `LoaderException`
 with the byte position, not `U+FFFD`; only an unpaired surrogate escape (`\ud800`) becomes `U+FFFD`. JSON version 2 is
-always UTF-8 (`WriterJson` throws `LoaderException` for another charset); version 1 keeps `setCharset`.
+always UTF-8 (`JsonWriter` throws `LoaderException` for another charset); version 1 keeps `setCharset`.
 
 ## Conventions
 

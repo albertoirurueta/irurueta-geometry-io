@@ -86,7 +86,7 @@ class ChunkArraysTest {
      */
     @Test
     void initialCapacity_whenLimitAboveCap_returnsCap() {
-        assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(Loader.UNLIMITED_VERTICES));
+        assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(GeometryLoader.UNLIMITED_VERTICES));
         assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(INITIAL_CAP));
     }
 

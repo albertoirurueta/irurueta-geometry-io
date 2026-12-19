@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:irurueta-geometry-io:mesh-v2",
   "title": "irurueta-geometry-io JSON mesh, version 2",
-  "description": "Document written by WriterJson (version 2) and read by LoaderJson. Members may come in any order and unknown members are ignored by the loader, so additional properties are allowed. Repeated members are rejected by the loader, which JSON Schema cannot express.",
+  "description": "Document written by JsonWriter (version 2) and read by JsonLoader. Members may come in any order and unknown members are ignored by the loader, so additional properties are allowed. Repeated members are rejected by the loader, which JSON Schema cannot express.",
   "type": "object",
   "required": [
     "format",

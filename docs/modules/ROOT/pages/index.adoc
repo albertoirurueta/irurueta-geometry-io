@@ -1,6 +1,6 @@
 = Overview
 :description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2) and JSON formats.
-:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, Loader, Writer, 3D file format conversion
+:keywords: irurueta-geometry-io, Java 3D mesh library, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, mesh converter, GeometryLoader, GeometryWriter, 3D file format conversion
 :stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -20,26 +20,26 @@ target writer, and stream the result out — regardless of which of the supporte
 
 Two abstractions carry the whole library:
 
-`Loader`::
-An abstract class with one concrete subclass per supported format (`LoaderOBJ`, `LoaderSTL`, `LoaderPLY`, the
-binary format's `LoaderBinary` and `LoaderJson`). A loader is pointed at a `File`, validated, and then driven through a
-`LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
+`GeometryLoader`::
+An abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`, `PLYLoader`, the
+binary format's `BinaryLoader` and `JsonLoader`). A loader is pointed at a `File`, validated, and then driven through a
+`GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
 larger than available memory can still be processed. The size of each chunk is limited by `maxVerticesInChunk` (65535 by default, see
-xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `Loader` memory-maps files of any size by default
+xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `GeometryLoader` memory-maps files of any size by default
 (`MappedFileReaderAndWriter`). Files that reach the limit set with `setFileSizeLimitToKeepInMemory` are streamed
 instead (`FileReaderAndWriter`), which is much slower.
 
-`Writer`::
-An abstract class that pairs a `Loader` with an output (an `OutputStream` for `WriterJson`, a `File` for
-`WriterBinary`, a `File` or an `OutputStream` for `WriterOBJ`, `WriterPLY` and `WriterSTL`) and re-encodes whatever the
-loader reads into a different format — `WriterBinary` for the library's own binary format (v3 by default, v2 on
-request), `WriterJson` for JSON (version 2 by default, version 1 on request), and `WriterOBJ`, `WriterPLY` and `WriterSTL`. When the output cannot hold some data, the
-writer goes on and reports it (`getLostFeatures()`, `WriterListener.onFeatureLost`), or throws `LostDataException` when
+`GeometryWriter`::
+An abstract class that pairs a `GeometryLoader` with an output (an `OutputStream` for `JsonWriter`, a `File` for
+`BinaryWriter`, a `File` or an `OutputStream` for `OBJWriter`, `PLYWriter` and `STLWriter`) and re-encodes whatever the
+loader reads into a different format — `BinaryWriter` for the library's own binary format (v3 by default, v2 on
+request), `JsonWriter` for JSON (version 2 by default, version 1 on request), and `OBJWriter`, `PLYWriter` and `STLWriter`. When the output cannot hold some data, the
+writer goes on and reports it (`getLostFeatures()`, `GeometryWriterListener.onFeatureLost`), or throws `LostDataException` when
 `setStrict(true)`; see xref:conversion.adoc[]. Progress and
-lifecycle are reported through `WriterListener` / `LoaderListener`, so long conversions can be tracked or
+lifecycle are reported through `GeometryWriterListener` / `GeometryLoaderListener`, so long conversions can be tracked or
 cancelled by the caller.
 
-Instead of choosing the loader class yourself, `Loader.create(File)` and `Loader.create(File, LoaderListener)` return
+Instead of choosing the loader class yourself, `GeometryLoader.create(File)` and `GeometryLoader.create(File, GeometryLoaderListener)` return
 the right one for a file. The format is taken from the file content (PLY, then binary v3 or v2, then JSON, then STL, then OBJ) and, when
 the content is not recognised, from the file extension (`.ply`, `.stl`, `.obj` or `.json`, ignoring case). They throw
 `IOException` when the file does not exist and `LoaderException` when neither the content nor the extension identify the
@@ -47,7 +47,7 @@ format. Close the returned loader when it is no longer needed.
 
 [source,java]
 ----
-try (final var loader = Loader.create(new File("model.stl"))) {
+try (final var loader = GeometryLoader.create(new File("model.stl"))) {
     final var it = loader.load();
     while (it.hasNext()) {
         final var chunk = it.next();
@@ -56,21 +56,21 @@ try (final var loader = Loader.create(new File("model.stl"))) {
 }
 ----
 
-The format a `Loader` or `Writer` targets is identified by the `MeshFormat` enum
-(`MESH_FORMAT_OBJ`, `MESH_FORMAT_STL`, `MESH_FORMAT_PLY`, `MESH_FORMAT_BINARY2`, `MESH_FORMAT_BINARY3`, `MESH_FORMAT_JSON`).
+The format a `GeometryLoader` or `GeometryWriter` targets is identified by the `GeometryFormat` enum
+(`OBJ`, `STL`, `PLY`, `BINARY2`, `BINARY3`, `JSON`).
 
 [mermaid]
 ....
 flowchart LR
-    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON] --> L(Loader)
-    L -->|LoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
-    C --> W(Writer)
+    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON] --> L(GeometryLoader)
+    L -->|GeometryLoaderIterator| C[Mesh chunks<br/>vertices, textures, materials]
+    C --> W(GeometryWriter)
     W --> O[Output file or stream<br/>OBJ / PLY / STL / binary v3, v2 / JSON]
     W -.->|lost data| R[Lost features report<br/>or LostDataException]
 ....
 
-Supporting types round out the model: `DataChunk`/`Chunk3DS` carry decoded geometry data, `Material`/`Texture`
-(and their format-specific subclasses, e.g. `MaterialOBJ`) carry surface appearance, and `HeaderPLY`/`PropertyPLY`
+Supporting types round out the model: `DataChunk`/`ThreeDSChunk` carry decoded geometry data, `Material`/`Texture`
+(and their format-specific subclasses, e.g. `OBJMaterial`) carry surface appearance, and `PLYHeader`/`PLYProperty`
 model the PLY format's self-describing header. See <<_data_model>> for every field.
 
 == Data model
@@ -258,7 +258,7 @@ metallic the blue one (as in glTF).
 |
 |===
 
-NOTE: `MaterialLoaderOBJ` calls `onValidateTexture` of the listener also for the `map_Pm`, `map_Pr`, `map_Ke` and `norm`
+NOTE: `OBJMaterialLoader` calls `onValidateTexture` of the listener also for the `map_Pm`, `map_Pr`, `map_Ke` and `norm`
 maps. A listener can therefore get more calls than before for the same file. A PBR map rejected by the listener is
 dropped (the statement is ignored) instead of failing the load, because those statements were ignored in earlier
 releases, so a file that loaded before keeps loading. The maps of the Phong model keep failing the load with
@@ -301,7 +301,7 @@ parsed and dropped.
 
 === Which writer keeps what
 
-This table compares the formats that hold the whole data model. `WriterOBJ`, `WriterPLY` and `WriterSTL` keep less, and
+This table compares the formats that hold the whole data model. `OBJWriter`, `PLYWriter` and `STLWriter` keep less, and
 the complete source-to-target matrix, with what each conversion loses, is in xref:conversion.adoc[].
 
 [cols="2,1,1,1", options="header"]
@@ -343,7 +343,7 @@ itself, `MaterialConverter` does it on request.
 
 `MaterialConverter` is a public final class with two static methods, `fillPbr(Material)` and `fillPhong(Material)`. Each
 only fills the fields of the other model that are *not available* and never overwrites a value that is already
-available. `WriterOBJ` calls `fillPhong` to approximate the PBR base colour of a material in the `.mtl` (the PBR data is still reported as lost). Other writers do not call them.
+available. `OBJWriter` calls `fillPhong` to approximate the PBR base colour of a material in the `.mtl` (the PBR data is still reported as lost). Other writers do not call them.
 
 In both directions, `lerp(a, b, t) = a + (b - a) t`, and sRGB values are converted to and from linear ones with the
 standard transfer function:

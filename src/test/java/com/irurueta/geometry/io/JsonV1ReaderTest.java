@@ -49,8 +49,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * Unit tests for {@link JsonV1Reader}. Documents are literal texts, in the layout that {@link WriterJson} writes with
- * {@link WriterJson#VERSION_1}, not written by it.
+ * Unit tests for {@link JsonV1Reader}. Documents are literal texts, in the layout that {@link JsonWriter} writes with
+ * {@link JsonWriter#VERSION_1}, not written by it.
  */
 class JsonV1ReaderTest {
 
@@ -240,7 +240,7 @@ class JsonV1ReaderTest {
                 + "\"minCorner\":[0,0,0],\"textures\":[" + TEXTURE + "],\"maxCorner\":[0,0,0]}";
         final var reader = open(text, true);
         reader.readStructure();
-        final var handler = mock(JsonMeshReader.TextureHandler.class);
+        final var handler = mock(JsonGeometryReader.TextureHandler.class);
         reader.readTextures(handler);
         reader.readMaterials();
 
@@ -273,7 +273,7 @@ class JsonV1ReaderTest {
 
         assertThrows(LoaderException.class, () -> {
             reader.readStructure();
-            reader.readTextures(mock(JsonMeshReader.TextureHandler.class));
+            reader.readTextures(mock(JsonGeometryReader.TextureHandler.class));
             reader.readMaterials();
             readAll(reader);
         });
@@ -333,10 +333,10 @@ class JsonV1ReaderTest {
     void readTextures_whenTextureHasEverything_givesItsDataAndImage() throws IOException, LoaderException {
         final var reader = open(WITH_MATERIAL, true);
         reader.readStructure();
-        final var handler = mock(JsonMeshReader.TextureHandler.class);
+        final var handler = mock(JsonGeometryReader.TextureHandler.class);
         final var image = new ByteArrayOutputStream();
         doAnswer(invocation -> {
-            final JsonMeshReader.ImageSource source = invocation.getArgument(5);
+            final JsonGeometryReader.ImageSource source = invocation.getArgument(5);
             source.copyTo((block, length) -> image.write(block, 0, length));
             return null;
         }).when(handler).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
@@ -358,7 +358,7 @@ class JsonV1ReaderTest {
     void readTextures_whenSizeIsNegative_readsItAsUnknown() throws IOException, LoaderException {
         final var reader = open("{\"textures\":[{\"id\":1,\"width\":-5,\"height\":-1}],\"chunks\":[]}", true);
         reader.readStructure();
-        final var handler = mock(JsonMeshReader.TextureHandler.class);
+        final var handler = mock(JsonGeometryReader.TextureHandler.class);
 
         reader.readTextures(handler);
 
@@ -375,7 +375,7 @@ class JsonV1ReaderTest {
     void readTextures_whenNoTexturesMember_readsNothing() throws IOException, LoaderException {
         final var reader = open("{\"chunks\":[" + POINTS + "]}", true);
         reader.readStructure();
-        final var handler = mock(JsonMeshReader.TextureHandler.class);
+        final var handler = mock(JsonGeometryReader.TextureHandler.class);
 
         reader.readTextures(handler);
         reader.readMaterials();
@@ -634,7 +634,8 @@ class JsonV1ReaderTest {
         final var reader = open("{\"textures\":[],\"chunks\":[" + POINTS + "]}", true);
 
         assertThrows(IllegalStateException.class, reader::hasNextChunk);
-        assertThrows(IllegalStateException.class, () -> reader.readTextures(mock(JsonMeshReader.TextureHandler.class)));
+        assertThrows(IllegalStateException.class,
+                () -> reader.readTextures(mock(JsonGeometryReader.TextureHandler.class)));
         assertThrows(IllegalStateException.class, reader::readMaterials);
     }
 
@@ -650,7 +651,7 @@ class JsonV1ReaderTest {
         final var reader = open(WITH_MATERIAL, true);
         reader.readStructure();
         reader.readStructure();
-        reader.readTextures(mock(JsonMeshReader.TextureHandler.class));
+        reader.readTextures(mock(JsonGeometryReader.TextureHandler.class));
         reader.readMaterials();
 
         final var chunks = readAll(reader);
@@ -763,7 +764,7 @@ class JsonV1ReaderTest {
     private DataChunk readFirst(final String text, final boolean mapped) throws IOException, LoaderException {
         final var reader = open(text, mapped);
         reader.readStructure();
-        reader.readTextures(mock(JsonMeshReader.TextureHandler.class));
+        reader.readTextures(mock(JsonGeometryReader.TextureHandler.class));
         reader.readMaterials();
         final var chunks = readAll(reader);
         assertEquals(1, chunks.size());

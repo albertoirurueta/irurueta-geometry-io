@@ -688,7 +688,7 @@ final class JsonV2Writer {
      */
     private void writeIndices(final int[] indices, final int vertexCount) throws IOException {
         if (base64Arrays) {
-            final var wide = vertexCount > Loader.MAX_VERTICES_16_BIT_INDICES;
+            final var wide = vertexCount > GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
             writeText(nextKey(JsonV2Format.KEY_INDEX_COMPONENT_TYPE)
                     + (wide ? JsonV2Format.COMPONENT_TYPE_UNSIGNED_INT : JsonV2Format.COMPONENT_TYPE_UNSIGNED_SHORT));
             writeText(nextKey(JsonV2Format.KEY_INDICES) + '"');

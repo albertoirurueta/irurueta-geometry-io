@@ -63,9 +63,9 @@ import static org.mockito.Mockito.mock;
  * Notes on the sources: the transform of the binary source is the identity, so the triangles can be compared without
  * applying it. Textures of the binary sources have an image but no file name. A source with a material library is
  * converted to binary or JSON with a listener that provides the library and the images, because those writers ignore
- * the materials of a source without a listener, and then report only {@link MeshFeature#MATERIALS}. Targets that
+ * the materials of a source without a listener, and then report only {@link GeometryFeature#MATERIALS}. Targets that
  * hold nothing about an unreadable texture map (an OBJ or PLY file written from a texture without file name) do not
- * report {@link MeshFeature#TEXTURE_SAMPLING} for that map, because the whole map is lost.
+ * report {@link GeometryFeature#TEXTURE_SAMPLING} for that map, because the whole map is lost.
  */
 class FormatConversionTest {
 
@@ -240,127 +240,136 @@ class FormatConversionTest {
     /**
      * Marks a pair of formats that cannot be converted, because the target cannot hold lines.
      */
-    private static final Set<MeshFeature> UNSUPPORTED = EnumSet.noneOf(MeshFeature.class);
+    private static final Set<GeometryFeature> UNSUPPORTED = EnumSet.noneOf(GeometryFeature.class);
 
     /**
      * Features that the writers must report as lost, by source and target. The columns follow the order of
      * {@link Target}, and are those of the table of {@code conversion.adoc}.
      */
-    private static final Map<Source, List<Set<MeshFeature>>> EXPECTED_LOST = new EnumMap<>(Map.of(
+    private static final Map<Source, List<Set<GeometryFeature>>> EXPECTED_LOST = new EnumMap<>(Map.of(
             Source.OBJ, List.of(
-                    lost(MeshFeature.VERTEX_COLORS),
-                    lost(MeshFeature.POINTS, MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
-                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.POINTS,
-                            MeshFeature.LINES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
-                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.POINTS,
-                            MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.MATERIAL_NAMES,
-                            MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
-                    lost(MeshFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.POINTS, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
+                            GeometryFeature.MATERIAL_NAMES, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
+                            GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIAL_NAMES),
                     UNSUPPORTED,
-                    lost(MeshFeature.MATERIAL_NAMES),
-                    lost(MeshFeature.MATERIAL_NAMES)),
+                    lost(GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIAL_NAMES)),
             Source.PLY, List.of(
-                    lost(MeshFeature.NORMALS, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
                     lost(),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TEXTURES),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES),
                     lost(),
                     UNSUPPORTED,
                     lost(),
                     lost()),
             Source.STL_ASCII, List.of(
                     lost(),
-                    lost(MeshFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
                     lost(),
-                    lost(MeshFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
                     lost(),
-                    lost(MeshFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
                     lost(),
                     lost()),
             Source.STL_BINARY, List.of(
-                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
-                    lost(MeshFeature.VERTEX_COLORS),
-                    lost(MeshFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
                     lost(),
                     lost(),
                     lost()),
             Source.BINARY_V3, List.of(
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
-                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.TEXTURES),
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
-                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
-                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
                     lost(),
                     UNSUPPORTED,
                     lost(),
                     lost()),
             Source.BINARY_V2, List.of(
-                    lost(MeshFeature.VERTEX_COLORS, MeshFeature.TEXTURES),
-                    lost(MeshFeature.MATERIALS, MeshFeature.TEXTURES),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.MATERIALS,
-                            MeshFeature.TEXTURES),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.MATERIALS,
-                            MeshFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES),
                     lost(),
                     lost(),
                     lost(),
                     lost()),
             Source.JSON_V2, List.of(
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
-                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.TEXTURES),
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
-                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
-                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
                     lost(),
                     UNSUPPORTED,
                     lost(),
                     lost()),
             Source.JSON_V1, List.of(
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
-                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.TEXTURES),
-                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
-                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
-                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
-                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
-                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
-                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
-                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
                     lost(),
                     UNSUPPORTED,
                     lost(),
@@ -370,12 +379,13 @@ class FormatConversionTest {
      * Features lost when converting to binary version 2 a source without lines, which the pairs of
      * {@link #UNSUPPORTED} do not allow.
      */
-    private static final Map<TriangleSource, Set<MeshFeature>> EXPECTED_LOST_TO_VERSION_2 = new EnumMap<>(Map.of(
-            TriangleSource.OBJ, lost(MeshFeature.NAMES, MeshFeature.MATERIAL_NAMES, MeshFeature.PBR_MATERIALS),
-            TriangleSource.PLY, lost(MeshFeature.EXTRA_ATTRIBUTES),
-            TriangleSource.BINARY_V3, lost(MeshFeature.NAMES, MeshFeature.SECOND_TEXTURE_COORDINATES,
-                    MeshFeature.FLOAT_COLORS, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TRANSFORMS,
-                    MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURE_SAMPLING)));
+    private static final Map<TriangleSource, Set<GeometryFeature>> EXPECTED_LOST_TO_VERSION_2 = new EnumMap<>(Map.of(
+            TriangleSource.OBJ, lost(GeometryFeature.NAMES, GeometryFeature.MATERIAL_NAMES,
+            GeometryFeature.PBR_MATERIALS),
+            TriangleSource.PLY, lost(GeometryFeature.EXTRA_ATTRIBUTES),
+            TriangleSource.BINARY_V3, lost(GeometryFeature.NAMES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                    GeometryFeature.FLOAT_COLORS, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRANSFORMS,
+                    GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING)));
 
     /**
      * Folder where the files are created.
@@ -562,7 +572,7 @@ class FormatConversionTest {
         final var file = createSource(folder, source);
         final var expected = EXPECTED_LOST.get(source).get(Target.STL_ASCII.ordinal());
         try (var loader = openSource(file, true)) {
-            final var writer = new WriterSTL(loader, folder.resolve("strict.stl").toFile());
+            final var writer = new STLWriter(loader, folder.resolve("strict.stl").toFile());
             writer.setAsciiEnabled(true);
             writer.setStrict(true);
 
@@ -665,7 +675,7 @@ class FormatConversionTest {
 
         writeBinary(source, direct, listener);
         try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
-            final var writer = new WriterJson(loader, stream, listener);
+            final var writer = new JsonWriter(loader, stream, listener);
             writer.setBase64ArraysEnabled(base64);
             writer.write();
             assertTrue(writer.getLostFeatures().isEmpty());
@@ -691,7 +701,7 @@ class FormatConversionTest {
 
         writeBinary(source, direct, listener);
         try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
-            final var writer = new WriterJson(loader, stream, listener);
+            final var writer = new JsonWriter(loader, stream, listener);
             writer.setBase64ArraysEnabled(true);
             writer.write();
         }
@@ -708,9 +718,10 @@ class FormatConversionTest {
      * @param listener listener that provides the images.
      * @throws Exception if any unexpected error occurs.
      */
-    private static void writeBinary(final File file, final File out, final WriterListener listener) throws Exception {
+    private static void writeBinary(final File file, final File out, final GeometryWriterListener listener)
+            throws Exception {
         try (var loader = openSource(file, true)) {
-            new WriterBinary(loader, out, listener).write();
+            new BinaryWriter(loader, out, listener).write();
         }
     }
 
@@ -803,8 +814,8 @@ class FormatConversionTest {
      * @param features features of the set.
      * @return the set.
      */
-    private static Set<MeshFeature> lost(final MeshFeature... features) {
-        final var result = EnumSet.noneOf(MeshFeature.class);
+    private static Set<GeometryFeature> lost(final GeometryFeature... features) {
+        final var result = EnumSet.noneOf(GeometryFeature.class);
         result.addAll(List.of(features));
         return result;
     }
@@ -817,12 +828,12 @@ class FormatConversionTest {
      * @return loader.
      * @throws Exception if any unexpected error occurs.
      */
-    private static Loader openSource(final File file, final boolean lines) throws Exception {
-        final var loader = Loader.create(file);
-        if (loader instanceof LoaderOBJ obj) {
+    private static GeometryLoader openSource(final File file, final boolean lines) throws Exception {
+        final var loader = GeometryLoader.create(file);
+        if (loader instanceof OBJLoader obj) {
             obj.setSplitByNameEnabled(true);
             obj.setLinesAndPointsEnabled(lines);
-        } else if (loader instanceof LoaderPLY ply) {
+        } else if (loader instanceof PLYLoader ply) {
             ply.setEdgesEnabled(lines);
             ply.setExtraAttributesEnabled(true);
         }
@@ -849,26 +860,26 @@ class FormatConversionTest {
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
         try (var loader = openSource(file, lines); OutputStream stream = isJson ? new FileOutputStream(out) : null) {
-            final Writer writer;
+            final GeometryWriter writer;
             switch (target) {
-                case OBJ -> writer = new WriterOBJ(loader, out);
-                case PLY -> writer = new WriterPLY(loader, out);
+                case OBJ -> writer = new OBJWriter(loader, out);
+                case PLY -> writer = new PLYWriter(loader, out);
                 case STL_ASCII -> {
-                    final var stl = new WriterSTL(loader, out);
+                    final var stl = new STLWriter(loader, out);
                     stl.setAsciiEnabled(true);
                     writer = stl;
                 }
-                case STL_BINARY -> writer = new WriterSTL(loader, out);
-                case BINARY_V3 -> writer = new WriterBinary(loader, out, listener);
+                case STL_BINARY -> writer = new STLWriter(loader, out);
+                case BINARY_V3 -> writer = new BinaryWriter(loader, out, listener);
                 case BINARY_V2 -> {
-                    final var binary = new WriterBinary(loader, out, listener);
-                    binary.setVersion(WriterBinary.VERSION_2);
+                    final var binary = new BinaryWriter(loader, out, listener);
+                    binary.setVersion(BinaryWriter.VERSION_2);
                     writer = binary;
                 }
-                case JSON -> writer = new WriterJson(loader, stream, listener);
+                case JSON -> writer = new JsonWriter(loader, stream, listener);
                 default -> {
-                    final var json = new WriterJson(loader, stream, listener);
-                    json.setVersion(WriterJson.VERSION_1);
+                    final var json = new JsonWriter(loader, stream, listener);
+                    json.setVersion(JsonWriter.VERSION_1);
                     writer = json;
                 }
             }
@@ -883,8 +894,8 @@ class FormatConversionTest {
      * @param sourceFolder folder of the source.
      * @return listener.
      */
-    private static WriterListener listener(final File sourceFolder) {
-        final var listener = mock(WriterListener.class);
+    private static GeometryWriterListener listener(final File sourceFolder) {
+        final var listener = mock(GeometryWriterListener.class);
         doAnswer(invocation -> new File(sourceFolder, new File(invocation.<String>getArgument(1)).getName()))
                 .when(listener).onMaterialFileRequested(any(), anyString());
         doAnswer(invocation -> {
@@ -994,8 +1005,8 @@ class FormatConversionTest {
             case STL_BINARY -> createBinaryStl(dir);
             case BINARY_V3 -> createV3(dir, true);
             case BINARY_V2 -> createV2(dir);
-            case JSON_V2 -> createJson(dir, WriterJson.VERSION_2);
-            case JSON_V1 -> createJson(dir, WriterJson.VERSION_1);
+            case JSON_V2 -> createJson(dir, JsonWriter.VERSION_2);
+            case JSON_V1 -> createJson(dir, JsonWriter.VERSION_1);
         };
     }
 
@@ -1142,8 +1153,8 @@ class FormatConversionTest {
         final var obj = createObj(dir);
         final var file = dir.resolve("source-v2.bin").toFile();
         try (var loader = openSource(obj, false)) {
-            final var writer = new WriterBinary(loader, file, listener(dir.toFile()));
-            writer.setVersion(WriterBinary.VERSION_2);
+            final var writer = new BinaryWriter(loader, file, listener(dir.toFile()));
+            writer.setVersion(BinaryWriter.VERSION_2);
             writer.write();
         }
         return file;
@@ -1161,7 +1172,7 @@ class FormatConversionTest {
         final var binary = createV3(dir, true);
         final var file = dir.resolve("source-v" + version + ".json").toFile();
         try (var loader = openSource(binary, true); var stream = new FileOutputStream(file)) {
-            final var writer = new WriterJson(loader, stream, listener(dir.toFile()));
+            final var writer = new JsonWriter(loader, stream, listener(dir.toFile()));
             writer.setVersion(version);
             writer.write();
         }
@@ -1185,7 +1196,7 @@ class FormatConversionTest {
      * @param lost   features reported as lost.
      * @param output written file.
      */
-    private record Result(Set<MeshFeature> lost, File output) {
+    private record Result(Set<GeometryFeature> lost, File output) {
     }
 
     /**

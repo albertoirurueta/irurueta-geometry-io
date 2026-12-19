@@ -213,7 +213,7 @@ final class TextureOutput {
      * @param texture texture to be found.
      * @return image file, or null if not found or outside the folder of the source file.
      */
-    static File findImage(final Loader loader, final Texture texture) {
+    static File findImage(final GeometryLoader loader, final Texture texture) {
         if (loader == null || loader.file == null || !texture.isFileNameAvailable()) {
             return null;
         }

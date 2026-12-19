@@ -71,28 +71,28 @@ be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
-* **`Loader`** — an abstract class with one concrete subclass per supported format (`LoaderOBJ`, `LoaderSTL`,
-  `LoaderPLY`, the binary format's `LoaderBinary` and `LoaderJson`). A loader is pointed at a `File`, and its `load()` method
-  returns a `LoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
+* **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
+  `PLYLoader`, the binary format's `BinaryLoader` and `JsonLoader`). A loader is pointed at a `File`, and its `load()` method
+  returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
-* **`Writer`** — an abstract class that pairs a `Loader` with an output and re-encodes whatever the
-  loader reads into a different format (`WriterBinary`, which writes a `File`, for the library's own binary
-  format, `WriterJson` for JSON, `WriterOBJ`, `WriterPLY` and `WriterSTL`). Every writer reports the data that its
+* **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
+  loader reads into a different format (`BinaryWriter`, which writes a `File`, for the library's own binary
+  format, `JsonWriter` for JSON, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
   format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
-bits). Use `setMaxVerticesInChunk` with `Loader.UNLIMITED_VERTICES` to get a single chunk for each mesh or material.
+bits). Use `setMaxVerticesInChunk` with `GeometryLoader.UNLIMITED_VERTICES` to get a single chunk for each mesh or material.
 
 For example, to convert an OBJ file into the library's binary format:
 
 ```java
-final var loader = new LoaderOBJ(new File("input.obj"));
-final var writer = new WriterBinary(loader, new File("output.bin"));
+final var loader = new OBJLoader(new File("input.obj"));
+final var writer = new BinaryWriter(loader, new File("output.bin"));
 writer.write();
 ```
 
-`WriterJson` writes JSON version 2 by default, which `LoaderJson` reads back without loss (it changed from version 1 in this
-release). To keep the previous output call `writer.setVersion(WriterJson.VERSION_1)`.
+`JsonWriter` writes JSON version 2 by default, which `JsonLoader` reads back without loss (it changed from version 1 in this
+release). To keep the previous output call `writer.setVersion(JsonWriter.VERSION_1)`.
 
 See the [documentation site](https://albertoirurueta.github.io/irurueta-geometry-io/) for the full list of
 supported formats and further usage details.
