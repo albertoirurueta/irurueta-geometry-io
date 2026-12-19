@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonChunkStager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonChunkStager.java</span></div><h1>JsonChunkStager.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.IOException;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Copies the arrays of a chunk of a JSON document to a {@link JsonStaging} file, by blocks and in little-endian, so
+ * that a chunk with more vertices than the limit of the loader is never held in the heap. Once the chunk has been read
+ * it either describes the stored chunk, to be divided by a {@link ChunkSplitter}, or, when the chunk turns out to fit in
+ * the limit, reads the arrays back into a {@link DataChunk}.
+ * &lt;p&gt;
+ * The numeric arrays of the document can be JSON arrays or base64 (when the version allows it). The number of values
+ * is compared with the one expected from the scalars that precede the array (when they are known) while the values are
+ * copied, and every violation is reported as a {@link LoaderException}. Instances are used for one chunk.
+ */
+final class JsonChunkStager {
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = AbstractJsonGeometryReader.XYZ;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = AbstractJsonGeometryReader.UV;
+
+    /**
+     * Text that ends a message about a number of values.
+     */
+    private static final String VALUES = &quot; values&quot;;
+
+    /**
+     * Start of the message of base64 data that is too short.
+     */
+    private static final String SHORTER = &quot;The base64 data is shorter than the expected &quot;;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Keys of the members of an attribute that cannot be repeated.
+     */
+<span class="fc" id="L65">    private static final Set&lt;String&gt; ATTRIBUTE_KEYS = Set.of(JsonV2Format.KEY_NAME,</span>
+            JsonV2Format.KEY_COMPONENT_TYPE, JsonV2Format.KEY_COMPONENTS, JsonV2Format.KEY_VALUES);
+
+    /**
+     * Parser of the document.
+     */
+    private final JsonParser parser;
+
+    /**
+     * Staging file.
+     */
+    private final JsonStaging staging;
+
+    /**
+     * Indicates that numeric arrays can also be strings with base64.
+     */
+    private final boolean base64Allowed;
+
+    /**
+     * Position after the last byte of the document.
+     */
+    private final long end;
+
+    /**
+     * Extra attributes that have been staged, in the order of the document.
+     */
+<span class="fc" id="L91">    private final List&lt;StagedAttribute&gt; attributes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Positions, or null if there are none.
+     */
+    private StagedValues positions;
+
+    /**
+     * Normals, or null if there are none.
+     */
+    private StagedValues normals;
+
+    /**
+     * Texture coordinates, or null if there are none.
+     */
+    private StagedValues texCoords;
+
+    /**
+     * Colours, or null if there are none.
+     */
+    private StagedValues colors;
+
+    /**
+     * Second texture coordinates, or null if there are none.
+     */
+    private StagedValues texCoords2;
+
+    /**
+     * Float colours, or null if there are none.
+     */
+    private StagedValues floatColors;
+
+    /**
+     * Indices, or null if there are none.
+     */
+    private StagedValues indices;
+
+    /**
+     * Indicates that {@link JsonStaging#begin()} has been called for this chunk.
+     */
+    private boolean started;
+
+    /**
+     * Constructor.
+     *
+     * @param parser        parser of the document, placed at the value of an array of the chunk.
+     * @param staging       staging file.
+     * @param base64Allowed true if numeric arrays can be written as base64.
+     * @param end           position after the last byte of the document.
+     */
+    JsonChunkStager(final JsonParser parser, final JsonStaging staging, final boolean base64Allowed,
+<span class="fc" id="L142">                    final long end) {</span>
+<span class="fc" id="L143">        this.parser = parser;</span>
+<span class="fc" id="L144">        this.staging = staging;</span>
+<span class="fc" id="L145">        this.base64Allowed = base64Allowed;</span>
+<span class="fc" id="L146">        this.end = end;</span>
+<span class="fc" id="L147">    }</span>
+
+    /**
+     * Indicates if a member of a chunk is an array that is copied to the staging file.
+     *
+     * @param key key of the member, in the terms of version 2.
+     * @return true if it is an array of vertices or indices.
+     */
+    static boolean isArray(final String key) {
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        return switch (key) {</span>
+            case JsonV2Format.KEY_POSITIONS, JsonV2Format.KEY_NORMALS, JsonV2Format.KEY_TEXTURE_COORDS,
+                 JsonV2Format.KEY_COLORS, JsonV2Format.KEY_TEXTURE_COORDS_2, JsonV2Format.KEY_FLOAT_COLORS,
+<span class="fc" id="L159">                 JsonV2Format.KEY_INDICES, JsonV2Format.KEY_ATTRIBUTES -&gt; true;</span>
+<span class="fc" id="L160">            default -&gt; false;</span>
+        };
+    }
+
+    /**
+     * Copies the value of an array member to the staging file.
+     *
+     * @param key             key of the member, in the terms of version 2.
+     * @param vertexCount     declared number of vertices, or -1.
+     * @param indexCount      declared number of indices, or -1.
+     * @param colorComponents declared number of colour components, or -1.
+     * @param indexType       declared component type of base64 indices, or -1.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not valid.
+     */
+    void stage(final String key, final int vertexCount, final int indexCount, final int colorComponents,
+               final int indexType) throws IOException, LoaderException {
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        if (!started) {</span>
+<span class="fc" id="L178">            staging.begin();</span>
+<span class="fc" id="L179">            started = true;</span>
+        }
+<span class="fc bfc" id="L181" title="All 8 branches covered.">        switch (key) {</span>
+            case JsonV2Format.KEY_POSITIONS -&gt;
+<span class="fc" id="L183">                    positions = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, XYZ));</span>
+            case JsonV2Format.KEY_NORMALS -&gt;
+<span class="fc" id="L185">                    normals = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, XYZ));</span>
+            case JsonV2Format.KEY_TEXTURE_COORDS -&gt;
+<span class="fc" id="L187">                    texCoords = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, UV));</span>
+            case JsonV2Format.KEY_TEXTURE_COORDS_2 -&gt;
+<span class="fc" id="L189">                    texCoords2 = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, UV));</span>
+            case JsonV2Format.KEY_COLORS -&gt;
+<span class="fc" id="L191">                    colors = stageColors(AbstractJsonGeometryReader.expected(vertexCount, colorComponents));</span>
+            case JsonV2Format.KEY_FLOAT_COLORS -&gt;
+<span class="fc" id="L193">                    floatColors = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, colorComponents));</span>
+<span class="fc" id="L194">            case JsonV2Format.KEY_INDICES -&gt; indices = stageIndices(indexCount, indexType);</span>
+<span class="fc" id="L195">            default -&gt; stageAttributes(vertexCount);</span>
+        }
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Finishes writing the staging file. It must be called once, after the last array of the chunk.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void end() throws IOException {
+<span class="fc" id="L205">        staging.end();</span>
+<span class="fc" id="L206">    }</span>
+
+    /**
+     * Gets the number of vertices of the staged chunk, deduced from its positions.
+     *
+     * @return number of vertices, which is zero if there are no positions.
+     * @throws LoaderException if the number of values of the positions is not a multiple of 3 or is too large.
+     */
+    int getVertexCount() throws LoaderException {
+<span class="pc bpc" id="L215" title="1 of 2 branches missed.">        if (positions == null) {</span>
+<span class="nc" id="L216">            return 0;</span>
+        }
+<span class="fc" id="L218">        final var values = AbstractJsonGeometryReader.arrayLength(positions.count());</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (values % XYZ != 0) {</span>
+<span class="fc" id="L220">            throw new LoaderException(&quot;The length of the coordinates is not a multiple of 3&quot;);</span>
+        }
+<span class="fc" id="L222">        return values / XYZ;</span>
+    }
+
+    /**
+     * Gets the number of indices of the staged chunk.
+     *
+     * @return number of indices, which is zero if there are none.
+     * @throws LoaderException if the number is too large.
+     */
+    int getIndexCount() throws LoaderException {
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        return indices == null ? 0 : AbstractJsonGeometryReader.arrayLength(indices.count());</span>
+    }
+
+    /**
+     * Reads the staged arrays into a chunk, which must be consistent with the limit of vertices, because they are
+     * held in the heap. The consistency of the chunk is not checked here.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the staging file is not valid.
+     */
+    void fill(final DataChunk chunk) throws IOException, LoaderException {
+<span class="fc" id="L244">        staging.openReader();</span>
+        try {
+<span class="pc bpc" id="L246" title="1 of 2 branches missed.">            if (positions != null) {</span>
+<span class="fc" id="L247">                chunk.setVerticesCoordinatesData(readFloats(positions));</span>
+            }
+<span class="fc bfc" id="L249" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L250">                chunk.setNormalsData(readFloats(normals));</span>
+            }
+<span class="fc bfc" id="L252" title="All 2 branches covered.">            if (texCoords != null) {</span>
+<span class="fc" id="L253">                chunk.setTextureCoordinatesData(readFloats(texCoords));</span>
+            }
+<span class="fc bfc" id="L255" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L256">                chunk.setColorData(staging.readBytes(colors.offset(),</span>
+<span class="fc" id="L257">                        AbstractJsonGeometryReader.arrayLength(colors.count())));</span>
+            }
+<span class="fc bfc" id="L259" title="All 2 branches covered.">            if (texCoords2 != null) {</span>
+<span class="fc" id="L260">                chunk.setSecondTextureCoordinatesData(readFloats(texCoords2));</span>
+            }
+<span class="fc bfc" id="L262" title="All 2 branches covered.">            if (floatColors != null) {</span>
+<span class="fc" id="L263">                chunk.setFloatColorData(readFloats(floatColors));</span>
+            }
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (indices != null) {</span>
+<span class="fc" id="L266">                chunk.setIndicesData(staging.readInts(indices.offset(), indices.size(),</span>
+<span class="fc" id="L267">                        AbstractJsonGeometryReader.arrayLength(indices.count())));</span>
+            }
+<span class="fc bfc" id="L269" title="All 2 branches covered.">            for (final var attribute : attributes) {</span>
+<span class="fc" id="L270">                chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),</span>
+<span class="fc" id="L271">                        readFloats(attribute.values())));</span>
+<span class="fc" id="L272">            }</span>
+        } finally {
+<span class="fc" id="L274">            staging.closeReader();</span>
+        }
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Describes the staged chunk, after checking its consistency like {@link ChunkChecks#check(DataChunk)} does for a
+     * chunk in memory (apart from the range of the indices, which the splitter checks when it reads them).
+     *
+     * @param chunk           chunk with the scalars that have been read (material, name, transform and type).
+     * @param vertexCount     number of vertices.
+     * @param colorComponents number of colour components, or -1 if they were not declared.
+     * @return description of the chunk, whose arrays are in the staging file.
+     * @throws LoaderException if the lengths of the arrays are not consistent.
+     */
+    ChunkSplitter.StoredChunk describe(final DataChunk chunk, final int vertexCount, final int colorComponents)
+            throws LoaderException {
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        final var components = colorComponents &gt;= 0 ? colorComponents : chunk.getColorComponents();</span>
+<span class="fc" id="L291">        final var indexCount = getIndexCount();</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        final var type = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;</span>
+
+<span class="fc" id="L295">        check(normals, vertexCount, XYZ, &quot;normals&quot;);</span>
+<span class="fc" id="L296">        check(texCoords, vertexCount, UV, &quot;texture coordinates&quot;);</span>
+<span class="fc" id="L297">        check(colors, vertexCount, components, &quot;colors&quot;);</span>
+<span class="fc" id="L298">        check(texCoords2, vertexCount, UV, &quot;second texture coordinates&quot;);</span>
+<span class="fc" id="L299">        check(floatColors, vertexCount, components, &quot;float colors&quot;);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L301">            check(attribute.values(), vertexCount, attribute.components(), &quot;vertex attribute &quot; + attribute.name());</span>
+<span class="fc" id="L302">        }</span>
+<span class="fc" id="L303">        final var primitives = type.verticesPerPrimitive();</span>
+<span class="fc bfc" id="L304" title="All 6 branches covered.">        if (indexCount % primitives != 0 || (indexCount == 0 &amp;&amp; vertexCount % primitives != 0)) {</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">            throw new LoaderException(&quot;The number of &quot; + (indexCount &gt; 0 ? &quot;indices&quot; : &quot;vertices&quot;)</span>
+                    + &quot; is not a multiple of &quot; + primitives);
+        }
+
+<span class="fc" id="L309">        final var extras = new ArrayList&lt;ChunkSplitter.StoredAttribute&gt;();</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L311">            extras.add(new ChunkSplitter.StoredAttribute(attribute.name(), array(attribute.values(),</span>
+<span class="fc" id="L312">                    attribute.components())));</span>
+<span class="fc" id="L313">        }</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">        return new ChunkSplitter.StoredChunk(chunk.isMaterialAvailable() ? chunk.getMaterial() : null, null, type,</span>
+<span class="fc" id="L315">                vertexCount, indexCount, ByteOrder.LITTLE_ENDIAN, array(positions, XYZ), array(colors, components),</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">                indexCount &gt; 0 ? array(indices, 1) : null, array(texCoords, UV), array(normals, XYZ),</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">                chunk.isNameAvailable() ? chunk.getName() : null,</span>
+<span class="fc bfc" id="L318" title="All 2 branches covered.">                chunk.isTransformAvailable() ? chunk.getTransform() : null, array(texCoords2, UV),</span>
+<span class="fc" id="L319">                array(floatColors, components), extras);</span>
+    }
+
+    /**
+     * Reads floats of a staged array.
+     *
+     * @param values array.
+     * @return the floats.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the staging file is not valid.
+     */
+    private float[] readFloats(final StagedValues values) throws IOException, LoaderException {
+<span class="fc" id="L331">        return staging.readFloats(values.offset(), AbstractJsonGeometryReader.arrayLength(values.count()));</span>
+    }
+
+    /**
+     * Checks the length of a staged array.
+     *
+     * @param values      array, or null.
+     * @param vertexCount number of vertices.
+     * @param components  values of each vertex.
+     * @param name        name of the array for messages.
+     * @throws LoaderException if the length is not the expected one.
+     */
+    private static void check(final StagedValues values, final int vertexCount, final int components,
+                              final String name) throws LoaderException {
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        if (values != null) {</span>
+<span class="fc" id="L346">            ChunkChecks.requireLength(AbstractJsonGeometryReader.arrayLength(values.count()), vertexCount, components,</span>
+                    name);
+        }
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Gets the location of a staged array in the staging file.
+     *
+     * @param values     array, or null.
+     * @param components values of each element.
+     * @return location, or null if there is no array.
+     * @throws LoaderException if the array is too large.
+     */
+    private static ChunkSplitter.StoredArray array(final StagedValues values, final int components)
+            throws LoaderException {
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        return values == null ? null : new ChunkSplitter.StoredArray(values.offset(), values.size(), components,</span>
+<span class="fc" id="L362">                AbstractJsonGeometryReader.arrayLength(values.count()));</span>
+    }
+
+    /**
+     * Copies an array of floats.
+     *
+     * @param elements expected number of values, or -1.
+     * @return location of the values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the array is not valid.
+     */
+    private StagedValues stageFloats(final long elements) throws IOException, LoaderException {
+<span class="fc" id="L374">        final var expected = AbstractJsonGeometryReader.arrayLength(elements);</span>
+<span class="fc" id="L375">        final var start = staging.position();</span>
+<span class="fc bfc" id="L376" title="All 4 branches covered.">        if (base64Allowed &amp;&amp; parser.peek() == JsonParser.Token.STRING) {</span>
+<span class="fc" id="L377">            return new StagedValues(start, Float.BYTES, stageBase64(Float.BYTES, expected));</span>
+        }
+<span class="fc" id="L379">        parser.beginArray();</span>
+<span class="fc" id="L380">        var count = 0L;</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L382">            checkNotFull(count, expected);</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">            if (parser.peek() == JsonParser.Token.NULL) {</span>
+<span class="fc" id="L384">                parser.nextNull();</span>
+<span class="fc" id="L385">                staging.putFloat(Float.NaN);</span>
+            } else {
+<span class="fc" id="L387">                staging.putFloat(parser.nextFloat());</span>
+            }
+<span class="fc" id="L389">            count++;</span>
+        }
+<span class="fc" id="L391">        parser.endArray();</span>
+<span class="fc" id="L392">        checkCount(count, expected);</span>
+<span class="fc" id="L393">        return new StagedValues(start, Float.BYTES, count);</span>
+    }
+
+    /**
+     * Copies an array of colours, which are unsigned bytes.
+     *
+     * @param elements expected number of values, or -1.
+     * @return location of the values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the array is not valid.
+     */
+    private StagedValues stageColors(final long elements) throws IOException, LoaderException {
+<span class="fc" id="L405">        final var expected = AbstractJsonGeometryReader.arrayLength(elements);</span>
+<span class="fc" id="L406">        final var start = staging.position();</span>
+<span class="fc bfc" id="L407" title="All 4 branches covered.">        if (base64Allowed &amp;&amp; parser.peek() == JsonParser.Token.STRING) {</span>
+<span class="fc" id="L408">            return new StagedValues(start, 1, stageBase64(1, expected));</span>
+        }
+<span class="fc" id="L410">        parser.beginArray();</span>
+<span class="fc" id="L411">        var count = 0L;</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L413">            checkNotFull(count, expected);</span>
+<span class="fc" id="L414">            final var value = parser.nextInt();</span>
+<span class="pc bpc" id="L415" title="1 of 4 branches missed.">            if (value &lt; 0 || value &gt; MAX_COLOR) {</span>
+<span class="fc" id="L416">                throw new LoaderException(&quot;Value out of the range 0 to 255&quot;);</span>
+            }
+<span class="fc" id="L418">            staging.putByte(value);</span>
+<span class="fc" id="L419">            count++;</span>
+<span class="fc" id="L420">        }</span>
+<span class="fc" id="L421">        parser.endArray();</span>
+<span class="fc" id="L422">        checkCount(count, expected);</span>
+<span class="fc" id="L423">        return new StagedValues(start, 1, count);</span>
+    }
+
+    /**
+     * Copies the indices, as numbers (stored with 4 bytes) or as base64 (stored as they are).
+     *
+     * @param indexCount declared number of indices, or -1.
+     * @param indexType  declared component type of base64 indices, or -1.
+     * @return location of the values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the array is not valid.
+     */
+    private StagedValues stageIndices(final int indexCount, final int indexType)
+            throws IOException, LoaderException {
+<span class="fc" id="L437">        final var start = staging.position();</span>
+<span class="fc bfc" id="L438" title="All 4 branches covered.">        if (base64Allowed &amp;&amp; parser.peek() == JsonParser.Token.STRING) {</span>
+<span class="fc" id="L439">            final var size = AbstractJsonGeometryReader.indexSize(indexType);</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">            if (size == 0) {</span>
+<span class="fc" id="L441">                throw new LoaderException(&quot;Base64 indices without a valid index component type&quot;);</span>
+            }
+<span class="fc" id="L443">            return new StagedValues(start, size, stageBase64(size, indexCount));</span>
+        }
+<span class="fc" id="L445">        parser.beginArray();</span>
+<span class="fc" id="L446">        var count = 0L;</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L448">            checkNotFull(count, indexCount);</span>
+<span class="fc" id="L449">            staging.putInt(parser.nextInt());</span>
+<span class="fc" id="L450">            count++;</span>
+        }
+<span class="fc" id="L452">        parser.endArray();</span>
+<span class="fc" id="L453">        checkCount(count, indexCount);</span>
+<span class="fc" id="L454">        return new StagedValues(start, Integer.BYTES, count);</span>
+    }
+
+    /**
+     * Copies a base64 string, decoding it by blocks.
+     *
+     * @param size     size of each value in bytes.
+     * @param expected expected number of values, or -1.
+     * @return number of values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is not valid or does not have the expected number of values.
+     */
+    private long stageBase64(final int size, final int expected) throws IOException, LoaderException {
+<span class="fc bfc" id="L467" title="All 2 branches covered.">        if (expected &gt;= 0) {</span>
+<span class="fc" id="L468">            final var characters = ((long) expected * size + 2) / 3 * 4;</span>
+<span class="fc bfc" id="L469" title="All 2 branches covered.">            if (characters &gt; end - parser.getPosition()) {</span>
+<span class="fc" id="L470">                throw new LoaderException(SHORTER + expected + VALUES);</span>
+            }
+        }
+<span class="fc" id="L473">        final var bytes = parser.nextBase64((block, length) -&gt; staging.write(block, length));</span>
+<span class="fc bfc" id="L474" title="All 2 branches covered.">        if (bytes % size != 0) {</span>
+<span class="fc" id="L475">            throw new LoaderException(&quot;The base64 data is not a multiple of &quot; + size + &quot; bytes&quot;);</span>
+        }
+<span class="fc" id="L477">        checkCount(bytes / size, expected);</span>
+<span class="fc" id="L478">        return bytes / size;</span>
+    }
+
+    /**
+     * Copies the extra attributes.
+     *
+     * @param vertexCount declared number of vertices, or -1.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if an attribute is not valid.
+     */
+    private void stageAttributes(final int vertexCount) throws IOException, LoaderException {
+<span class="fc" id="L489">        final var names = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L490">        parser.beginArray();</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L492">            final var attribute = stageAttribute(vertexCount);</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">            if (!names.add(attribute.name())) {</span>
+<span class="fc" id="L494">                throw new LoaderException(&quot;Duplicated attribute name &quot; + attribute.name());</span>
+            }
+<span class="fc" id="L496">            attributes.add(attribute);</span>
+<span class="fc" id="L497">        }</span>
+<span class="fc" id="L498">        parser.endArray();</span>
+<span class="fc" id="L499">    }</span>
+
+    /**
+     * Copies an extra attribute.
+     *
+     * @param vertexCount declared number of vertices, or -1.
+     * @return the attribute.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the attribute is not valid.
+     */
+    private StagedAttribute stageAttribute(final int vertexCount) throws IOException, LoaderException {
+<span class="fc" id="L510">        String name = null;</span>
+<span class="fc" id="L511">        var components = -1;</span>
+<span class="fc" id="L512">        StagedValues values = null;</span>
+<span class="fc" id="L513">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L514">        parser.beginObject();</span>
+<span class="fc bfc" id="L515" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L516">            final var key = parser.nextName();</span>
+<span class="fc" id="L517">            AbstractJsonGeometryReader.checkRepeated(ATTRIBUTE_KEYS, seen, key);</span>
+<span class="pc bpc" id="L518" title="1 of 5 branches missed.">            switch (key) {</span>
+<span class="fc" id="L519">                case JsonV2Format.KEY_NAME -&gt; name = readName();</span>
+                case JsonV2Format.KEY_COMPONENT_TYPE -&gt; {
+<span class="fc" id="L521">                    final var type = parser.nextInt();</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">                    if (type != JsonV2Format.COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L523">                        throw new LoaderException(&quot;Invalid component type &quot; + type + &quot; of an attribute&quot;);</span>
+                    }
+<span class="fc" id="L525">                }</span>
+                case JsonV2Format.KEY_COMPONENTS -&gt; {
+<span class="fc" id="L527">                    components = parser.nextInt();</span>
+<span class="fc bfc" id="L528" title="All 2 branches covered.">                    if (components &lt; 1) {</span>
+<span class="fc" id="L529">                        throw new LoaderException(&quot;Invalid number of components of an attribute&quot;);</span>
+                    }
+                }
+                case JsonV2Format.KEY_VALUES -&gt;
+<span class="fc" id="L533">                        values = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, components));</span>
+<span class="nc" id="L534">                default -&gt; parser.skipValue();</span>
+            }
+<span class="fc" id="L536">        }</span>
+<span class="fc" id="L537">        parser.endObject();</span>
+<span class="pc bpc" id="L538" title="3 of 10 branches missed.">        if (name == null || name.isEmpty() || components &lt; 1 || values == null || values.count() % components != 0) {</span>
+<span class="fc" id="L539">            throw new LoaderException(&quot;Invalid attribute&quot;);</span>
+        }
+<span class="fc" id="L541">        return new StagedAttribute(name, components, values);</span>
+    }
+
+    /**
+     * Reads the name of an attribute.
+     *
+     * @return the name.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the name is too long.
+     */
+    private String readName() throws IOException, LoaderException {
+<span class="fc" id="L552">        final var name = parser.nextString();</span>
+<span class="pc bpc" id="L553" title="1 of 2 branches missed.">        if (name.length() &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="nc" id="L554">            throw new LoaderException(&quot;The name is too long&quot;);</span>
+        }
+<span class="fc" id="L556">        return name;</span>
+    }
+
+    /**
+     * Checks that an array that has the expected number of values does not receive more.
+     *
+     * @param count    number of values received.
+     * @param expected expected number of values, or -1.
+     * @throws LoaderException if one more value would exceed the expected number.
+     */
+    private static void checkNotFull(final long count, final int expected) throws LoaderException {
+<span class="fc bfc" id="L567" title="All 4 branches covered.">        if (expected &gt;= 0 &amp;&amp; count &gt;= expected) {</span>
+<span class="fc" id="L568">            throw new LoaderException(&quot;The array has more than the expected &quot; + expected + VALUES);</span>
+        }
+<span class="fc" id="L570">    }</span>
+
+    /**
+     * Checks the number of values of an array.
+     *
+     * @param count    number of values received.
+     * @param expected expected number of values, or -1.
+     * @throws LoaderException if the number is not the expected one.
+     */
+    private static void checkCount(final long count, final int expected) throws LoaderException {
+<span class="fc bfc" id="L580" title="All 4 branches covered.">        if (expected &gt;= 0 &amp;&amp; count != expected) {</span>
+<span class="fc" id="L581">            throw new LoaderException(&quot;The array has &quot; + count + &quot; values instead of the expected &quot; + expected);</span>
+        }
+<span class="fc" id="L583">    }</span>
+
+    /**
+     * Location of an array copied to the staging file.
+     *
+     * @param offset position of the first byte.
+     * @param size   size of each value in bytes.
+     * @param count  number of values.
+     */
+<span class="fc" id="L592">    private record StagedValues(long offset, int size, long count) {</span>
+    }
+
+    /**
+     * Extra attribute copied to the staging file.
+     *
+     * @param name       name of the attribute.
+     * @param components values of each vertex.
+     * @param values     location of the values.
+     */
+<span class="fc" id="L602">    private record StagedAttribute(String name, int components, StagedValues values) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

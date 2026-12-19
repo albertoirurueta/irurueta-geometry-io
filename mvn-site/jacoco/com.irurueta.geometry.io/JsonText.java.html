@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonText.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonText.java</span></div><h1>JsonText.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Utility to write text as JSON strings, escaped as defined by RFC 8259.
+ * Written locally because no irurueta dependency provides JSON support.
+ */
+final class JsonText {
+
+    /**
+     * Maximum value of the components of the colours and of the transparency of a material.
+     */
+    static final int MAX_UNSIGNED_BYTE = 255;
+
+    /**
+     * First character above the control characters, which must be escaped.
+     */
+    private static final char FIRST_NON_CONTROL = 0x20;
+
+    /**
+     * Number of hexadecimal digits of a unicode escape.
+     */
+    private static final int HEX_DIGITS = 4;
+
+    /**
+     * Constructor.
+     */
+    private JsonText() {
+    }
+
+    /**
+     * Limits a component of a colour or a transparency to the range that the format accepts. The materials of an OBJ
+     * file can have colours over 1, which are loaded as values over 255.
+     *
+     * @param value value of the component.
+     * @return value between 0 and {@link #MAX_UNSIGNED_BYTE}.
+     */
+    static int unsignedByte(final short value) {
+<span class="fc" id="L53">        return Math.clamp(value, 0, MAX_UNSIGNED_BYTE);</span>
+    }
+
+    /**
+     * Converts text into a JSON string, including the surrounding quotes. Quotes, backslashes and control
+     * characters are escaped; any other character, including non-ASCII ones, is kept so that it is encoded by
+     * the charset of the output.
+     *
+     * @param text text to be converted, or null.
+     * @return JSON string, or the JSON literal {@code null} if text is null.
+     */
+    static String quote(final String text) {
+<span class="fc bfc" id="L65" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L66">            return &quot;null&quot;;</span>
+        }
+<span class="fc" id="L68">        final var builder = new StringBuilder(text.length() + 2);</span>
+<span class="fc" id="L69">        builder.append('&quot;');</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc" id="L71">            final var c = text.charAt(i);</span>
+<span class="fc bfc" id="L72" title="All 8 branches covered.">            switch (c) {</span>
+<span class="fc" id="L73">                case '&quot;' -&gt; builder.append(&quot;\\\&quot;&quot;);</span>
+<span class="fc" id="L74">                case '\\' -&gt; builder.append(&quot;\\\\&quot;);</span>
+<span class="fc" id="L75">                case '\b' -&gt; builder.append(&quot;\\b&quot;);</span>
+<span class="fc" id="L76">                case '\f' -&gt; builder.append(&quot;\\f&quot;);</span>
+<span class="fc" id="L77">                case '\n' -&gt; builder.append(&quot;\\n&quot;);</span>
+<span class="fc" id="L78">                case '\r' -&gt; builder.append(&quot;\\r&quot;);</span>
+<span class="fc" id="L79">                case '\t' -&gt; builder.append(&quot;\\t&quot;);</span>
+                default -&gt; {
+<span class="fc bfc" id="L81" title="All 2 branches covered.">                    if (c &lt; FIRST_NON_CONTROL) {</span>
+<span class="fc" id="L82">                        builder.append(&quot;\\u&quot;);</span>
+<span class="fc" id="L83">                        final var hex = Integer.toHexString(c);</span>
+<span class="fc" id="L84">                        builder.append(&quot;0&quot;.repeat(HEX_DIGITS - hex.length())).append(hex);</span>
+<span class="fc" id="L85">                    } else {</span>
+<span class="fc" id="L86">                        builder.append(c);</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L91">        return builder.append('&quot;').toString();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

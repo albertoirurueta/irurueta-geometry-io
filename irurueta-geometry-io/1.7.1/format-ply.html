@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>PLY Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to load PLY (Polygon File Format / Stanford Triangle Format) mesh files in Java with PLYLoader, covering ASCII and binary variants and the self-describing header.">
+    <meta name="keywords" content="PLY format, Stanford Triangle Format, Polygon File Format, PLYLoader, PLYHeader, Java PLY loader, 3D mesh loading, ASCII binary PLY">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-ply.html">PLY</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-ply.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">PLY Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The PLY (Polygon File Format / Stanford Triangle Format) format, in both its ASCII and binary
+(big- or little-endian) variants, is read by <code>PLYLoader</code>. It is written by <code>PLYWriter</code> (see <a href="#_writing_a_ply_file">Writing a PLY file</a>). What each
+conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_loading_a_ply_file"><a class="anchor" href="#_loading_a_ply_file"></a>Loading a PLY file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new PLYLoader(new File("model.ply"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final short[] colors = chunk.getColorData();
+    final float[] normals = chunk.getNormalsData();
+    final float[] textureCoords = chunk.getTextureCoordinatesData();
+    final int[] indices = chunk.getIndicesData();
+    // process the chunk's geometry here
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>PLYLoader(File)</code> constructor throws <code>IOException</code>; <code>load()</code> throws <code>LockedException</code>, <code>NotReadyException</code>,
+<code>IOException</code> and <code>LoaderException</code>; <code>GeometryLoaderIterator.next()</code> throws <code>NotAvailableException</code>, <code>LoaderException</code>
+and <code>IOException</code> (omitted above for brevity).</p>
+</div>
+<div class="paragraph">
+<p>The storage mode (<code>ascii</code>, <code>binary_big_endian</code> or <code>binary_little_endian</code>) is declared in the file&#8217;s own header
+and detected automatically — the caller never needs to specify it.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_self_describing_header"><a class="anchor" href="#_self_describing_header"></a>Self-describing header</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>PLY files declare their own structure in a header, modeled by <code>PLYHeader</code> (a list of <code>PLYElement</code>, each with its
+own list of <code>PLYProperty</code>, plus free-form comments). Because of this, whether a chunk&#8217;s colors, normals or
+texture coordinates are populated depends entirely on what the <strong>source file&#8217;s</strong> header actually declares:
+<code>chunk.getColorData()</code>, <code>chunk.getNormalsData()</code> and <code>chunk.getTextureCoordinatesData()</code> return <code>null</code> when the
+corresponding vertex property isn&#8217;t present in that particular file.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_point_clouds"><a class="anchor" href="#_point_clouds"></a>Point clouds</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A file whose header has no <code>face</code> element, or whose <code>face</code> element has 0 items, is a point cloud. Its vertices are
+loaded in chunks, and the chunks have no indices: <code>chunk.getIndicesData()</code> returns <code>null</code>. Before, loading such a file
+threw <code>LoaderException</code>.</p>
+</div>
+<div class="paragraph">
+<p>Triangle strips are not supported: a file with a <code>tristrips</code> element and no faces fails with <code>LoaderException</code> instead
+of being loaded as a point cloud.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_textures_and_materials"><a class="anchor" href="#_textures_and_materials"></a>Textures and materials</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Each <code>comment TextureFile &lt;name&gt;</code> line of the header becomes a <code>Material</code> whose diffuse texture map is that file. The
+materials are identified by their position in the file and are returned as <code>chunk.getMaterial()</code>.</p>
+</li>
+<li>
+<p>Texture coordinates are read from the vertex properties <code>u</code>/<code>v</code>, <code>s</code>/<code>t</code> or <code>texture_u</code>/<code>texture_v</code> (first complete
+pair found, in that order), or from the face list property <code>texcoord</code> (one <code>u v</code> pair per face corner, as written by
+MeshLab). When a file has both, the face coordinates win, because they keep the seams of the texture. A <code>texcoord</code>
+list that does not have one pair per corner is replaced by <code>0 0</code>.</p>
+</li>
+<li>
+<p>When the file has several textures, the scalar face property <code>texnumber</code> selects the material of each face and a
+change of <code>texnumber</code> starts a new chunk, like <code>usemtl</code> in OBJ. A <code>texnumber</code> outside the range of the textures gives
+a face without material. A file with several textures but without <code>texnumber</code> uses material 0 for every face, and a
+file with a single texture uses it for every face, except for those with a negative <code>texnumber</code>, which have no
+material.</p>
+</li>
+<li>
+<p>Vertex colours are read from <code>red</code>, <code>green</code>, <code>blue</code> and <code>alpha</code>. The <code>diffuse_red</code>, <code>diffuse_green</code> and
+<code>diffuse_blue</code> properties are used when the vertex has no component of the same colour named <code>red</code>, <code>green</code> or
+<code>blue</code>.</p>
+</li>
+<li>
+<p>When the mesh is converted with <code>BinaryWriter</code> or <code>JsonWriter</code>, the image of each texture is requested with
+<code>GeometryWriterListener.onValidateTexture</code>, which must return the file and call <code>texture.setValid(true)</code>. A texture
+without a valid image is left out of the output, and so is the reference to it in its material.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoaderIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYHeader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYHeader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYHeader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYElement</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYElement.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYElement.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYProperty</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYProperty.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYProperty.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LockedException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LockedException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotReadyException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotReadyException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotReadyException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotAvailableException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotAvailableException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotAvailableException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_extra_attributes_edges_and_face_colours"><a class="anchor" href="#_extra_attributes_edges_and_face_colours"></a>Extra attributes, edges and face colours</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>PLYLoader</code> has three settings, which can only be changed while it is not loading (<code>LockedException</code> otherwise):</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 57.1429%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setting</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extraAttributesEnabled</code> (<code>setExtraAttributesEnabled</code>, <code>DEFAULT_EXTRA_ATTRIBUTES_ENABLED</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Returns the extra scalar vertex properties as <code>VertexAttribute</code> values of each chunk.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>edgesEnabled</code> (<code>setEdgesEnabled</code>, <code>DEFAULT_EDGES_ENABLED</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Returns the <code>edge</code> element as chunks of lines.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>faceColorsEnabled</code> (<code>setFaceColorsEnabled</code>, <code>DEFAULT_FACE_COLORS_ENABLED</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Applies the colours of the faces to their vertices.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Extra attributes.</strong> Every scalar vertex property that is not a coordinate, a normal, a colour or a texture coordinate is
+an attribute of one component, in the order of the header. When a name is repeated, only the first property is kept;
+list properties are always dropped. The values are <code>float</code>: <code>double</code> values and integers above 2^24 (<code>int</code> and <code>uint</code>
+over 16,777,216) lose precision. They are read for point clouds and for meshes, and each chunk holds the values of its own
+vertices.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+Unlike the other new settings, this one is <strong>on</strong> by default, because it only fills a getter that was empty
+before. It costs time and memory on files with many properties that were skipped before: every chunk now keeps
+<code>4 * vertices</code> bytes for each attribute. With the default limit of 65535 vertices that is about 256 KB for each attribute and
+chunk. In a benchmark of a Gaussian splat with 62 <code>float</code> properties per vertex (59 of them extra) and 1 million
+vertices, the default took 565 ms and 81 MB of live heap, against 216 ms and no extra memory when the properties are
+skipped (+162% in time). A file with 4 unknown scalar properties and 5 million vertices took the same time (+0.9%) but
+its live heap went from 22 to 33 MB. Call <code>setExtraAttributesEnabled(false)</code> to get the previous behaviour and speed when you
+only need the positions.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p><strong>Edges.</strong> When enabled, after the faces (or the points of a point cloud) the loader returns chunks of
+<code>PrimitiveType.LINES</code>, with the segments of the scalar properties <code>vertex1</code> and <code>vertex2</code> of each edge, and with the vertex
+data (positions, colours, attributes&#8230;&#8203;) of the chunk. A file with edges but without <code>vertex1</code> and <code>vertex2</code>, or with a
+limit of vertices under 2, fails with <code>LoaderException</code>. Finding the element can need an extra pass over the file, so when
+it is disabled the element is skipped without any extra reading. In a benchmark of 1 million vertices, 2 million faces
+and 3 million edges, loading took 486 ms ignoring the edges and 1174 ms reading them, because the edges become a second
+set of chunks.</p>
+</div>
+<div class="paragraph">
+<p><strong>Face colours.</strong> When enabled and the <code>face</code> element has <code>red</code>, <code>green</code> and <code>blue</code> (and optionally <code>alpha</code>), every vertex
+of a face takes the colour of the face, which wins over the colour of the vertex (the alpha of the vertex is kept when
+the faces have no <code>alpha</code>). Values are converted like those of vertices. Two faces only share a vertex of a chunk when
+they also have the same colour, so the number of vertices can grow a lot: in the same benchmark, enabling it turned 1.0
+million vertices into 9.0 million and the time into 1607 ms. That is why it is off by default.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new PLYLoader(new File("splat.ply"));
+loader.setEdgesEnabled(true);
+loader.setFaceColorsEnabled(true);
+// loader.setExtraAttributesEnabled(false);   // only positions needed: faster and lighter
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final var opacity = chunk.getVertexAttribute("opacity");   // null if missing
+    final var lines = chunk.getPrimitiveType() == PrimitiveType.LINES;
+}</code></pre>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_triangulating_polygon_faces"><a class="anchor" href="#_triangulating_polygon_faces"></a>Triangulating polygon faces</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. <code>PLYLoader</code> has
+these options, which can only be changed while it is not loading (otherwise <code>LockedException</code> is thrown):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>triangulationEnabled</code> (default <code>true</code>). When it is <code>false</code>, polygon faces are not triangulated: they are skipped
+and the rest of the file loads.</p>
+</li>
+<li>
+<p><code>triangulatorMethod</code> (default <code>TriangulatorMethod.VAN_GOGH_TRIANGULATOR</code>, ear clipping). Any
+<code>TriangulatorMethod</code> of <code>irurueta-geometry</code> is accepted. The face boundary is always kept, so concave faces do not
+produce triangles outside the face. <code>DELAUNAY_TRIANGULATOR</code> and <code>CONSTRAINED_DELAUNAY_TRIANGULATOR</code> work well on
+faces, and <code>AUTOMATIC_TRIANGULATOR</code> picks a method per face (the triangle itself, the best diagonal of a quad,
+Delaunay for convex faces, constrained Delaunay for concave ones, and ear clipping as a fallback). The point-cloud
+methods (<code>CONVEX_HULL_TRIANGULATOR</code>, <code>ALPHA_SHAPE_TRIANGULATOR</code> and <code>COCONE_TRIANGULATOR</code>) are accepted, but for a
+face they behave as constrained Delaunay.</p>
+</li>
+<li>
+<p><code>continueIfTriangulationError</code> (default <code>true</code>). A face that cannot be triangulated, or that is skipped because
+triangulation is disabled, is skipped when it is <code>true</code>; the load fails with <code>LoaderException</code> when it is <code>false</code>.</p>
+</li>
+<li>
+<p><code>getSkippedFaces()</code> returns how many polygon faces were skipped during the last <code>load()</code>. It is reset by each
+<code>load()</code>.</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new PLYLoader(new File("model.ply"));
+loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+// loader.setTriangulationEnabled(false);   // skip polygon faces instead
+// loader.setContinueIfTriangulationError(false);   // fail instead of skipping
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    // process the chunk's geometry here
+}
+final long skipped = loader.getSkippedFaces();</code></pre>
+</div>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
+of keeping them.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Header item</th>
+<th class="tableblock halign-left valign-top">Status</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element vertex</code>: <code>x</code>, <code>y</code>, <code>z</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Position.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element vertex</code>: <code>nx</code>, <code>ny</code>, <code>nz</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normal.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element vertex</code>: <code>red</code>, <code>green</code>, <code>blue</code>, <code>alpha</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colour.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element vertex</code>: <code>diffuse_red</code>, <code>diffuse_green</code>, <code>diffuse_blue</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colour, only when <code>red</code>, <code>green</code> or <code>blue</code> is missing.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element vertex</code>: <code>u</code>/<code>v</code>, <code>s</code>/<code>t</code>, <code>texture_u</code>/<code>texture_v</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element face</code>: <code>vertex_indices</code> or <code>vertex_index</code> (list)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Face vertices. This is the only list used as the index list: with faces but without it, the load fails with
+<code>LoaderException</code>. Polygons are triangulated.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element face</code>: <code>texcoord</code> (list)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates of each face corner.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element face</code>: <code>texnumber</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Material of the face.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other <code>face</code> properties</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read and discarded wherever they are placed (before or after the index list).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>comment TextureFile &lt;name&gt;</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Creates a material with that diffuse texture.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other comments and <code>obj_info</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other scalar vertex properties</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">For example <code>confidence</code>, <code>intensity</code>, <code>opacity</code> or the values of a Gaussian splat. Each one becomes a
+<code>VertexAttribute</code> of one component named as the property (<code>chunk.getVertexAttribute("confidence")</code>), unless
+<code>extraAttributesEnabled</code> is <code>false</code>. See <a href="#_extra_attributes_edges_and_face_colours">Extra attributes, edges and face colours</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List vertex properties</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read and discarded.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element tristrips</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Not supported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The load fails with <code>LoaderException</code> when the file has triangle strips and no faces.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Other elements</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Elements can be in any order: <code>face</code> can be placed before <code>vertex</code>, and other elements before, between or after them.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element face</code>: <code>red</code>, <code>green</code>, <code>blue</code>, <code>alpha</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read if enabled</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Per-face colour, applied to the vertices of the face. Ignored by default. See
+<a href="#_extra_attributes_edges_and_face_colours">Extra attributes, edges and face colours</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>element edge</code>: <code>vertex1</code>, <code>vertex2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read if enabled</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Edges, as chunks of <code>PrimitiveType.LINES</code>. Skipped by default. Other properties of edges are dropped.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_notes"><a class="anchor" href="#_notes"></a>Notes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>loader.isValidFile()</code> only parses the header (a cheap check) — actual per-vertex/per-face data errors
+surface as a <code>LoaderException</code> during <code>load()</code>/iteration.</p>
+</li>
+<li>
+<p>Large files are read a chunk at a time (<code>maxVerticesInChunk</code>, default <code>65535</code>, see
+<a href="reference.html#_chunk_size_limits" class="xref page">Chunk size limits</a> to change it) instead of being held entirely
+in memory. See <a href="reference.html#_memory_and_size_limits" class="xref page">Memory and size limits</a>.</p>
+</li>
+<li>
+<p>Text (the header and the ASCII body) is read as UTF-8. Malformed bytes become <code>U+FFFD</code>, and other encodings are not
+supported. Keywords and separators are expected to be ASCII.</p>
+</li>
+<li>
+<p>Lines can end in LF or CRLF, also in the header of binary files.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_ply_file"><a class="anchor" href="#_writing_a_ply_file"></a>Writing a PLY file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>PLYWriter</code> writes a mesh as binary little-endian PLY by default (<code>PLYStorageMode.PLY_LITTLE_ENDIAN</code>), or as big-endian
+or ASCII with <code>setStorageMode</code>. The output is a <code>File</code> or an <code>OutputStream</code>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new PLYWriter(GeometryLoader.create(new File("model.obj")), new File("model.ply"));
+writer.setStorageMode(PLYStorageMode.PLY_ASCII);
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Positions, normals, colours (with alpha when any chunk has it), texture coordinates, extra vertex attributes, triangles,
+lines (as <code>edge</code>) and points are written, with the transform of each chunk applied. Chunks that lack a property that
+others have get 0 in normals, texture coordinates and attributes and 255 in colours.</p>
+</div>
+<div class="paragraph">
+<p>A PLY file has a single list of vertices, but a loader returns chunks. To keep memory bounded by a chunk, the mesh is
+staged in a temporary binary v3 file and read back to write each element. <strong>The temporary file needs free disk space of about
+the size of the mesh</strong> and is deleted when the writing ends, also after a failure. <code>setTemporaryFolder(File)</code> chooses where
+it goes (by default the folder of the output file, or the temporary folder of the system when writing to a stream).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setter</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+<th class="tableblock halign-left valign-top">Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setStorageMode(PLYStorageMode)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII, little-endian or big-endian.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">little-endian</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setTextureCoordinateNames(PLYTextureCoordinateNames)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Property names of the coordinates: <code>U_V</code>, <code>S_T</code> or <code>TEXTURE_U_TEXTURE_V</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>U_V</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setTextureCopyEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Copies the images next to the output file (not for streams).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setTemporaryFolder(File)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Folder of the staging file.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">folder of the output file, or of the system for a stream</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Textures are referenced by <code>comment TextureFile</code> lines, and a face refers to its texture with <code>texnumber</code> when there
+are several, or when only some of the faces have a texture (<code>-1</code> for the others). Images already in the output folder are
+never overwritten: an image with the same name and other contents gets a suffix. Only the diffuse map (or the base colour one when there is no diffuse) is written; other maps, and maps
+without a file name, used by lines or not shared by all the points of a point cloud, are reported as lost. Without a listener, the writer finds the images in the folder of the source PLY
+or OBJ. Reading edges back needs <code>edgesEnabled</code> in <code>PLYLoader</code>. See <a href="conversion.html" class="xref page">Format conversion</a> for lost data.</p>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

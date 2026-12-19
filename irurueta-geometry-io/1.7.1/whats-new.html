@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>What&#8217;s New :: Irurueta Geometry I/O</title>
+    <meta name="description" content="Changelog of new features, improvements, and changes in each release of irurueta-geometry-io, starting with the 1.6.0 documentation and tooling updates.">
+    <meta name="keywords" content="irurueta-geometry-io changelog, release notes, what's new, version history">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li><a href="whats-new.html">What&#8217;s New</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/whats-new.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">What&#8217;s New</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_unreleased"><a class="anchor" href="#_unreleased"></a>Unreleased</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>⚠️ <strong>Behaviour change:</strong> <code>JsonWriter</code> now writes JSON <strong>version 2</strong> by default. The document has other keys (<code>positions</code> instead of <code>vertexPositions</code>, <code>materialIndex</code> and a <code>materials</code> array instead of a material in each chunk, counts, <code>format</code>, <code>version</code> and <code>footerOffset</code>), so code that reads the old document directly must be updated. To keep the previous output, call <code>writer.setVersion(JsonWriter.VERSION_1)</code>: it writes the same bytes as before, except for the changes of version 1 listed below. See <a href="format-json.html" class="xref page">JSON Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>JsonLoader</code> (and <code>JsonLoaderListener</code>, <code>GeometryFormat.JSON</code>) reads JSON versions 2 and 1, and <code>GeometryLoader.create(File)</code> recognises JSON files. Its own strict streaming parser needs no new library, rejects malformed UTF-8, and keeps memory bounded with files of any size. Chunks over <code>maxVerticesInChunk</code> are divided as in <code>BinaryLoader</code>. Remote textures are never downloaded: the listener receives their URL and id.</p>
+</li>
+<li>
+<p>✨ JSON version 2 has the data model of binary v3 (binary v3 to JSON v2 and back gives the same bytes), <code>JsonWriter.setBase64ArraysEnabled(true)</code> writes the numeric arrays as base64 (half the size, 10 times faster to write, every float kept), and non-finite values are written as <code>null</code> and read as <code>NaN</code> instead of <code>Float.MAX_VALUE</code>. The shared materials, the counts, the global bounding box and <code>footerOffset</code> go at the end, so the writer needs no temporary file. A JSON Schema is published with the documentation.</p>
+</li>
+<li>
+<p>✨ JSON is a source of every writer, and the conversion matrix has the JSON v2 and JSON v1 rows and columns. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>♻️ With version 2, <code>JsonWriter.write()</code> throws <code>LoaderException</code> if the charset is not UTF-8 (version 2 is always UTF-8). Remote URLs and ids are now escaped, and material colours limited to 0 to 255, in version 1 too.</p>
+</li>
+<li>
+<p>⚡ Measured with <code>-Xmx200m</code>: JSON files from 54 MB to 7.2 GB are written and read with a heap peak under 200 MB, and opening a file takes about 20 ms thanks to <code>footerOffset</code>. See <a href="reference.html#_json_memory_and_speed" class="xref page">JSON: memory and speed</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJWriter</code>, <code>PLYWriter</code> and <code>STLWriter</code> write a mesh to a <code>File</code> or an <code>OutputStream</code>: OBJ with its <code>.mtl</code> and textures (or an <code>OBJWriterListener</code> that supplies their streams), PLY as little-endian (default), big-endian or ASCII, and STL as binary (default) or ASCII. See <a href="format-obj.html#_writing_an_obj_file" class="xref page">OBJ</a>, <a href="format-ply.html#_writing_a_ply_file" class="xref page">PLY</a> and <a href="format-stl.html#_writing_an_stl_file" class="xref page">STL</a>.</p>
+</li>
+<li>
+<p>✨ Every writer, also <code>BinaryWriter</code> and <code>JsonWriter</code>, reports the data that its format cannot hold (<code>GeometryWriter.getLostFeatures()</code>, <code>GeometryWriterListener.onFeatureLost</code>, <code>GeometryFeature</code>), and <code>GeometryWriter.setStrict(true)</code> makes <code>write()</code> throw <code>LostDataException</code> instead. The files that <code>BinaryWriter</code> and <code>JsonWriter</code> write do not change. See <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</li>
+<li>
+<p>✨ New page <a href="conversion.html" class="xref page">Format conversion</a> with what each format holds and what every conversion between OBJ, PLY, STL, binary and JSON keeps and loses.</p>
+</li>
+<li>
+<p>⚠️ Vertex colours in OBJ and facet colours in binary STL are non-standard extensions and are off by default (<code>setVertexColorsEnabled</code>, <code>setFacetColorsEnabled</code>): they are reported as lost unless enabled. <code>PLYWriter</code> needs free disk space of about the size of the mesh for a temporary file.</p>
+</li>
+<li>
+<p>⚠️ <strong>Breaking change:</strong> the types are renamed, with no deprecated aliases. The file format is now always a prefix (<code>LoaderPLY</code> is now <code>PLYLoader</code>, <code>MeshWriterJson</code> is now <code>JsonWriter</code>), and the types shared by all formats start with <code>Geometry</code> (<code>Loader</code> is now <code>GeometryLoader</code>, <code>MeshFormat</code> is now <code>GeometryFormat</code>). Behaviour and written files do not change. See <a href="#_migrating_from_1_7_1">Migrating from 1.7.1</a>.</p>
+</li>
+<li>
+<p>✨ Extended data model: <code>DataChunk</code> has a primitive type (<code>PrimitiveType</code> points, lines or triangles), a name, a second set of texture coordinates, float colours, extra per-vertex attributes (<code>VertexAttribute</code>, <code>float</code> values only) and an optional node transform (<code>ProjectiveTransformation3D</code>) with <code>applyTransform()</code>. <code>Material</code> has PBR fields (base colour, metallic, roughness, emissive colour, alpha mode and cutoff, double-sided and six texture maps), and <code>Texture</code> stores scale, offset, wrap modes and the UV set. <code>MaterialConverter</code> converts between Phong and PBR. See <a href="index.html#_data_model" class="xref page">Data model</a>.</p>
+</li>
+<li>
+<p>✨ Binary v3 and <code>JsonWriter</code> store all the new fields, with the same bytes as before for meshes that do not use them. Binary v2 drops them, and its writer throws <code>LoaderException</code> for chunks of lines (use v3). See <a href="format-binary.html#_binary_v3_additions" class="xref page">Additions to v3</a> and <a href="format-json.html" class="xref page">JSON Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJLoader</code> reads object and group names (<code>splitByNameEnabled</code>, off by default, starts a new chunk for each name), lines and points (<code>linesAndPointsEnabled</code>, off by default, the file is read once more for each kind) and the MTL statements <code>Pm</code>, <code>Pr</code>, <code>Ke</code>, <code>map_Pm</code>, <code>map_Pr</code>, <code>map_Ke</code> and <code>norm</code> and the texture options <code>-s</code>, <code>-o</code> and <code>-clamp</code>. See <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>PLYLoader</code> returns extra scalar vertex properties as <code>VertexAttribute</code> values (<code>extraAttributesEnabled</code>, on by default), edges as chunks of lines (<code>edgesEnabled</code>, off by default) and face colours (<code>faceColorsEnabled</code>, off by default). See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>STLLoader</code> sets the name of each chunk to the name of its solid. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>⚠️ PLY extra attributes are on by default and cost time and memory on files with many unknown vertex properties (a Gaussian splat with 59 extra properties and 1 million vertices: 565 ms and 81 MB, against 216 ms and no extra memory). Call <code>setExtraAttributesEnabled(false)</code> to keep the previous speed.</p>
+</li>
+<li>
+<p>♻️ <code>OBJMaterialLoader</code> calls <code>onValidateTexture</code> also for the PBR maps (<code>map_Pm</code>, <code>map_Pr</code>, <code>map_Ke</code>, <code>norm</code>), so listeners can get more calls than before for the same file. A PBR map that the listener rejects is dropped instead of failing the load.</p>
+</li>
+<li>
+<p>♻️ Declared <code>irurueta-algebra</code> 1.7.0 (compile scope) in <code>pom.xml</code>, which already came with <code>irurueta-geometry</code> at that version, so no new jar is added.</p>
+</li>
+<li>
+<p>✨ Binary v3 format, written by default by <code>BinaryWriter</code> and read by <code>BinaryLoader</code>: 16 or 32-bit indices chosen for each chunk (chunks can have more than 65535 vertices), little-endian by default, aligned arrays, materials and textures stored once, a table of contents and an optional CRC32 for each section. <code>BinaryWriter</code> can still write v2, and v2 files still load. See <a href="format-binary.html" class="xref page">Binary Format (v3 and v2)</a>.</p>
+</li>
+<li>
+<p>✨ <code>maxVerticesInChunk</code> moves to the <code>GeometryLoader</code> base class, with the named limits <code>MAX_VERTICES_16_BIT_INDICES</code> (default), <code>MAX_VERTICES_24_BIT_INDICES</code> and <code>UNLIMITED_VERTICES</code>. <code>BinaryLoader</code> returns chunks as stored unless a lower limit is set, and then splits them with bounded memory. See <a href="reference.html#_chunk_size_limits" class="xref page">Chunk size limits</a>.</p>
+</li>
+<li>
+<p>♻️ The <code>BinaryWriter</code> constructors that took an <code>OutputStream</code> are replaced by constructors that take a <code>File</code> (source-incompatible), and the default version is now 3.</p>
+</li>
+<li>
+<p>🐛 Writing a binary v2 file with a chunk of more than 65535 vertices silently corrupted it, because indices were written in 16 bits. The v2 writer now throws <code>LoaderException</code>; use v3 for such meshes.</p>
+</li>
+<li>
+<p>🐛 <code>isValidFile()</code> followed by <code>load()</code> on the same <code>BinaryLoader</code> now works, and <code>BinaryWriter</code> always unlocks and closes the output after a failure.</p>
+</li>
+<li>
+<p>✨ <code>GeometryLoader.create(File)</code> and <code>GeometryLoader.create(File, GeometryLoaderListener)</code> pick the right loader from the file content, or from the extension when the content is not recognised. See <a href="index.html" class="xref page">Overview</a>.</p>
+</li>
+<li>
+<p>✨ <code>STLLoader</code> can merge vertices with the same position and colour (<code>setMergeVerticesEnabled</code>), reads facet colours and the Materialise <code>COLOR=</code> and <code>MATERIAL=</code> header tokens, and loads every solid of an ASCII file, one chunk each. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>PLYLoader</code> loads point clouds (files without faces, or <code>element face 0</code>), reads <code>texcoord</code> face coordinates, <code>u</code>/<code>v</code>, <code>s</code>/<code>t</code> and <code>texture_u</code>/<code>texture_v</code> vertex coordinates, <code>TextureFile</code> comments as materials, <code>texnumber</code>, and <code>diffuse_*</code> and <code>alpha</code> colours. See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJLoader</code> reads vertex colours (<code>v x y z r g b</code>), resolves <code>mtllib</code> against the folder of the OBJ file and handles tabs, indentation and line continuations. Each format page now has a "What is read" table. See <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>♻️ <code>Ni</code> in MTL files is ignored (it used to overwrite <code>Ns</code>) and <code>d</code> and <code>Tr</code> are stored as a transparency from 0 (opaque) to 100, like in STL files (<code>d</code> was stored as an opacity from 0 to 255). OBJ texture coordinate arrays have 2 values per vertex, and vertex reuse with duplicates disallowed now compares position, normal and texture coordinates.</p>
+</li>
+<li>
+<p>⚡ Files of any size are memory-mapped by default, so large files load much faster, also OBJ and ASCII PLY files with millions of vertices whose faces are in any order, with bounded memory. See <a href="reference.html#_memory_and_size_limits" class="xref page">Memory and size limits</a>.</p>
+</li>
+<li>
+<p>🐛 <code>STLLoader</code> no longer returns an empty chunk when the last facet of an ASCII solid fills a chunk.</p>
+</li>
+<li>
+<p>🐛 <code>PLYLoader</code> loads files with elements in any order, and OBJ faces before the first <code>usemtl</code> no longer get its material. OBJ vertex colours from 0 to 255 are supported. See <a href="format-ply.html" class="xref page">PLY Format</a> and <a href="format-obj.html" class="xref page">OBJ Format</a>.</p>
+</li>
+<li>
+<p>♻️ PLY faces use only the <code>vertex_indices</code> or <code>vertex_index</code> list, and <code>isValidFile()</code> of the OBJ, STL and PLY loaders is stricter and checks the content. See <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>✨ <code>OBJLoader</code> and <code>PLYLoader</code> can choose the <code>TriangulatorMethod</code> used for polygon faces (<code>setTriangulatorMethod</code>), including <code>AUTOMATIC_TRIANGULATOR</code>, and can turn triangulation off (<code>setTriangulationEnabled</code>). <code>getSkippedFaces()</code> reports skipped faces and <code>PLYLoader</code> gets <code>continueIfTriangulationError</code>. The default behaviour is unchanged. See <a href="format-obj.html" class="xref page">OBJ Format</a> and <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>♻️ <code>OBJLoader.setContinueIfTriangulationError</code> now throws <code>LockedException</code> (source-incompatible), and the OBJ triangle order is now deterministic.</p>
+</li>
+<li>
+<p>🐛 PLY polygon faces could overflow a chunk when <code>allowDuplicateVerticesInChunk</code> was on.</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.7.0-SNAPSHOT and <code>irurueta-statistics</code> (test scope) to 1.4.2.</p>
+</li>
+<li>
+<p>🐛 Text is now read as UTF-8 by both file readers, so non-ASCII text (for example material names in OBJ and MTL files) is no longer corrupted. Other encodings are not supported. See <a href="format-obj.html" class="xref page">OBJ Format</a>, <a href="format-ply.html" class="xref page">PLY Format</a> and <a href="format-stl.html" class="xref page">STL Format</a>.</p>
+</li>
+<li>
+<p>🐛 <code>GeometryWriterListener.onTextureDataProcessed</code> now receives the texture width instead of the texture identifier.</p>
+</li>
+<li>
+<p>🐛 PLY files with Windows (CRLF) line endings now load correctly. See <a href="format-ply.html" class="xref page">PLY Format</a>.</p>
+</li>
+<li>
+<p>♻️ Internal clean-up: static analysis (Checkstyle, PMD, CPD and SpotBugs) reports no findings and duplicated loader and writer code was removed. There is no public API change.</p>
+</li>
+<li>
+<p>♻️ Internal clean-up: code and test conventions were unified, and Checkstyle now checks most of them (report-only). There is no public API change.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_migrating_from_1_7_1"><a class="anchor" href="#_migrating_from_1_7_1"></a>Migrating from 1.7.1</h3>
+<div class="paragraph">
+<p>Replace the old names in your code and imports. The table lists every renamed type, from the names of 1.7.1 to the final ones.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">1.7.1</th>
+<th class="tableblock halign-left valign-top">Now</th>
+<th class="tableblock halign-left valign-top">Group</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Loader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoaderIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderIteratorListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoaderIteratorListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shared</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListenerBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterBinary</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterJson</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshWriterJsonListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderListenerOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterial</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MaterialLoaderOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterialLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexOBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJVertex</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderSTL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">STL</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HeaderPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYHeader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ElementPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYElement</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PropertyPLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYProperty</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PropertyTypePLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYPropertyType</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataTypePLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYDataType</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Chunk3DS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3DS</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Material3DS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ThreeDSMaterial</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3DS</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The members renamed with them:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">1.7.1</th>
+<th class="tableblock halign-left valign-top">Now</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getMeshFormat()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getGeometryFormat()</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_PLY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.PLY</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_OBJ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.OBJ</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_STL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.STL</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MeshFormat.MESH_FORMAT_BINARY2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryFormat.BINARY2</code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_7_1"><a class="anchor" href="#_1_7_1"></a>1.7.1</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.6.2.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_7_0"><a class="anchor" href="#_1_7_0"></a>1.7.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>🐛 Hardened the STL, PLY, OBJ, MTL and binary loaders against malformed and truncated files: they now fail with <code>LoaderException</code> or <code>IOException</code> instead of <code>NullPointerException</code>, <code>BufferUnderflowException</code> or hangs, and files over 2 GB are handled explicitly. See <a href="reference.html#_robustness_and_file_size_limits" class="xref page">Robustness and file size limits</a>.</p>
+</li>
+<li>
+<p>🐛 PLY <code>int</code> blue color values are now read correctly.</p>
+</li>
+<li>
+<p>🐛 Loaders are no longer left locked after a failed load, so they can be reused after a bad file.</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-geometry</code> to 1.6.1 and <code>irurueta-statistics</code> (test scope) to 1.4.1.</p>
+</li>
+<li>
+<p>🔒 Updated <code>commons-codec</code> to 1.23.0 to address CVE-2026-119078 reported on 1.19.0.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_6_0"><a class="anchor" href="#_1_6_0"></a>1.6.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>✨ Added an Antora-based documentation site, including a dedicated page for each supported file format (OBJ,
+STL, PLY, binary v2, JSON) with load/write examples.</p>
+</li>
+<li>
+<p>✨ Added <code>CHANGELOG.md</code>.</p>
+</li>
+<li>
+<p>♻️ Raised the minimum/target JDK to 21.</p>
+</li>
+<li>
+<p>♻️ Migrated SonarCloud analysis from a standalone <code>sonar-scanner</code> GitHub Action to the <code>sonar-maven-plugin</code>,
+configured directly in <code>pom.xml</code>.</p>
+</li>
+<li>
+<p>♻️ Expanded <code>README.md</code> with a project status table, documentation links, and a usage example.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

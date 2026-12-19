@@ -1,0 +1,1370 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PLYWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PLYWriter.java</span></div><h1>PLYWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes a mesh as a PLY file, either to a file or to a stream. The mesh is read once from the loader and can be stored
+ * as binary (little or big endian) or ASCII.
+ * &lt;p&gt;
+ * The PLY file stores a single list of vertices, followed by faces and edges that refer to them, while a loader returns
+ * the mesh in chunks. To keep memory bounded by the size of a chunk, the mesh is staged in a temporary binary (version
+ * 3) file made of the data that PLY can hold, and then read back to write each element. The temporary file needs about
+ * the same free disk space as the mesh and is deleted when writing ends, also after a failure.
+ * &lt;p&gt;
+ * Positions, normals, colors (with alpha if any chunk has it), texture coordinates, extra vertex attributes, triangles,
+ * lines (as edges) and points are written, with the transform of each chunk applied. The image of a texture is
+ * referenced by a {@code comment TextureFile} line of the header and, when writing to a file, it is copied next to the
+ * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when only some
+ * of the faces have a texture (-1 for the faces without it).
+ * Features that PLY cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}).
+ * &lt;p&gt;
+ * Chunks that lack a property that other chunks have get 0 in normals, texture coordinates and attributes, and 255 in
+ * colors.
+ */
+public class PLYWriter extends GeometryWriter {
+
+    /**
+     * Default storage mode.
+     */
+<span class="fc" id="L58">    public static final PLYStorageMode DEFAULT_STORAGE_MODE = PLYStorageMode.PLY_LITTLE_ENDIAN;</span>
+
+    /**
+     * Default names of the properties holding texture coordinates.
+     */
+<span class="fc" id="L63">    public static final PLYTextureCoordinateNames DEFAULT_TEXTURE_COORDINATE_NAMES = PLYTextureCoordinateNames.U_V;</span>
+
+    /**
+     * Default value of the option to copy the image of textures next to the output file.
+     */
+    public static final boolean DEFAULT_TEXTURE_COPY_ENABLED = true;
+
+    /**
+     * Features that PLY never holds.
+     */
+<span class="fc" id="L73">    private static final Set&lt;GeometryFeature&gt; LOST_FEATURES = EnumSet.of(GeometryFeature.SECOND_TEXTURE_COORDINATES,</span>
+            GeometryFeature.FLOAT_COLORS, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
+            GeometryFeature.MATERIAL_NAMES, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING);
+
+    /**
+     * Largest number of vertices that PLY indices can refer to (32-bit unsigned integers).
+     */
+    private static final long MAX_VERTICES = 0xffffffffL;
+
+    /**
+     * Prefix of the temporary file.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;ply-staging-&quot;;
+
+    /**
+     * Suffix of the temporary file.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Prefix added to the name of attributes that a loader would interpret as something else.
+     */
+    private static final String ATTRIBUTE_PREFIX = &quot;attribute_&quot;;
+
+    /**
+     * Name of the properties of the position.
+     */
+<span class="fc" id="L100">    private static final String[] POSITION_NAMES = {&quot;x&quot;, &quot;y&quot;, &quot;z&quot;};</span>
+
+    /**
+     * Name of the properties of the normal.
+     */
+<span class="fc" id="L105">    private static final String[] NORMAL_NAMES = {&quot;nx&quot;, &quot;ny&quot;, &quot;nz&quot;};</span>
+
+    /**
+     * Name of the properties of the color.
+     */
+<span class="fc" id="L110">    private static final String[] COLOR_NAMES = {&quot;red&quot;, &quot;green&quot;, &quot;blue&quot;};</span>
+
+    /**
+     * Prefix of the properties of diffuse colors.
+     */
+    private static final String DIFFUSE_PREFIX = &quot;diffuse_&quot;;
+
+    /**
+     * Name of the property of the alpha component.
+     */
+    private static final String ALPHA_NAME = &quot;alpha&quot;;
+
+    /**
+     * Names of vertex properties that loaders interpret.
+     */
+<span class="fc" id="L125">    private static final Set&lt;String&gt; RESERVED_NAMES = reservedNames();</span>
+
+    /**
+     * Type of the properties holding real numbers.
+     */
+    private static final String FLOAT_TYPE = &quot;float&quot;;
+
+    /**
+     * Type of the properties holding color components.
+     */
+    private static final String UCHAR_TYPE = &quot;uchar&quot;;
+
+    /**
+     * Type of the indices of vertices that fit a signed integer.
+     */
+    private static final String INT_TYPE = &quot;int&quot;;
+
+    /**
+     * Type of the indices of vertices that need an unsigned integer.
+     */
+    private static final String UINT_TYPE = &quot;uint&quot;;
+
+    /**
+     * Keyword that starts the declaration of a property.
+     */
+    private static final String PROPERTY = &quot;property &quot;;
+
+    /**
+     * Keyword that starts the declaration of an element.
+     */
+    private static final String ELEMENT = &quot;element &quot;;
+
+    /**
+     * Line break of the header and of ASCII data.
+     */
+    private static final char LINE_BREAK = '\n';
+
+    /**
+     * Name of the property that holds the number of the texture of a face.
+     */
+    private static final String TEXNUMBER = &quot;texnumber&quot;;
+
+    /**
+     * Separator between a name and the position of a component.
+     */
+    private static final String SEPARATOR = &quot;_&quot;;
+
+    /**
+     * Number of values of a position or a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of values of a texture coordinate.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE = 3;
+
+    /**
+     * Number of vertices of an edge.
+     */
+    private static final int EDGE = 2;
+
+    /**
+     * Number of color components that include alpha.
+     */
+    private static final int COLOR_COMPONENTS_WITH_ALPHA = 4;
+
+    /**
+     * Number of color components of a color without alpha.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Color component of a color that is not stored.
+     */
+    private static final int OPAQUE = 255;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * Number of texture of a chunk without texture.
+     */
+    private static final int NO_TEXTURE = -1;
+
+    /**
+     * Size of the buffer used to encode data.
+     */
+    private static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Largest size of a binary record of a face or an edge.
+     */
+    private static final int MAX_ELEMENT_RECORD = 32;
+
+    /**
+     * Length of the text buffer of ASCII data that triggers a write.
+     */
+    private static final int TEXT_FLUSH_LENGTH = 32 * 1024;
+
+    /**
+     * File where the mesh is written, or null when it is written to a stream.
+     */
+    private final File file;
+
+    /**
+     * Storage mode of the file.
+     */
+<span class="fc" id="L240">    private PLYStorageMode storageMode = DEFAULT_STORAGE_MODE;</span>
+
+    /**
+     * Names of the properties of texture coordinates.
+     */
+<span class="fc" id="L245">    private PLYTextureCoordinateNames textureCoordinateNames = DEFAULT_TEXTURE_COORDINATE_NAMES;</span>
+
+    /**
+     * Indicates if images of textures are copied next to the output file.
+     */
+<span class="fc" id="L250">    private boolean textureCopyEnabled = DEFAULT_TEXTURE_COPY_ENABLED;</span>
+
+    /**
+     * Folder of the temporary file, or null to use the default one.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Decides the names of textures during a writing.
+     */
+    private TextureOutput textureOutput;
+
+    /**
+     * Indicates if images are being copied during a writing.
+     */
+    private boolean copyingTextures;
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param loader loader to load a 3D file.
+     * @param file   file where the PLY is written. The images of textures are copied to its folder.
+     */
+    public PLYWriter(final GeometryLoader loader, final File file) {
+<span class="fc" id="L274">        super(loader, null);</span>
+<span class="fc" id="L275">        this.file = file;</span>
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param file     file where the PLY is written. The images of textures are copied to its folder.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public PLYWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L286">        super(loader, null, listener);</span>
+<span class="fc" id="L287">        this.file = file;</span>
+<span class="fc" id="L288">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
+     *
+     * @param loader loader to load a 3D file.
+     * @param stream stream where the PLY is written.
+     */
+    public PLYWriter(final GeometryLoader loader, final OutputStream stream) {
+<span class="fc" id="L297">        super(loader, stream);</span>
+<span class="fc" id="L298">        file = null;</span>
+<span class="fc" id="L299">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param stream   stream where the PLY is written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public PLYWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L309">        super(loader, stream, listener);</span>
+<span class="fc" id="L310">        file = null;</span>
+<span class="fc" id="L311">    }</span>
+
+    /**
+     * Gets the file where the mesh is written.
+     *
+     * @return output file, or null if the mesh is written to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L319">        return file;</span>
+    }
+
+    /**
+     * Indicates if this writer is ready because a loader and an output have been provided.
+     *
+     * @return true if ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L329" title="All 6 branches covered.">        return loader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Gets the storage mode of the PLY file.
+     *
+     * @return storage mode, {@link #DEFAULT_STORAGE_MODE} by default.
+     */
+    public PLYStorageMode getStorageMode() {
+<span class="fc" id="L338">        return storageMode;</span>
+    }
+
+    /**
+     * Sets the storage mode of the PLY file.
+     *
+     * @param storageMode storage mode.
+     * @throws LockedException          if this writer is locked because it is processing a file.
+     * @throws IllegalArgumentException if the storage mode is null.
+     */
+    public void setStorageMode(final PLYStorageMode storageMode) throws LockedException {
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L350">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (storageMode == null) {</span>
+<span class="fc" id="L353">            throw new IllegalArgumentException(&quot;storageMode is required&quot;);</span>
+        }
+<span class="fc" id="L355">        this.storageMode = storageMode;</span>
+<span class="fc" id="L356">    }</span>
+
+    /**
+     * Gets the names of the properties that hold texture coordinates.
+     *
+     * @return names of texture coordinates, {@link #DEFAULT_TEXTURE_COORDINATE_NAMES} by default.
+     */
+    public PLYTextureCoordinateNames getTextureCoordinateNames() {
+<span class="fc" id="L364">        return textureCoordinateNames;</span>
+    }
+
+    /**
+     * Sets the names of the properties that hold texture coordinates.
+     *
+     * @param textureCoordinateNames names of texture coordinates.
+     * @throws LockedException          if this writer is locked because it is processing a file.
+     * @throws IllegalArgumentException if the names are null.
+     */
+    public void setTextureCoordinateNames(final PLYTextureCoordinateNames textureCoordinateNames)
+            throws LockedException {
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L377">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (textureCoordinateNames == null) {</span>
+<span class="fc" id="L380">            throw new IllegalArgumentException(&quot;textureCoordinateNames is required&quot;);</span>
+        }
+<span class="fc" id="L382">        this.textureCoordinateNames = textureCoordinateNames;</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Indicates if the images of textures are copied next to the output file. It is only used when writing to a file,
+     * and when it is false the original names of the images are only referenced.
+     *
+     * @return true (default) to copy images, false to reference them.
+     */
+    public boolean isTextureCopyEnabled() {
+<span class="fc" id="L392">        return textureCopyEnabled;</span>
+    }
+
+    /**
+     * Sets whether the images of textures are copied next to the output file.
+     *
+     * @param textureCopyEnabled true to copy images, false to reference them by their original names.
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void setTextureCopyEnabled(final boolean textureCopyEnabled) throws LockedException {
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L403">            throw new LockedException();</span>
+        }
+<span class="fc" id="L405">        this.textureCopyEnabled = textureCopyEnabled;</span>
+<span class="fc" id="L406">    }</span>
+
+    /**
+     * Gets the folder of the temporary file that stages the mesh.
+     *
+     * @return temporary folder, or null (default) to use the folder of the output file or, when writing to a stream,
+     * the temporary folder of the system.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L415">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder of the temporary file that stages the mesh, which needs about the size of the mesh.
+     *
+     * @param temporaryFolder temporary folder, or null to use the folder of the output file or, when writing to a
+     *                        stream, the temporary folder of the system.
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L427">            throw new LockedException();</span>
+        }
+<span class="fc" id="L429">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L430">    }</span>
+
+    /**
+     * Loads the mesh and writes it as a PLY file.
+     *
+     * @throws LoaderException   if loading fails, the mesh cannot be written (more than 2^32 - 1 vertices) or a lost
+     *                           feature is found and this writer is strict.
+     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException if a loader or an output has not been provided.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    @Override
+    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L443">        checkCanWrite();</span>
+<span class="fc bfc" id="L444" title="All 4 branches covered.">        if (file != null &amp;&amp; isLoaderFile(file)) {</span>
+<span class="fc" id="L445">            throw new IOException(&quot;The output file is the file read by the loader&quot;);</span>
+        }
+
+        try {
+<span class="fc" id="L449">            runWriting(this::writeMesh);</span>
+        } finally {
+<span class="fc" id="L451">            textureOutput = null;</span>
+<span class="fc" id="L452">            copyingTextures = false;</span>
+        }
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Registers the image of a texture so that it is copied next to the output file, if copying is enabled.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file containing the image.
+     * @throws IOException if the image cannot be copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+<span class="pc bpc" id="L465" title="2 of 4 branches missed.">        if (copyingTextures &amp;&amp; textureFile.exists()) {</span>
+<span class="fc" id="L466">            textureOutput.register(texture, textureFile);</span>
+        }
+<span class="fc" id="L468">    }</span>
+
+    /**
+     * Finds the image of a texture in the folder of the source file when copying images and there is no listener.
+     *
+     * @param texture texture to be found.
+     * @return file containing the image, or null if it is not available or images are not copied.
+     */
+    @Override
+    File defaultTextureFile(final Texture texture) {
+<span class="fc bfc" id="L478" title="All 4 branches covered.">        return file != null &amp;&amp; textureCopyEnabled ? TextureOutput.findImage(loader, texture) : null;</span>
+    }
+
+    /**
+     * Gets the material library of an OBJ file from the folder of the source file when there is no listener.
+     *
+     * @param sourceLoader OBJ loader requesting the material library.
+     * @param path         path of the material library as found in the OBJ file.
+     * @return material loader, or null if the library does not exist.
+     */
+    @Override
+    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+        try {
+<span class="fc" id="L491">            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),</span>
+<span class="fc" id="L492">                    (MaterialLoaderListener) getInternalListeners());</span>
+<span class="fc" id="L493">        } catch (final IOException ex) {</span>
+<span class="fc" id="L494">            return null;</span>
+        }
+    }
+
+    /**
+     * Indicates that textures are referenced by name even when their image is not available.
+     *
+     * @return always true.
+     */
+    @Override
+    boolean keepsTextureNames() {
+<span class="fc" id="L505">        return true;</span>
+    }
+
+    /**
+     * Loads the mesh into the temporary file and writes the PLY file from it.
+     *
+     * @throws GeometryIOException   if loading or writing fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc bfc" id="L517" title="All 4 branches covered.">        copyingTextures = file != null &amp;&amp; textureCopyEnabled;</span>
+<span class="fc bfc" id="L518" title="All 2 branches covered.">        textureOutput = copyingTextures ? new TextureOutput(file.getAbsoluteFile().getParentFile())</span>
+<span class="pc" id="L519">                : new TextureOutput(name -&gt; null);</span>
+
+<span class="fc" id="L521">        final var staged = createTemporaryFile();</span>
+        try {
+<span class="fc" id="L523">            final var summary = stage(staged);</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">            if (copyingTextures) {</span>
+<span class="fc" id="L525">                textureOutput.deleteUnused(new HashSet&lt;&gt;(summary.textureNames));</span>
+            }
+<span class="fc bfc" id="L527" title="All 2 branches covered.">            final var output = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L528">            try (var out = output.open()) {</span>
+<span class="fc" id="L529">                writeFile(out, staged, summary);</span>
+            }
+        } finally {
+<span class="fc" id="L532">            Files.deleteIfExists(staged.toPath());</span>
+        }
+<span class="fc" id="L534">    }</span>
+
+    /**
+     * Creates the temporary file.
+     *
+     * @return created file.
+     * @throws IOException if the file cannot be created.
+     */
+    private File createTemporaryFile() throws IOException {
+        final File folder;
+<span class="fc bfc" id="L544" title="All 2 branches covered.">        if (temporaryFolder != null) {</span>
+<span class="fc" id="L545">            folder = temporaryFolder;</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        } else if (file != null) {</span>
+<span class="fc" id="L547">            folder = file.getAbsoluteFile().getParentFile();</span>
+        } else {
+<span class="fc" id="L549">            folder = null;</span>
+        }
+<span class="fc" id="L551">        return File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, folder);</span>
+    }
+
+    /**
+     * First step: reports lost features, applies transforms and stores what PLY holds in the temporary file.
+     *
+     * @param staged temporary file.
+     * @return totals and properties found.
+     * @throws GeometryIOException   if loading fails or a feature is lost in strict mode.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private Summary stage(final File staged) throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc" id="L566">        final var summary = new Summary();</span>
+<span class="fc" id="L567">        try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {</span>
+<span class="fc" id="L568">            final var iter = loader.load();</span>
+<span class="fc" id="L569">            writePlyTextures();</span>
+
+<span class="fc bfc" id="L571" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L572">                final var chunk = iter.next();</span>
+<span class="fc bfc" id="L573" title="All 2 branches covered.">                if (listener != null) {</span>
+<span class="fc" id="L574">                    listener.onChunkAvailable(this, chunk);</span>
+                }
+
+                // so that no more textures are written
+<span class="fc" id="L578">                ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L580">                throwPendingLoss();</span>
+<span class="fc" id="L581">                final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L582">                final var textureNumber = reportLostFeatures(chunk, summary);</span>
+<span class="fc bfc" id="L583" title="All 2 branches covered.">                if (vertexCount &gt; 0) {</span>
+<span class="fc" id="L584">                    final var applied = chunk.withTransformApplied();</span>
+<span class="fc" id="L585">                    summary.add(applied, vertexCount);</span>
+<span class="fc bfc" id="L586" title="All 2 branches covered.">                    summary.untexturedFaces |= textureNumber == NO_TEXTURE</span>
+<span class="fc bfc" id="L587" title="All 2 branches covered.">                            &amp;&amp; applied.getPrimitiveType() == PrimitiveType.TRIANGLES;</span>
+<span class="fc bfc" id="L588" title="All 2 branches covered.">                    summary.untexturedPoints |= textureNumber == NO_TEXTURE</span>
+<span class="fc bfc" id="L589" title="All 2 branches covered.">                            &amp;&amp; applied.getPrimitiveType() == PrimitiveType.POINTS;</span>
+<span class="pc bpc" id="L590" title="1 of 2 branches missed.">                    if (summary.vertexCount &gt; MAX_VERTICES) {</span>
+<span class="nc" id="L591">                        throw new LoaderException(&quot;PLY files cannot have more than &quot; + MAX_VERTICES + &quot; vertices&quot;);</span>
+                    }
+<span class="fc" id="L593">                    writer.writeChunk(reduce(applied, textureNumber));</span>
+                }
+<span class="fc" id="L595">            }</span>
+
+<span class="fc" id="L597">            writer.finish();</span>
+        }
+
+<span class="pc bpc" id="L600" title="1 of 6 branches missed.">        if (summary.pointVertexCount &gt; 0 &amp;&amp; (summary.triangleCount &gt; 0 || summary.edgeCount &gt; 0)) {</span>
+<span class="fc" id="L601">            reportLost(GeometryFeature.POINTS);</span>
+        }
+<span class="fc bfc" id="L603" title="All 2 branches covered.">        if (summary.hasPointsWithDifferentTextures()) {</span>
+            // points cannot refer to a texture, and loaders give the first one to all of them
+<span class="fc" id="L605">            summary.textureNames.clear();</span>
+<span class="fc" id="L606">            reportLost(GeometryFeature.TEXTURES);</span>
+        }
+<span class="fc" id="L608">        return summary;</span>
+    }
+
+    /**
+     * Reports the features of a chunk that PLY cannot hold, and finds the texture of the chunk.
+     *
+     * @param chunk   chunk to be inspected.
+     * @param summary summary where textures are registered.
+     * @return number of the texture of the chunk, or {@link #NO_TEXTURE} if it has none.
+     * @throws LostDataException if a feature is lost in strict mode.
+     */
+    private int reportLostFeatures(final DataChunk chunk, final Summary summary) throws LostDataException {
+<span class="fc bfc" id="L620" title="All 2 branches covered.">        for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L621" title="All 2 branches covered.">            if (LOST_FEATURES.contains(feature)) {</span>
+<span class="fc" id="L622">                reportLost(feature);</span>
+            }
+<span class="fc" id="L624">        }</span>
+
+<span class="fc" id="L626">        final var material = chunk.getMaterial();</span>
+<span class="fc bfc" id="L627" title="All 2 branches covered.">        if (material == null) {</span>
+<span class="fc" id="L628">            return NO_TEXTURE;</span>
+        }
+
+<span class="pc bpc" id="L631" title="1 of 2 branches missed.">        final var primary = material.getDiffuseTextureMap() != null ? material.getDiffuseTextureMap()</span>
+<span class="pc" id="L632">                : material.getBaseColorTextureMap();</span>
+<span class="fc" id="L633">        var count = 0;</span>
+<span class="fc bfc" id="L634" title="All 2 branches covered.">        for (final var texture : new Texture[]{</span>
+<span class="fc" id="L635">                material.getAmbientTextureMap(), material.getDiffuseTextureMap(), material.getSpecularTextureMap(),</span>
+<span class="fc" id="L636">                material.getAlphaTextureMap(), material.getBumpTextureMap(), material.getBaseColorTextureMap(),</span>
+<span class="fc" id="L637">                material.getMetallicTextureMap(), material.getRoughnessTextureMap(),</span>
+<span class="fc" id="L638">                material.getEmissiveTextureMap(), material.getNormalTextureMap(), material.getOcclusionTextureMap()}) {</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">            if (texture != null) {</span>
+<span class="fc" id="L640">                count++;</span>
+            }
+        }
+<span class="pc bpc" id="L643" title="1 of 4 branches missed.">        if (count &gt; (primary != null ? 1 : 0)) {</span>
+<span class="fc" id="L644">            reportLost(GeometryFeature.TEXTURES);</span>
+        }
+<span class="pc bpc" id="L646" title="1 of 2 branches missed.">        if (primary == null) {</span>
+<span class="nc" id="L647">            return NO_TEXTURE;</span>
+        }
+<span class="fc bfc" id="L649" title="All 2 branches covered.">        if (chunk.getPrimitiveType() == PrimitiveType.LINES) {</span>
+            // edges cannot refer to a texture
+<span class="fc" id="L651">            reportLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L652">            return NO_TEXTURE;</span>
+        }
+
+<span class="fc" id="L655">        final var name = textureOutput.nameOf(primary);</span>
+<span class="fc bfc" id="L656" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L657">            reportLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L658">            return NO_TEXTURE;</span>
+        }
+<span class="fc" id="L660">        return summary.textureNumberOf(name);</span>
+    }
+
+    /**
+     * Gets a chunk made only of the data that PLY holds, whose name is the number of its texture.
+     *
+     * @param chunk         chunk with its transform applied.
+     * @param textureNumber number of the texture of the chunk.
+     * @return reduced chunk, which shares the arrays of the chunk.
+     */
+    private static DataChunk reduce(final DataChunk chunk, final int textureNumber) {
+<span class="fc" id="L671">        final var result = new DataChunk();</span>
+<span class="fc" id="L672">        result.setVerticesCoordinatesData(chunk.getVerticesCoordinatesData());</span>
+<span class="fc" id="L673">        result.setNormalsData(chunk.getNormalsData());</span>
+<span class="fc" id="L674">        result.setTextureCoordinatesData(chunk.getTextureCoordinatesData());</span>
+<span class="fc" id="L675">        result.setColorComponents(chunk.getColorComponents());</span>
+<span class="fc" id="L676">        result.setColorData(chunk.getColorData());</span>
+<span class="fc" id="L677">        result.setIndicesData(chunk.getIndicesData());</span>
+<span class="fc" id="L678">        result.setPrimitiveType(chunk.getPrimitiveType());</span>
+<span class="fc bfc" id="L679" title="All 2 branches covered.">        for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L680">            result.addVertexAttribute(attribute);</span>
+<span class="fc" id="L681">        }</span>
+<span class="fc" id="L682">        result.setMinX(chunk.getMinX());</span>
+<span class="fc" id="L683">        result.setMinY(chunk.getMinY());</span>
+<span class="fc" id="L684">        result.setMinZ(chunk.getMinZ());</span>
+<span class="fc" id="L685">        result.setMaxX(chunk.getMaxX());</span>
+<span class="fc" id="L686">        result.setMaxY(chunk.getMaxY());</span>
+<span class="fc" id="L687">        result.setMaxZ(chunk.getMaxZ());</span>
+<span class="fc" id="L688">        result.setName(Integer.toString(textureNumber));</span>
+<span class="fc" id="L689">        return result;</span>
+    }
+
+    /**
+     * Second step: writes the header, and then vertices, faces and edges read from the temporary file.
+     *
+     * @param out     output.
+     * @param staged  temporary file.
+     * @param summary totals and properties found.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeFile(final OutputStream out, final File staged, final Summary summary)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L705">        final var layout = new Layout(summary, textureCoordinateNames);</span>
+<span class="fc" id="L706">        out.write(layout.header(storageMode, summary).getBytes(StandardCharsets.UTF_8));</span>
+
+<span class="fc" id="L708">        final var sink = new Sink(out, storageMode);</span>
+<span class="fc" id="L709">        writeVertices(staged, layout, sink);</span>
+<span class="fc bfc" id="L710" title="All 2 branches covered.">        if (summary.triangleCount &gt; 0) {</span>
+<span class="fc" id="L711">            writeFaces(staged, summary, sink);</span>
+        }
+<span class="fc bfc" id="L713" title="All 2 branches covered.">        if (summary.edgeCount &gt; 0) {</span>
+<span class="fc" id="L714">            writeEdges(staged, sink);</span>
+        }
+<span class="fc" id="L716">        sink.flush();</span>
+<span class="fc" id="L717">    }</span>
+
+    /**
+     * Opens the temporary file.
+     *
+     * @param staged temporary file.
+     * @return loader of the temporary file.
+     * @throws IOException     if the file cannot be opened.
+     * @throws LockedException never, as the loader is new.
+     */
+    private static BinaryLoader openStaged(final File staged) throws IOException, LockedException {
+<span class="fc" id="L728">        final var result = new BinaryLoader(staged);</span>
+<span class="fc" id="L729">        result.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);</span>
+<span class="fc" id="L730">        return result;</span>
+    }
+
+    /**
+     * Writes the vertex element.
+     *
+     * @param staged temporary file.
+     * @param layout layout of the vertices.
+     * @param sink   destination of the data.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private static void writeVertices(final File staged, final Layout layout, final Sink sink)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L746">        try (var reader = openStaged(staged)) {</span>
+<span class="fc" id="L747">            final var iter = reader.load();</span>
+<span class="fc bfc" id="L748" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L749">                layout.writeVertices(iter.next(), sink);</span>
+            }
+        }
+<span class="fc" id="L752">    }</span>
+
+    /**
+     * Writes the face element.
+     *
+     * @param staged  temporary file.
+     * @param summary totals and properties found.
+     * @param sink    destination of the data.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private static void writeFaces(final File staged, final Summary summary, final Sink sink)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L767">        final var withTexture = summary.needsTextureNumbers();</span>
+<span class="fc" id="L768">        var offset = 0L;</span>
+<span class="fc" id="L769">        try (var reader = openStaged(staged)) {</span>
+<span class="fc" id="L770">            final var iter = reader.load();</span>
+<span class="fc bfc" id="L771" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L772">                final var chunk = iter.next();</span>
+<span class="fc" id="L773">                final var vertexCount = vertexCountOf(chunk);</span>
+<span class="fc bfc" id="L774" title="All 2 branches covered.">                if (chunk.getPrimitiveType() == PrimitiveType.TRIANGLES) {</span>
+<span class="fc" id="L775">                    final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L776" title="All 2 branches covered.">                    final var count = (indices != null ? indices.length : vertexCount) / TRIANGLE;</span>
+<span class="fc" id="L777">                    final var texture = textureNumberOf(chunk);</span>
+<span class="fc bfc" id="L778" title="All 2 branches covered.">                    for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L779">                        sink.beginRecord(MAX_ELEMENT_RECORD);</span>
+<span class="fc" id="L780">                        sink.ucharValue(TRIANGLE);</span>
+<span class="fc bfc" id="L781" title="All 2 branches covered.">                        for (var k = 0; k &lt; TRIANGLE; k++) {</span>
+<span class="fc" id="L782">                            final var position = i * TRIANGLE + k;</span>
+<span class="fc bfc" id="L783" title="All 2 branches covered.">                            sink.indexValue(offset + (indices != null ? indices[position] : position));</span>
+                        }
+<span class="fc bfc" id="L785" title="All 2 branches covered.">                        if (withTexture) {</span>
+<span class="fc" id="L786">                            sink.intValue(texture);</span>
+                        }
+<span class="fc" id="L788">                        sink.endRecord();</span>
+                    }
+                }
+<span class="fc" id="L791">                offset += vertexCount;</span>
+<span class="fc" id="L792">            }</span>
+        }
+<span class="fc" id="L794">    }</span>
+
+    /**
+     * Writes the edge element.
+     *
+     * @param staged temporary file.
+     * @param sink   destination of the data.
+     * @throws GeometryIOException   if reading the temporary file fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private static void writeEdges(final File staged, final Sink sink)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L808">        var offset = 0L;</span>
+<span class="fc" id="L809">        try (var reader = openStaged(staged)) {</span>
+<span class="fc" id="L810">            final var iter = reader.load();</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L812">                final var chunk = iter.next();</span>
+<span class="fc" id="L813">                final var vertexCount = vertexCountOf(chunk);</span>
+<span class="fc bfc" id="L814" title="All 2 branches covered.">                if (chunk.getPrimitiveType() == PrimitiveType.LINES) {</span>
+<span class="fc" id="L815">                    final var indices = chunk.getIndicesData();</span>
+<span class="pc bpc" id="L816" title="1 of 2 branches missed.">                    final var count = (indices != null ? indices.length : vertexCount) / EDGE;</span>
+<span class="fc bfc" id="L817" title="All 2 branches covered.">                    for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L818">                        sink.beginRecord(MAX_ELEMENT_RECORD);</span>
+<span class="fc bfc" id="L819" title="All 2 branches covered.">                        for (var k = 0; k &lt; EDGE; k++) {</span>
+<span class="fc" id="L820">                            final var position = i * EDGE + k;</span>
+<span class="pc bpc" id="L821" title="1 of 2 branches missed.">                            sink.indexValue(offset + (indices != null ? indices[position] : position));</span>
+                        }
+<span class="fc" id="L823">                        sink.endRecord();</span>
+                    }
+                }
+<span class="fc" id="L826">                offset += vertexCount;</span>
+<span class="fc" id="L827">            }</span>
+        }
+<span class="fc" id="L829">    }</span>
+
+    /**
+     * Gets the names of vertex properties that loaders interpret: positions, normals, colors, diffuse colors and any
+     * name of texture coordinates.
+     *
+     * @return reserved names.
+     */
+    private static Set&lt;String&gt; reservedNames() {
+<span class="fc" id="L838">        final var result = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L839">        result.addAll(Arrays.asList(POSITION_NAMES));</span>
+<span class="fc" id="L840">        result.addAll(Arrays.asList(NORMAL_NAMES));</span>
+<span class="fc" id="L841">        result.addAll(Arrays.asList(COLOR_NAMES));</span>
+<span class="fc" id="L842">        result.add(ALPHA_NAME);</span>
+<span class="fc bfc" id="L843" title="All 2 branches covered.">        for (final var name : COLOR_NAMES) {</span>
+<span class="fc" id="L844">            result.add(DIFFUSE_PREFIX + name);</span>
+        }
+<span class="fc bfc" id="L846" title="All 2 branches covered.">        for (final var names : PLYTextureCoordinateNames.values()) {</span>
+<span class="fc" id="L847">            result.add(names.getHorizontalName());</span>
+<span class="fc" id="L848">            result.add(names.getVerticalName());</span>
+        }
+<span class="fc" id="L850">        return Set.copyOf(result);</span>
+    }
+
+    /**
+     * Gets the number of vertices of a chunk read from the temporary file.
+     *
+     * @param chunk chunk.
+     * @return number of vertices.
+     */
+    private static int vertexCountOf(final DataChunk chunk) {
+<span class="fc" id="L860">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="pc bpc" id="L861" title="1 of 2 branches missed.">        return coords != null ? coords.length / XYZ : 0;</span>
+    }
+
+    /**
+     * Gets the number of the texture of a chunk read from the temporary file, which is stored as its name.
+     *
+     * @param chunk chunk.
+     * @return number of the texture, or {@link #NO_TEXTURE}.
+     */
+    private static int textureNumberOf(final DataChunk chunk) {
+<span class="pc bpc" id="L871" title="1 of 2 branches missed.">        return chunk.isNameAvailable() ? Integer.parseInt(chunk.getName()) : NO_TEXTURE;</span>
+    }
+
+    /**
+     * Totals and properties found while staging the mesh.
+     */
+<span class="fc" id="L877">    private static final class Summary {</span>
+
+        /**
+         * Number of vertices.
+         */
+        private long vertexCount;
+
+        /**
+         * Number of vertices of chunks of points.
+         */
+        private long pointVertexCount;
+
+        /**
+         * Number of triangles.
+         */
+        private long triangleCount;
+
+        /**
+         * Number of edges.
+         */
+        private long edgeCount;
+
+        /**
+         * True if any chunk has normals.
+         */
+        private boolean normals;
+
+        /**
+         * True if any chunk has colors.
+         */
+        private boolean colors;
+
+        /**
+         * True if any chunk has colors with alpha.
+         */
+        private boolean alpha;
+
+        /**
+         * True if any chunk has texture coordinates.
+         */
+        private boolean textureCoordinates;
+
+        /**
+         * Number of components of each extra attribute, by name, in order of appearance.
+         */
+<span class="fc" id="L922">        private final Map&lt;String, Integer&gt; attributes = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Names of textures, in order of appearance.
+         */
+<span class="fc" id="L927">        private final List&lt;String&gt; textureNames = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * True if any chunk of triangles has no texture.
+         */
+        private boolean untexturedFaces;
+
+        /**
+         * True if any chunk of points has no texture.
+         */
+        private boolean untexturedPoints;
+
+        /**
+         * Adds the data of a chunk.
+         *
+         * @param chunk       chunk with its transform applied.
+         * @param chunkVertices number of vertices of the chunk.
+         */
+        void add(final DataChunk chunk, final int chunkVertices) {
+<span class="fc" id="L946">            vertexCount += chunkVertices;</span>
+<span class="fc" id="L947">            final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L948" title="All 2 branches covered.">            final var length = indices != null ? indices.length : chunkVertices;</span>
+<span class="fc bfc" id="L949" title="All 3 branches covered.">            switch (chunk.getPrimitiveType()) {</span>
+<span class="fc" id="L950">                case POINTS -&gt; pointVertexCount += chunkVertices;</span>
+<span class="fc" id="L951">                case LINES -&gt; edgeCount += length / EDGE;</span>
+<span class="fc" id="L952">                default -&gt; triangleCount += length / TRIANGLE;</span>
+            }
+<span class="fc" id="L954">            normals |= chunk.isNormalsDataAvailable();</span>
+<span class="fc" id="L955">            colors |= chunk.isColorDataAvailable();</span>
+<span class="fc bfc" id="L956" title="All 4 branches covered.">            alpha |= chunk.isColorDataAvailable() &amp;&amp; chunk.getColorComponents() &gt;= COLOR_COMPONENTS_WITH_ALPHA;</span>
+<span class="fc" id="L957">            textureCoordinates |= chunk.isTextureCoordinatesDataAvailable();</span>
+<span class="fc bfc" id="L958" title="All 2 branches covered.">            for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L959">                attributes.merge(attribute.getName(), attribute.getComponents(), Math::max);</span>
+<span class="fc" id="L960">            }</span>
+<span class="fc" id="L961">        }</span>
+
+        /**
+         * Indicates whether faces need the number of their texture: loaders give the only texture of a file to the
+         * faces without number.
+         *
+         * @return true if there are several textures, or one that some faces do not have.
+         */
+        boolean needsTextureNumbers() {
+<span class="fc bfc" id="L970" title="All 6 branches covered.">            return textureNames.size() &gt; 1 || !textureNames.isEmpty() &amp;&amp; untexturedFaces;</span>
+        }
+
+        /**
+         * Indicates whether the mesh is a point cloud whose points do not share one texture.
+         *
+         * @return true if there are only points, and they have several textures or only some of them have one.
+         */
+        boolean hasPointsWithDifferentTextures() {
+<span class="pc bpc" id="L979" title="1 of 6 branches missed.">            return pointVertexCount &gt; 0 &amp;&amp; triangleCount == 0 &amp;&amp; edgeCount == 0</span>
+<span class="fc bfc" id="L980" title="All 6 branches covered.">                    &amp;&amp; (textureNames.size() &gt; 1 || !textureNames.isEmpty() &amp;&amp; untexturedPoints);</span>
+        }
+
+        /**
+         * Gets the number of a texture, registering it if it is new.
+         *
+         * @param name name of the texture.
+         * @return number of the texture.
+         */
+        int textureNumberOf(final String name) {
+<span class="fc" id="L990">            var index = textureNames.indexOf(name);</span>
+<span class="fc bfc" id="L991" title="All 2 branches covered.">            if (index &lt; 0) {</span>
+<span class="fc" id="L992">                index = textureNames.size();</span>
+<span class="fc" id="L993">                textureNames.add(name);</span>
+            }
+<span class="fc" id="L995">            return index;</span>
+        }
+    }
+
+    /**
+     * Properties of the vertices, and how to write them.
+     */
+    private static final class Layout {
+
+        /**
+         * Totals and properties found.
+         */
+        private final Summary summary;
+
+        /**
+         * Names of the properties of texture coordinates.
+         */
+        private final PLYTextureCoordinateNames textureNames;
+
+        /**
+         * Original names of the extra attributes.
+         */
+<span class="fc" id="L1017">        private final List&lt;String&gt; attributeNames = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Number of components of the extra attributes.
+         */
+<span class="fc" id="L1022">        private final List&lt;Integer&gt; attributeComponents = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Names of the properties of the components of extra attributes, in order.
+         */
+<span class="fc" id="L1027">        private final List&lt;String&gt; attributeProperties = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         *
+         * @param summary totals and properties found.
+         * @param names   names of the properties of texture coordinates.
+         */
+<span class="fc" id="L1035">        Layout(final Summary summary, final PLYTextureCoordinateNames names) {</span>
+<span class="fc" id="L1036">            this.summary = summary;</span>
+<span class="fc" id="L1037">            textureNames = names;</span>
+
+<span class="fc" id="L1039">            final var used = new HashSet&lt;String&gt;(RESERVED_NAMES);</span>
+<span class="fc bfc" id="L1040" title="All 2 branches covered.">            for (final var entry : summary.attributes.entrySet()) {</span>
+<span class="fc" id="L1041">                attributeNames.add(entry.getKey());</span>
+<span class="fc" id="L1042">                attributeComponents.add(entry.getValue());</span>
+<span class="fc" id="L1043">                final var base = baseName(entry.getKey());</span>
+<span class="fc bfc" id="L1044" title="All 2 branches covered.">                for (var i = 0; i &lt; entry.getValue(); i++) {</span>
+<span class="fc bfc" id="L1045" title="All 2 branches covered.">                    final var wanted = entry.getValue() == 1 ? base : base + SEPARATOR + i;</span>
+<span class="fc" id="L1046">                    var name = wanted;</span>
+<span class="fc" id="L1047">                    var suffix = 0;</span>
+<span class="fc bfc" id="L1048" title="All 2 branches covered.">                    while (!used.add(name)) {</span>
+<span class="fc" id="L1049">                        suffix++;</span>
+<span class="fc" id="L1050">                        name = wanted + SEPARATOR + suffix;</span>
+                    }
+<span class="fc" id="L1052">                    attributeProperties.add(name);</span>
+                }
+<span class="fc" id="L1054">            }</span>
+<span class="fc" id="L1055">        }</span>
+
+        /**
+         * Gets the header of the file.
+         *
+         * @param mode    storage mode.
+         * @param totals  totals found.
+         * @return header text.
+         */
+        String header(final PLYStorageMode mode, final Summary totals) {
+<span class="fc" id="L1065">            final var builder = new StringBuilder(&quot;ply\nformat &quot;);</span>
+<span class="fc bfc" id="L1066" title="All 3 branches covered.">            final var format = switch (mode) {</span>
+<span class="fc" id="L1067">                case PLY_ASCII -&gt; &quot;ascii&quot;;</span>
+<span class="fc" id="L1068">                case PLY_BIG_ENDIAN -&gt; &quot;binary_big_endian&quot;;</span>
+<span class="fc" id="L1069">                case PLY_LITTLE_ENDIAN -&gt; &quot;binary_little_endian&quot;;</span>
+            };
+<span class="fc" id="L1071">            builder.append(format).append(&quot; 1.0\n&quot;);</span>
+<span class="fc bfc" id="L1072" title="All 2 branches covered.">            for (final var name : totals.textureNames) {</span>
+<span class="fc" id="L1073">                builder.append(&quot;comment TextureFile &quot;).append(name).append(LINE_BREAK);</span>
+<span class="fc" id="L1074">            }</span>
+
+<span class="fc" id="L1076">            builder.append(ELEMENT).append(&quot;vertex &quot;).append(totals.vertexCount).append(LINE_BREAK);</span>
+<span class="fc" id="L1077">            addProperties(builder, FLOAT_TYPE, POSITION_NAMES);</span>
+<span class="fc bfc" id="L1078" title="All 2 branches covered.">            if (summary.normals) {</span>
+<span class="fc" id="L1079">                addProperties(builder, FLOAT_TYPE, NORMAL_NAMES);</span>
+            }
+<span class="fc bfc" id="L1081" title="All 2 branches covered.">            if (summary.colors) {</span>
+<span class="fc" id="L1082">                addProperties(builder, UCHAR_TYPE, COLOR_NAMES);</span>
+            }
+<span class="fc bfc" id="L1084" title="All 2 branches covered.">            if (summary.alpha) {</span>
+<span class="fc" id="L1085">                addProperties(builder, UCHAR_TYPE, ALPHA_NAME);</span>
+            }
+<span class="fc bfc" id="L1087" title="All 2 branches covered.">            if (summary.textureCoordinates) {</span>
+<span class="fc" id="L1088">                addProperties(builder, FLOAT_TYPE, textureNames.getHorizontalName(), textureNames.getVerticalName());</span>
+            }
+<span class="fc" id="L1090">            addProperties(builder, FLOAT_TYPE, attributeProperties.toArray(new String[0]));</span>
+
+<span class="pc bpc" id="L1092" title="1 of 2 branches missed.">            final var indexType = totals.vertexCount &gt; Integer.MAX_VALUE ? UINT_TYPE : INT_TYPE;</span>
+<span class="fc bfc" id="L1093" title="All 2 branches covered.">            if (totals.triangleCount &gt; 0) {</span>
+<span class="fc" id="L1094">                builder.append(ELEMENT).append(&quot;face &quot;).append(totals.triangleCount).append(LINE_BREAK);</span>
+<span class="fc" id="L1095">                builder.append(PROPERTY).append(&quot;list uchar &quot;).append(indexType).append(&quot; vertex_indices&quot;)</span>
+<span class="fc" id="L1096">                        .append(LINE_BREAK);</span>
+<span class="fc bfc" id="L1097" title="All 2 branches covered.">                if (totals.needsTextureNumbers()) {</span>
+<span class="fc" id="L1098">                    addProperties(builder, INT_TYPE, TEXNUMBER);</span>
+                }
+            }
+<span class="fc bfc" id="L1101" title="All 2 branches covered.">            if (totals.edgeCount &gt; 0) {</span>
+<span class="fc" id="L1102">                builder.append(ELEMENT).append(&quot;edge &quot;).append(totals.edgeCount).append(LINE_BREAK);</span>
+<span class="fc" id="L1103">                addProperties(builder, indexType, &quot;vertex1&quot;, &quot;vertex2&quot;);</span>
+            }
+<span class="fc" id="L1105">            return builder.append(&quot;end_header\n&quot;).toString();</span>
+        }
+
+        /**
+         * Writes the vertices of a chunk.
+         *
+         * @param chunk chunk read from the temporary file.
+         * @param sink  destination of the data.
+         * @throws IOException if an I/O error occurs.
+         */
+        void writeVertices(final DataChunk chunk, final Sink sink) throws IOException {
+<span class="fc" id="L1116">            final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="pc bpc" id="L1117" title="1 of 2 branches missed.">            if (coords == null) {</span>
+<span class="nc" id="L1118">                return;</span>
+            }
+<span class="fc" id="L1120">            final var normals = chunk.getNormalsData();</span>
+<span class="fc" id="L1121">            final var colors = chunk.getColorData();</span>
+<span class="fc" id="L1122">            final var textureCoords = chunk.getTextureCoordinatesData();</span>
+<span class="fc" id="L1123">            final var components = chunk.getColorComponents();</span>
+<span class="fc" id="L1124">            final var count = coords.length / XYZ;</span>
+<span class="fc" id="L1125">            final var attributeValues = new float[attributeNames.size()][];</span>
+<span class="fc" id="L1126">            final var attributeSizes = new int[attributeNames.size()];</span>
+<span class="fc bfc" id="L1127" title="All 2 branches covered.">            for (var i = 0; i &lt; attributeValues.length; i++) {</span>
+<span class="fc" id="L1128">                final var attribute = chunk.getVertexAttribute(attributeNames.get(i));</span>
+<span class="fc bfc" id="L1129" title="All 2 branches covered.">                attributeValues[i] = attribute != null ? attribute.getValues() : null;</span>
+<span class="fc bfc" id="L1130" title="All 2 branches covered.">                attributeSizes[i] = attribute != null ? attribute.getComponents() : 0;</span>
+            }
+<span class="fc" id="L1132">            final var recordSize = (attributeProperties.size() + XYZ + XYZ + UV) * Float.BYTES + COLOR_NAMES.length + 1;</span>
+
+<span class="fc bfc" id="L1134" title="All 2 branches covered.">            for (var v = 0; v &lt; count; v++) {</span>
+<span class="fc" id="L1135">                sink.beginRecord(recordSize);</span>
+<span class="fc bfc" id="L1136" title="All 2 branches covered.">                for (var k = 0; k &lt; XYZ; k++) {</span>
+<span class="fc" id="L1137">                    sink.floatValue(coords[v * XYZ + k]);</span>
+                }
+<span class="fc bfc" id="L1139" title="All 2 branches covered.">                if (summary.normals) {</span>
+<span class="fc bfc" id="L1140" title="All 2 branches covered.">                    for (var k = 0; k &lt; XYZ; k++) {</span>
+<span class="fc bfc" id="L1141" title="All 2 branches covered.">                        sink.floatValue(normals != null ? normals[v * XYZ + k] : 0.0f);</span>
+                    }
+                }
+<span class="fc bfc" id="L1144" title="All 2 branches covered.">                if (summary.colors) {</span>
+<span class="fc" id="L1145">                    writeColor(colors, components, v, sink);</span>
+                }
+<span class="fc bfc" id="L1147" title="All 2 branches covered.">                if (summary.textureCoordinates) {</span>
+<span class="fc bfc" id="L1148" title="All 2 branches covered.">                    for (var k = 0; k &lt; UV; k++) {</span>
+<span class="fc bfc" id="L1149" title="All 2 branches covered.">                        sink.floatValue(textureCoords != null ? textureCoords[v * UV + k] : 0.0f);</span>
+                    }
+                }
+<span class="fc bfc" id="L1152" title="All 2 branches covered.">                for (var i = 0; i &lt; attributeValues.length; i++) {</span>
+<span class="fc bfc" id="L1153" title="All 2 branches covered.">                    for (var k = 0; k &lt; attributeComponents.get(i); k++) {</span>
+<span class="pc bpc" id="L1154" title="1 of 4 branches missed.">                        sink.floatValue(attributeValues[i] != null &amp;&amp; k &lt; attributeSizes[i]</span>
+<span class="fc" id="L1155">                                ? attributeValues[i][v * attributeSizes[i] + k] : 0.0f);</span>
+                    }
+                }
+<span class="fc" id="L1158">                sink.endRecord();</span>
+            }
+<span class="fc" id="L1160">        }</span>
+
+        /**
+         * Writes the color of a vertex.
+         *
+         * @param colors     colors of the chunk, or null.
+         * @param components number of components of the colors.
+         * @param vertex     index of the vertex.
+         * @param sink       destination of the data.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void writeColor(final short[] colors, final int components, final int vertex, final Sink sink)
+                throws IOException {
+<span class="fc" id="L1173">            final var base = vertex * components;</span>
+<span class="pc bpc" id="L1174" title="1 of 2 branches missed.">            final var gray = components &lt; RGB;</span>
+<span class="fc bfc" id="L1175" title="All 2 branches covered.">            for (var k = 0; k &lt; RGB; k++) {</span>
+<span class="pc bpc" id="L1176" title="1 of 2 branches missed.">                final var index = gray ? 0 : k;</span>
+<span class="fc bfc" id="L1177" title="All 2 branches covered.">                sink.ucharValue(colors != null ? colors[base + index] &amp; BYTE_MASK : OPAQUE);</span>
+            }
+<span class="fc bfc" id="L1179" title="All 2 branches covered.">            if (summary.alpha) {</span>
+<span class="pc bpc" id="L1180" title="1 of 4 branches missed.">                final var hasAlpha = colors != null &amp;&amp; components &gt;= COLOR_COMPONENTS_WITH_ALPHA;</span>
+<span class="fc bfc" id="L1181" title="All 2 branches covered.">                sink.ucharValue(hasAlpha ? colors[base + RGB] &amp; BYTE_MASK : OPAQUE);</span>
+            }
+<span class="fc" id="L1183">        }</span>
+
+        /**
+         * Adds scalar properties of a type to a header.
+         *
+         * @param builder header being built.
+         * @param type    type of the properties.
+         * @param names   names of the properties.
+         */
+        private static void addProperties(final StringBuilder builder, final String type, final String... names) {
+<span class="fc bfc" id="L1193" title="All 2 branches covered.">            for (final var name : names) {</span>
+<span class="fc" id="L1194">                builder.append(PROPERTY).append(type).append(' ').append(name).append(LINE_BREAK);</span>
+            }
+<span class="fc" id="L1196">        }</span>
+
+        /**
+         * Gets the base name of the properties of an attribute: whitespace becomes underscore, and names that loaders
+         * interpret get a prefix.
+         *
+         * @param name name of the attribute.
+         * @return base name of the properties.
+         */
+        private static String baseName(final String name) {
+<span class="fc" id="L1206">            final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L1207" title="All 2 branches covered.">            for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L1208">                final var c = name.charAt(i);</span>
+<span class="pc bpc" id="L1209" title="1 of 4 branches missed.">                builder.append(Character.isWhitespace(c) || Character.isISOControl(c) ? '_' : c);</span>
+            }
+<span class="fc" id="L1211">            final var result = builder.toString();</span>
+<span class="fc bfc" id="L1212" title="All 2 branches covered.">            return RESERVED_NAMES.contains(result) ? ATTRIBUTE_PREFIX + result : result;</span>
+        }
+    }
+
+    /**
+     * Encodes values as binary or ASCII and writes them to an output through a buffer, so that there is no write for
+     * each value.
+     */
+    private static final class Sink {
+
+        /**
+         * Output.
+         */
+        private final OutputStream out;
+
+        /**
+         * True to write text.
+         */
+        private final boolean ascii;
+
+        /**
+         * Buffer of binary data, or null for ASCII.
+         */
+        private final ByteBuffer buffer;
+
+        /**
+         * Buffer of ASCII data.
+         */
+<span class="fc" id="L1240">        private final StringBuilder text = new StringBuilder();</span>
+
+        /**
+         * True if the next ASCII value is the first of its record.
+         */
+<span class="fc" id="L1245">        private boolean first = true;</span>
+
+        /**
+         * Constructor.
+         *
+         * @param out  output.
+         * @param mode storage mode.
+         */
+<span class="fc" id="L1253">        Sink(final OutputStream out, final PLYStorageMode mode) {</span>
+<span class="fc" id="L1254">            this.out = out;</span>
+<span class="fc bfc" id="L1255" title="All 2 branches covered.">            ascii = mode == PLYStorageMode.PLY_ASCII;</span>
+<span class="fc bfc" id="L1256" title="All 2 branches covered.">            buffer = ascii ? null : ByteBuffer.allocate(BUFFER_SIZE)</span>
+<span class="fc bfc" id="L1257" title="All 2 branches covered.">                    .order(mode == PLYStorageMode.PLY_BIG_ENDIAN ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L1258">        }</span>
+
+        /**
+         * Starts a record, making room for it in the buffer.
+         *
+         * @param maxBytes largest size in bytes that the record can have in binary mode.
+         * @throws IOException if the buffer cannot be written.
+         */
+        void beginRecord(final int maxBytes) throws IOException {
+<span class="fc bfc" id="L1267" title="All 4 branches covered.">            if (!ascii &amp;&amp; buffer.remaining() &lt; maxBytes) {</span>
+<span class="fc" id="L1268">                flush();</span>
+            }
+<span class="fc" id="L1270">            first = true;</span>
+<span class="fc" id="L1271">        }</span>
+
+        /**
+         * Ends a record.
+         *
+         * @throws IOException if the buffer cannot be written.
+         */
+        void endRecord() throws IOException {
+<span class="fc bfc" id="L1279" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1280">                text.append(LINE_BREAK);</span>
+<span class="fc bfc" id="L1281" title="All 2 branches covered.">                if (text.length() &gt; TEXT_FLUSH_LENGTH) {</span>
+<span class="fc" id="L1282">                    flush();</span>
+                }
+            }
+<span class="fc" id="L1285">        }</span>
+
+        /**
+         * Adds a real number.
+         *
+         * @param value value to add.
+         */
+        void floatValue(final float value) {
+<span class="fc bfc" id="L1293" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1294">                separate();</span>
+<span class="fc" id="L1295">                text.append(value);</span>
+            } else {
+<span class="fc" id="L1297">                buffer.putFloat(value);</span>
+            }
+<span class="fc" id="L1299">        }</span>
+
+        /**
+         * Adds an unsigned byte.
+         *
+         * @param value value to add, from 0 to 255.
+         */
+        void ucharValue(final int value) {
+<span class="fc bfc" id="L1307" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1308">                separate();</span>
+<span class="fc" id="L1309">                text.append(value);</span>
+            } else {
+<span class="fc" id="L1311">                buffer.put((byte) value);</span>
+            }
+<span class="fc" id="L1313">        }</span>
+
+        /**
+         * Adds a signed 32-bit integer.
+         *
+         * @param value value to add.
+         */
+        void intValue(final int value) {
+<span class="fc bfc" id="L1321" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1322">                separate();</span>
+<span class="fc" id="L1323">                text.append(value);</span>
+            } else {
+<span class="fc" id="L1325">                buffer.putInt(value);</span>
+            }
+<span class="fc" id="L1327">        }</span>
+
+        /**
+         * Adds the index of a vertex, which can be unsigned 32-bit.
+         *
+         * @param value value to add.
+         */
+        void indexValue(final long value) {
+<span class="fc bfc" id="L1335" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1336">                separate();</span>
+<span class="fc" id="L1337">                text.append(value);</span>
+            } else {
+<span class="fc" id="L1339">                buffer.putInt((int) value);</span>
+            }
+<span class="fc" id="L1341">        }</span>
+
+        /**
+         * Writes pending data to the output.
+         *
+         * @throws IOException if the output cannot be written.
+         */
+        void flush() throws IOException {
+<span class="fc bfc" id="L1349" title="All 2 branches covered.">            if (ascii) {</span>
+<span class="fc" id="L1350">                out.write(text.toString().getBytes(StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L1351">                text.setLength(0);</span>
+            } else {
+<span class="fc" id="L1353">                out.write(buffer.array(), 0, buffer.position());</span>
+<span class="fc" id="L1354">                buffer.clear();</span>
+            }
+<span class="fc" id="L1356">        }</span>
+
+        /**
+         * Adds the space between ASCII values.
+         */
+        private void separate() {
+<span class="fc bfc" id="L1362" title="All 2 branches covered.">            if (first) {</span>
+<span class="fc" id="L1363">                first = false;</span>
+            } else {
+<span class="fc" id="L1365">                text.append(' ');</span>
+            }
+<span class="fc" id="L1367">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

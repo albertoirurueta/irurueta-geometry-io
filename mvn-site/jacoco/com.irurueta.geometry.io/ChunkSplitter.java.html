@@ -1,0 +1,768 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkSplitter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ChunkSplitter.java</span></div><h1>ChunkSplitter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Splits a chunk stored in a binary file (version 2 or 3) into several chunks
+ * having no more vertices than a limit.
+ * &lt;p&gt;
+ * The stored chunk is described by the position of each of its arrays in the
+ * file, so there is one implementation for both versions. Memory is bounded by
+ * the limit and not by the size of the stored chunk: indices are read through
+ * a reusable 64 KB buffer and, for each resulting chunk, only the attributes of
+ * its vertices are read, through windows of the same buffer placed at
+ * {@code array offset + index * element size}. Vertices are read in ascending
+ * order of their stored index, so runs of close vertices cost one read per
+ * window and not one per value. A window ends where the next vertex is far, so
+ * the bytes read depend on the vertices of the resulting chunk and not on the
+ * size of the stored one, even when triangles refer to vertices in any order.
+ * &lt;p&gt;
+ * A local implementation is needed because the geometry library has no
+ * equivalent for splitting meshes stored in a file, and because this class
+ * works with primitive data that is never held entirely in the heap.
+ */
+final class ChunkSplitter {
+
+    /**
+     * Number of indices of a triangle.
+     */
+    static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Value of an empty slot of the map of vertices.
+     */
+    private static final int EMPTY = -1;
+
+    /**
+     * Maximum number of unused bytes between two vertices that are read in the
+     * same window. Reading them is cheaper than starting another window.
+     */
+    private static final int MAX_WINDOW_GAP = 1024;
+
+    /**
+     * Multiplier used to spread the keys of the map of vertices.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Number of bits of an integer.
+     */
+    private static final int INT_BITS = Integer.SIZE;
+
+    /**
+     * Minimum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MIN_MAP_BITS = 4;
+
+    /**
+     * Maximum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MAX_MAP_BITS = 30;
+
+    /**
+     * Mask to obtain the lower 32 bits of a long.
+     */
+    private static final long LOW_MASK = 0xffffffffL;
+
+    /**
+     * Mask to obtain an unsigned byte.
+     */
+    private static final int UNSIGNED_BYTE_MASK = 0xff;
+
+    /**
+     * Mask to obtain an unsigned short.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Number of vertices of the average chunk that the initial capacity of the
+     * map of vertices is able to hold, as a multiple of the vertices.
+     */
+    private static final int MAP_LOAD_FACTOR_INVERSE = 2;
+
+    /**
+     * Reader of the file.
+     */
+    private final AbstractFileReaderAndWriter reader;
+
+    /**
+     * Stored chunk to be split.
+     */
+    private final StoredChunk stored;
+
+    /**
+     * Maximum number of vertices of the resulting chunks.
+     */
+    private final int maxVertices;
+
+    /**
+     * Reusable buffer to read from the file.
+     */
+<span class="fc" id="L126">    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];</span>
+
+    /**
+     * View of the buffer, in the byte order of the file.
+     */
+    private final ByteBuffer byteBuffer;
+
+    /**
+     * Number of vertices of each primitive of the stored chunk.
+     */
+    private final int primitiveSize;
+
+    /**
+     * Number of indices (or vertices without indices) of the stored chunk.
+     */
+    private final long total;
+
+    /**
+     * Indicates that the stored chunk has indices.
+     */
+    private final boolean indexed;
+
+    /**
+     * Position (in indices or vertices) of the next element to be taken.
+     */
+    private long nextPosition;
+
+    /**
+     * Stored index of each vertex of the chunk being built.
+     */
+    private long[] sortedVertices;
+
+    /**
+     * Stored index of each vertex of the chunk being built, in the order of
+     * their first use.
+     */
+    private int[] storedVertices;
+
+    /**
+     * Indices of the chunk being built.
+     */
+    private int[] newIndices;
+
+    /**
+     * Number of vertices of the chunk being built.
+     */
+    private int vertexCount;
+
+    /**
+     * Number of indices of the chunk being built.
+     */
+    private int indexCount;
+
+    /**
+     * Keys (stored vertices) of the map from stored to new vertices.
+     */
+    private int[] mapKeys;
+
+    /**
+     * Values (new vertices) of the map from stored to new vertices.
+     */
+    private int[] mapValues;
+
+    /**
+     * Shift used to obtain the slot of a key of the map.
+     */
+    private int mapShift;
+
+    /**
+     * File position of the start of the window of the buffer.
+     */
+    private long windowStart;
+
+    /**
+     * File position of the end of the window of the buffer.
+     */
+    private long windowEnd;
+
+    /**
+     * Constructor.
+     *
+     * @param reader      reader of the file.
+     * @param stored      stored chunk to be split.
+     * @param maxVertices maximum number of vertices of the resulting chunks.
+     * @throws LoaderException if the stored chunk has no positions, the number
+     *                         of indices is not a multiple of the size of the
+     *                         primitive, or a chunk of triangles cannot hold
+     *                         a single triangle.
+     */
+    ChunkSplitter(final AbstractFileReaderAndWriter reader, final StoredChunk stored, final int maxVertices)
+<span class="fc" id="L216">            throws LoaderException {</span>
+<span class="fc" id="L217">        this.reader = reader;</span>
+<span class="fc" id="L218">        this.stored = stored;</span>
+<span class="fc" id="L219">        this.maxVertices = maxVertices;</span>
+<span class="fc" id="L220">        primitiveSize = stored.primitiveType().verticesPerPrimitive();</span>
+<span class="fc" id="L221">        byteBuffer = ByteBuffer.wrap(buffer).order(stored.order());</span>
+<span class="fc bfc" id="L222" title="All 4 branches covered.">        indexed = stored.indices() != null &amp;&amp; stored.indexCount() &gt; 0;</span>
+
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        if (stored.positions() == null) {</span>
+<span class="fc" id="L225">            throw new LoaderException(&quot;Chunk without positions cannot be split&quot;);</span>
+        }
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        if (indexed) {</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">            if (stored.indexCount() % primitiveSize != 0) {</span>
+<span class="fc" id="L229">                throw new LoaderException(&quot;Number of indices is not a multiple of the primitive size&quot;);</span>
+            }
+<span class="fc" id="L231">            total = stored.indexCount();</span>
+        } else {
+<span class="fc" id="L233">            total = stored.vertexCount();</span>
+        }
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (maxVertices &lt; primitiveSize) {</span>
+<span class="fc" id="L236">            throw new LoaderException(&quot;The limit of vertices cannot hold a primitive&quot;);</span>
+        }
+
+<span class="fc" id="L239">        final var capacity = ChunkArrays.initialCapacity(maxVertices);</span>
+<span class="fc" id="L240">        storedVertices = new int[capacity];</span>
+<span class="fc" id="L241">        sortedVertices = new long[capacity];</span>
+<span class="fc" id="L242">        newIndices = new int[capacity];</span>
+<span class="fc" id="L243">        resetMap(capacity);</span>
+<span class="fc" id="L244">    }</span>
+
+    /**
+     * Indicates if there are more chunks.
+     *
+     * @return true if there are more chunks, false otherwise.
+     */
+    boolean hasNext() {
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        return nextPosition &lt; total;</span>
+    }
+
+    /**
+     * Gets the part of the stored chunk that has already been returned.
+     *
+     * @return value between 0 and 1.
+     */
+    double getProgress() {
+<span class="fc" id="L261">        return (double) nextPosition / total;</span>
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return next chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is corrupted.
+     */
+    DataChunk next() throws IOException, LoaderException {
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (indexed) {</span>
+<span class="fc" id="L273">            takeTriangles();</span>
+        } else {
+<span class="fc" id="L275">            takeRange();</span>
+        }
+<span class="fc" id="L277">        return buildChunk();</span>
+    }
+
+    /**
+     * Takes the next consecutive range of vertices of a chunk without indices,
+     * made of whole primitives.
+     *
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void takeRange() throws LoaderException {
+<span class="fc" id="L287">        final var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,</span>
+                total - nextPosition);
+<span class="fc" id="L289">        ensureVertexCapacity(count);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L291">            storedVertices[i] = (int) (nextPosition + i);</span>
+        }
+<span class="fc" id="L293">        vertexCount = count;</span>
+<span class="fc" id="L294">        indexCount = 0;</span>
+<span class="fc" id="L295">        nextPosition += count;</span>
+<span class="fc" id="L296">    }</span>
+
+    /**
+     * Takes the next whole primitives in order, while their new vertices fit.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if an index is out of range.
+     */
+    private void takeTriangles() throws IOException, LoaderException {
+<span class="fc" id="L305">        final var indices = stored.indices();</span>
+<span class="fc" id="L306">        final var size = indices.componentSize();</span>
+<span class="fc" id="L307">        final var primitivesPerBlock = BinaryV3Reader.BUFFER_SIZE / size / primitiveSize;</span>
+<span class="fc" id="L308">        final var group = new int[primitiveSize];</span>
+
+<span class="fc" id="L310">        vertexCount = 0;</span>
+<span class="fc" id="L311">        indexCount = 0;</span>
+<span class="fc" id="L312">        clearMap();</span>
+<span class="fc" id="L313">        var full = false;</span>
+<span class="fc bfc" id="L314" title="All 4 branches covered.">        while (nextPosition &lt; total &amp;&amp; !full) {</span>
+<span class="fc" id="L315">            final var primitives = (int) Math.min(primitivesPerBlock, (total - nextPosition) / primitiveSize);</span>
+<span class="fc" id="L316">            final var elements = primitives * primitiveSize;</span>
+<span class="fc" id="L317">            reader.seek(indices.offset() + nextPosition * size);</span>
+<span class="fc" id="L318">            readFully(elements * size);</span>
+
+<span class="fc bfc" id="L320" title="All 4 branches covered.">            for (var p = 0; p &lt; primitives &amp;&amp; !full; p++) {</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">                for (var k = 0; k &lt; primitiveSize; k++) {</span>
+<span class="fc" id="L322">                    group[k] = indexAt(p * primitiveSize + k, size);</span>
+                }
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                full = !addPrimitive(group);</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">                if (!full) {</span>
+<span class="fc" id="L326">                    nextPosition += primitiveSize;</span>
+                }
+            }
+<span class="fc" id="L329">        }</span>
+<span class="fc" id="L330">    }</span>
+
+    /**
+     * Adds a primitive to the chunk being built, if it fits.
+     *
+     * @param group stored indices of the primitive.
+     * @return true if the primitive has been added, false if it does not fit.
+     * @throws LoaderException if an index is out of range.
+     */
+    private boolean addPrimitive(final int[] group) throws LoaderException {
+<span class="fc" id="L340">        var needed = 0;</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        for (var k = 0; k &lt; group.length; k++) {</span>
+<span class="fc bfc" id="L342" title="All 4 branches covered.">            if (group[k] &lt; 0 || group[k] &gt;= stored.vertexCount()) {</span>
+<span class="fc" id="L343">                throw new LoaderException(&quot;Index &quot; + group[k] + &quot; out of range&quot;);</span>
+            }
+<span class="fc bfc" id="L345" title="All 4 branches covered.">            if (lookup(group[k]) == EMPTY &amp;&amp; !isRepeated(group, k)) {</span>
+<span class="fc" id="L346">                needed++;</span>
+            }
+        }
+<span class="pc bpc" id="L349" title="1 of 4 branches missed.">        if (vertexCount + needed &gt; maxVertices || indexCount + group.length &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="fc" id="L350">            return false;</span>
+        }
+
+<span class="fc" id="L353">        ensureIndexCapacity(indexCount + group.length);</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">        for (final var index : group) {</span>
+<span class="fc" id="L355">            var newIndex = lookup(index);</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">            if (newIndex == EMPTY) {</span>
+<span class="fc" id="L357">                newIndex = addVertex(index);</span>
+            }
+<span class="fc" id="L359">            newIndices[indexCount++] = newIndex;</span>
+        }
+<span class="fc" id="L361">        return true;</span>
+    }
+
+    /**
+     * Indicates if a value of a group is repeated in a previous position.
+     *
+     * @param group stored indices of the primitive.
+     * @param k     position of the value to be checked.
+     * @return true if the value is repeated, false otherwise.
+     */
+    private static boolean isRepeated(final int[] group, final int k) {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        for (var j = 0; j &lt; k; j++) {</span>
+<span class="fc bfc" id="L373" title="All 2 branches covered.">            if (group[j] == group[k]) {</span>
+<span class="fc" id="L374">                return true;</span>
+            }
+        }
+<span class="fc" id="L377">        return false;</span>
+    }
+
+    /**
+     * Adds a vertex to the chunk being built.
+     *
+     * @param storedVertex stored index of the vertex.
+     * @return new index of the vertex.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private int addVertex(final int storedVertex) throws LoaderException {
+<span class="fc" id="L388">        ensureVertexCapacity(vertexCount + 1);</span>
+<span class="fc" id="L389">        final var newVertex = vertexCount++;</span>
+<span class="fc" id="L390">        storedVertices[newVertex] = storedVertex;</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">        if ((long) vertexCount * MAP_LOAD_FACTOR_INVERSE &gt; mapKeys.length) {</span>
+<span class="fc" id="L392">            resetMap(mapKeys.length * MAP_LOAD_FACTOR_INVERSE);</span>
+<span class="fc bfc" id="L393" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L394">                put(storedVertices[i], i);</span>
+            }
+        } else {
+<span class="fc" id="L397">            put(storedVertex, newVertex);</span>
+        }
+<span class="fc" id="L399">        return newVertex;</span>
+    }
+
+    /**
+     * Makes room for vertices.
+     *
+     * @param required number of vertices required.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void ensureVertexCapacity(final int required) throws LoaderException {
+<span class="fc bfc" id="L409" title="All 2 branches covered.">        if (required &gt; storedVertices.length) {</span>
+<span class="fc" id="L410">            final var capacity = ChunkArrays.grow(storedVertices.length, required, maxVertices);</span>
+<span class="fc" id="L411">            storedVertices = Arrays.copyOf(storedVertices, capacity);</span>
+        }
+<span class="fc" id="L413">    }</span>
+
+    /**
+     * Makes room for indices.
+     *
+     * @param required number of indices required.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void ensureIndexCapacity(final int required) throws LoaderException {
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        if (required &gt; newIndices.length) {</span>
+<span class="fc" id="L423">            final var capacity = ChunkArrays.grow(newIndices.length, required, ChunkArrays.MAX_ARRAY_LENGTH);</span>
+<span class="fc" id="L424">            newIndices = Arrays.copyOf(newIndices, capacity);</span>
+        }
+<span class="fc" id="L426">    }</span>
+
+    /**
+     * Creates an empty map able to hold at least the given number of slots.
+     *
+     * @param minCapacity minimum number of slots.
+     */
+    private void resetMap(final int minCapacity) {
+<span class="fc" id="L434">        final var bits = Math.min(MAX_MAP_BITS,</span>
+<span class="fc" id="L435">                Math.max(MIN_MAP_BITS, INT_BITS - Integer.numberOfLeadingZeros(minCapacity - 1)));</span>
+<span class="fc" id="L436">        mapKeys = new int[1 &lt;&lt; bits];</span>
+<span class="fc" id="L437">        mapValues = new int[1 &lt;&lt; bits];</span>
+<span class="fc" id="L438">        mapShift = INT_BITS - bits;</span>
+<span class="fc" id="L439">        Arrays.fill(mapKeys, EMPTY);</span>
+<span class="fc" id="L440">    }</span>
+
+    /**
+     * Empties the map of vertices.
+     */
+    private void clearMap() {
+<span class="fc" id="L446">        Arrays.fill(mapKeys, EMPTY);</span>
+<span class="fc" id="L447">    }</span>
+
+    /**
+     * Gets the slot where a key is or should be placed.
+     *
+     * @param key key of the map.
+     * @return slot of the key.
+     */
+    private int slot(final int key) {
+<span class="fc" id="L456">        var s = (key * HASH_MULTIPLIER) &gt;&gt;&gt; mapShift;</span>
+<span class="fc bfc" id="L457" title="All 4 branches covered.">        while (mapKeys[s] != EMPTY &amp;&amp; mapKeys[s] != key) {</span>
+<span class="fc" id="L458">            s = (s + 1) &amp; (mapKeys.length - 1);</span>
+        }
+<span class="fc" id="L460">        return s;</span>
+    }
+
+    /**
+     * Gets the new index of a stored vertex.
+     *
+     * @param key stored index.
+     * @return new index or {@link #EMPTY} if the vertex is not in the chunk.
+     */
+    private int lookup(final int key) {
+<span class="fc" id="L470">        final var s = slot(key);</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        return mapKeys[s] == EMPTY ? EMPTY : mapValues[s];</span>
+    }
+
+    /**
+     * Stores the new index of a stored vertex.
+     *
+     * @param key   stored index.
+     * @param value new index.
+     */
+    private void put(final int key, final int value) {
+<span class="fc" id="L481">        final var s = slot(key);</span>
+<span class="fc" id="L482">        mapKeys[s] = key;</span>
+<span class="fc" id="L483">        mapValues[s] = value;</span>
+<span class="fc" id="L484">    }</span>
+
+    /**
+     * Reads the index at a position of the buffer.
+     *
+     * @param i    position in elements.
+     * @param size size of an index in bytes.
+     * @return index.
+     */
+    private int indexAt(final int i, final int size) {
+<span class="fc bfc" id="L494" title="All 3 branches covered.">        return switch (size) {</span>
+<span class="fc" id="L495">            case Byte.BYTES -&gt; buffer[i] &amp; UNSIGNED_BYTE_MASK;</span>
+<span class="fc" id="L496">            case Short.BYTES -&gt; byteBuffer.getShort(i * Short.BYTES) &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc" id="L497">            default -&gt; byteBuffer.getInt(i * Integer.BYTES);</span>
+        };
+    }
+
+    /**
+     * Reads bytes into the buffer.
+     *
+     * @param length number of bytes to be read.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readFully(final int length) throws IOException, LoaderException {
+<span class="fc" id="L509">        var read = 0;</span>
+<span class="fc bfc" id="L510" title="All 2 branches covered.">        while (read &lt; length) {</span>
+<span class="fc" id="L511">            final var n = reader.read(buffer, read, length - read);</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L513">                throw new LoaderException(&quot;Unexpected end of file&quot;);</span>
+            }
+<span class="fc" id="L515">            read += n;</span>
+<span class="fc" id="L516">        }</span>
+<span class="fc" id="L517">    }</span>
+
+    /**
+     * Gets the position of the buffer where the element of an array for a
+     * vertex of the chunk being built is, moving the window of the buffer when
+     * the element is not inside it. Elements of each array must be requested in
+     * ascending order.
+     *
+     * @param array array of the element.
+     * @param k     position of the vertex in the sorted vertices.
+     * @return position of the element in the buffer.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private int locate(final StoredArray array, final int k) throws IOException, LoaderException {
+<span class="fc" id="L532">        final var elementSize = array.components() * array.componentSize();</span>
+<span class="fc" id="L533">        final var start = array.offset() + (sortedVertices[k] &gt;&gt;&gt; Integer.SIZE) * elementSize;</span>
+<span class="fc bfc" id="L534" title="All 2 branches covered.">        if (start + elementSize &gt; windowEnd) {</span>
+            // extend the window while the next vertices are close and fit in the buffer
+<span class="fc" id="L536">            var end = start + elementSize;</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            for (var next = k + 1; next &lt; vertexCount; next++) {</span>
+<span class="fc" id="L538">                final var nextStart = array.offset() + (sortedVertices[next] &gt;&gt;&gt; Integer.SIZE) * elementSize;</span>
+<span class="fc" id="L539">                final var nextEnd = nextStart + elementSize;</span>
+<span class="fc bfc" id="L540" title="All 4 branches covered.">                if (nextStart - end &gt; MAX_WINDOW_GAP || nextEnd - start &gt; buffer.length) {</span>
+<span class="fc" id="L541">                    break;</span>
+                }
+<span class="fc" id="L543">                end = nextEnd;</span>
+            }
+<span class="fc" id="L545">            reader.seek(start);</span>
+<span class="fc" id="L546">            readFully((int) (end - start));</span>
+<span class="fc" id="L547">            windowStart = start;</span>
+<span class="fc" id="L548">            windowEnd = end;</span>
+        }
+<span class="fc" id="L550">        return (int) (start - windowStart);</span>
+    }
+
+    /**
+     * Forgets the window of the buffer.
+     */
+    private void resetWindow() {
+<span class="fc" id="L557">        windowStart = 0;</span>
+<span class="fc" id="L558">        windowEnd = 0;</span>
+<span class="fc" id="L559">    }</span>
+
+    /**
+     * Reads the arrays of the chunk being built.
+     *
+     * @return built chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private DataChunk buildChunk() throws IOException, LoaderException {
+<span class="fc bfc" id="L569" title="All 2 branches covered.">        if (sortedVertices.length &lt; vertexCount) {</span>
+<span class="fc" id="L570">            sortedVertices = new long[storedVertices.length];</span>
+        }
+<span class="fc bfc" id="L572" title="All 2 branches covered.">        for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L573">            sortedVertices[i] = ((long) storedVertices[i] &lt;&lt; Integer.SIZE) | i;</span>
+        }
+<span class="fc" id="L575">        Arrays.sort(sortedVertices, 0, vertexCount);</span>
+
+<span class="fc" id="L577">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L578">        chunk.setMaterial(stored.material());</span>
+<span class="fc" id="L579">        chunk.setPrimitiveType(stored.primitiveType());</span>
+<span class="fc bfc" id="L580" title="All 2 branches covered.">        if (stored.name() != null) {</span>
+<span class="fc" id="L581">            chunk.setName(stored.name());</span>
+        }
+<span class="fc" id="L583">        chunk.setTransform(stored.transform());</span>
+<span class="fc" id="L584">        readPositions(chunk);</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">        if (stored.colors() != null) {</span>
+<span class="fc" id="L586">            chunk.setColorData(readColors(stored.colors()));</span>
+<span class="fc" id="L587">            chunk.setColorComponents(stored.colors().components());</span>
+        }
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        if (indexed) {</span>
+<span class="fc" id="L590">            chunk.setIndicesData(Arrays.copyOf(newIndices, indexCount));</span>
+        }
+<span class="fc bfc" id="L592" title="All 2 branches covered.">        if (stored.texCoords() != null) {</span>
+<span class="fc" id="L593">            chunk.setTextureCoordinatesData(readFloats(stored.texCoords()));</span>
+        }
+<span class="fc bfc" id="L595" title="All 2 branches covered.">        if (stored.normals() != null) {</span>
+<span class="fc" id="L596">            chunk.setNormalsData(readFloats(stored.normals()));</span>
+        }
+<span class="fc" id="L598">        readAdditionalArrays(chunk);</span>
+<span class="fc" id="L599">        return chunk;</span>
+    }
+
+    /**
+     * Reads the second texture coordinates, the float colours and the extra attributes of the chunk being built,
+     * when the stored chunk has them.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readAdditionalArrays(final DataChunk chunk) throws IOException, LoaderException {
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        if (stored.secondTexCoords() != null) {</span>
+<span class="fc" id="L612">            chunk.setSecondTextureCoordinatesData(readFloats(stored.secondTexCoords()));</span>
+        }
+<span class="fc bfc" id="L614" title="All 2 branches covered.">        if (stored.floatColors() != null) {</span>
+<span class="fc" id="L615">            chunk.setFloatColorData(readFloats(stored.floatColors()));</span>
+<span class="fc" id="L616">            chunk.setColorComponents(stored.floatColors().components());</span>
+        }
+<span class="fc bfc" id="L618" title="All 2 branches covered.">        for (final var extra : stored.extras()) {</span>
+<span class="fc" id="L619">            final var array = extra.array();</span>
+<span class="fc" id="L620">            chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));</span>
+<span class="fc" id="L621">        }</span>
+<span class="fc" id="L622">    }</span>
+
+    /**
+     * Reads the positions of the chunk being built and computes its bounding
+     * box.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
+<span class="fc" id="L633">        final var array = stored.positions();</span>
+<span class="fc" id="L634">        final var result = new float[vertexCount * XYZ_COMPONENTS];</span>
+<span class="fc" id="L635">        var minX = Float.POSITIVE_INFINITY;</span>
+<span class="fc" id="L636">        var minY = Float.POSITIVE_INFINITY;</span>
+<span class="fc" id="L637">        var minZ = Float.POSITIVE_INFINITY;</span>
+<span class="fc" id="L638">        var maxX = Float.NEGATIVE_INFINITY;</span>
+<span class="fc" id="L639">        var maxY = Float.NEGATIVE_INFINITY;</span>
+<span class="fc" id="L640">        var maxZ = Float.NEGATIVE_INFINITY;</span>
+<span class="fc" id="L641">        resetWindow();</span>
+<span class="fc bfc" id="L642" title="All 2 branches covered.">        for (var k = 0; k &lt; vertexCount; k++) {</span>
+<span class="fc" id="L643">            final var key = sortedVertices[k];</span>
+<span class="fc" id="L644">            final var position = locate(array, k);</span>
+<span class="fc" id="L645">            final var target = (int) (key &amp; LOW_MASK) * XYZ_COMPONENTS;</span>
+<span class="fc" id="L646">            final var x = byteBuffer.getFloat(position);</span>
+<span class="fc" id="L647">            final var y = byteBuffer.getFloat(position + Float.BYTES);</span>
+<span class="fc" id="L648">            final var z = byteBuffer.getFloat(position + 2 * Float.BYTES);</span>
+<span class="fc" id="L649">            result[target] = x;</span>
+<span class="fc" id="L650">            result[target + 1] = y;</span>
+<span class="fc" id="L651">            result[target + 2] = z;</span>
+<span class="fc" id="L652">            minX = Math.min(minX, x);</span>
+<span class="fc" id="L653">            minY = Math.min(minY, y);</span>
+<span class="fc" id="L654">            minZ = Math.min(minZ, z);</span>
+<span class="fc" id="L655">            maxX = Math.max(maxX, x);</span>
+<span class="fc" id="L656">            maxY = Math.max(maxY, y);</span>
+<span class="fc" id="L657">            maxZ = Math.max(maxZ, z);</span>
+        }
+<span class="fc" id="L659">        chunk.setVerticesCoordinatesData(result);</span>
+<span class="fc" id="L660">        chunk.setMinX(minX);</span>
+<span class="fc" id="L661">        chunk.setMinY(minY);</span>
+<span class="fc" id="L662">        chunk.setMinZ(minZ);</span>
+<span class="fc" id="L663">        chunk.setMaxX(maxX);</span>
+<span class="fc" id="L664">        chunk.setMaxY(maxY);</span>
+<span class="fc" id="L665">        chunk.setMaxZ(maxZ);</span>
+<span class="fc" id="L666">    }</span>
+
+    /**
+     * Reads an array of floats for the vertices of the chunk being built.
+     *
+     * @param array array to be read.
+     * @return values for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private float[] readFloats(final StoredArray array) throws IOException, LoaderException {
+<span class="fc" id="L677">        final var components = array.components();</span>
+<span class="fc" id="L678">        final var result = new float[vertexCount * components];</span>
+<span class="fc" id="L679">        resetWindow();</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">        for (var k = 0; k &lt; vertexCount; k++) {</span>
+<span class="fc" id="L681">            final var key = sortedVertices[k];</span>
+<span class="fc" id="L682">            final var position = locate(array, k);</span>
+<span class="fc" id="L683">            final var target = (int) (key &amp; LOW_MASK) * components;</span>
+<span class="fc bfc" id="L684" title="All 2 branches covered.">            for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L685">                result[target + c] = byteBuffer.getFloat(position + c * Float.BYTES);</span>
+            }
+        }
+<span class="fc" id="L688">        return result;</span>
+    }
+
+    /**
+     * Reads the colors for the vertices of the chunk being built.
+     *
+     * @param array array of colors, stored as unsigned bytes.
+     * @return colors for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private short[] readColors(final StoredArray array) throws IOException, LoaderException {
+<span class="fc" id="L700">        final var components = array.components();</span>
+<span class="fc" id="L701">        final var result = new short[vertexCount * components];</span>
+<span class="fc" id="L702">        resetWindow();</span>
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        for (var k = 0; k &lt; vertexCount; k++) {</span>
+<span class="fc" id="L704">            final var key = sortedVertices[k];</span>
+<span class="fc" id="L705">            final var position = locate(array, k);</span>
+<span class="fc" id="L706">            final var target = (int) (key &amp; LOW_MASK) * components;</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">            for (var c = 0; c &lt; components; c++) {</span>
+<span class="fc" id="L708">                result[target + c] = (short) (buffer[position + c] &amp; UNSIGNED_BYTE_MASK);</span>
+            }
+        }
+<span class="fc" id="L711">        return result;</span>
+    }
+
+    /**
+     * Location of an array of a stored chunk.
+     *
+     * @param offset        position of the first byte of the array in the file.
+     * @param componentSize size in bytes of each component.
+     * @param components    number of components of each element.
+     * @param length        total number of values of the array.
+     */
+<span class="fc" id="L722">    record StoredArray(long offset, int componentSize, int components, int length) {</span>
+    }
+
+    /**
+     * Location of a named array of floats of a stored chunk, which is an extra attribute.
+     *
+     * @param name  name of the attribute.
+     * @param array location of its values.
+     */
+<span class="fc" id="L731">    record StoredAttribute(String name, StoredArray array) {</span>
+    }
+
+    /**
+     * Description of a chunk stored in a file, without its data.
+     *
+     * @param material        material of the chunk, or null.
+     * @param box             stored bounding box (min x, y, z, max x, y, z), or null if unknown.
+     * @param primitiveType   type of the primitives of the chunk.
+     * @param vertexCount     number of vertices.
+     * @param indexCount      number of indices.
+     * @param order           byte order of the file.
+     * @param positions       positions array.
+     * @param colors          colors array, or null.
+     * @param indices         indices array, or null.
+     * @param texCoords       texture coordinates array, or null.
+     * @param normals         normals array, or null.
+     * @param name            name of the chunk, or null.
+     * @param transform       node transformation of the chunk, or null.
+     * @param secondTexCoords second texture coordinates array, or null.
+     * @param floatColors     float colors array, or null.
+     * @param extras          extra attributes, in the order of the file (never null).
+     */
+    record StoredChunk(Material material, float[] box, PrimitiveType primitiveType, long vertexCount,
+                       long indexCount, ByteOrder order, StoredArray positions, StoredArray colors,
+                       StoredArray indices, StoredArray texCoords, StoredArray normals, String name,
+                       ProjectiveTransformation3D transform, StoredArray secondTexCoords, StoredArray floatColors,
+                       List&lt;StoredAttribute&gt; extras) {
+
+        /**
+         * Compact constructor that keeps an unmodifiable copy of the extra attributes.
+         */
+<span class="fc" id="L763">        StoredChunk {</span>
+<span class="fc" id="L764">            extras = List.copyOf(extras);</span>
+<span class="fc" id="L765">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AlphaMode.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">AlphaMode.java</span></div><h1>AlphaMode.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Alpha rendering mode of a material, as defined by glTF: 0 opaque, 1 mask and 2 blend.
+ */
+<span class="fc" id="L21">public enum AlphaMode {</span>
+    /**
+     * Alpha value is ignored and the material is fully opaque.
+     */
+<span class="fc" id="L25">    OPAQUE(0),</span>
+
+    /**
+     * Material is fully opaque or fully transparent depending on whether alpha is above the alpha cutoff.
+     */
+<span class="fc" id="L30">    MASK(1),</span>
+
+    /**
+     * Alpha value is used to blend the material with the background.
+     */
+<span class="fc" id="L35">    BLEND(2);</span>
+
+    /**
+     * Internal value to be stored as part of this enum.
+     */
+    private final int value;
+
+    /**
+     * Constructor.
+     *
+     * @param value value associated to this enum.
+     */
+<span class="fc" id="L47">    AlphaMode(final int value) {</span>
+<span class="fc" id="L48">        this.value = value;</span>
+<span class="fc" id="L49">    }</span>
+
+    /**
+     * Returns value associated to this enum.
+     *
+     * @return value associated to this enum.
+     */
+    public int value() {
+<span class="fc" id="L57">        return value;</span>
+    }
+
+    /**
+     * Factory method to create an instance of this enum from its associated
+     * value.
+     *
+     * @param value value associated to enum to be created.
+     * @return an instance of this enum, or null if the value is unknown.
+     */
+    public static AlphaMode forValue(final int value) {
+<span class="fc bfc" id="L68" title="All 2 branches covered.">        for (final var candidate : values()) {</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            if (candidate.value == value) {</span>
+<span class="fc" id="L70">                return candidate;</span>
+            }
+        }
+<span class="fc" id="L73">        return null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,221 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="" lang="">
+<head><meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+<title>BinaryV3FormatTest xref</title>
+<link type="text/css" rel="stylesheet" href="../../../../stylesheet.css" />
+</head>
+<body>
+<div id="overview"><a href="../../../../../testapidocs/com/irurueta/geometry/io/BinaryV3FormatTest.html">View Javadoc</a></div><pre>
+<a class="jxr_linenumber" name="L1" href="#L1">1</a>   <em class="jxr_comment">/*</em>
+<a class="jxr_linenumber" name="L2" href="#L2">2</a>   <em class="jxr_comment"> * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)</em>
+<a class="jxr_linenumber" name="L3" href="#L3">3</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L4" href="#L4">4</a>   <em class="jxr_comment"> * Licensed under the Apache License, Version 2.0 (the "License");</em>
+<a class="jxr_linenumber" name="L5" href="#L5">5</a>   <em class="jxr_comment"> * you may not use this file except in compliance with the License.</em>
+<a class="jxr_linenumber" name="L6" href="#L6">6</a>   <em class="jxr_comment"> * You may obtain a copy of the License at</em>
+<a class="jxr_linenumber" name="L7" href="#L7">7</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L8" href="#L8">8</a>   <em class="jxr_comment"> *         <a href="http://www.apache.org/licenses/LICENSE-2.0" target="alexandria_uri">http://www.apache.org/licenses/LICENSE-2.0</a></em>
+<a class="jxr_linenumber" name="L9" href="#L9">9</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L10" href="#L10">10</a>  <em class="jxr_comment"> * Unless required by applicable law or agreed to in writing, software</em>
+<a class="jxr_linenumber" name="L11" href="#L11">11</a>  <em class="jxr_comment"> * distributed under the License is distributed on an "AS IS" BASIS,</em>
+<a class="jxr_linenumber" name="L12" href="#L12">12</a>  <em class="jxr_comment"> * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</em>
+<a class="jxr_linenumber" name="L13" href="#L13">13</a>  <em class="jxr_comment"> * See the License for the specific language governing permissions and</em>
+<a class="jxr_linenumber" name="L14" href="#L14">14</a>  <em class="jxr_comment"> * limitations under the License.</em>
+<a class="jxr_linenumber" name="L15" href="#L15">15</a>  <em class="jxr_comment"> */</em>
+<a class="jxr_linenumber" name="L16" href="#L16">16</a>  <strong class="jxr_keyword">package</strong> com.irurueta.geometry.io;
+<a class="jxr_linenumber" name="L17" href="#L17">17</a>  
+<a class="jxr_linenumber" name="L18" href="#L18">18</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.api.Test;
+<a class="jxr_linenumber" name="L19" href="#L19">19</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.ParameterizedTest;
+<a class="jxr_linenumber" name="L20" href="#L20">20</a>  <strong class="jxr_keyword">import</strong> org.junit.jupiter.params.provider.CsvSource;
+<a class="jxr_linenumber" name="L21" href="#L21">21</a>  
+<a class="jxr_linenumber" name="L22" href="#L22">22</a>  <strong class="jxr_keyword">import</strong> java.lang.reflect.Modifier;
+<a class="jxr_linenumber" name="L23" href="#L23">23</a>  
+<a class="jxr_linenumber" name="L24" href="#L24">24</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertArrayEquals;
+<a class="jxr_linenumber" name="L25" href="#L25">25</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertEquals;
+<a class="jxr_linenumber" name="L26" href="#L26">26</a>  <strong class="jxr_keyword">import</strong> <strong class="jxr_keyword">static</strong> org.junit.jupiter.api.Assertions.assertTrue;
+<a class="jxr_linenumber" name="L27" href="#L27">27</a>  
+<a class="jxr_linenumber" name="L28" href="#L28">28</a>  <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L29" href="#L29">29</a>  <em class="jxr_javadoccomment"> * Tests for {@link BinaryV3Format}. Constants are compared with the literal values of the specification, and with the</em>
+<a class="jxr_linenumber" name="L30" href="#L30">30</a>  <em class="jxr_javadoccomment"> * ones written by {@link BinaryV3TestFileBuilder}, which does not use them.</em>
+<a class="jxr_linenumber" name="L31" href="#L31">31</a>  <em class="jxr_javadoccomment"> */</em>
+<a class="jxr_linenumber" name="L32" href="#L32">32</a>  <strong class="jxr_keyword">class</strong> <a name="BinaryV3FormatTest" href="../../../../com/irurueta/geometry/io/BinaryV3FormatTest.html#BinaryV3FormatTest">BinaryV3FormatTest</a> {
+<a class="jxr_linenumber" name="L33" href="#L33">33</a>  
+<a class="jxr_linenumber" name="L34" href="#L34">34</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L35" href="#L35">35</a>  <em class="jxr_javadoccomment">     * Expected magic bytes.</em>
+<a class="jxr_linenumber" name="L36" href="#L36">36</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L37" href="#L37">37</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> byte[] EXPECTED_MAGIC = {(byte) 0x89, 'I', 'G', 'M', '\r', '\n', 0x1a, '\n'};
+<a class="jxr_linenumber" name="L38" href="#L38">38</a>  
+<a class="jxr_linenumber" name="L39" href="#L39">39</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L40" href="#L40">40</a>  <em class="jxr_javadoccomment">     * Value over 2^32 that is not aligned.</em>
+<a class="jxr_linenumber" name="L41" href="#L41">41</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L42" href="#L42">42</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">long</strong> BIG_UNALIGNED = 5_000_000_001L;
+<a class="jxr_linenumber" name="L43" href="#L43">43</a>  
+<a class="jxr_linenumber" name="L44" href="#L44">44</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L45" href="#L45">45</a>  <em class="jxr_javadoccomment">     * Expected alignment of {@link #BIG_UNALIGNED}.</em>
+<a class="jxr_linenumber" name="L46" href="#L46">46</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L47" href="#L47">47</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">long</strong> BIG_ALIGNED = 5_000_000_008L;
+<a class="jxr_linenumber" name="L48" href="#L48">48</a>  
+<a class="jxr_linenumber" name="L49" href="#L49">49</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L50" href="#L50">50</a>  <em class="jxr_javadoccomment">     * Checks that a constant has the value of the specification.</em>
+<a class="jxr_linenumber" name="L51" href="#L51">51</a>  <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L52" href="#L52">52</a>  <em class="jxr_javadoccomment">     * @param name     name of the constant.</em>
+<a class="jxr_linenumber" name="L53" href="#L53">53</a>  <em class="jxr_javadoccomment">     * @param expected literal value of the specification.</em>
+<a class="jxr_linenumber" name="L54" href="#L54">54</a>  <em class="jxr_javadoccomment">     * @throws ReflectiveOperationException if the constant cannot be read.</em>
+<a class="jxr_linenumber" name="L55" href="#L55">55</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L56" href="#L56">56</a>      @ParameterizedTest
+<a class="jxr_linenumber" name="L57" href="#L57">57</a>      @CsvSource({<span class="jxr_string">"MAGIC_LENGTH,8"</span>, <span class="jxr_string">"VERSION,3"</span>, <span class="jxr_string">"LITTLE_ENDIAN,0"</span>, <span class="jxr_string">"BIG_ENDIAN,1"</span>, <span class="jxr_string">"FLAG_CRC,1"</span>, <span class="jxr_string">"ALIGNMENT,8"</span>,
+<a class="jxr_linenumber" name="L58" href="#L58">58</a>              <span class="jxr_string">"HEADER_SIZE,80"</span>, <span class="jxr_string">"HEADER_VERSION_OFFSET,8"</span>, <span class="jxr_string">"HEADER_BYTE_ORDER_OFFSET,9"</span>, <span class="jxr_string">"HEADER_FLAGS_OFFSET,10"</span>,
+<a class="jxr_linenumber" name="L59" href="#L59">59</a>              <span class="jxr_string">"HEADER_SIZE_OFFSET,12"</span>, <span class="jxr_string">"HEADER_TOC_OFFSET_OFFSET,16"</span>, <span class="jxr_string">"HEADER_FILE_LENGTH_OFFSET,24"</span>,
+<a class="jxr_linenumber" name="L60" href="#L60">60</a>              <span class="jxr_string">"HEADER_ENTRY_COUNT_OFFSET,32"</span>, <span class="jxr_string">"HEADER_ENTRY_SIZE_OFFSET,36"</span>, <span class="jxr_string">"HEADER_CHUNK_COUNT_OFFSET,40"</span>,
+<a class="jxr_linenumber" name="L61" href="#L61">61</a>              <span class="jxr_string">"HEADER_MATERIAL_COUNT_OFFSET,44"</span>, <span class="jxr_string">"HEADER_TEXTURE_COUNT_OFFSET,48"</span>, <span class="jxr_string">"HEADER_TOC_CRC_OFFSET,52"</span>,
+<a class="jxr_linenumber" name="L62" href="#L62">62</a>              <span class="jxr_string">"HEADER_BOUNDING_BOX_OFFSET,56"</span>, <span class="jxr_string">"ENTRY_SIZE,24"</span>, <span class="jxr_string">"ENTRY_CRC_OFFSET,4"</span>, <span class="jxr_string">"ENTRY_OFFSET_OFFSET,8"</span>,
+<a class="jxr_linenumber" name="L63" href="#L63">63</a>              <span class="jxr_string">"ENTRY_SIZE_OFFSET,16"</span>, <span class="jxr_string">"SECTION_CHUNK,1"</span>, <span class="jxr_string">"SECTION_MATERIAL,2"</span>, <span class="jxr_string">"SECTION_TEXTURE,3"</span>,
+<a class="jxr_linenumber" name="L64" href="#L64">64</a>              <span class="jxr_string">"PRIMITIVE_POINTS,0"</span>, <span class="jxr_string">"PRIMITIVE_TRIANGLES,4"</span>, <span class="jxr_string">"NO_MATERIAL,-1"</span>, <span class="jxr_string">"CHUNK_HEADER_SIZE,48"</span>,
+<a class="jxr_linenumber" name="L65" href="#L65">65</a>              <span class="jxr_string">"DESCRIPTOR_SIZE,32"</span>, <span class="jxr_string">"SEMANTIC_POSITIONS,1"</span>, <span class="jxr_string">"SEMANTIC_NORMALS,2"</span>, <span class="jxr_string">"SEMANTIC_TEXTURE_COORDINATES,3"</span>,
+<a class="jxr_linenumber" name="L66" href="#L66">66</a>              <span class="jxr_string">"SEMANTIC_COLORS,4"</span>, <span class="jxr_string">"SEMANTIC_INDICES,5"</span>, <span class="jxr_string">"TYPE_UNSIGNED_BYTE,5121"</span>, <span class="jxr_string">"TYPE_UNSIGNED_SHORT,5123"</span>,
+<a class="jxr_linenumber" name="L67" href="#L67">67</a>              <span class="jxr_string">"TYPE_INT,5124"</span>, <span class="jxr_string">"TYPE_UNSIGNED_INT,5125"</span>, <span class="jxr_string">"TYPE_FLOAT,5126"</span>, <span class="jxr_string">"MATERIAL_HEADER_SIZE,8"</span>,
+<a class="jxr_linenumber" name="L68" href="#L68">68</a>              <span class="jxr_string">"PROPERTY_HEADER_SIZE,16"</span>, <span class="jxr_string">"PROPERTY_AMBIENT_COLOR,1"</span>, <span class="jxr_string">"PROPERTY_DIFFUSE_COLOR,2"</span>,
+<a class="jxr_linenumber" name="L69" href="#L69">69</a>              <span class="jxr_string">"PROPERTY_SPECULAR_COLOR,3"</span>, <span class="jxr_string">"PROPERTY_SPECULAR_COEFFICIENT,4"</span>, <span class="jxr_string">"PROPERTY_TRANSPARENCY,5"</span>,
+<a class="jxr_linenumber" name="L70" href="#L70">70</a>              <span class="jxr_string">"PROPERTY_ILLUMINATION,6"</span>, <span class="jxr_string">"PROPERTY_AMBIENT_TEXTURE,16"</span>, <span class="jxr_string">"PROPERTY_DIFFUSE_TEXTURE,17"</span>,
+<a class="jxr_linenumber" name="L71" href="#L71">71</a>              <span class="jxr_string">"PROPERTY_SPECULAR_TEXTURE,18"</span>, <span class="jxr_string">"PROPERTY_ALPHA_TEXTURE,19"</span>, <span class="jxr_string">"PROPERTY_BUMP_TEXTURE,20"</span>,
+<a class="jxr_linenumber" name="L72" href="#L72">72</a>              <span class="jxr_string">"TEXTURE_HEADER_SIZE,24"</span>, <span class="jxr_string">"PRIMITIVE_LINES,1"</span>, <span class="jxr_string">"DESCRIPTOR_SIZE_WITH_NAME,40"</span>,
+<a class="jxr_linenumber" name="L73" href="#L73">73</a>              <span class="jxr_string">"DESCRIPTOR_NAME_OFFSET_OFFSET,32"</span>, <span class="jxr_string">"DESCRIPTOR_NAME_LENGTH_OFFSET,36"</span>, <span class="jxr_string">"SEMANTIC_NAME,6"</span>,
+<a class="jxr_linenumber" name="L74" href="#L74">74</a>              <span class="jxr_string">"SEMANTIC_SECOND_TEXTURE_COORDINATES,7"</span>, <span class="jxr_string">"SEMANTIC_FLOAT_COLORS,8"</span>, <span class="jxr_string">"SEMANTIC_TRANSFORM,9"</span>,
+<a class="jxr_linenumber" name="L75" href="#L75">75</a>              <span class="jxr_string">"SEMANTIC_EXTRA,10"</span>, <span class="jxr_string">"TYPE_DOUBLE,5130"</span>, <span class="jxr_string">"PROPERTY_BASE_COLOR,7"</span>, <span class="jxr_string">"PROPERTY_METALLIC,8"</span>,
+<a class="jxr_linenumber" name="L76" href="#L76">76</a>              <span class="jxr_string">"PROPERTY_ROUGHNESS,9"</span>, <span class="jxr_string">"PROPERTY_EMISSIVE_COLOR,10"</span>, <span class="jxr_string">"PROPERTY_ALPHA_MODE,11"</span>,
+<a class="jxr_linenumber" name="L77" href="#L77">77</a>              <span class="jxr_string">"PROPERTY_ALPHA_CUTOFF,12"</span>, <span class="jxr_string">"PROPERTY_DOUBLE_SIDED,13"</span>, <span class="jxr_string">"PROPERTY_BASE_COLOR_TEXTURE,21"</span>,
+<a class="jxr_linenumber" name="L78" href="#L78">78</a>              <span class="jxr_string">"PROPERTY_METALLIC_TEXTURE,22"</span>, <span class="jxr_string">"PROPERTY_ROUGHNESS_TEXTURE,23"</span>, <span class="jxr_string">"PROPERTY_EMISSIVE_TEXTURE,24"</span>,
+<a class="jxr_linenumber" name="L79" href="#L79">79</a>              <span class="jxr_string">"PROPERTY_NORMAL_TEXTURE,25"</span>, <span class="jxr_string">"PROPERTY_OCCLUSION_TEXTURE,26"</span>, <span class="jxr_string">"PROPERTY_SCALE_OFFSET_DELTA,32"</span>,
+<a class="jxr_linenumber" name="L80" href="#L80">80</a>              <span class="jxr_string">"PROPERTY_WRAP_DELTA,64"</span>})
+<a class="jxr_linenumber" name="L81" href="#L81">81</a>      <strong class="jxr_keyword">void</strong> constants_whenRead_matchSpecificationValue(<strong class="jxr_keyword">final</strong> String name, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> expected)
+<a class="jxr_linenumber" name="L82" href="#L82">82</a>              <strong class="jxr_keyword">throws</strong> ReflectiveOperationException {
+<a class="jxr_linenumber" name="L83" href="#L83">83</a>          <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> field = BinaryV3Format.<strong class="jxr_keyword">class</strong>.getDeclaredField(name);
+<a class="jxr_linenumber" name="L84" href="#L84">84</a>  
+<a class="jxr_linenumber" name="L85" href="#L85">85</a>          assertEquals(expected, ((Number) field.get(<strong class="jxr_keyword">null</strong>)).intValue());
+<a class="jxr_linenumber" name="L86" href="#L86">86</a>      }
+<a class="jxr_linenumber" name="L87" href="#L87">87</a>  
+<a class="jxr_linenumber" name="L88" href="#L88">88</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L89" href="#L89">89</a>  <em class="jxr_javadoccomment">     * Checks the magic bytes.</em>
+<a class="jxr_linenumber" name="L90" href="#L90">90</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L91" href="#L91">91</a>      @Test
+<a class="jxr_linenumber" name="L92" href="#L92">92</a>      <strong class="jxr_keyword">void</strong> magic_whenRead_matchesSpecification() {
+<a class="jxr_linenumber" name="L93" href="#L93">93</a>          assertArrayEquals(EXPECTED_MAGIC, BinaryV3Format.MAGIC);
+<a class="jxr_linenumber" name="L94" href="#L94">94</a>          assertEquals(EXPECTED_MAGIC.length, BinaryV3Format.MAGIC_LENGTH);
+<a class="jxr_linenumber" name="L95" href="#L95">95</a>      }
+<a class="jxr_linenumber" name="L96" href="#L96">96</a>  
+<a class="jxr_linenumber" name="L97" href="#L97">97</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L98" href="#L98">98</a>  <em class="jxr_javadoccomment">     * Checks that the header sizes and the values used by the test builder agree.</em>
+<a class="jxr_linenumber" name="L99" href="#L99">99</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L100" href="#L100">100</a>     @Test
+<a class="jxr_linenumber" name="L101" href="#L101">101</a>     <strong class="jxr_keyword">void</strong> constants_whenComparedWithTestBuilder_areEqual() {
+<a class="jxr_linenumber" name="L102" href="#L102">102</a>         assertEquals(BinaryV3TestFileBuilder.VERSION, BinaryV3Format.VERSION);
+<a class="jxr_linenumber" name="L103" href="#L103">103</a>         assertEquals(BinaryV3TestFileBuilder.ORDER_LITTLE, BinaryV3Format.LITTLE_ENDIAN);
+<a class="jxr_linenumber" name="L104" href="#L104">104</a>         assertEquals(BinaryV3TestFileBuilder.ORDER_BIG, BinaryV3Format.BIG_ENDIAN);
+<a class="jxr_linenumber" name="L105" href="#L105">105</a>         assertEquals(BinaryV3TestFileBuilder.FLAG_CRC, BinaryV3Format.FLAG_CRC);
+<a class="jxr_linenumber" name="L106" href="#L106">106</a>         assertEquals(BinaryV3TestFileBuilder.HEADER_SIZE, BinaryV3Format.HEADER_SIZE);
+<a class="jxr_linenumber" name="L107" href="#L107">107</a>         assertEquals(BinaryV3TestFileBuilder.ENTRY_SIZE, BinaryV3Format.ENTRY_SIZE);
+<a class="jxr_linenumber" name="L108" href="#L108">108</a>         assertEquals(BinaryV3TestFileBuilder.CHUNK_HEADER_SIZE, BinaryV3Format.CHUNK_HEADER_SIZE);
+<a class="jxr_linenumber" name="L109" href="#L109">109</a>         assertEquals(BinaryV3TestFileBuilder.DESCRIPTOR_SIZE, BinaryV3Format.DESCRIPTOR_SIZE);
+<a class="jxr_linenumber" name="L110" href="#L110">110</a>         assertEquals(BinaryV3TestFileBuilder.TEXTURE_HEADER_SIZE, BinaryV3Format.TEXTURE_HEADER_SIZE);
+<a class="jxr_linenumber" name="L111" href="#L111">111</a>     }
+<a class="jxr_linenumber" name="L112" href="#L112">112</a> 
+<a class="jxr_linenumber" name="L113" href="#L113">113</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L114" href="#L114">114</a> <em class="jxr_javadoccomment">     * Checks section types, primitive types, semantics and component types.</em>
+<a class="jxr_linenumber" name="L115" href="#L115">115</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L116" href="#L116">116</a>     @Test
+<a class="jxr_linenumber" name="L117" href="#L117">117</a>     <strong class="jxr_keyword">void</strong> constants_whenComparedWithTestBuilder_matchSectionAttributeAndTypeValues() {
+<a class="jxr_linenumber" name="L118" href="#L118">118</a>         assertEquals(BinaryV3TestFileBuilder.TYPE_CHUNK, BinaryV3Format.SECTION_CHUNK);
+<a class="jxr_linenumber" name="L119" href="#L119">119</a>         assertEquals(BinaryV3TestFileBuilder.TYPE_MATERIAL, BinaryV3Format.SECTION_MATERIAL);
+<a class="jxr_linenumber" name="L120" href="#L120">120</a>         assertEquals(BinaryV3TestFileBuilder.TYPE_TEXTURE, BinaryV3Format.SECTION_TEXTURE);
+<a class="jxr_linenumber" name="L121" href="#L121">121</a>         assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_POINTS, BinaryV3Format.PRIMITIVE_POINTS);
+<a class="jxr_linenumber" name="L122" href="#L122">122</a>         assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_TRIANGLES, BinaryV3Format.PRIMITIVE_TRIANGLES);
+<a class="jxr_linenumber" name="L123" href="#L123">123</a>         assertEquals(BinaryV3TestFileBuilder.PRIMITIVE_LINES, BinaryV3Format.PRIMITIVE_LINES);
+<a class="jxr_linenumber" name="L124" href="#L124">124</a>         assertEquals(BinaryV3TestFileBuilder.DESCRIPTOR_SIZE_WITH_NAME, BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME);
+<a class="jxr_linenumber" name="L125" href="#L125">125</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_NAME, BinaryV3Format.SEMANTIC_NAME);
+<a class="jxr_linenumber" name="L126" href="#L126">126</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_SECOND_TEXTURE_COORDINATES,
+<a class="jxr_linenumber" name="L127" href="#L127">127</a>                 BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES);
+<a class="jxr_linenumber" name="L128" href="#L128">128</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_FLOAT_COLORS, BinaryV3Format.SEMANTIC_FLOAT_COLORS);
+<a class="jxr_linenumber" name="L129" href="#L129">129</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_TRANSFORM, BinaryV3Format.SEMANTIC_TRANSFORM);
+<a class="jxr_linenumber" name="L130" href="#L130">130</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_EXTRA, BinaryV3Format.SEMANTIC_EXTRA);
+<a class="jxr_linenumber" name="L131" href="#L131">131</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_DOUBLE, BinaryV3Format.TYPE_DOUBLE);
+<a class="jxr_linenumber" name="L132" href="#L132">132</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_POSITIONS, BinaryV3Format.SEMANTIC_POSITIONS);
+<a class="jxr_linenumber" name="L133" href="#L133">133</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_NORMALS, BinaryV3Format.SEMANTIC_NORMALS);
+<a class="jxr_linenumber" name="L134" href="#L134">134</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_TEXTURE_COORDINATES,
+<a class="jxr_linenumber" name="L135" href="#L135">135</a>                 BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES);
+<a class="jxr_linenumber" name="L136" href="#L136">136</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_COLORS, BinaryV3Format.SEMANTIC_COLORS);
+<a class="jxr_linenumber" name="L137" href="#L137">137</a>         assertEquals(BinaryV3TestFileBuilder.SEMANTIC_INDICES, BinaryV3Format.SEMANTIC_INDICES);
+<a class="jxr_linenumber" name="L138" href="#L138">138</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_BYTE, BinaryV3Format.TYPE_UNSIGNED_BYTE);
+<a class="jxr_linenumber" name="L139" href="#L139">139</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_SHORT, BinaryV3Format.TYPE_UNSIGNED_SHORT);
+<a class="jxr_linenumber" name="L140" href="#L140">140</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_INT, BinaryV3Format.TYPE_INT);
+<a class="jxr_linenumber" name="L141" href="#L141">141</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_UNSIGNED_INT, BinaryV3Format.TYPE_UNSIGNED_INT);
+<a class="jxr_linenumber" name="L142" href="#L142">142</a>         assertEquals(BinaryV3TestFileBuilder.COMPONENT_FLOAT, BinaryV3Format.TYPE_FLOAT);
+<a class="jxr_linenumber" name="L143" href="#L143">143</a>     }
+<a class="jxr_linenumber" name="L144" href="#L144">144</a> 
+<a class="jxr_linenumber" name="L145" href="#L145">145</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L146" href="#L146">146</a> <em class="jxr_javadoccomment">     * Checks the material property tags.</em>
+<a class="jxr_linenumber" name="L147" href="#L147">147</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L148" href="#L148">148</a>     @Test
+<a class="jxr_linenumber" name="L149" href="#L149">149</a>     <strong class="jxr_keyword">void</strong> constants_whenComparedWithTestBuilder_matchMaterialPropertyTags() {
+<a class="jxr_linenumber" name="L150" href="#L150">150</a>         assertEquals(BinaryV3TestFileBuilder.TAG_AMBIENT_COLOR, BinaryV3Format.PROPERTY_AMBIENT_COLOR);
+<a class="jxr_linenumber" name="L151" href="#L151">151</a>         assertEquals(BinaryV3TestFileBuilder.TAG_DIFFUSE_COLOR, BinaryV3Format.PROPERTY_DIFFUSE_COLOR);
+<a class="jxr_linenumber" name="L152" href="#L152">152</a>         assertEquals(BinaryV3TestFileBuilder.TAG_SPECULAR_COLOR, BinaryV3Format.PROPERTY_SPECULAR_COLOR);
+<a class="jxr_linenumber" name="L153" href="#L153">153</a>         assertEquals(BinaryV3TestFileBuilder.TAG_SPECULAR_COEFFICIENT, BinaryV3Format.PROPERTY_SPECULAR_COEFFICIENT);
+<a class="jxr_linenumber" name="L154" href="#L154">154</a>         assertEquals(BinaryV3TestFileBuilder.TAG_TRANSPARENCY, BinaryV3Format.PROPERTY_TRANSPARENCY);
+<a class="jxr_linenumber" name="L155" href="#L155">155</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ILLUMINATION, BinaryV3Format.PROPERTY_ILLUMINATION);
+<a class="jxr_linenumber" name="L156" href="#L156">156</a>         assertEquals(BinaryV3TestFileBuilder.TAG_AMBIENT_TEXTURE, BinaryV3Format.PROPERTY_AMBIENT_TEXTURE);
+<a class="jxr_linenumber" name="L157" href="#L157">157</a>         assertEquals(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE);
+<a class="jxr_linenumber" name="L158" href="#L158">158</a>         assertEquals(BinaryV3TestFileBuilder.TAG_SPECULAR_TEXTURE, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE);
+<a class="jxr_linenumber" name="L159" href="#L159">159</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_TEXTURE, BinaryV3Format.PROPERTY_ALPHA_TEXTURE);
+<a class="jxr_linenumber" name="L160" href="#L160">160</a>         assertEquals(BinaryV3TestFileBuilder.TAG_BUMP_TEXTURE, BinaryV3Format.PROPERTY_BUMP_TEXTURE);
+<a class="jxr_linenumber" name="L161" href="#L161">161</a>         assertEquals(BinaryV3TestFileBuilder.TAG_BASE_COLOR, BinaryV3Format.PROPERTY_BASE_COLOR);
+<a class="jxr_linenumber" name="L162" href="#L162">162</a>         assertEquals(BinaryV3TestFileBuilder.TAG_METALLIC, BinaryV3Format.PROPERTY_METALLIC);
+<a class="jxr_linenumber" name="L163" href="#L163">163</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ROUGHNESS, BinaryV3Format.PROPERTY_ROUGHNESS);
+<a class="jxr_linenumber" name="L164" href="#L164">164</a>         assertEquals(BinaryV3TestFileBuilder.TAG_EMISSIVE_COLOR, BinaryV3Format.PROPERTY_EMISSIVE_COLOR);
+<a class="jxr_linenumber" name="L165" href="#L165">165</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_MODE, BinaryV3Format.PROPERTY_ALPHA_MODE);
+<a class="jxr_linenumber" name="L166" href="#L166">166</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ALPHA_CUTOFF, BinaryV3Format.PROPERTY_ALPHA_CUTOFF);
+<a class="jxr_linenumber" name="L167" href="#L167">167</a>         assertEquals(BinaryV3TestFileBuilder.TAG_DOUBLE_SIDED, BinaryV3Format.PROPERTY_DOUBLE_SIDED);
+<a class="jxr_linenumber" name="L168" href="#L168">168</a>         assertEquals(BinaryV3TestFileBuilder.TAG_BASE_COLOR_TEXTURE, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE);
+<a class="jxr_linenumber" name="L169" href="#L169">169</a>         assertEquals(BinaryV3TestFileBuilder.TAG_METALLIC_TEXTURE, BinaryV3Format.PROPERTY_METALLIC_TEXTURE);
+<a class="jxr_linenumber" name="L170" href="#L170">170</a>         assertEquals(BinaryV3TestFileBuilder.TAG_ROUGHNESS_TEXTURE, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE);
+<a class="jxr_linenumber" name="L171" href="#L171">171</a>         assertEquals(BinaryV3TestFileBuilder.TAG_EMISSIVE_TEXTURE, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE);
+<a class="jxr_linenumber" name="L172" href="#L172">172</a>         assertEquals(BinaryV3TestFileBuilder.TAG_NORMAL_TEXTURE, BinaryV3Format.PROPERTY_NORMAL_TEXTURE);
+<a class="jxr_linenumber" name="L173" href="#L173">173</a>         assertEquals(BinaryV3TestFileBuilder.TAG_OCCLUSION_TEXTURE, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE);
+<a class="jxr_linenumber" name="L174" href="#L174">174</a>         assertEquals(BinaryV3TestFileBuilder.SCALE_OFFSET_DELTA, BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA);
+<a class="jxr_linenumber" name="L175" href="#L175">175</a>         assertEquals(BinaryV3TestFileBuilder.WRAP_DELTA, BinaryV3Format.PROPERTY_WRAP_DELTA);
+<a class="jxr_linenumber" name="L176" href="#L176">176</a>     }
+<a class="jxr_linenumber" name="L177" href="#L177">177</a> 
+<a class="jxr_linenumber" name="L178" href="#L178">178</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L179" href="#L179">179</a> <em class="jxr_javadoccomment">     * Checks that positions are rounded up to a multiple of 8.</em>
+<a class="jxr_linenumber" name="L180" href="#L180">180</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L181" href="#L181">181</a> <em class="jxr_javadoccomment">     * @param position position to align.</em>
+<a class="jxr_linenumber" name="L182" href="#L182">182</a> <em class="jxr_javadoccomment">     * @param expected expected aligned position.</em>
+<a class="jxr_linenumber" name="L183" href="#L183">183</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L184" href="#L184">184</a>     @ParameterizedTest
+<a class="jxr_linenumber" name="L185" href="#L185">185</a>     @CsvSource({<span class="jxr_string">"0,0"</span>, <span class="jxr_string">"1,8"</span>, <span class="jxr_string">"7,8"</span>, <span class="jxr_string">"8,8"</span>, <span class="jxr_string">"9,16"</span>, <span class="jxr_string">"16,16"</span>, <span class="jxr_string">"17,24"</span>})
+<a class="jxr_linenumber" name="L186" href="#L186">186</a>     <strong class="jxr_keyword">void</strong> align_whenPosition_returnsNextMultipleOfEight(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">long</strong> position, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">long</strong> expected) {
+<a class="jxr_linenumber" name="L187" href="#L187">187</a>         assertEquals(expected, BinaryV3Format.align(position));
+<a class="jxr_linenumber" name="L188" href="#L188">188</a>     }
+<a class="jxr_linenumber" name="L189" href="#L189">189</a> 
+<a class="jxr_linenumber" name="L190" href="#L190">190</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L191" href="#L191">191</a> <em class="jxr_javadoccomment">     * Checks that values over 32 bits are aligned without overflow.</em>
+<a class="jxr_linenumber" name="L192" href="#L192">192</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L193" href="#L193">193</a>     @Test
+<a class="jxr_linenumber" name="L194" href="#L194">194</a>     <strong class="jxr_keyword">void</strong> align_whenPositionOverFourGigabytes_returnsNextMultipleOfEight() {
+<a class="jxr_linenumber" name="L195" href="#L195">195</a>         assertEquals(BIG_ALIGNED, BinaryV3Format.align(BIG_UNALIGNED));
+<a class="jxr_linenumber" name="L196" href="#L196">196</a>     }
+<a class="jxr_linenumber" name="L197" href="#L197">197</a> 
+<a class="jxr_linenumber" name="L198" href="#L198">198</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L199" href="#L199">199</a> <em class="jxr_javadoccomment">     * Checks that the class cannot be instantiated nor extended.</em>
+<a class="jxr_linenumber" name="L200" href="#L200">200</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L201" href="#L201">201</a> <em class="jxr_javadoccomment">     * @throws NoSuchMethodException if the constructor is not found.</em>
+<a class="jxr_linenumber" name="L202" href="#L202">202</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L203" href="#L203">203</a>     @Test
+<a class="jxr_linenumber" name="L204" href="#L204">204</a>     <strong class="jxr_keyword">void</strong> constructor_whenInspected_isPrivateAndClassIsFinal() <strong class="jxr_keyword">throws</strong> NoSuchMethodException {
+<a class="jxr_linenumber" name="L205" href="#L205">205</a>         assertTrue(Modifier.isFinal(BinaryV3Format.<strong class="jxr_keyword">class</strong>.getModifiers()));
+<a class="jxr_linenumber" name="L206" href="#L206">206</a>         assertTrue(Modifier.isPrivate(BinaryV3Format.<strong class="jxr_keyword">class</strong>.getDeclaredConstructor().getModifiers()));
+<a class="jxr_linenumber" name="L207" href="#L207">207</a>     }
+<a class="jxr_linenumber" name="L208" href="#L208">208</a> }
+</pre>
+<hr/>
+<div id="footer">© 2017–2026</div>
+</body>
+</html>

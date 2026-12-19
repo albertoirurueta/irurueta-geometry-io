@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeometryFeature.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GeometryFeature.java</span></div><h1>GeometryFeature.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Features of a mesh that a writer can be unable to hold in its output format. When a chunk has a feature that the
+ * output cannot hold, the feature is reported as lost (see {@link GeometryWriter#getLostFeatures()}).
+ */
+<span class="fc" id="L22">public enum GeometryFeature {</span>
+    /**
+     * Normals of the vertices.
+     */
+<span class="fc" id="L26">    NORMALS,</span>
+
+    /**
+     * Texture coordinates of the vertices (first set).
+     */
+<span class="fc" id="L31">    TEXTURE_COORDINATES,</span>
+
+    /**
+     * Second set of texture coordinates of the vertices.
+     */
+<span class="fc" id="L36">    SECOND_TEXTURE_COORDINATES,</span>
+
+    /**
+     * Colors of the vertices stored as short values.
+     */
+<span class="fc" id="L41">    VERTEX_COLORS,</span>
+
+    /**
+     * Colors of the vertices stored as float values.
+     */
+<span class="fc" id="L46">    FLOAT_COLORS,</span>
+
+    /**
+     * Alpha component of vertex colors, when it is not fully opaque.
+     */
+<span class="fc" id="L51">    COLOR_ALPHA,</span>
+
+    /**
+     * Chunks made of isolated points.
+     */
+<span class="fc" id="L56">    POINTS,</span>
+
+    /**
+     * Chunks made of line segments.
+     */
+<span class="fc" id="L61">    LINES,</span>
+
+    /**
+     * Names of the chunks.
+     */
+<span class="fc" id="L66">    NAMES,</span>
+
+    /**
+     * Extra named per-vertex attributes.
+     */
+<span class="fc" id="L71">    EXTRA_ATTRIBUTES,</span>
+
+    /**
+     * Transformation of the node containing a chunk.
+     */
+<span class="fc" id="L76">    TRANSFORMS,</span>
+
+    /**
+     * Phong materials: colors, specular coefficient, transparency or illumination.
+     */
+<span class="fc" id="L81">    MATERIALS,</span>
+
+    /**
+     * Names of materials.
+     */
+<span class="fc" id="L86">    MATERIAL_NAMES,</span>
+
+    /**
+     * Physically based rendering (PBR) properties of materials.
+     */
+<span class="fc" id="L91">    PBR_MATERIALS,</span>
+
+    /**
+     * Textures of materials.
+     */
+<span class="fc" id="L96">    TEXTURES,</span>
+
+    /**
+     * Sampling parameters of textures (scale, offset, wrap modes and texture coordinates set).
+     */
+<span class="fc" id="L101">    TEXTURE_SAMPLING</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

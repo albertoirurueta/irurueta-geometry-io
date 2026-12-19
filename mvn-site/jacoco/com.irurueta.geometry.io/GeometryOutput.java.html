@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeometryOutput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GeometryOutput.java</span></div><h1>GeometryOutput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Objects;
+
+/**
+ * Destination of the main data of a writer: either a file, or a stream owned by the caller.
+ * The stream returned by {@link #open()} is buffered. Closing it closes a file, but only flushes a stream given by the
+ * caller, so the caller keeps its ownership, as {@link JsonWriter} does.
+ */
+final class GeometryOutput {
+
+    /**
+     * Size in bytes of the buffer of the opened stream.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * File to write to, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Stream to write to, or null when writing to a file.
+     */
+    private final OutputStream stream;
+
+    /**
+     * Creates an output that writes to a file.
+     *
+     * @param file file to write to.
+     * @throws NullPointerException if file is null.
+     */
+<span class="fc" id="L53">    GeometryOutput(final File file) {</span>
+<span class="fc" id="L54">        this.file = Objects.requireNonNull(file, &quot;file&quot;);</span>
+<span class="fc" id="L55">        this.stream = null;</span>
+<span class="fc" id="L56">    }</span>
+
+    /**
+     * Creates an output that writes to a stream owned by the caller.
+     *
+     * @param stream stream to write to.
+     * @throws NullPointerException if stream is null.
+     */
+<span class="fc" id="L64">    GeometryOutput(final OutputStream stream) {</span>
+<span class="fc" id="L65">        this.file = null;</span>
+<span class="fc" id="L66">        this.stream = Objects.requireNonNull(stream, &quot;stream&quot;);</span>
+<span class="fc" id="L67">    }</span>
+
+    /**
+     * Indicates whether this output is a file.
+     *
+     * @return true if it is a file, false if it is a stream.
+     */
+    boolean isFile() {
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        return file != null;</span>
+    }
+
+    /**
+     * Gets the file of this output.
+     *
+     * @return file, or null if this output is a stream.
+     */
+    File getFile() {
+<span class="fc" id="L84">        return file;</span>
+    }
+
+    /**
+     * Gets the folder that contains the file, where companion files (materials, textures) are written.
+     *
+     * @return absolute folder of the file, or null if this output is a stream.
+     */
+    File getFolder() {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        return file != null ? file.getAbsoluteFile().getParentFile() : null;</span>
+    }
+
+    /**
+     * Opens a buffered stream to the output. Closing it closes the file, but only flushes a stream given by the caller.
+     *
+     * @return buffered stream.
+     * @throws IOException if the file cannot be opened.
+     */
+    OutputStream open() throws IOException {
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L104">            return new BufferedOutputStream(new FileOutputStream(file), BUFFER_SIZE);</span>
+        }
+<span class="fc" id="L106">        return new FlushOnCloseStream(stream);</span>
+    }
+
+    /**
+     * Buffered stream that flushes, instead of closing, the stream of the caller.
+     */
+    private static final class FlushOnCloseStream extends BufferedOutputStream {
+
+        /**
+         * Creates the stream.
+         *
+         * @param out stream owned by the caller.
+         */
+        FlushOnCloseStream(final OutputStream out) {
+<span class="fc" id="L120">            super(out, BUFFER_SIZE);</span>
+<span class="fc" id="L121">        }</span>
+
+        /**
+         * Flushes the buffer and the wrapped stream without closing it.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L130">            flush();</span>
+<span class="fc" id="L131">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

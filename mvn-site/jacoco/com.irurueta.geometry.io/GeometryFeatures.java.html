@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeometryFeatures.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">GeometryFeatures.java</span></div><h1>GeometryFeatures.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.EnumSet;
+
+/**
+ * Finds which {@link GeometryFeature} values are present in a chunk.
+ */
+final class GeometryFeatures {
+
+    /**
+     * Value of a fully opaque alpha component of a short color.
+     */
+    private static final short OPAQUE_ALPHA = 255;
+
+    /**
+     * Number of color components of colors with alpha.
+     */
+    private static final int COLOR_COMPONENTS_WITH_ALPHA = 4;
+
+    /**
+     * Constructor. Utility class that cannot be instantiated.
+     */
+    private GeometryFeatures() {
+    }
+
+    /**
+     * Finds the features present in a chunk.
+     *
+     * @param chunk chunk to be inspected.
+     * @return set of features present in the chunk, which is empty for a chunk without data.
+     */
+    static EnumSet&lt;GeometryFeature&gt; of(final DataChunk chunk) {
+<span class="fc" id="L48">        final var result = EnumSet.noneOf(GeometryFeature.class);</span>
+<span class="fc" id="L49">        addIf(result, GeometryFeature.NORMALS, chunk.isNormalsDataAvailable());</span>
+<span class="fc" id="L50">        addIf(result, GeometryFeature.TEXTURE_COORDINATES, chunk.isTextureCoordinatesDataAvailable());</span>
+<span class="fc" id="L51">        addIf(result, GeometryFeature.SECOND_TEXTURE_COORDINATES, chunk.isSecondTextureCoordinatesDataAvailable());</span>
+<span class="fc" id="L52">        addIf(result, GeometryFeature.VERTEX_COLORS, chunk.isColorDataAvailable());</span>
+<span class="fc" id="L53">        addIf(result, GeometryFeature.FLOAT_COLORS, chunk.isFloatColorDataAvailable());</span>
+<span class="fc" id="L54">        addIf(result, GeometryFeature.COLOR_ALPHA, hasAlpha(chunk));</span>
+
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (chunk.isVerticesCoordinatesDataAvailable()) {</span>
+<span class="fc bfc" id="L57" title="All 3 branches covered.">            switch (chunk.getPrimitiveType()) {</span>
+<span class="fc" id="L58">                case POINTS -&gt; result.add(GeometryFeature.POINTS);</span>
+<span class="fc" id="L59">                case LINES -&gt; result.add(GeometryFeature.LINES);</span>
+                default -&gt; {
+                    // triangles are held by every format
+                }
+            }
+        }
+
+<span class="fc" id="L66">        addIf(result, GeometryFeature.NAMES, chunk.isNameAvailable());</span>
+<span class="fc" id="L67">        addIf(result, GeometryFeature.EXTRA_ATTRIBUTES, chunk.areVertexAttributesAvailable());</span>
+<span class="fc" id="L68">        addIf(result, GeometryFeature.TRANSFORMS, chunk.isTransformAvailable());</span>
+
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        if (chunk.isMaterialAvailable()) {</span>
+<span class="fc" id="L71">            addMaterialFeatures(result, chunk.getMaterial());</span>
+        }
+<span class="fc" id="L73">        return result;</span>
+    }
+
+    /**
+     * Adds a feature to a set when a condition holds.
+     *
+     * @param set       set to be updated.
+     * @param feature   feature to be added.
+     * @param condition condition that must hold to add the feature.
+     */
+    private static void addIf(final EnumSet&lt;GeometryFeature&gt; set, final GeometryFeature feature,
+            final boolean condition) {
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (condition) {</span>
+<span class="fc" id="L86">            set.add(feature);</span>
+        }
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Indicates if the colors of a chunk have an alpha component that is not fully opaque.
+     *
+     * @param chunk chunk to be inspected.
+     * @return true if there are 4 color components and any alpha is not 255.
+     */
+    private static boolean hasAlpha(final DataChunk chunk) {
+<span class="fc bfc" id="L97" title="All 4 branches covered.">        if (!chunk.isColorDataAvailable() || chunk.getColorComponents() != COLOR_COMPONENTS_WITH_ALPHA) {</span>
+<span class="fc" id="L98">            return false;</span>
+        }
+
+<span class="fc" id="L101">        final var colors = chunk.getColorData();</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        for (var i = COLOR_COMPONENTS_WITH_ALPHA - 1; i &lt; colors.length; i += COLOR_COMPONENTS_WITH_ALPHA) {</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            if (colors[i] != OPAQUE_ALPHA) {</span>
+<span class="fc" id="L104">                return true;</span>
+            }
+        }
+<span class="fc" id="L107">        return false;</span>
+    }
+
+    /**
+     * Adds the features present in a material.
+     *
+     * @param result   set to be updated.
+     * @param material material to be inspected.
+     */
+    private static void addMaterialFeatures(final EnumSet&lt;GeometryFeature&gt; result, final Material material) {
+<span class="fc" id="L117">        addIf(result, GeometryFeature.MATERIALS, hasPhongData(material));</span>
+<span class="fc" id="L118">        addIf(result, GeometryFeature.MATERIAL_NAMES, hasName(material));</span>
+<span class="fc bfc" id="L119" title="All 4 branches covered.">        addIf(result, GeometryFeature.PBR_MATERIALS, material.isPbrAvailable() || material.isDoubleSided());</span>
+
+<span class="fc" id="L121">        var textures = false;</span>
+<span class="fc" id="L122">        var sampling = false;</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        for (final var texture : new Texture[]{</span>
+<span class="fc" id="L124">                material.getAmbientTextureMap(), material.getDiffuseTextureMap(), material.getSpecularTextureMap(),</span>
+<span class="fc" id="L125">                material.getAlphaTextureMap(), material.getBumpTextureMap(), material.getBaseColorTextureMap(),</span>
+<span class="fc" id="L126">                material.getMetallicTextureMap(), material.getRoughnessTextureMap(),</span>
+<span class="fc" id="L127">                material.getEmissiveTextureMap(), material.getNormalTextureMap(), material.getOcclusionTextureMap()}) {</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">            if (texture != null) {</span>
+<span class="fc" id="L129">                textures = true;</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">                sampling |= !texture.isSamplingDefault();</span>
+            }
+        }
+<span class="fc" id="L133">        addIf(result, GeometryFeature.TEXTURES, textures);</span>
+<span class="fc" id="L134">        addIf(result, GeometryFeature.TEXTURE_SAMPLING, sampling);</span>
+<span class="fc" id="L135">    }</span>
+
+    /**
+     * Indicates if a material has any Phong colour, specular coefficient, transparency or illumination.
+     *
+     * @param material material to be inspected.
+     * @return true if any of them is available.
+     */
+    private static boolean hasPhongData(final Material material) {
+<span class="pc bpc" id="L144" title="1 of 4 branches missed.">        return material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()</span>
+<span class="pc bpc" id="L145" title="1 of 4 branches missed.">                || material.isAmbientBlueColorAvailable() || material.isDiffuseRedColorAvailable()</span>
+<span class="pc bpc" id="L146" title="2 of 4 branches missed.">                || material.isDiffuseGreenColorAvailable() || material.isDiffuseBlueColorAvailable()</span>
+<span class="pc bpc" id="L147" title="2 of 4 branches missed.">                || material.isSpecularRedColorAvailable() || material.isSpecularGreenColorAvailable()</span>
+<span class="pc bpc" id="L148" title="2 of 4 branches missed.">                || material.isSpecularBlueColorAvailable() || material.isSpecularCoefficientAvailable()</span>
+<span class="pc bpc" id="L149" title="1 of 4 branches missed.">                || material.isTransparencyAvailable() || material.isIlluminationAvailable();</span>
+    }
+
+    /**
+     * Indicates if a material is a named OBJ or 3DS material.
+     *
+     * @param material material to be inspected.
+     * @return true if it has a name.
+     */
+    private static boolean hasName(final Material material) {
+<span class="fc bfc" id="L159" title="All 3 branches covered.">        return switch (material) {</span>
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">            case final OBJMaterial obj -&gt; obj.getMaterialName() != null;</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">            case final ThreeDSMaterial m3ds -&gt; m3ds.getMaterialName() != null;</span>
+<span class="fc" id="L162">            default -&gt; false;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1111 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3Writer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">BinaryV3Writer.java</span></div><h1>BinaryV3Writer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.CRC32;
+
+/**
+ * Writes a binary v3 file (see {@link BinaryV3Format} and the specification in the documentation).
+ * &lt;p&gt;
+ * The file is written through a single reusable buffer, so memory does not depend on the size of the mesh. The only
+ * data that grows with the file are the entries of the table of contents (24 bytes per chunk). The header is written
+ * last, and it is made of zeros until then, so a file whose writing failed is never taken as valid.
+ * &lt;p&gt;
+ * Sections are written in the order they arrive. The materials are kept in memory (encoded and by content, so they
+ * are stored once) until {@link #finish()} writes them, followed by the table of contents and the header.
+ * &lt;p&gt;
+ * This class is kept instead of a general purpose writer because the format needs positions, alignments and a header
+ * completed at the end of the writing, which {@code DataOutputStream} cannot do.
+ */
+final class BinaryV3Writer implements Closeable {
+
+    /**
+     * Size of the reusable buffer.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Initial capacity of the arrays holding the entries of the table of contents.
+     */
+    private static final int INITIAL_ENTRIES = 16;
+
+    /**
+     * Number of values of the bounding box (min and max of x, y and z).
+     */
+    private static final int BOX_VALUES = 6;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of components of a colour property of a material.
+     */
+    private static final int COLOR_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture property of a material.
+     */
+    private static final int TEXTURE_PROPERTY_COMPONENTS = 3;
+
+    /**
+     * Mask to keep the lowest 8 bits of a value.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * Mask to keep the lowest 16 bits of a value.
+     */
+    private static final int SHORT_MASK = 0xffff;
+
+    /**
+     * Mask to keep the lowest 32 bits of a value.
+     */
+    private static final long INT_MASK = 0xffffffffL;
+
+    /**
+     * Number of values of a 4x4 matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Maximum number of vertices that use 16-bit indices.
+     */
+    private static final int MAX_VERTICES_16_BIT = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+
+    /**
+     * Channel of the output file.
+     */
+    private final FileChannel channel;
+
+    /**
+     * Reusable buffer, in the byte order of the file.
+     */
+    private final ByteBuffer buffer;
+
+    /**
+     * Indicates whether sections have a CRC32.
+     */
+    private final boolean crcEnabled;
+
+    /**
+     * Byte order of the file.
+     */
+    private final ByteOrder order;
+
+    /**
+     * Table of contents entries of the chunks.
+     */
+<span class="fc" id="L139">    private final Entries chunkEntries = new Entries();</span>
+
+    /**
+     * Table of contents entries of the textures.
+     */
+<span class="fc" id="L144">    private final Entries textureEntries = new Entries();</span>
+
+    /**
+     * Encoded materials, in order of arrival.
+     */
+<span class="fc" id="L149">    private final List&lt;byte[]&gt; materials = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Index of each material, by content.
+     */
+<span class="fc" id="L154">    private final Map&lt;ByteBuffer, Integer&gt; materialIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * CRC32 of the section being written.
+     */
+<span class="fc" id="L159">    private final CRC32 sectionCrc = new CRC32();</span>
+
+    /**
+     * Global bounding box: min x, y, z, max x, y, z.
+     */
+<span class="fc" id="L164">    private final float[] globalBox = new float[BOX_VALUES];</span>
+
+    /**
+     * Indicates whether the global bounding box has been initialised by a chunk with vertices.
+     */
+    private boolean globalBoxInitialized;
+
+    /**
+     * Position of the next byte to write, including the content of the buffer.
+     */
+    private long position;
+
+    /**
+     * Indicates whether bytes written are part of a section whose CRC32 is being computed.
+     */
+    private boolean inSection;
+
+    /**
+     * Indicates whether bytes could not be written, so the positions of the file are no longer valid.
+     */
+    private boolean failed;
+
+    /**
+     * Opens the file, truncating it if it exists, and reserves the header.
+     *
+     * @param file       file to write.
+     * @param order      byte order of the file.
+     * @param crcEnabled true to store a CRC32 for each section.
+     * @throws IOException if the file cannot be opened or written.
+     */
+    BinaryV3Writer(final File file, final ByteOrder order, final boolean crcEnabled) throws IOException {
+<span class="fc" id="L195">        this(FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE,</span>
+                StandardOpenOption.TRUNCATE_EXISTING), order, crcEnabled);
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Uses an empty file that is already open, and reserves the header.
+     *
+     * @param channel    channel of the file to write, closed by {@link #close()}.
+     * @param order      byte order of the file.
+     * @param crcEnabled true to store a CRC32 for each section.
+     * @throws IOException if the file cannot be written.
+     */
+<span class="fc" id="L207">    BinaryV3Writer(final FileChannel channel, final ByteOrder order, final boolean crcEnabled) throws IOException {</span>
+<span class="fc" id="L208">        this.channel = channel;</span>
+<span class="fc" id="L209">        this.order = order;</span>
+<span class="fc" id="L210">        this.crcEnabled = crcEnabled;</span>
+<span class="fc" id="L211">        buffer = ByteBuffer.allocate(BUFFER_SIZE).order(order);</span>
+        // the header fits in the buffer, so nothing is written to the file yet
+<span class="fc" id="L213">        writeZeros(BinaryV3Format.HEADER_SIZE);</span>
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Writes a chunk as a section.
+     *
+     * @param chunk chunk to write.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the chunk is not consistent.
+     */
+    void writeChunk(final DataChunk chunk) throws IOException, LoaderException {
+<span class="fc" id="L224">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L225">        final var normals = chunk.getNormalsData();</span>
+<span class="fc" id="L226">        final var textureCoords = chunk.getTextureCoordinatesData();</span>
+<span class="fc" id="L227">        final var colors = chunk.getColorData();</span>
+<span class="fc" id="L228">        final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L229">        final var colorComponents = chunk.getColorComponents();</span>
+<span class="fc" id="L230">        final var secondTextureCoords = chunk.getSecondTextureCoordinatesData();</span>
+<span class="fc" id="L231">        final var floatColors = chunk.getFloatColorData();</span>
+<span class="fc" id="L232">        final var extraAttributes = chunk.getVertexAttributes();</span>
+<span class="fc" id="L233">        final var transform = chunk.getTransform();</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        final var nameBytes = chunk.isNameAvailable() ? chunk.getName().getBytes(StandardCharsets.UTF_8)</span>
+<span class="fc" id="L235">                : new byte[0];</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;</span>
+
+<span class="fc" id="L239">        final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L240">        checkNameLength(nameBytes.length, &quot;chunk name&quot;);</span>
+<span class="fc" id="L241">        final var extraNames = new ArrayList&lt;byte[]&gt;(extraAttributes.size());</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        for (final var extra : extraAttributes) {</span>
+<span class="fc" id="L243">            final var bytes = extra.getName().getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L244">            checkNameLength(bytes.length, &quot;name of vertex attribute&quot;);</span>
+<span class="fc" id="L245">            extraNames.add(bytes);</span>
+<span class="fc" id="L246">        }</span>
+
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        final var wide = vertexCount &gt; MAX_VERTICES_16_BIT;</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        final var indexSize = wide ? Integer.BYTES : Short.BYTES;</span>
+<span class="fc" id="L250">        final var attributes = new ArrayList&lt;Attribute&gt;();</span>
+<span class="fc" id="L251">        addAttribute(attributes, BinaryV3Format.SEMANTIC_POSITIONS, BinaryV3Format.TYPE_FLOAT, XYZ, vertexCount, coords,</span>
+                Float.BYTES);
+<span class="fc" id="L253">        addAttribute(attributes, BinaryV3Format.SEMANTIC_NORMALS, BinaryV3Format.TYPE_FLOAT, XYZ, vertexCount, normals,</span>
+                Float.BYTES);
+<span class="fc" id="L255">        addAttribute(attributes, BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES, BinaryV3Format.TYPE_FLOAT, UV,</span>
+                vertexCount, textureCoords, Float.BYTES);
+<span class="fc" id="L257">        addAttribute(attributes, BinaryV3Format.SEMANTIC_COLORS, BinaryV3Format.TYPE_UNSIGNED_BYTE, colorComponents,</span>
+                vertexCount, colors, 1);
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        if (indices != null) {</span>
+<span class="fc" id="L260">            attributes.add(new Attribute(BinaryV3Format.SEMANTIC_INDICES,</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">                    wide ? BinaryV3Format.TYPE_UNSIGNED_INT : BinaryV3Format.TYPE_UNSIGNED_SHORT, 1, indices.length,</span>
+                    (long) indices.length * indexSize));
+        }
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (nameBytes.length &gt; 0) {</span>
+<span class="fc" id="L265">            final var attribute = new Attribute(BinaryV3Format.SEMANTIC_NAME, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,</span>
+                    nameBytes.length, nameBytes.length);
+<span class="fc" id="L267">            attribute.bytes = nameBytes;</span>
+<span class="fc" id="L268">            attributes.add(attribute);</span>
+        }
+<span class="fc" id="L270">        addAttribute(attributes, BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES, BinaryV3Format.TYPE_FLOAT, UV,</span>
+                vertexCount, secondTextureCoords, Float.BYTES);
+<span class="fc" id="L272">        addAttribute(attributes, BinaryV3Format.SEMANTIC_FLOAT_COLORS, BinaryV3Format.TYPE_FLOAT, colorComponents,</span>
+                vertexCount, floatColors, Float.BYTES);
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (transform != null) {</span>
+<span class="fc" id="L275">            attributes.add(new Attribute(BinaryV3Format.SEMANTIC_TRANSFORM, BinaryV3Format.TYPE_DOUBLE, MATRIX_VALUES,</span>
+                    1, (long) MATRIX_VALUES * Double.BYTES));
+        }
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        for (var i = 0; i &lt; extraAttributes.size(); i++) {</span>
+<span class="fc" id="L279">            final var extra = extraAttributes.get(i);</span>
+<span class="fc" id="L280">            final var attribute = new Attribute(BinaryV3Format.SEMANTIC_EXTRA, BinaryV3Format.TYPE_FLOAT,</span>
+<span class="fc" id="L281">                    extra.getComponents(), vertexCount, (long) vertexCount * extra.getComponents() * Float.BYTES);</span>
+<span class="fc" id="L282">            attribute.values = extra.getValues();</span>
+<span class="fc" id="L283">            attribute.bytes = extraNames.get(i);</span>
+<span class="fc" id="L284">            attributes.add(attribute);</span>
+        }
+
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        final var withNames = !extraAttributes.isEmpty();</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        final var descriptorSize = withNames ? BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME</span>
+<span class="fc" id="L289">                : BinaryV3Format.DESCRIPTOR_SIZE;</span>
+<span class="fc" id="L290">        var attributePosition = BinaryV3Format.CHUNK_HEADER_SIZE + (long) attributes.size() * descriptorSize;</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        if (withNames) {</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">            for (final var attribute : attributes) {</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">                if (attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA) {</span>
+<span class="fc" id="L294">                    attribute.nameOffset = attributePosition;</span>
+<span class="fc" id="L295">                    attributePosition += attribute.bytes.length;</span>
+                }
+<span class="fc" id="L297">            }</span>
+        }
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L300">            attributePosition = BinaryV3Format.align(attributePosition);</span>
+<span class="fc" id="L301">            attribute.offset = attributePosition;</span>
+<span class="fc" id="L302">            attributePosition += attribute.size;</span>
+<span class="fc" id="L303">        }</span>
+
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        final var materialIndex = chunk.getMaterial() != null ? registerMaterial(chunk.getMaterial())</span>
+<span class="fc" id="L306">                : BinaryV3Format.NO_MATERIAL;</span>
+
+<span class="fc" id="L308">        final var start = beginSection();</span>
+<span class="fc" id="L309">        putInt(vertexCount);</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        putInt(indices != null ? indices.length : 0);</span>
+<span class="fc" id="L311">        putInt(primitiveType.value());</span>
+<span class="fc" id="L312">        putInt(materialIndex);</span>
+<span class="fc" id="L313">        final var box = new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(), chunk.getMaxX(),</span>
+<span class="fc" id="L314">                chunk.getMaxY(), chunk.getMaxZ()};</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        for (final var value : box) {</span>
+<span class="fc" id="L316">            putFloat(value);</span>
+        }
+<span class="fc" id="L318">        putInt(attributes.size());</span>
+<span class="fc" id="L319">        putInt(descriptorSize);</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L321">            putInt(attribute.semantic);</span>
+<span class="fc" id="L322">            putInt(attribute.type);</span>
+<span class="fc" id="L323">            putInt(attribute.components);</span>
+<span class="fc" id="L324">            putInt(attribute.count);</span>
+<span class="fc" id="L325">            putLong(attribute.offset);</span>
+<span class="fc" id="L326">            putLong(attribute.size);</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">            if (withNames) {</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">                final var named = attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA;</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">                putInt((int) (named ? attribute.nameOffset : 0));</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">                putInt(named ? attribute.bytes.length : 0);</span>
+            }
+<span class="fc" id="L332">        }</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            if (attribute.semantic == BinaryV3Format.SEMANTIC_EXTRA) {</span>
+<span class="fc" id="L335">                writeBytes(attribute.bytes);</span>
+            }
+<span class="fc" id="L337">        }</span>
+
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L340">            writeZeros(start + attribute.offset - position);</span>
+<span class="fc bfc" id="L341" title="All 10 branches covered.">            switch (attribute.semantic) {</span>
+<span class="fc" id="L342">                case BinaryV3Format.SEMANTIC_POSITIONS -&gt; writeFloats(coords);</span>
+<span class="fc" id="L343">                case BinaryV3Format.SEMANTIC_NORMALS -&gt; writeFloats(normals);</span>
+<span class="fc" id="L344">                case BinaryV3Format.SEMANTIC_TEXTURE_COORDINATES -&gt; writeFloats(textureCoords);</span>
+<span class="fc" id="L345">                case BinaryV3Format.SEMANTIC_COLORS -&gt; writeColors(colors);</span>
+<span class="fc" id="L346">                case BinaryV3Format.SEMANTIC_NAME -&gt; writeBytes(attribute.bytes);</span>
+<span class="fc" id="L347">                case BinaryV3Format.SEMANTIC_SECOND_TEXTURE_COORDINATES -&gt; writeFloats(secondTextureCoords);</span>
+<span class="fc" id="L348">                case BinaryV3Format.SEMANTIC_FLOAT_COLORS -&gt; writeFloats(floatColors);</span>
+<span class="fc" id="L349">                case BinaryV3Format.SEMANTIC_TRANSFORM -&gt; writeMatrix(transform);</span>
+<span class="fc" id="L350">                case BinaryV3Format.SEMANTIC_EXTRA -&gt; writeFloats(attribute.values);</span>
+<span class="fc" id="L351">                default -&gt; writeIndices(indices, wide);</span>
+            }
+<span class="fc" id="L353">        }</span>
+<span class="fc" id="L354">        endSection(chunkEntries, start);</span>
+
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (vertexCount &gt; 0) {</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">            updateGlobalBox(transform != null</span>
+<span class="fc" id="L358">                    ? new ChunkTransformer(transform).transformBox(box[ChunkTransformer.MIN_X],</span>
+                    box[ChunkTransformer.MIN_Y], box[ChunkTransformer.MIN_Z], box[ChunkTransformer.MAX_X],
+                    box[ChunkTransformer.MAX_Y], box[ChunkTransformer.MAX_Z])
+<span class="fc" id="L361">                    : box);</span>
+        }
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Writes a texture as a section.
+     *
+     * @param id          id of the texture.
+     * @param width       width of the image.
+     * @param height      height of the image.
+     * @param imageFile   file containing the image.
+     * @throws IOException if an I/O error occurs, or the number of bytes copied differs from the length of the file.
+     */
+    void writeTexture(final int id, final int width, final int height, final File imageFile) throws IOException {
+<span class="fc" id="L375">        final var length = imageFile.length();</span>
+<span class="fc" id="L376">        final var start = beginSection();</span>
+<span class="fc" id="L377">        putInt(id);</span>
+<span class="fc" id="L378">        putInt(width);</span>
+<span class="fc" id="L379">        putInt(height);</span>
+<span class="fc" id="L380">        putInt(BinaryV3Format.TEXTURE_HEADER_SIZE);</span>
+<span class="fc" id="L381">        putLong(length);</span>
+
+<span class="fc" id="L383">        var copied = 0L;</span>
+<span class="fc" id="L384">        try (var input = Files.newInputStream(imageFile.toPath())) {</span>
+<span class="fc" id="L385">            copied = copy(input);</span>
+        }
+<span class="fc bfc" id="L387" title="All 2 branches covered.">        if (copied != length) {</span>
+<span class="fc" id="L388">            throw new IOException(&quot;The image copied has &quot; + copied + &quot; bytes, but the file has &quot; + length);</span>
+        }
+<span class="fc" id="L390">        endSection(textureEntries, start);</span>
+<span class="fc" id="L391">    }</span>
+
+    /**
+     * Writes the materials, the table of contents and the header. The file is complete after this method.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void finish() throws IOException {
+<span class="fc" id="L399">        final var materialEntries = new Entries();</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        for (final var material : materials) {</span>
+<span class="fc" id="L401">            final var start = beginSection();</span>
+<span class="fc" id="L402">            writeBytes(material);</span>
+<span class="fc" id="L403">            endSection(materialEntries, start);</span>
+<span class="fc" id="L404">        }</span>
+
+<span class="fc" id="L406">        final var entryCount = chunkEntries.count + materialEntries.count + textureEntries.count;</span>
+<span class="fc" id="L407">        final var tocOffset = beginSection();</span>
+<span class="fc" id="L408">        writeEntries(BinaryV3Format.SECTION_CHUNK, chunkEntries);</span>
+<span class="fc" id="L409">        writeEntries(BinaryV3Format.SECTION_MATERIAL, materialEntries);</span>
+<span class="fc" id="L410">        writeEntries(BinaryV3Format.SECTION_TEXTURE, textureEntries);</span>
+<span class="fc" id="L411">        final var tocCrc = flushSection();</span>
+<span class="fc" id="L412">        flush();</span>
+
+<span class="fc" id="L414">        final var header = ByteBuffer.allocate(BinaryV3Format.HEADER_SIZE).order(order);</span>
+<span class="fc" id="L415">        header.put(BinaryV3Format.MAGIC);</span>
+<span class="fc" id="L416">        header.put(BinaryV3Format.HEADER_VERSION_OFFSET, BinaryV3Format.VERSION);</span>
+<span class="fc" id="L417">        header.put(BinaryV3Format.HEADER_BYTE_ORDER_OFFSET,</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">                order == ByteOrder.LITTLE_ENDIAN ? BinaryV3Format.LITTLE_ENDIAN : BinaryV3Format.BIG_ENDIAN);</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        header.putShort(BinaryV3Format.HEADER_FLAGS_OFFSET, (short) (crcEnabled ? BinaryV3Format.FLAG_CRC : 0));</span>
+<span class="fc" id="L420">        header.putInt(BinaryV3Format.HEADER_SIZE_OFFSET, BinaryV3Format.HEADER_SIZE);</span>
+<span class="fc" id="L421">        header.putLong(BinaryV3Format.HEADER_TOC_OFFSET_OFFSET, tocOffset);</span>
+<span class="fc" id="L422">        header.putLong(BinaryV3Format.HEADER_FILE_LENGTH_OFFSET, position);</span>
+<span class="fc" id="L423">        header.putInt(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET, entryCount);</span>
+<span class="fc" id="L424">        header.putInt(BinaryV3Format.HEADER_ENTRY_SIZE_OFFSET, BinaryV3Format.ENTRY_SIZE);</span>
+<span class="fc" id="L425">        header.putInt(BinaryV3Format.HEADER_CHUNK_COUNT_OFFSET, chunkEntries.count);</span>
+<span class="fc" id="L426">        header.putInt(BinaryV3Format.HEADER_MATERIAL_COUNT_OFFSET, materialEntries.count);</span>
+<span class="fc" id="L427">        header.putInt(BinaryV3Format.HEADER_TEXTURE_COUNT_OFFSET, textureEntries.count);</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        header.putInt(BinaryV3Format.HEADER_TOC_CRC_OFFSET, crcEnabled ? (int) tocCrc : 0);</span>
+<span class="fc bfc" id="L429" title="All 2 branches covered.">        for (var i = 0; i &lt; BOX_VALUES; i++) {</span>
+<span class="fc" id="L430">            header.putFloat(BinaryV3Format.HEADER_BOUNDING_BOX_OFFSET + i * Float.BYTES, globalBox[i]);</span>
+        }
+<span class="fc" id="L432">        header.rewind();</span>
+<span class="fc" id="L433">        var written = 0L;</span>
+<span class="fc bfc" id="L434" title="All 2 branches covered.">        while (header.hasRemaining()) {</span>
+<span class="fc" id="L435">            written += channel.write(header, written);</span>
+        }
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Closes the file.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L446">        channel.close();</span>
+<span class="fc" id="L447">    }</span>
+
+    /**
+     * Registers a material, which is stored once by content.
+     *
+     * @param material material to register.
+     * @return position of the material among the materials of the file.
+     */
+    private int registerMaterial(final Material material) {
+<span class="fc" id="L456">        final var bytes = encodeMaterial(material);</span>
+<span class="fc" id="L457">        final var key = ByteBuffer.wrap(bytes);</span>
+<span class="fc" id="L458">        final var existing = materialIndices.get(key);</span>
+<span class="fc bfc" id="L459" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L460">            return existing;</span>
+        }
+<span class="fc" id="L462">        final var index = materials.size();</span>
+<span class="fc" id="L463">        materials.add(bytes);</span>
+<span class="fc" id="L464">        materialIndices.put(key, index);</span>
+<span class="fc" id="L465">        return index;</span>
+    }
+
+    /**
+     * Encodes a material section.
+     *
+     * @param material material to encode.
+     * @return bytes of the section.
+     */
+    private byte[] encodeMaterial(final Material material) {
+<span class="fc" id="L475">        final var properties = new ArrayList&lt;byte[]&gt;();</span>
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        if (material.isAmbientColorAvailable()) {</span>
+<span class="fc" id="L477">            properties.add(colorProperty(BinaryV3Format.PROPERTY_AMBIENT_COLOR, material.getAmbientRedColor(),</span>
+<span class="fc" id="L478">                    material.getAmbientGreenColor(), material.getAmbientBlueColor()));</span>
+        }
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L481">            properties.add(colorProperty(BinaryV3Format.PROPERTY_DIFFUSE_COLOR, material.getDiffuseRedColor(),</span>
+<span class="fc" id="L482">                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor()));</span>
+        }
+<span class="fc bfc" id="L484" title="All 2 branches covered.">        if (material.isSpecularColorAvailable()) {</span>
+<span class="fc" id="L485">            properties.add(colorProperty(BinaryV3Format.PROPERTY_SPECULAR_COLOR, material.getSpecularRedColor(),</span>
+<span class="fc" id="L486">                    material.getSpecularGreenColor(), material.getSpecularBlueColor()));</span>
+        }
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L489">            final var data = new byte[Float.BYTES];</span>
+<span class="fc" id="L490">            ByteBuffer.wrap(data).order(order).putFloat(material.getSpecularCoefficient());</span>
+<span class="fc" id="L491">            properties.add(property(BinaryV3Format.PROPERTY_SPECULAR_COEFFICIENT, BinaryV3Format.TYPE_FLOAT, 1, data));</span>
+        }
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L494">            properties.add(property(BinaryV3Format.PROPERTY_TRANSPARENCY, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,</span>
+<span class="fc" id="L495">                    new byte[]{(byte) (material.getTransparency() &amp; BYTE_MASK)}));</span>
+        }
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L498">            final var data = new byte[Integer.BYTES];</span>
+<span class="fc" id="L499">            ByteBuffer.wrap(data).order(order).putInt(material.getIllumination().value());</span>
+<span class="fc" id="L500">            properties.add(property(BinaryV3Format.PROPERTY_ILLUMINATION, BinaryV3Format.TYPE_INT, 1, data));</span>
+        }
+<span class="fc" id="L502">        addPbrProperties(properties, material);</span>
+<span class="fc" id="L503">        addTextureProperties(properties, material);</span>
+
+<span class="fc" id="L505">        var size = BinaryV3Format.MATERIAL_HEADER_SIZE;</span>
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        for (final var property : properties) {</span>
+<span class="fc" id="L507">            size += property.length;</span>
+<span class="fc" id="L508">        }</span>
+<span class="fc" id="L509">        final var result = ByteBuffer.allocate(size).order(order);</span>
+<span class="fc" id="L510">        result.putInt(material.getId());</span>
+<span class="fc" id="L511">        result.putInt(properties.size());</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">        for (final var property : properties) {</span>
+<span class="fc" id="L513">            result.put(property);</span>
+<span class="fc" id="L514">        }</span>
+<span class="fc" id="L515">        return result.array();</span>
+    }
+
+    /**
+     * Adds the properties of the PBR factors that are available. Nothing is added to materials without them, so their
+     * bytes do not change.
+     *
+     * @param properties list of encoded properties.
+     * @param material   material to encode.
+     */
+    private void addPbrProperties(final List&lt;byte[]&gt; properties, final Material material) {
+<span class="fc" id="L526">        final var baseColor = material.getBaseColorToWrite();</span>
+<span class="fc bfc" id="L527" title="All 2 branches covered.">        if (baseColor != null) {</span>
+<span class="fc" id="L528">            properties.add(floatProperty(BinaryV3Format.PROPERTY_BASE_COLOR, baseColor));</span>
+        }
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        if (material.isMetallicFactorAvailable()) {</span>
+<span class="fc" id="L531">            properties.add(floatProperty(BinaryV3Format.PROPERTY_METALLIC, material.getMetallicFactor()));</span>
+        }
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        if (material.isRoughnessFactorAvailable()) {</span>
+<span class="fc" id="L534">            properties.add(floatProperty(BinaryV3Format.PROPERTY_ROUGHNESS, material.getRoughnessFactor()));</span>
+        }
+<span class="fc" id="L536">        final var emissiveColor = material.getEmissiveColorToWrite();</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">        if (emissiveColor != null) {</span>
+<span class="fc" id="L538">            properties.add(floatProperty(BinaryV3Format.PROPERTY_EMISSIVE_COLOR, emissiveColor));</span>
+        }
+<span class="fc bfc" id="L540" title="All 2 branches covered.">        if (material.isAlphaModeAvailable()) {</span>
+<span class="fc" id="L541">            properties.add(intProperty(BinaryV3Format.PROPERTY_ALPHA_MODE, material.getAlphaMode().value()));</span>
+        }
+<span class="fc bfc" id="L543" title="All 2 branches covered.">        if (material.isAlphaCutoffAvailable()) {</span>
+<span class="fc" id="L544">            properties.add(floatProperty(BinaryV3Format.PROPERTY_ALPHA_CUTOFF, material.getAlphaCutoff()));</span>
+        }
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        if (material.isDoubleSided()) {</span>
+<span class="fc" id="L547">            properties.add(property(BinaryV3Format.PROPERTY_DOUBLE_SIDED, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,</span>
+                    new byte[]{1}));
+        }
+<span class="fc" id="L550">    }</span>
+
+    /**
+     * Adds the properties of the texture maps that are available, each followed by its sampling properties when they
+     * are not the default.
+     *
+     * @param properties list of encoded properties.
+     * @param material   material to encode.
+     */
+    private void addTextureProperties(final List&lt;byte[]&gt; properties, final Material material) {
+<span class="fc" id="L560">        addTexture(properties, BinaryV3Format.PROPERTY_AMBIENT_TEXTURE, material.getAmbientTextureMap());</span>
+<span class="fc" id="L561">        addTexture(properties, BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE, material.getDiffuseTextureMap());</span>
+<span class="fc" id="L562">        addTexture(properties, BinaryV3Format.PROPERTY_SPECULAR_TEXTURE, material.getSpecularTextureMap());</span>
+<span class="fc" id="L563">        addTexture(properties, BinaryV3Format.PROPERTY_ALPHA_TEXTURE, material.getAlphaTextureMap());</span>
+<span class="fc" id="L564">        addTexture(properties, BinaryV3Format.PROPERTY_BUMP_TEXTURE, material.getBumpTextureMap());</span>
+<span class="fc" id="L565">        addTexture(properties, BinaryV3Format.PROPERTY_BASE_COLOR_TEXTURE, material.getBaseColorTextureMap());</span>
+<span class="fc" id="L566">        addTexture(properties, BinaryV3Format.PROPERTY_METALLIC_TEXTURE, material.getMetallicTextureMap());</span>
+<span class="fc" id="L567">        addTexture(properties, BinaryV3Format.PROPERTY_ROUGHNESS_TEXTURE, material.getRoughnessTextureMap());</span>
+<span class="fc" id="L568">        addTexture(properties, BinaryV3Format.PROPERTY_EMISSIVE_TEXTURE, material.getEmissiveTextureMap());</span>
+<span class="fc" id="L569">        addTexture(properties, BinaryV3Format.PROPERTY_NORMAL_TEXTURE, material.getNormalTextureMap());</span>
+<span class="fc" id="L570">        addTexture(properties, BinaryV3Format.PROPERTY_OCCLUSION_TEXTURE, material.getOcclusionTextureMap());</span>
+<span class="fc" id="L571">    }</span>
+
+    /**
+     * Adds the property of a texture map and, if they are not the default, its scale and offset and its wrap modes
+     * and texture coordinates set.
+     *
+     * @param properties list of encoded properties.
+     * @param tag        tag of the texture property.
+     * @param texture    texture map, or null if it is not available.
+     */
+    private void addTexture(final List&lt;byte[]&gt; properties, final int tag, final Texture texture) {
+<span class="fc bfc" id="L582" title="All 2 branches covered.">        if (texture == null) {</span>
+<span class="fc" id="L583">            return;</span>
+        }
+<span class="fc" id="L585">        properties.add(textureProperty(tag, texture));</span>
+<span class="pc bpc" id="L586" title="1 of 6 branches missed.">        if (texture.getScaleU() != 1.0f || texture.getScaleV() != 1.0f || texture.getOffsetU() != 0.0f</span>
+<span class="pc bpc" id="L587" title="1 of 2 branches missed.">                || texture.getOffsetV() != 0.0f) {</span>
+<span class="fc" id="L588">            properties.add(floatProperty(tag + BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA, texture.getScaleU(),</span>
+<span class="fc" id="L589">                    texture.getScaleV(), texture.getOffsetU(), texture.getOffsetV()));</span>
+        }
+<span class="fc bfc" id="L591" title="All 4 branches covered.">        if (texture.getWrapModeU() != TextureWrapMode.REPEAT || texture.getWrapModeV() != TextureWrapMode.REPEAT</span>
+<span class="pc bpc" id="L592" title="1 of 2 branches missed.">                || texture.getTextureCoordinatesSet() != 0) {</span>
+<span class="fc" id="L593">            final var data = new byte[TEXTURE_PROPERTY_COMPONENTS * Integer.BYTES];</span>
+<span class="fc" id="L594">            ByteBuffer.wrap(data).order(order).putInt(texture.getWrapModeU().value())</span>
+<span class="fc" id="L595">                    .putInt(texture.getWrapModeV().value()).putInt(texture.getTextureCoordinatesSet());</span>
+<span class="fc" id="L596">            properties.add(property(tag + BinaryV3Format.PROPERTY_WRAP_DELTA, BinaryV3Format.TYPE_INT,</span>
+                    TEXTURE_PROPERTY_COMPONENTS, data));
+        }
+<span class="fc" id="L599">    }</span>
+
+    /**
+     * Encodes a property made of floats.
+     *
+     * @param tag    tag of the property.
+     * @param values values of the property.
+     * @return encoded property, padded.
+     */
+    private byte[] floatProperty(final int tag, final float... values) {
+<span class="fc" id="L609">        final var data = new byte[values.length * Float.BYTES];</span>
+<span class="fc" id="L610">        ByteBuffer.wrap(data).order(order).asFloatBuffer().put(values);</span>
+<span class="fc" id="L611">        return property(tag, BinaryV3Format.TYPE_FLOAT, values.length, data);</span>
+    }
+
+    /**
+     * Encodes a property made of one integer.
+     *
+     * @param tag   tag of the property.
+     * @param value value of the property.
+     * @return encoded property, padded.
+     */
+    private byte[] intProperty(final int tag, final int value) {
+<span class="fc" id="L622">        final var data = new byte[Integer.BYTES];</span>
+<span class="fc" id="L623">        ByteBuffer.wrap(data).order(order).putInt(value);</span>
+<span class="fc" id="L624">        return property(tag, BinaryV3Format.TYPE_INT, 1, data);</span>
+    }
+
+    /**
+     * Encodes a colour property.
+     *
+     * @param tag   tag of the property.
+     * @param red   red component.
+     * @param green green component.
+     * @param blue  blue component.
+     * @return encoded property, padded.
+     */
+    private byte[] colorProperty(final int tag, final short red, final short green, final short blue) {
+<span class="fc" id="L637">        return property(tag, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS,</span>
+                new byte[]{(byte) (red &amp; BYTE_MASK), (byte) (green &amp; BYTE_MASK), (byte) (blue &amp; BYTE_MASK)});
+    }
+
+    /**
+     * Encodes a texture property.
+     *
+     * @param tag     tag of the property.
+     * @param texture texture referred by the property.
+     * @return encoded property, padded.
+     */
+    private byte[] textureProperty(final int tag, final Texture texture) {
+<span class="fc" id="L649">        final var data = new byte[TEXTURE_PROPERTY_COMPONENTS * Integer.BYTES];</span>
+<span class="fc" id="L650">        ByteBuffer.wrap(data).order(order).putInt(texture.getId()).putInt(texture.getWidth())</span>
+<span class="fc" id="L651">                .putInt(texture.getHeight());</span>
+<span class="fc" id="L652">        return property(tag, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS, data);</span>
+    }
+
+    /**
+     * Encodes a property of a material: its header and its data padded to 8 bytes.
+     *
+     * @param tag        tag of the property.
+     * @param type       component type.
+     * @param components number of components.
+     * @param data       data of the property.
+     * @return encoded property.
+     */
+    private byte[] property(final int tag, final int type, final int components, final byte[] data) {
+<span class="fc" id="L665">        final var result = ByteBuffer.allocate(BinaryV3Format.PROPERTY_HEADER_SIZE</span>
+<span class="fc" id="L666">                + (int) BinaryV3Format.align(data.length)).order(order);</span>
+<span class="fc" id="L667">        result.putInt(tag);</span>
+<span class="fc" id="L668">        result.putInt(type);</span>
+<span class="fc" id="L669">        result.putInt(components);</span>
+<span class="fc" id="L670">        result.putInt(0);</span>
+<span class="fc" id="L671">        result.put(data);</span>
+<span class="fc" id="L672">        return result.array();</span>
+    }
+
+    /**
+     * Adds the descriptor of an array if the array is available.
+     *
+     * @param attributes  list of descriptors.
+     * @param semantic    semantic of the array.
+     * @param type        component type.
+     * @param components  components per vertex.
+     * @param vertexCount number of vertices.
+     * @param array       array (a float[] or a short[]), which can be null.
+     * @param elementSize size in bytes of each element in the file.
+     */
+    private static void addAttribute(
+            final List&lt;Attribute&gt; attributes, final int semantic, final int type, final int components,
+            final int vertexCount, final Object array, final int elementSize) {
+<span class="fc bfc" id="L689" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L690">            attributes.add(new Attribute(semantic, type, components, vertexCount,</span>
+                    (long) vertexCount * components * elementSize));
+        }
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Checks that a name fits in the format, so that the file can be read
+     * back.
+     *
+     * @param length length of the name in bytes of UTF-8.
+     * @param what   description of the name, used in the message.
+     * @throws LoaderException if the name is longer than
+     *                         {@link BinaryV3Format#MAX_NAME_LENGTH} bytes.
+     */
+    private static void checkNameLength(final int length, final String what) throws LoaderException {
+<span class="fc bfc" id="L705" title="All 2 branches covered.">        if (length &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L706">            throw new LoaderException(&quot;The &quot; + what + &quot; takes &quot; + length + &quot; bytes, more than &quot;</span>
+                    + BinaryV3Format.MAX_NAME_LENGTH);
+        }
+<span class="fc" id="L709">    }</span>
+
+    /**
+     * Updates the global bounding box.
+     *
+     * @param box bounding box of a chunk with vertices.
+     */
+    private void updateGlobalBox(final float[] box) {
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        for (var i = 0; i &lt; XYZ; i++) {</span>
+<span class="fc bfc" id="L718" title="All 4 branches covered.">            if (!globalBoxInitialized || box[i] &lt; globalBox[i]) {</span>
+<span class="fc" id="L719">                globalBox[i] = box[i];</span>
+            }
+<span class="fc bfc" id="L721" title="All 4 branches covered.">            if (!globalBoxInitialized || box[i + XYZ] &gt; globalBox[i + XYZ]) {</span>
+<span class="fc" id="L722">                globalBox[i + XYZ] = box[i + XYZ];</span>
+            }
+        }
+<span class="fc" id="L725">        globalBoxInitialized = true;</span>
+<span class="fc" id="L726">    }</span>
+
+    /**
+     * Starts a section, which begins at an aligned position.
+     *
+     * @return offset of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long beginSection() throws IOException {
+<span class="fc" id="L735">        writeZeros(BinaryV3Format.align(position) - position);</span>
+<span class="fc" id="L736">        flush();</span>
+<span class="fc" id="L737">        final var start = position;</span>
+<span class="fc" id="L738">        sectionCrc.reset();</span>
+<span class="fc" id="L739">        inSection = true;</span>
+<span class="fc" id="L740">        return start;</span>
+    }
+
+    /**
+     * Ends a section and registers its entry.
+     *
+     * @param entries entries of the type of the section.
+     * @param start   offset of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void endSection(final Entries entries, final long start) throws IOException {
+<span class="fc" id="L751">        final var crc = flushSection();</span>
+<span class="fc bfc" id="L752" title="All 2 branches covered.">        entries.add(start, position - start, crcEnabled ? crc : 0);</span>
+<span class="fc" id="L753">    }</span>
+
+    /**
+     * Writes pending bytes and ends the CRC32 of the section.
+     *
+     * @return CRC32 of the section.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long flushSection() throws IOException {
+<span class="fc" id="L762">        flush();</span>
+<span class="fc" id="L763">        inSection = false;</span>
+<span class="fc" id="L764">        return sectionCrc.getValue();</span>
+    }
+
+    /**
+     * Writes the entries of the table of contents of one type.
+     *
+     * @param type    type of the sections.
+     * @param entries entries.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeEntries(final int type, final Entries entries) throws IOException {
+<span class="fc bfc" id="L775" title="All 2 branches covered.">        for (var i = 0; i &lt; entries.count; i++) {</span>
+<span class="fc" id="L776">            putInt(type);</span>
+<span class="fc" id="L777">            putInt((int) entries.crcs[i]);</span>
+<span class="fc" id="L778">            putLong(entries.offsets[i]);</span>
+<span class="fc" id="L779">            putLong(entries.sizes[i]);</span>
+        }
+<span class="fc" id="L781">    }</span>
+
+    /**
+     * Makes sure that the buffer has room for a number of bytes.
+     *
+     * @param bytes number of bytes.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void ensure(final int bytes) throws IOException {
+<span class="fc bfc" id="L790" title="All 2 branches covered.">        if (buffer.remaining() &lt; bytes) {</span>
+<span class="fc" id="L791">            flush();</span>
+        }
+<span class="fc" id="L793">    }</span>
+
+    /**
+     * Writes the content of the buffer to the file. Once a writing fails every later one fails too, because callers
+     * can ignore the failure of a texture and the file must not be completed with wrong positions.
+     *
+     * @throws IOException if an I/O error occurs, or a previous writing failed.
+     */
+    private void flush() throws IOException {
+<span class="fc bfc" id="L802" title="All 2 branches covered.">        if (failed) {</span>
+<span class="fc" id="L803">            throw new IOException(&quot;The file is not valid because a previous writing failed&quot;);</span>
+        }
+<span class="fc" id="L805">        buffer.flip();</span>
+<span class="fc bfc" id="L806" title="All 4 branches covered.">        if (inSection &amp;&amp; buffer.hasRemaining()) {</span>
+<span class="fc" id="L807">            sectionCrc.update(buffer.array(), 0, buffer.limit());</span>
+        }
+<span class="fc" id="L809">        failed = true;</span>
+<span class="fc bfc" id="L810" title="All 2 branches covered.">        while (buffer.hasRemaining()) {</span>
+<span class="fc" id="L811">            channel.write(buffer);</span>
+        }
+<span class="fc" id="L813">        failed = false;</span>
+<span class="fc" id="L814">        buffer.clear();</span>
+<span class="fc" id="L815">    }</span>
+
+    /**
+     * Writes a 32-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putInt(final int value) throws IOException {
+<span class="fc" id="L824">        ensure(Integer.BYTES);</span>
+<span class="fc" id="L825">        buffer.putInt(value);</span>
+<span class="fc" id="L826">        position += Integer.BYTES;</span>
+<span class="fc" id="L827">    }</span>
+
+    /**
+     * Writes a 64-bit integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putLong(final long value) throws IOException {
+<span class="fc" id="L836">        ensure(Long.BYTES);</span>
+<span class="fc" id="L837">        buffer.putLong(value);</span>
+<span class="fc" id="L838">        position += Long.BYTES;</span>
+<span class="fc" id="L839">    }</span>
+
+    /**
+     * Writes a 32-bit float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putFloat(final float value) throws IOException {
+<span class="fc" id="L848">        ensure(Float.BYTES);</span>
+<span class="fc" id="L849">        buffer.putFloat(value);</span>
+<span class="fc" id="L850">        position += Float.BYTES;</span>
+<span class="fc" id="L851">    }</span>
+
+    /**
+     * Writes a 64-bit float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void putDouble(final double value) throws IOException {
+<span class="fc" id="L860">        ensure(Double.BYTES);</span>
+<span class="fc" id="L861">        buffer.putDouble(value);</span>
+<span class="fc" id="L862">        position += Double.BYTES;</span>
+<span class="fc" id="L863">    }</span>
+
+    /**
+     * Writes zeros.
+     *
+     * @param count number of zeros.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeZeros(final long count) throws IOException {
+<span class="fc" id="L872">        var remaining = count;</span>
+<span class="fc bfc" id="L873" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L874">            ensure(1);</span>
+<span class="fc" id="L875">            final var n = (int) Math.min(remaining, buffer.remaining());</span>
+<span class="fc" id="L876">            final var start = buffer.position();</span>
+<span class="fc" id="L877">            Arrays.fill(buffer.array(), start, start + n, (byte) 0);</span>
+<span class="fc" id="L878">            buffer.position(start + n);</span>
+<span class="fc" id="L879">            position += n;</span>
+<span class="fc" id="L880">            remaining -= n;</span>
+<span class="fc" id="L881">        }</span>
+<span class="fc" id="L882">    }</span>
+
+    /**
+     * Writes bytes.
+     *
+     * @param bytes bytes to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeBytes(final byte[] bytes) throws IOException {
+<span class="fc" id="L891">        var done = 0;</span>
+<span class="fc bfc" id="L892" title="All 2 branches covered.">        while (done &lt; bytes.length) {</span>
+<span class="fc" id="L893">            ensure(1);</span>
+<span class="fc" id="L894">            final var n = Math.min(bytes.length - done, buffer.remaining());</span>
+<span class="fc" id="L895">            buffer.put(bytes, done, n);</span>
+<span class="fc" id="L896">            position += n;</span>
+<span class="fc" id="L897">            done += n;</span>
+<span class="fc" id="L898">        }</span>
+<span class="fc" id="L899">    }</span>
+
+    /**
+     * Writes floats, using a view of the buffer.
+     *
+     * @param values values to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeFloats(final float[] values) throws IOException {
+<span class="fc" id="L908">        var done = 0;</span>
+<span class="fc bfc" id="L909" title="All 2 branches covered.">        while (done &lt; values.length) {</span>
+<span class="fc" id="L910">            ensure(Float.BYTES);</span>
+<span class="fc" id="L911">            final var n = Math.min(values.length - done, buffer.remaining() / Float.BYTES);</span>
+<span class="fc" id="L912">            buffer.asFloatBuffer().put(values, done, n);</span>
+<span class="fc" id="L913">            buffer.position(buffer.position() + n * Float.BYTES);</span>
+<span class="fc" id="L914">            position += (long) n * Float.BYTES;</span>
+<span class="fc" id="L915">            done += n;</span>
+<span class="fc" id="L916">        }</span>
+<span class="fc" id="L917">    }</span>
+
+    /**
+     * Writes the matrix of a transformation as 16 doubles in column-major order.
+     *
+     * @param transform transformation to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeMatrix(final ProjectiveTransformation3D transform) throws IOException {
+<span class="fc" id="L926">        final var matrix = transform.asMatrix();</span>
+<span class="fc bfc" id="L927" title="All 2 branches covered.">        for (var column = 0; column &lt; MATRIX_SIZE; column++) {</span>
+<span class="fc bfc" id="L928" title="All 2 branches covered.">            for (var row = 0; row &lt; MATRIX_SIZE; row++) {</span>
+<span class="fc" id="L929">                putDouble(matrix.getElementAt(row, column));</span>
+            }
+        }
+<span class="fc" id="L932">    }</span>
+
+    /**
+     * Writes colours as unsigned bytes.
+     *
+     * @param colors colours, with values from 0 to 255.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeColors(final short[] colors) throws IOException {
+<span class="fc bfc" id="L941" title="All 2 branches covered.">        for (final var color : colors) {</span>
+<span class="fc" id="L942">            ensure(1);</span>
+<span class="fc" id="L943">            buffer.put((byte) (color &amp; BYTE_MASK));</span>
+<span class="fc" id="L944">            position++;</span>
+        }
+<span class="fc" id="L946">    }</span>
+
+    /**
+     * Writes indices.
+     *
+     * @param indices indices, already checked.
+     * @param wide    true to use 32 bits, false to use 16 bits.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeIndices(final int[] indices, final boolean wide) throws IOException {
+<span class="fc bfc" id="L956" title="All 2 branches covered.">        if (wide) {</span>
+<span class="fc" id="L957">            var done = 0;</span>
+<span class="fc bfc" id="L958" title="All 2 branches covered.">            while (done &lt; indices.length) {</span>
+<span class="fc" id="L959">                ensure(Integer.BYTES);</span>
+<span class="fc" id="L960">                final var n = Math.min(indices.length - done, buffer.remaining() / Integer.BYTES);</span>
+<span class="fc" id="L961">                buffer.asIntBuffer().put(indices, done, n);</span>
+<span class="fc" id="L962">                buffer.position(buffer.position() + n * Integer.BYTES);</span>
+<span class="fc" id="L963">                position += (long) n * Integer.BYTES;</span>
+<span class="fc" id="L964">                done += n;</span>
+<span class="fc" id="L965">            }</span>
+<span class="fc" id="L966">        } else {</span>
+<span class="fc bfc" id="L967" title="All 2 branches covered.">            for (final var index : indices) {</span>
+<span class="fc" id="L968">                ensure(Short.BYTES);</span>
+<span class="fc" id="L969">                buffer.putShort((short) (index &amp; SHORT_MASK));</span>
+<span class="fc" id="L970">                position += Short.BYTES;</span>
+            }
+        }
+<span class="fc" id="L973">    }</span>
+
+    /**
+     * Copies a stream through the buffer.
+     *
+     * @param input stream to copy.
+     * @return number of bytes copied.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long copy(final InputStream input) throws IOException {
+<span class="fc" id="L983">        var total = 0L;</span>
+        while (true) {
+<span class="fc" id="L985">            ensure(1);</span>
+<span class="fc" id="L986">            final var n = input.read(buffer.array(), buffer.position(), buffer.remaining());</span>
+<span class="fc bfc" id="L987" title="All 2 branches covered.">            if (n &lt; 0) {</span>
+<span class="fc" id="L988">                return total;</span>
+            }
+<span class="fc" id="L990">            buffer.position(buffer.position() + n);</span>
+<span class="fc" id="L991">            position += n;</span>
+<span class="fc" id="L992">            total += n;</span>
+<span class="fc" id="L993">        }</span>
+    }
+
+    /**
+     * Descriptor of an array of a chunk.
+     */
+    private static final class Attribute {
+
+        /**
+         * Semantic of the array.
+         */
+        private final int semantic;
+
+        /**
+         * Component type.
+         */
+        private final int type;
+
+        /**
+         * Components per element.
+         */
+        private final int components;
+
+        /**
+         * Number of elements.
+         */
+        private final int count;
+
+        /**
+         * Size of the array in bytes.
+         */
+        private final long size;
+
+        /**
+         * Offset of the array from the start of the section.
+         */
+        private long offset;
+
+        /**
+         * Bytes of the array of the name of the chunk (semantic name), or bytes of the name of an extra attribute.
+         */
+        private byte[] bytes;
+
+        /**
+         * Values of an extra attribute.
+         */
+        private float[] values;
+
+        /**
+         * Offset of the name of an extra attribute from the start of the section.
+         */
+        private long nameOffset;
+
+        /**
+         * Constructor.
+         *
+         * @param semantic   semantic of the array.
+         * @param type       component type.
+         * @param components components per element.
+         * @param count      number of elements.
+         * @param size       size of the array in bytes.
+         */
+        private Attribute(final int semantic, final int type, final int components, final int count,
+<span class="fc" id="L1056">                          final long size) {</span>
+<span class="fc" id="L1057">            this.semantic = semantic;</span>
+<span class="fc" id="L1058">            this.type = type;</span>
+<span class="fc" id="L1059">            this.components = components;</span>
+<span class="fc" id="L1060">            this.count = count;</span>
+<span class="fc" id="L1061">            this.size = size;</span>
+<span class="fc" id="L1062">        }</span>
+    }
+
+    /**
+     * Entries of the table of contents of one type of section, kept in growing arrays.
+     */
+<span class="fc" id="L1068">    private static final class Entries {</span>
+
+        /**
+         * Offsets of the sections.
+         */
+<span class="fc" id="L1073">        private long[] offsets = new long[INITIAL_ENTRIES];</span>
+
+        /**
+         * Sizes of the sections.
+         */
+<span class="fc" id="L1078">        private long[] sizes = new long[INITIAL_ENTRIES];</span>
+
+        /**
+         * CRC32 of the sections, or zero.
+         */
+<span class="fc" id="L1083">        private long[] crcs = new long[INITIAL_ENTRIES];</span>
+
+        /**
+         * Number of entries.
+         */
+        private int count;
+
+        /**
+         * Adds an entry.
+         *
+         * @param offset offset of the section.
+         * @param size   size of the section.
+         * @param crc    CRC32 of the section, or zero.
+         */
+        private void add(final long offset, final long size, final long crc) {
+<span class="fc bfc" id="L1098" title="All 2 branches covered.">            if (count == offsets.length) {</span>
+<span class="fc" id="L1099">                final var capacity = (int) Math.min((long) count + (count &gt;&gt; 1) + 1, ChunkArrays.MAX_ARRAY_LENGTH);</span>
+<span class="fc" id="L1100">                offsets = Arrays.copyOf(offsets, capacity);</span>
+<span class="fc" id="L1101">                sizes = Arrays.copyOf(sizes, capacity);</span>
+<span class="fc" id="L1102">                crcs = Arrays.copyOf(crcs, capacity);</span>
+            }
+<span class="fc" id="L1104">            offsets[count] = offset;</span>
+<span class="fc" id="L1105">            sizes[count] = size;</span>
+<span class="fc" id="L1106">            crcs[count] = crc &amp; INT_MASK;</span>
+<span class="fc" id="L1107">            count++;</span>
+<span class="fc" id="L1108">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

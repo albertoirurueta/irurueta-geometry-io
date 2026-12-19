@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PrimitiveType.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PrimitiveType.java</span></div><h1>PrimitiveType.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Kind of primitive built from the indices of a {@link DataChunk}: points (1
+ * index per primitive), lines (independent segments, 2 indices each) or
+ * triangles (3 indices each). Values match the OpenGL and glTF primitive
+ * modes.
+ */
+<span class="fc" id="L24">public enum PrimitiveType {</span>
+    /**
+     * Isolated points.
+     */
+<span class="fc" id="L28">    POINTS(0, 1),</span>
+
+    /**
+     * Independent line segments.
+     */
+<span class="fc" id="L33">    LINES(1, 2),</span>
+
+    /**
+     * Independent triangles.
+     */
+<span class="fc" id="L38">    TRIANGLES(4, 3);</span>
+
+    /**
+     * OpenGL and glTF value of the primitive mode.
+     */
+    private final int value;
+
+    /**
+     * Number of vertices (indices) needed by each primitive.
+     */
+    private final int verticesPerPrimitive;
+
+    /**
+     * Constructor.
+     *
+     * @param value                OpenGL and glTF value of the primitive mode.
+     * @param verticesPerPrimitive number of vertices of each primitive.
+     */
+<span class="fc" id="L56">    PrimitiveType(final int value, final int verticesPerPrimitive) {</span>
+<span class="fc" id="L57">        this.value = value;</span>
+<span class="fc" id="L58">        this.verticesPerPrimitive = verticesPerPrimitive;</span>
+<span class="fc" id="L59">    }</span>
+
+    /**
+     * Returns the OpenGL and glTF value of the primitive mode.
+     *
+     * @return value associated to this enum.
+     */
+    public int value() {
+<span class="fc" id="L67">        return value;</span>
+    }
+
+    /**
+     * Returns the number of vertices (indices) of each primitive.
+     *
+     * @return number of vertices per primitive.
+     */
+    public int verticesPerPrimitive() {
+<span class="fc" id="L76">        return verticesPerPrimitive;</span>
+    }
+
+    /**
+     * Factory method to get an instance of this enum from its associated
+     * value.
+     *
+     * @param value value associated to the enum to be returned.
+     * @return the primitive type, or null if the value is unknown.
+     */
+    public static PrimitiveType forValue(final int value) {
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        for (final var type : values()) {</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            if (type.value == value) {</span>
+<span class="fc" id="L89">                return type;</span>
+            }
+        }
+<span class="fc" id="L92">        return null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

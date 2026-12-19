@@ -1,0 +1,473 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV1Reader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonV1Reader.java</span></div><h1>JsonV1Reader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Reads a JSON v1 document, which is the format that {@link JsonWriter} writes with {@link JsonWriter#VERSION_1},
+ * through a {@link JsonParser}.
+ * &lt;p&gt;
+ * A document has the members {@code textures} (id, size, remote URL and id, and base64 image of each one), {@code
+ * chunks} and, after them, the {@code minCorner} and {@code maxCorner} of the global bounding box. There is no
+ * version, format name, count, footer or base64 array, and every chunk has its own copy of its material: version 1
+ * has no shared materials. The keys of a chunk are {@code vertexPositions}, {@code vertexNormals}, {@code
+ * vertexTextureCoords}, {@code vertexTextureCoords2}, {@code vertexColors}, {@code vertexFloatColors}, {@code
+ * indices}, {@code material} and the ones shared with version 2 ({@code name}, {@code primitiveType}, {@code
+ * colorComponents}, {@code minCorner}, {@code maxCorner}, {@code attributes} and {@code transform}). A material refers
+ * to its textures with {@code &lt;map&gt;TextureId} and, when the sampling is not the default one, {@code
+ * &lt;map&gt;TextureSampling}, where {@code &lt;map&gt;} is one of the names of {@link JsonV2Format}. As the references do not
+ * have a size, it is taken from the {@code textures} array when the texture is there.
+ * &lt;p&gt;
+ * Version 1 does not need a footer: the textures come before the chunks, so the structure stops at the start of the
+ * chunks without scanning them, and the members that follow them are read when the last chunk has been read. In a
+ * document where the chunks go first they are skipped. The rest of the rules (any order of keys, unknown keys
+ * ignored, repeated keys rejected, validation of the chunks) are those of {@link AbstractJsonGeometryReader}.
+ */
+final class JsonV1Reader extends AbstractJsonGeometryReader {
+
+    /**
+     * Suffix of the key of the id of the texture of a map.
+     */
+    private static final String ID_SUFFIX = &quot;TextureId&quot;;
+
+    /**
+     * Suffix of the key of the sampling of the texture of a map.
+     */
+    private static final String SAMPLING_SUFFIX = &quot;TextureSampling&quot;;
+
+    /**
+     * Keys of the top object that cannot be repeated.
+     */
+<span class="fc" id="L62">    private static final Set&lt;String&gt; TOP_KEYS = Set.of(JsonV2Format.KEY_TEXTURES, JsonV2Format.KEY_CHUNKS,</span>
+            JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MAX_CORNER);
+
+    /**
+     * Keys of the sampling of a texture that cannot be repeated.
+     */
+<span class="fc" id="L68">    private static final Set&lt;String&gt; SAMPLING_KEYS = Set.of(JsonV2Format.KEY_SCALE, JsonV2Format.KEY_OFFSET,</span>
+            JsonV2Format.KEY_WRAP, JsonV2Format.KEY_TEXTURE_COORDINATES_SET);
+
+    /**
+     * Keys of a material that cannot be repeated.
+     */
+<span class="fc" id="L74">    private static final Set&lt;String&gt; MATERIAL_KEYS = Stream.concat(COMMON_MATERIAL_KEYS.stream(),</span>
+<span class="fc" id="L75">            MAP_KEYS.stream().flatMap(map -&gt; Stream.of(map + ID_SUFFIX, map + SAMPLING_SUFFIX)))</span>
+<span class="fc" id="L76">            .collect(Collectors.toUnmodifiableSet());</span>
+
+    /**
+     * Keys of a chunk, associated to the keys of version 2 that have the same meaning.
+     */
+<span class="fc" id="L81">    private static final Map&lt;String, String&gt; CHUNK_KEYS_V1 = Map.ofEntries(</span>
+<span class="fc" id="L82">            Map.entry(&quot;material&quot;, JsonV2Format.KEY_MATERIAL_INDEX),</span>
+<span class="fc" id="L83">            Map.entry(JsonV2Format.KEY_INDICES, JsonV2Format.KEY_INDICES),</span>
+<span class="fc" id="L84">            Map.entry(&quot;vertexNormals&quot;, JsonV2Format.KEY_NORMALS),</span>
+<span class="fc" id="L85">            Map.entry(&quot;vertexPositions&quot;, JsonV2Format.KEY_POSITIONS),</span>
+<span class="fc" id="L86">            Map.entry(&quot;vertexTextureCoords&quot;, JsonV2Format.KEY_TEXTURE_COORDS),</span>
+<span class="fc" id="L87">            Map.entry(&quot;vertexTextureCoords2&quot;, JsonV2Format.KEY_TEXTURE_COORDS_2),</span>
+<span class="fc" id="L88">            Map.entry(&quot;vertexColors&quot;, JsonV2Format.KEY_COLORS),</span>
+<span class="fc" id="L89">            Map.entry(&quot;vertexFloatColors&quot;, JsonV2Format.KEY_FLOAT_COLORS),</span>
+<span class="fc" id="L90">            Map.entry(JsonV2Format.KEY_COLOR_COMPONENTS, JsonV2Format.KEY_COLOR_COMPONENTS),</span>
+<span class="fc" id="L91">            Map.entry(JsonV2Format.KEY_MIN_CORNER, JsonV2Format.KEY_MIN_CORNER),</span>
+<span class="fc" id="L92">            Map.entry(JsonV2Format.KEY_MAX_CORNER, JsonV2Format.KEY_MAX_CORNER),</span>
+<span class="fc" id="L93">            Map.entry(JsonV2Format.KEY_NAME, JsonV2Format.KEY_NAME),</span>
+<span class="fc" id="L94">            Map.entry(JsonV2Format.KEY_PRIMITIVE_TYPE, JsonV2Format.KEY_PRIMITIVE_TYPE),</span>
+<span class="fc" id="L95">            Map.entry(JsonV2Format.KEY_ATTRIBUTES, JsonV2Format.KEY_ATTRIBUTES),</span>
+<span class="fc" id="L96">            Map.entry(JsonV2Format.KEY_TRANSFORM, JsonV2Format.KEY_TRANSFORM));</span>
+
+    /**
+     * Sizes of the textures (width and height) by id, found in the textures array.
+     */
+<span class="fc" id="L101">    private final Map&lt;Integer, int[]&gt; textureSizes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * References of the material being read to its textures, by map. They are completed when the material ends,
+     * because the id and the sampling can go in any order.
+     */
+<span class="fc" id="L107">    private final Map&lt;String, TextureReference&gt; references = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Keys of the top object found so far.
+     */
+<span class="fc" id="L112">    private Set&lt;String&gt; seenTop = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Indicates that the whole top object has been read.
+     */
+    private boolean documentRead;
+
+    /**
+     * Indicates if the document has version 2, although it starts like version 1.
+     */
+    private boolean version2;
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the bytes of the document. It is moved by this reader but not closed.
+     * @param start  position of the first byte of the document.
+     * @param end    position after the last byte of the document.
+     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     */
+    JsonV1Reader(final AbstractFileReaderAndWriter reader, final long start, final long end) {
+<span class="fc" id="L133">        super(reader, start, end);</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Finds the textures and the chunks, keeping their positions. When the textures are found before the chunks, the
+     * chunks are not skipped: the members that follow them are read at the end of the chunks.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the document is not valid or it has no chunks.
+     */
+    @Override
+    void readDocumentStructure() throws IOException, LoaderException {
+<span class="fc" id="L145">        texturesPosition = -1;</span>
+<span class="fc" id="L146">        chunksPosition = -1;</span>
+<span class="fc" id="L147">        minCorner = null;</span>
+<span class="fc" id="L148">        maxCorner = null;</span>
+<span class="fc" id="L149">        documentRead = false;</span>
+<span class="fc" id="L150">        version2 = false;</span>
+<span class="fc" id="L151">        seenTop = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L152">        textureSizes.clear();</span>
+<span class="fc" id="L153">        references.clear();</span>
+<span class="fc" id="L154">        parser.seek(start, 0);</span>
+
+<span class="fc" id="L156">        parser.beginObject();</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L158">            final var name = parser.nextName();</span>
+<span class="fc" id="L159">            checkRepeated(TOP_KEYS, seenTop, name);</span>
+<span class="fc bfc" id="L160" title="All 4 branches covered.">            if (JsonV2Format.KEY_CHUNKS.equals(name) &amp;&amp; texturesPosition &gt;= 0) {</span>
+                // the textures are known, so the chunks are read later, without scanning them
+<span class="fc" id="L162">                chunksPosition = parser.getPosition();</span>
+<span class="fc bfc" id="L163" title="All 4 branches covered.">                version2 = version2 || looksLikeVersion2();</span>
+<span class="fc" id="L164">                parser.seek(chunksPosition, TOP_DEPTH);</span>
+<span class="fc" id="L165">                return;</span>
+            }
+<span class="fc" id="L167">            readTopMember(name);</span>
+<span class="fc" id="L168">        }</span>
+<span class="fc" id="L169">        endDocument();</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (chunksPosition &lt; 0) {</span>
+<span class="fc" id="L171">            throw new LoaderException(&quot;The chunks are missing&quot;);</span>
+        }
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Indicates if the document has version 2, although it starts like version 1. In that case it cannot be read with
+     * this reader. It is known after reading the structure.
+     *
+     * @return true if the document has version 2.
+     */
+    boolean isVersion2() {
+<span class="fc" id="L182">        return version2;</span>
+    }
+
+    /**
+     * Reads the members that follow the chunks (the global bounding box) and the end of the document.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the document is not valid.
+     */
+    @Override
+    void finishDocument() throws IOException, LoaderException {
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        if (documentRead) {</span>
+<span class="fc" id="L194">            return;</span>
+        }
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L197">            final var name = parser.nextName();</span>
+<span class="fc" id="L198">            checkRepeated(TOP_KEYS, seenTop, name);</span>
+<span class="fc" id="L199">            readTopMember(name);</span>
+<span class="fc" id="L200">        }</span>
+<span class="fc" id="L201">        endDocument();</span>
+<span class="fc" id="L202">    }</span>
+
+    /**
+     * Gets the keys of a material that cannot be repeated.
+     *
+     * @return known keys of a material, including the references to textures and their sampling.
+     */
+    @Override
+    Set&lt;String&gt; materialKeys() {
+<span class="fc" id="L211">        return MATERIAL_KEYS;</span>
+    }
+
+    /**
+     * Reads the reference to a texture of a map and its sampling, and skips unknown members.
+     *
+     * @param name     name of the member, already consumed.
+     * @param material material to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not valid.
+     */
+    @Override
+    void readMaterialExtra(final String name, final Material material) throws IOException, LoaderException {
+<span class="fc" id="L224">        final var idMap = mapOf(name, ID_SUFFIX);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        if (idMap != null) {</span>
+<span class="fc" id="L226">            reference(idMap).setId(parser.nextInt());</span>
+<span class="fc" id="L227">            return;</span>
+        }
+<span class="fc" id="L229">        final var samplingMap = mapOf(name, SAMPLING_SUFFIX);</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        if (samplingMap != null) {</span>
+<span class="fc" id="L231">            readSampling(reference(samplingMap));</span>
+<span class="fc" id="L232">            return;</span>
+        }
+<span class="fc" id="L234">        parser.skipValue();</span>
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Creates the textures of the maps of a material, with the sizes found in the textures array.
+     *
+     * @param material material that has been read.
+     * @throws LoaderException if a sampling has no texture id.
+     */
+    @Override
+    void completeMaterial(final Material material) throws LoaderException {
+        try {
+<span class="fc bfc" id="L246" title="All 2 branches covered.">            for (final var entry : references.entrySet()) {</span>
+<span class="fc" id="L247">                final var reference = entry.getValue();</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">                if (!reference.hasId()) {</span>
+<span class="fc" id="L249">                    throw new LoaderException(&quot;Texture sampling without id of the map &quot; + entry.getKey());</span>
+                }
+<span class="fc" id="L251">                final var size = textureSizes.get(reference.getId());</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">                if (size != null) {</span>
+<span class="fc" id="L253">                    reference.setSize(size[0], size[1]);</span>
+                }
+<span class="fc" id="L255">                setTextureMap(entry.getKey(), material, reference.toTexture());</span>
+<span class="fc" id="L256">            }</span>
+        } finally {
+<span class="fc" id="L258">            references.clear();</span>
+        }
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Keeps the size of a texture, which is used by the references of the materials.
+     *
+     * @param id     id of the texture.
+     * @param width  width of the texture, or -1 if it is not known.
+     * @param height height of the texture, or -1 if it is not known.
+     */
+    @Override
+    void textureRead(final int id, final int width, final int height) {
+<span class="fc" id="L271">        textureSizes.put(id, new int[]{width, height});</span>
+<span class="fc" id="L272">    }</span>
+
+    /**
+     * Gets the key of version 2 that has the same meaning as a member of a chunk.
+     *
+     * @param name name of the member of the chunk, as it is in the document.
+     * @return key of version 2, or null if the member is unknown.
+     */
+    @Override
+    String chunkKey(final String name) {
+<span class="fc" id="L282">        return CHUNK_KEYS_V1.get(name);</span>
+    }
+
+    /**
+     * Reads the material of a chunk, which is stored in the chunk.
+     *
+     * @return the material, which is not shared with other chunks.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the material is not valid.
+     */
+    @Override
+    Material readChunkMaterial() throws IOException, LoaderException {
+<span class="fc" id="L294">        return readMaterial();</span>
+    }
+
+    /**
+     * Indicates that arrays can only be written as numbers in this version.
+     *
+     * @return false.
+     */
+    @Override
+    boolean isBase64Allowed() {
+<span class="fc" id="L304">        return false;</span>
+    }
+
+    /**
+     * Reads the width or the height of a texture of the array of textures. Version 1 writes -1 when the size is not
+     * known, so any negative value is read as unknown.
+     *
+     * @param name name of the member, for messages.
+     * @return the size, or -1 if it is not known.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not an integer.
+     */
+    @Override
+    int readTextureSize(final String name) throws IOException, LoaderException {
+<span class="fc" id="L318">        return Math.max(parser.nextInt(), -1);</span>
+    }
+
+    /**
+     * Reads a colour of a material. Values out of 0 to 255 are limited to that range, because previous releases wrote
+     * them for the OBJ materials that have colours over 1.
+     *
+     * @return red, green and blue between 0 and 255.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the colour does not have 3 integers.
+     */
+    @Override
+    short[] readColor() throws IOException, LoaderException {
+<span class="fc" id="L331">        final var values = parser.nextInts(RGB);</span>
+<span class="fc" id="L332">        final var result = new short[RGB];</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        for (var i = 0; i &lt; RGB; i++) {</span>
+<span class="fc" id="L334">            result[i] = (short) Math.clamp(values[i], 0, JsonText.MAX_UNSIGNED_BYTE);</span>
+        }
+<span class="fc" id="L336">        return result;</span>
+    }
+
+    /**
+     * Reads the value of a member of the top object.
+     *
+     * @param name name of the member, already consumed.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not valid.
+     */
+    private void readTopMember(final String name) throws IOException, LoaderException {
+<span class="fc bfc" id="L347" title="All 6 branches covered.">        switch (name) {</span>
+            case JsonV2Format.KEY_TEXTURES -&gt; {
+<span class="fc" id="L349">                texturesPosition = parser.getPosition();</span>
+<span class="fc" id="L350">                parser.skipValue();</span>
+<span class="fc" id="L351">            }</span>
+            case JsonV2Format.KEY_CHUNKS -&gt; {
+<span class="fc" id="L353">                chunksPosition = parser.getPosition();</span>
+<span class="fc" id="L354">                parser.skipValue();</span>
+<span class="fc" id="L355">            }</span>
+<span class="fc" id="L356">            case JsonV2Format.KEY_MIN_CORNER -&gt; minCorner = parser.nextFloats(XYZ);</span>
+<span class="fc" id="L357">            case JsonV2Format.KEY_MAX_CORNER -&gt; maxCorner = parser.nextFloats(XYZ);</span>
+<span class="pc bpc" id="L358" title="1 of 4 branches missed.">            case JsonV2Format.KEY_FORMAT -&gt; version2 = readFormat() || version2;</span>
+<span class="fc" id="L359">            default -&gt; parser.skipValue();</span>
+        }
+<span class="fc" id="L361">    }</span>
+
+    /**
+     * Reads the format, which only documents of version 2 have.
+     *
+     * @return true if it is the name of the format of version 2.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not valid.
+     */
+    private boolean readFormat() throws IOException, LoaderException {
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        if (parser.peek() != JsonParser.Token.STRING) {</span>
+<span class="fc" id="L372">            parser.skipValue();</span>
+<span class="fc" id="L373">            return false;</span>
+        }
+<span class="fc" id="L375">        return JsonV2Format.FORMAT_NAME.equals(parser.nextString());</span>
+    }
+
+    /**
+     * Checks whether the document has version 2, starting at the value of the chunks. It stops at the first key of a
+     * chunk that only one of the versions has, so normally only the start of the first chunk is read. If there is
+     * none, it looks for the format in the members that follow the chunks. An invalid document is not reported here,
+     * but when it is read afterwards.
+     *
+     * @return true if the document has version 2.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean looksLikeVersion2() throws IOException {
+        try {
+<span class="fc" id="L389">            parser.beginArray();</span>
+<span class="fc bfc" id="L390" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L391">                parser.beginObject();</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">                while (parser.hasNext()) {</span>
+<span class="fc" id="L393">                    final var name = parser.nextName();</span>
+<span class="fc" id="L394">                    final var inVersion1 = CHUNK_KEYS_V1.containsKey(name);</span>
+<span class="fc" id="L395">                    final var inVersion2 = CHUNK_KEYS.contains(name);</span>
+<span class="fc bfc" id="L396" title="All 2 branches covered.">                    if (inVersion1 != inVersion2) {</span>
+<span class="fc" id="L397">                        return inVersion2;</span>
+                    }
+<span class="fc" id="L399">                    parser.skipValue();</span>
+<span class="fc" id="L400">                }</span>
+<span class="fc" id="L401">                parser.endObject();</span>
+            }
+<span class="fc" id="L403">            parser.endArray();</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">                if (JsonV2Format.KEY_FORMAT.equals(parser.nextName())) {</span>
+<span class="fc" id="L406">                    return readFormat();</span>
+                }
+<span class="fc" id="L408">                parser.skipValue();</span>
+            }
+<span class="fc" id="L410">        } catch (final LoaderException ignored) {</span>
+            // reported when the document is read
+<span class="fc" id="L412">        }</span>
+<span class="fc" id="L413">        return false;</span>
+    }
+
+    /**
+     * Ends the top object and the document.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if there is anything else in the document.
+     */
+    private void endDocument() throws IOException, LoaderException {
+<span class="fc" id="L423">        parser.endObject();</span>
+<span class="fc" id="L424">        parser.endDocument();</span>
+<span class="fc" id="L425">        documentRead = true;</span>
+<span class="fc" id="L426">    }</span>
+
+    /**
+     * Gets the reference to the texture of a map, creating it if needed.
+     *
+     * @param map name of the map.
+     * @return the reference.
+     */
+    private TextureReference reference(final String map) {
+<span class="fc" id="L435">        return references.computeIfAbsent(map, key -&gt; new TextureReference());</span>
+    }
+
+    /**
+     * Reads the sampling of the texture of a map.
+     *
+     * @param reference reference to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the sampling is not valid.
+     */
+    private void readSampling(final TextureReference reference) throws IOException, LoaderException {
+<span class="fc" id="L446">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L447">        parser.beginObject();</span>
+<span class="fc bfc" id="L448" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L449">            final var name = parser.nextName();</span>
+<span class="fc" id="L450">            checkRepeated(SAMPLING_KEYS, seen, name);</span>
+<span class="pc bpc" id="L451" title="1 of 4 branches missed.">            if (!SAMPLING_KEYS.contains(name) || !readReferenceMember(name, reference)) {</span>
+<span class="fc" id="L452">                parser.skipValue();</span>
+            }
+<span class="fc" id="L454">        }</span>
+<span class="fc" id="L455">        parser.endObject();</span>
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Gets the map of a key of a material of the form {@code &lt;map&gt;&lt;suffix&gt;}.
+     *
+     * @param name   key of the member.
+     * @param suffix suffix to be found.
+     * @return name of the map, or null if the key does not have the suffix or the map is unknown.
+     */
+    private static String mapOf(final String name, final String suffix) {
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        if (!name.endsWith(suffix)) {</span>
+<span class="fc" id="L467">            return null;</span>
+        }
+<span class="fc" id="L469">        final var map = name.substring(0, name.length() - suffix.length());</span>
+<span class="fc bfc" id="L470" title="All 2 branches covered.">        return MAP_KEYS.contains(map) ? map : null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

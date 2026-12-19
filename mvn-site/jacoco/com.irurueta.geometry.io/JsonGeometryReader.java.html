@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonGeometryReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonGeometryReader.java</span></div><h1>JsonGeometryReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.IOException;
+
+/**
+ * Reader of a JSON mesh document, whatever its version: {@link JsonV1Reader} reads version 1 and
+ * {@link JsonV2Reader} reads version 2 (see {@link JsonV2Format}).
+ * &lt;p&gt;
+ * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
+ * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
+ * {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time. Every violation of the format is
+ * reported as a {@link LoaderException}. Instances are not thread safe, and the textures and materials must not be
+ * read while chunks are being iterated.
+ */
+interface JsonGeometryReader {
+
+    /**
+     * Gets the position of the next byte to be read by the parser, which can be used to notify the progress.
+     *
+     * @return position in the reader.
+     */
+    long getPosition();
+
+    /**
+     * Gets the number of chunks declared by the document.
+     *
+     * @return declared number of chunks, or -1 if it is not declared.
+     */
+    long getChunkCount();
+
+    /**
+     * Gets the number of materials declared by the document.
+     *
+     * @return declared number of materials, or -1 if it is not declared.
+     */
+    long getMaterialCount();
+
+    /**
+     * Gets the number of textures declared by the document.
+     *
+     * @return declared number of textures, or -1 if it is not declared.
+     */
+    long getTextureCount();
+
+    /**
+     * Gets the declared minimum corner of the global bounding box. In version 1 it is only known when the end of the
+     * chunks has been reached.
+     *
+     * @return array with 3 values, or null if it is not declared.
+     */
+    float[] getMinCorner();
+
+    /**
+     * Gets the declared maximum corner of the global bounding box. In version 1 it is only known when the end of the
+     * chunks has been reached.
+     *
+     * @return array with 3 values, or null if it is not declared.
+     */
+    float[] getMaxCorner();
+
+    /**
+     * Indicates if the footer was used by {@link #readStructure()}, so that the chunks were not scanned.
+     *
+     * @return true if the chunks were skipped by jumping to the materials. It is always false in version 1, which
+     * does not have a footer.
+     */
+    boolean isFooterUsed();
+
+    /**
+     * Checks the document and finds the textures and the chunks, keeping their positions. The chunks are not read.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the document is not valid.
+     */
+    void readStructure() throws IOException, LoaderException;
+
+    /**
+     * Reads the textures, passing each one to the handler.
+     *
+     * @param handler handler of the textures.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LoaderException       if a texture is not valid, the number of textures is not the declared one, or the
+     *                               handler fails.
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    void readTextures(TextureHandler handler) throws IOException, LoaderException;
+
+    /**
+     * Reads the materials that are stored apart from the chunks (version 2). It must be called before
+     * {@link #hasNextChunk()}. In version 1 there are none, because each chunk has its own material.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws LoaderException       if a material is not valid or the number of materials is not the declared one.
+     * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
+     */
+    void readMaterials() throws IOException, LoaderException;
+
+    /**
+     * Indicates if there is another chunk. The first call starts the iteration, and the call that returns false
+     * checks the end of the document.
+     *
+     * @return true if {@link #readChunk()} can be called.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LoaderException       if the chunks or the end of the document are not valid.
+     * @throws IllegalStateException if the structure or the materials have not been read.
+     */
+    boolean hasNextChunk() throws IOException, LoaderException;
+
+    /**
+     * Reads the next chunk. {@link #hasNextChunk()} must have returned true.
+     *
+     * @return the chunk, which is consistent: array lengths, indices and colours have been checked.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the chunk is not valid.
+     */
+    DataChunk readChunk() throws IOException, LoaderException;
+
+    /**
+     * Reads the next chunk, which is not returned whole when it has more vertices than a limit: its arrays are copied
+     * by blocks to the staging file (so they are never held in the heap) and the description of the stored chunk is
+     * returned, to be divided by a {@link ChunkSplitter} over {@link JsonStaging#openReader()}.
+     * {@link #hasNextChunk()} must have returned true. A chunk whose number of vertices is not known before its first
+     * array (version 1, or a document written by hand) is staged and then compared with the limit.
+     *
+     * @param maxVertices maximum number of vertices of a chunk that is returned whole.
+     * @param staging     staging file, or null to return every chunk whole.
+     * @return the chunk, or the description of the staged chunk. Exactly one of the two is not null.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the chunk is not valid.
+     */
+    ChunkResult readChunk(int maxVertices, JsonStaging staging) throws IOException, LoaderException;
+
+    /**
+     * Result of reading a chunk with a limit of vertices.
+     *
+     * @param chunk  chunk that fits in the limit, or null if it has been staged.
+     * @param stored description of the staged chunk, whose arrays are in the staging file, or null if the chunk
+     *               has been returned whole.
+     */
+<span class="fc" id="L155">    record ChunkResult(DataChunk chunk, ChunkSplitter.StoredChunk stored) {</span>
+    }
+
+    /**
+     * Handler of the textures stored in a document.
+     */
+    @FunctionalInterface
+    interface TextureHandler {
+
+        /**
+         * Called for each texture.
+         *
+         * @param id        id of the texture.
+         * @param width     width of the texture, or -1 if it is not known.
+         * @param height    height of the texture, or -1 if it is not known.
+         * @param remoteUrl remote URL of the texture, or null.
+         * @param remoteId  remote id of the texture, or null.
+         * @param image     source of the embedded image, which can be copied by blocks while this method runs, or
+         *                  null if the image is not embedded.
+         * @throws IOException     if an I/O error occurs.
+         * @throws LoaderException if the texture cannot be processed.
+         */
+        void onTexture(int id, int width, int height, String remoteUrl, String remoteId, ImageSource image)
+                throws IOException, LoaderException;
+    }
+
+    /**
+     * Source of the bytes of an embedded image.
+     */
+    @FunctionalInterface
+    interface ImageSource {
+
+        /**
+         * Decodes the image, giving its bytes to the sink by blocks.
+         *
+         * @param sink receives the bytes of the image.
+         * @return number of bytes of the image.
+         * @throws IOException     if an I/O error occurs.
+         * @throws LoaderException if the image is not valid base64, or the sink fails.
+         */
+        long copyTo(Base64Sink sink) throws IOException, LoaderException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

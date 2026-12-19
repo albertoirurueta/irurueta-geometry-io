@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkChecks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ChunkChecks.java</span></div><h1>ChunkChecks.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Checks that the arrays of a {@link DataChunk} are consistent, so that writers can trust their lengths and indices.
+ * Shared by the writers of the library.
+ */
+final class ChunkChecks {
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Constructor.
+     */
+    private ChunkChecks() {
+    }
+
+    /**
+     * Runs every check on a chunk.
+     *
+     * @param chunk chunk to check.
+     * @return number of vertices of the chunk.
+     * @throws LoaderException if the length of any array does not match the number of vertices, or the indices are not
+     *                         valid for the primitive type.
+     */
+    static int check(final DataChunk chunk) throws LoaderException {
+<span class="fc" id="L49">        final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L50">        final var colorComponents = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;</span>
+
+<span class="fc" id="L54">        final var vertexCount = checkVertexCount(chunk.getVerticesCoordinatesData());</span>
+<span class="fc" id="L55">        checkLength(chunk.getNormalsData(), vertexCount, XYZ, &quot;normals&quot;);</span>
+<span class="fc" id="L56">        checkLength(chunk.getTextureCoordinatesData(), vertexCount, UV, &quot;texture coordinates&quot;);</span>
+<span class="fc" id="L57">        checkLength(chunk.getColorData(), vertexCount, colorComponents, &quot;colors&quot;);</span>
+<span class="fc" id="L58">        checkLength(chunk.getSecondTextureCoordinatesData(), vertexCount, UV, &quot;second texture coordinates&quot;);</span>
+<span class="fc" id="L59">        checkLength(chunk.getFloatColorData(), vertexCount, colorComponents, &quot;float colors&quot;);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">        for (final var extra : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L61">            requireLength(extra.getValues().length, vertexCount, extra.getComponents(),</span>
+<span class="fc" id="L62">                    &quot;vertex attribute &quot; + extra.getName());</span>
+<span class="fc" id="L63">        }</span>
+<span class="fc" id="L64">        checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());</span>
+<span class="fc" id="L65">        return vertexCount;</span>
+    }
+
+    /**
+     * Checks the coordinates and gets the number of vertices.
+     *
+     * @param coords coordinates, which can be null.
+     * @return number of vertices.
+     * @throws LoaderException if the length is not a multiple of 3.
+     */
+    static int checkVertexCount(final float[] coords) throws LoaderException {
+<span class="fc bfc" id="L76" title="All 2 branches covered.">        if (coords == null) {</span>
+<span class="fc" id="L77">            return 0;</span>
+        }
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (coords.length % XYZ != 0) {</span>
+<span class="fc" id="L80">            throw new LoaderException(&quot;The length of the coordinates is not a multiple of 3&quot;);</span>
+        }
+<span class="fc" id="L82">        return coords.length / XYZ;</span>
+    }
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       float array or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final float[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L97">            requireLength(array.length, vertexCount, components, name);</span>
+        }
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       colours or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final short[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L113">            requireLength(array.length, vertexCount, components, name);</span>
+        }
+<span class="fc" id="L115">    }</span>
+
+    /**
+     * Checks that the length of an array is a number of values per vertex.
+     *
+     * @param length      length of the array.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    static void requireLength(final int length, final int vertexCount, final int components,
+                                      final String name) throws LoaderException {
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (length != (long) vertexCount * components) {</span>
+<span class="fc" id="L129">            throw new LoaderException(&quot;The length of the &quot; + name + &quot; is not &quot; + components</span>
+                    + &quot; times the number of vertices&quot;);
+        }
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Checks the indices.
+     *
+     * @param indices              indices or null.
+     * @param vertexCount          number of vertices.
+     * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
+     * @throws LoaderException if the number of indices (or the number of vertices when there are no indices) is not a
+     *                         multiple of the vertices of a primitive, or an index is not lower than the number of
+     *                         vertices.
+     */
+    static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
+            throws LoaderException {
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (indices == null) {</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            if (vertexCount % verticesPerPrimitive != 0) {</span>
+<span class="fc" id="L148">                throw new LoaderException(&quot;The number of vertices is not a multiple of &quot; + verticesPerPrimitive);</span>
+            }
+<span class="fc" id="L150">            return;</span>
+        }
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (indices.length % verticesPerPrimitive != 0) {</span>
+<span class="fc" id="L153">            throw new LoaderException(&quot;The number of indices is not a multiple of &quot; + verticesPerPrimitive);</span>
+        }
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        for (final var index : indices) {</span>
+<span class="fc bfc" id="L156" title="All 4 branches covered.">            if (index &lt; 0 || index &gt;= vertexCount) {</span>
+<span class="fc" id="L157">                throw new LoaderException(&quot;Index &quot; + index + &quot; is not lower than the number of vertices &quot;</span>
+                        + vertexCount);
+            }
+        }
+<span class="fc" id="L161">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

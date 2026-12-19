@@ -1,0 +1,806 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonLoader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonLoader.java</span></div><h1>JsonLoader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/**
+ * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@link JsonV2Format}) or in the
+ * version 1 that it writes with {@link JsonWriter#VERSION_1}. The version is detected from the start of the file.
+ * &lt;p&gt;
+ * The structure of the document is read when {@link #load()} is called: textures are delivered to the listener (when
+ * it is a {@link JsonLoaderListener}) and materials are read, so that chunks share their material instances (in
+ * version 1 each chunk has its own material). Each
+ * call to {@link GeometryLoaderIterator#next()} reads a chunk, so memory does not depend on the size of the file. Progress
+ * is notified with the position reached in the file, and the end of the document (number of chunks and position of
+ * the materials in version 2, and the members that follow the chunks in version 1) is checked when the last chunk has
+ * been read.
+ * &lt;p&gt;
+ * When {@link #getMaxVerticesInChunk()} is not {@link #UNLIMITED_VERTICES}, a chunk with more vertices than the limit
+ * is returned in several chunks, as {@link BinaryLoader} does: its arrays are copied by blocks from the document to a
+ * temporary file (so a chunk is never held in the heap, whatever its size), and a {@link ChunkSplitter} reads the
+ * pieces from it. The same file is reused by every chunk, and it is deleted when the loading ends, when it fails, and
+ * when {@link #close()} is called or the loading is abandoned. A chunk of a document that does not tell its number of
+ * vertices before its first array (version 1) is copied before it is compared with the limit. Using a limit lower
+ * than the vertices of a primitive fails with a {@link LoaderException}.
+ * &lt;p&gt;
+ * The loader is unlocked when the last chunk has been read or when any step fails, so {@link #load()} can be called
+ * again afterwards.
+ */
+public class JsonLoader extends GeometryLoader {
+
+    /**
+     * Number of leading bytes of a file that are inspected to detect a JSON mesh.
+     */
+    static final int HEAD_SIZE = 64 * 1024;
+
+    /**
+     * Key of the format, whose value identifies the files of version 2.
+     */
+    private static final String FORMAT_KEY = JsonV2Format.KEY_FORMAT;
+
+    /**
+     * Key of the textures, which is the first key of the files of version 1.
+     */
+    private static final String TEXTURES_KEY = JsonV2Format.KEY_TEXTURES;
+
+    /**
+     * Key of the chunks.
+     */
+    private static final String CHUNKS_KEY = JsonV2Format.KEY_CHUNKS;
+
+    /**
+     * Key of the identifier of a texture.
+     */
+    private static final String ID_KEY = JsonV2Format.KEY_ID;
+
+    /**
+     * First byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_0 = 0xEF;
+
+    /**
+     * Second byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_1 = 0xBB;
+
+    /**
+     * Third byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_2 = 0xBF;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Length of the UTF-8 byte order mark.
+     */
+    private static final int BOM_LENGTH = 3;
+
+    /**
+     * Last progress notified while loading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Remote URL of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteUrl;
+
+    /**
+     * Remote identifier of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteId;
+
+    /**
+     * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no loading has
+     * started.
+     */
+    private JsonStaging staging;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     */
+<span class="fc" id="L126">    public JsonLoader() {</span>
+<span class="fc" id="L127">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f file to be loaded.
+     * @throws IOException if an I/O error occurs.
+     */
+    public JsonLoader(final File f) throws IOException {
+<span class="fc" id="L139">        super(f);</span>
+<span class="fc" id="L140">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param listener listener to be notified of loading progress.
+     */
+    public JsonLoader(final GeometryLoaderListener listener) {
+<span class="fc" id="L151">        super(listener);</span>
+<span class="fc" id="L152">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L153">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f        file to be loaded.
+     * @param listener listener to be notified of loading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public JsonLoader(final File f, final GeometryLoaderListener listener) throws IOException {
+<span class="fc" id="L165">        super(f, listener);</span>
+<span class="fc" id="L166">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L167">    }</span>
+
+    /**
+     * If loader is ready to start loading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start loading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L177">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of this loader.
+     *
+     * @return {@link GeometryFormat#JSON}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L187">        return GeometryFormat.JSON;</span>
+    }
+
+    /**
+     * Determines if the file looks like a JSON mesh written by this library: after white space and an optional byte
+     * order mark, there is an object with the member {@code &quot;format&quot;:&quot;irurueta-geometry-io&quot;} (version 2), or whose
+     * first key is {@code &quot;textures&quot;} with an empty array followed by {@code &quot;chunks&quot;} or with a first element that
+     * starts with {@code &quot;id&quot;} (version 1). Only the first {@value #HEAD_SIZE} bytes are inspected, so the rest of the
+     * document is not validated until {@link #load()}.
+     * Reading starts at the beginning of the file, so this method can be followed by {@link #load()}.
+     *
+     * @return true if file looks like a JSON mesh, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L204">        checkCanValidateFile();</span>
+
+<span class="fc" id="L206">        final var head = readHead();</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        return jsonVersion(head, head.length) != 0;</span>
+    }
+
+    /**
+     * Starts the loading process of provided file.
+     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * load a file in small chunks of data.
+     *
+     * @return a loader iterator to read the file in a step-by-step process.
+     * @throws LockedException   raised if this instance is already locked.
+     * @throws NotReadyException raised if this instance is not yet ready.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+<span class="fc" id="L223">        prepareLoading();</span>
+<span class="fc" id="L224">        lastProgress = 0.0f;</span>
+
+        // do not leave this loader locked if file cannot be loaded
+<span class="fc" id="L227">        final var iterator = loadReleasingLockOnFailure(this::startLoading);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without chunks ends at once
+<span class="fc" id="L230">            iterator.finish();</span>
+        }
+<span class="fc" id="L232">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this loader, and deletes the temporary file used to divide chunks, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L242">        releaseStaging();</span>
+<span class="fc" id="L243">        super.close();</span>
+<span class="fc" id="L244">    }</span>
+
+    /**
+     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link #isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes look like the start of a JSON mesh, false otherwise.
+     */
+    static boolean isJsonHead(final byte[] head, final int length) {
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        return jsonVersion(head, length) != 0;</span>
+    }
+
+    /**
+     * Gets the remote URL of the texture that is being delivered to the listener, so that a writer knows it before the
+     * image is written.
+     *
+     * @return remote URL, or null if the texture has none.
+     */
+    String getTextureRemoteUrl() {
+<span class="fc" id="L264">        return textureRemoteUrl;</span>
+    }
+
+    /**
+     * Gets the remote identifier of the texture that is being delivered to the listener, so that a writer knows it
+     * before the image is written.
+     *
+     * @return remote identifier, or null if the texture has none.
+     */
+    String getTextureRemoteId() {
+<span class="fc" id="L274">        return textureRemoteId;</span>
+    }
+
+    /**
+     * Gets the temporary file used to divide chunks.
+     *
+     * @return path of the file, or null if it does not exist, which is the case when no chunk has been divided yet,
+     * and after the loading ends, fails, is abandoned or the loader is closed.
+     */
+    Path getStagingPath() {
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        return staging == null ? null : staging.getPath();</span>
+    }
+
+    /**
+     * Abandons the loading process, if any, deleting the temporary file used to divide chunks.
+     */
+    @Override
+    void abandonLoading() {
+<span class="fc" id="L292">        releaseStaging();</span>
+<span class="fc" id="L293">        super.abandonLoading();</span>
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Gets the version of the JSON mesh that starts with some bytes. See {@link #isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return 2 if the bytes start a document of version 2, 1 if they start a document of version 1, or 0 if they
+     * are not the start of a JSON mesh.
+     */
+    static int jsonVersion(final byte[] head, final int length) {
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        var pos = hasBom(head, length) ? BOM_LENGTH : 0;</span>
+<span class="fc" id="L306">        pos = skipWhiteSpace(head, pos, length);</span>
+<span class="fc bfc" id="L307" title="All 4 branches covered.">        if (pos &gt;= length || head[pos] != '{') {</span>
+<span class="fc" id="L308">            return 0;</span>
+        }
+<span class="fc" id="L310">        pos++;</span>
+
+        // version 1 is only a candidate: a later format member means that the document has version 2
+<span class="fc" id="L313">        var version = 0;</span>
+<span class="fc" id="L314">        var first = true;</span>
+        while (true) {
+<span class="fc" id="L316">            pos = skipWhiteSpace(head, pos, length);</span>
+<span class="fc bfc" id="L317" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != '&quot;') {</span>
+<span class="fc" id="L318">                return version;</span>
+            }
+<span class="fc" id="L320">            final var keyEnd = skipString(head, pos, length);</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">            if (keyEnd &lt; 0) {</span>
+<span class="fc" id="L322">                return version;</span>
+            }
+<span class="fc" id="L324">            final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L325">            pos = skipWhiteSpace(head, keyEnd, length);</span>
+<span class="fc bfc" id="L326" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ':') {</span>
+<span class="fc" id="L327">                return version;</span>
+            }
+<span class="fc" id="L329">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            if (pos &gt;= length) {</span>
+<span class="fc" id="L331">                return version;</span>
+            }
+
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            if (FORMAT_KEY.equals(key)) {</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">                return isFormatName(head, pos, length) ? 2 : version;</span>
+            }
+<span class="fc bfc" id="L337" title="All 4 branches covered.">            if (first &amp;&amp; TEXTURES_KEY.equals(key)) {</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">                version = isVersion1Textures(head, pos, length) ? 1 : 0;</span>
+            }
+<span class="fc" id="L340">            first = false;</span>
+
+<span class="fc" id="L342">            final var valueEnd = skipValue(head, pos, length);</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">            if (valueEnd &lt; 0) {</span>
+<span class="fc" id="L344">                return version;</span>
+            }
+<span class="fc" id="L346">            pos = skipWhiteSpace(head, valueEnd, length);</span>
+<span class="fc bfc" id="L347" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ',') {</span>
+<span class="fc" id="L348">                return version;</span>
+            }
+<span class="fc" id="L350">            pos++;</span>
+<span class="fc" id="L351">        }</span>
+    }
+
+    /**
+     * Reads the leading bytes of the file, so that its version can be detected. The reader is left at the start of
+     * the file.
+     *
+     * @return the first {@value #HEAD_SIZE} bytes of the file, or all of them if it is shorter.
+     * @throws IOException if an I/O error occurs.
+     */
+    private byte[] readHead() throws IOException {
+<span class="fc" id="L362">        final var head = new byte[(int) Math.min(HEAD_SIZE, file.length())];</span>
+<span class="fc" id="L363">        reader.seek(0);</span>
+<span class="fc" id="L364">        var length = 0;</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        while (length &lt; head.length) {</span>
+<span class="fc" id="L366">            final var n = reader.read(head, length, head.length - length);</span>
+<span class="pc bpc" id="L367" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L368">                break;</span>
+            }
+<span class="fc" id="L370">            length += n;</span>
+<span class="fc" id="L371">        }</span>
+<span class="fc" id="L372">        reader.seek(0);</span>
+<span class="pc bpc" id="L373" title="1 of 2 branches missed.">        return length == head.length ? head : Arrays.copyOf(head, length);</span>
+    }
+
+    /**
+     * Reads the structure and the textures and the materials, and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     */
+    private JsonLoaderIterator startLoading() throws IOException, LoaderException {
+<span class="fc" id="L384">        final var meshReader = openMeshReader();</span>
+<span class="fc" id="L385">        meshReader.readTextures(this::processTexture);</span>
+<span class="fc" id="L386">        meshReader.readMaterials();</span>
+<span class="fc" id="L387">        releaseStaging();</span>
+<span class="fc" id="L388">        staging = new JsonStaging();</span>
+<span class="fc" id="L389">        return new JsonLoaderIterator(meshReader, createRestartingIteratorListener());</span>
+    }
+
+    /**
+     * Creates the reader for the version of the document, and reads its structure. The start of a document of version
+     * 2 whose first member is the textures looks like version 1, so the reader of version 1 checks it.
+     *
+     * @return reader with the structure already read.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     */
+    private JsonGeometryReader openMeshReader() throws IOException, LoaderException {
+<span class="fc" id="L401">        final var head = readHead();</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        if (jsonVersion(head, head.length) == 1) {</span>
+<span class="fc" id="L403">            final var version1Reader = new JsonV1Reader(reader, 0, file.length());</span>
+<span class="fc" id="L404">            version1Reader.readStructure();</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">            if (!version1Reader.isVersion2()) {</span>
+<span class="fc" id="L406">                return version1Reader;</span>
+            }
+        }
+<span class="fc" id="L409">        final var version2Reader = new JsonV2Reader(reader, 0, file.length());</span>
+<span class="fc" id="L410">        version2Reader.readStructure();</span>
+<span class="fc" id="L411">        return version2Reader;</span>
+    }
+
+    /**
+     * Delivers a texture to the listener, which must be a {@link JsonLoaderListener} to receive it. If there is no
+     * suitable listener the texture is skipped. The image is only decoded when the listener provides a file.
+     *
+     * @param id        id of the texture.
+     * @param width     width of the texture, or -1 if it is not known.
+     * @param height    height of the texture, or -1 if it is not known.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote id of the texture, or null.
+     * @param image     source of the embedded image, or null if the image is not embedded.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the image cannot be decoded or the listener rejects it.
+     */
+    private void processTexture(final int id, final int width, final int height, final String remoteUrl,
+                                final String remoteId, final JsonGeometryReader.ImageSource image)
+            throws IOException, LoaderException {
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        if (!(listener instanceof final JsonLoaderListener jsonListener)) {</span>
+<span class="fc" id="L431">            return;</span>
+        }
+
+<span class="fc" id="L434">        textureRemoteUrl = remoteUrl;</span>
+<span class="fc" id="L435">        textureRemoteId = remoteId;</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        if (image != null) {</span>
+            // request file where texture will be stored
+<span class="fc" id="L438">            final var texFile = jsonListener.onTextureReceived(this, id, width, height);</span>
+<span class="fc bfc" id="L439" title="All 2 branches covered.">            if (texFile != null) {</span>
+<span class="fc" id="L440">                try (var outStream = Files.newOutputStream(texFile.toPath())) {</span>
+<span class="fc" id="L441">                    image.copyTo((block, length) -&gt; outStream.write(block, 0, length));</span>
+                }
+
+                // texture could not be processed
+<span class="fc bfc" id="L445" title="All 2 branches covered.">                if (!jsonListener.onTextureDataAvailable(this, texFile, id, width, height)) {</span>
+<span class="fc" id="L446">                    throw new LoaderException();</span>
+                }
+            }
+        }
+
+<span class="fc bfc" id="L451" title="All 4 branches covered.">        if (remoteUrl != null || remoteId != null) {</span>
+<span class="fc" id="L452">            jsonListener.onRemoteTexture(this, id, width, height, remoteUrl, remoteId);</span>
+        }
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Deletes the temporary file where chunks are copied, if it exists.
+     */
+    private void releaseStaging() {
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        if (staging != null) {</span>
+<span class="fc" id="L461">            staging.close();</span>
+<span class="fc" id="L462">            staging = null;</span>
+        }
+<span class="fc" id="L464">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the loading, which never goes back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L472">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L474">            listener.onLoadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L476">    }</span>
+
+    /**
+     * Indicates whether the bytes start with the UTF-8 byte order mark.
+     *
+     * @param head   bytes to be checked.
+     * @param length number of valid bytes.
+     * @return true if there is a byte order mark.
+     */
+    private static boolean hasBom(final byte[] head, final int length) {
+<span class="pc bpc" id="L486" title="1 of 8 branches missed.">        return length &gt;= BOM_LENGTH &amp;&amp; (head[0] &amp; BYTE_MASK) == BOM_0 &amp;&amp; (head[1] &amp; BYTE_MASK) == BOM_1</span>
+                &amp;&amp; (head[2] &amp; BYTE_MASK) == BOM_2;
+    }
+
+    /**
+     * Skips the white space of JSON.
+     *
+     * @param head   bytes to be checked.
+     * @param from   first position to be checked.
+     * @param length number of valid bytes.
+     * @return position of the first byte that is not white space, or {@code length}.
+     */
+    private static int skipWhiteSpace(final byte[] head, final int from, final int length) {
+<span class="fc" id="L499">        var pos = from;</span>
+<span class="fc bfc" id="L500" title="All 4 branches covered.">        while (pos &lt; length &amp;&amp; isWhiteSpace(head[pos])) {</span>
+<span class="fc" id="L501">            pos++;</span>
+        }
+<span class="fc" id="L503">        return pos;</span>
+    }
+
+    /**
+     * Indicates whether a byte is white space of JSON.
+     *
+     * @param value byte to be checked.
+     * @return true if it is a space, tab, line feed or carriage return.
+     */
+    private static boolean isWhiteSpace(final byte value) {
+<span class="fc bfc" id="L513" title="All 8 branches covered.">        return value == ' ' || value == '\t' || value == '\n' || value == '\r';</span>
+    }
+
+    /**
+     * Skips a string.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the opening quote.
+     * @param length number of valid bytes.
+     * @return position after the closing quote, or -1 if the string is not closed in the bytes.
+     */
+    private static int skipString(final byte[] head, final int from, final int length) {
+<span class="fc" id="L525">        var pos = from + 1;</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">        while (pos &lt; length) {</span>
+<span class="fc" id="L527">            final var value = head[pos];</span>
+<span class="fc bfc" id="L528" title="All 2 branches covered.">            if (value == '\\') {</span>
+<span class="fc" id="L529">                pos += 2;</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">            } else if (value == '&quot;') {</span>
+<span class="fc" id="L531">                return pos + 1;</span>
+            } else {
+<span class="fc" id="L533">                pos++;</span>
+            }
+<span class="fc" id="L535">        }</span>
+<span class="fc" id="L536">        return -1;</span>
+    }
+
+    /**
+     * Skips a value of any type.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return position after the value, or -1 if the value is not complete in the bytes.
+     */
+    private static int skipValue(final byte[] head, final int from, final int length) {
+<span class="fc" id="L548">        final var first = head[from];</span>
+<span class="fc bfc" id="L549" title="All 2 branches covered.">        if (first == '&quot;') {</span>
+<span class="fc" id="L550">            return skipString(head, from, length);</span>
+        }
+
+<span class="fc" id="L553">        var pos = from;</span>
+<span class="fc bfc" id="L554" title="All 4 branches covered.">        if (first == '{' || first == '[') {</span>
+<span class="fc" id="L555">            var depth = 0;</span>
+<span class="fc bfc" id="L556" title="All 2 branches covered.">            while (pos &lt; length) {</span>
+<span class="fc" id="L557">                final var value = head[pos];</span>
+<span class="fc bfc" id="L558" title="All 2 branches covered.">                if (value == '&quot;') {</span>
+<span class="fc" id="L559">                    pos = skipString(head, pos, length);</span>
+<span class="fc bfc" id="L560" title="All 2 branches covered.">                    if (pos &lt; 0) {</span>
+<span class="fc" id="L561">                        return -1;</span>
+                    }
+                    continue;
+                }
+<span class="fc bfc" id="L565" title="All 4 branches covered.">                if (value == '{' || value == '[') {</span>
+<span class="fc" id="L566">                    depth++;</span>
+<span class="fc bfc" id="L567" title="All 4 branches covered.">                } else if (value == '}' || value == ']') {</span>
+<span class="fc" id="L568">                    depth--;</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">                    if (depth == 0) {</span>
+<span class="fc" id="L570">                        return pos + 1;</span>
+                    }
+                }
+<span class="fc" id="L573">                pos++;</span>
+<span class="fc" id="L574">            }</span>
+<span class="fc" id="L575">            return -1;</span>
+        }
+
+        // number, true, false or null: it cannot be empty, and it must be followed by something
+<span class="pc bpc" id="L579" title="1 of 8 branches missed.">        while (pos &lt; length &amp;&amp; head[pos] != ',' &amp;&amp; head[pos] != '}' &amp;&amp; head[pos] != ']'</span>
+<span class="fc bfc" id="L580" title="All 2 branches covered.">                &amp;&amp; !isWhiteSpace(head[pos])) {</span>
+<span class="fc" id="L581">            pos++;</span>
+        }
+<span class="fc bfc" id="L583" title="All 4 branches covered.">        return pos &gt; from &amp;&amp; pos &lt; length ? pos : -1;</span>
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the name of the format of version 2.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the name of the format.
+     */
+    private static boolean isFormatName(final byte[] head, final int from, final int length) {
+<span class="fc" id="L595">        return startsWith(head, from, length, '&quot;' + JsonV2Format.FORMAT_NAME + '&quot;');</span>
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the array of textures of a version 1 file: it is
+     * empty and followed by the chunks, or its first element starts with the id.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the array of textures of a version 1 file.
+     */
+    private static boolean isVersion1Textures(final byte[] head, final int from, final int length) {
+<span class="fc bfc" id="L608" title="All 2 branches covered.">        if (head[from] != '[') {</span>
+<span class="fc" id="L609">            return false;</span>
+        }
+<span class="fc" id="L611">        var pos = skipWhiteSpace(head, from + 1, length);</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">        if (pos &gt;= length) {</span>
+<span class="fc" id="L613">            return false;</span>
+        }
+<span class="fc bfc" id="L615" title="All 2 branches covered.">        if (head[pos] == ']') {</span>
+<span class="fc" id="L616">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc bfc" id="L617" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ',') {</span>
+<span class="fc" id="L618">                return false;</span>
+            }
+<span class="fc" id="L620">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc" id="L621">            return startsWith(head, pos, length, '&quot;' + CHUNKS_KEY + '&quot;');</span>
+        }
+<span class="fc bfc" id="L623" title="All 2 branches covered.">        if (head[pos] != '{') {</span>
+<span class="fc" id="L624">            return false;</span>
+        }
+<span class="fc" id="L626">        pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc" id="L627">        return startsWith(head, pos, length, '&quot;' + ID_KEY + '&quot;');</span>
+    }
+
+    /**
+     * Indicates whether the bytes at a position are some text.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte to be compared.
+     * @param length number of valid bytes.
+     * @param text   ASCII text to be found.
+     * @return true if the text is found.
+     */
+    private static boolean startsWith(final byte[] head, final int from, final int length, final String text) {
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        if (from + text.length() &gt; length) {</span>
+<span class="fc" id="L641">            return false;</span>
+        }
+<span class="fc bfc" id="L643" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc bfc" id="L644" title="All 2 branches covered.">            if (head[from + i] != text.charAt(i)) {</span>
+<span class="fc" id="L645">                return false;</span>
+            }
+        }
+<span class="fc" id="L648">        return true;</span>
+    }
+
+    /**
+     * Loader iterator in charge of loading the chunks of a document, one by one and in order.
+     */
+    private class JsonLoaderIterator implements GeometryLoaderIterator {
+
+        /**
+         * Reader of the document.
+         */
+        private final JsonGeometryReader meshReader;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final GeometryLoaderIteratorListener iteratorListener;
+
+        /**
+         * Indicates if there is another chunk. It is looked up after each chunk, so the end of the document is
+         * checked when the last chunk is returned.
+         */
+        private boolean more;
+
+        /**
+         * Splitter of the staged chunk that is being returned in several chunks, or null if the next chunk is read
+         * from the document.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Position of the document where the chunk being split starts.
+         */
+        private long splitStart;
+
+        /**
+         * Position of the document where the chunk being split ends.
+         */
+        private long splitEnd;
+
+        /**
+         * Constructor.
+         *
+         * @param meshReader       reader of the document, whose textures and materials have been read.
+         * @param iteratorListener listener to be notified when all chunks have been read.
+         * @throws IOException     if an I/O error occurs.
+         * @throws LoaderException if the chunks are not valid.
+         */
+        JsonLoaderIterator(final JsonGeometryReader meshReader, final GeometryLoaderIteratorListener iteratorListener)
+<span class="fc" id="L697">                throws IOException, LoaderException {</span>
+<span class="fc" id="L698">            this.meshReader = meshReader;</span>
+<span class="fc" id="L699">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L700">            more = meshReader.hasNextChunk();</span>
+<span class="fc" id="L701">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be loaded.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L710" title="All 4 branches covered.">            return splitter != null || more;</span>
+        }
+
+        /**
+         * Loads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws LoaderException       if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+<span class="fc bfc" id="L724" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L725">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave loader locked if file cannot be read
+<span class="fc" id="L729">            final var chunk = readReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L730" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L731">                finish();</span>
+            }
+<span class="fc" id="L733">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished. Materials, counts and bounding box are stored after the chunks
+         * and have already been read, so progress is completed here.
+         */
+        void finish() {
+<span class="fc" id="L741">            releaseStaging();</span>
+<span class="fc" id="L742">            notifyProgress(1.0f);</span>
+<span class="fc" id="L743">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L744">        }</span>
+
+        /**
+         * Reads next chunk, which is a piece of a stored chunk when this one has more vertices than the limit. The
+         * temporary file is deleted if reading fails.
+         *
+         * @return next chunk.
+         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws LoaderException, IOException {
+            try {
+<span class="fc bfc" id="L756" title="All 2 branches covered.">                return splitter != null ? nextPiece() : readFromDocument();</span>
+<span class="fc" id="L757">            } catch (final IOException | LoaderException | RuntimeException e) {</span>
+<span class="fc" id="L758">                splitter = null;</span>
+<span class="fc" id="L759">                releaseStaging();</span>
+<span class="fc" id="L760">                throw e;</span>
+            }
+        }
+
+        /**
+         * Reads a chunk from the document, and looks up the following one.
+         *
+         * @return the chunk, or the first piece of it if it has more vertices than the limit.
+         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk readFromDocument() throws LoaderException, IOException {
+            // the user does not want chunks to be divided when the limit is not set
+<span class="fc bfc" id="L773" title="All 2 branches covered.">            final var limited = getMaxVerticesInChunk() != UNLIMITED_VERTICES;</span>
+<span class="fc" id="L774">            splitStart = meshReader.getPosition();</span>
+<span class="fc bfc" id="L775" title="All 2 branches covered.">            final var result = meshReader.readChunk(getEffectiveMaxVerticesInChunk(), limited ? staging : null);</span>
+<span class="fc" id="L776">            more = meshReader.hasNextChunk();</span>
+<span class="fc" id="L777">            splitEnd = meshReader.getPosition();</span>
+<span class="fc bfc" id="L778" title="All 2 branches covered.">            if (result.stored() == null) {</span>
+<span class="fc" id="L779">                notifyProgress((float) ((double) splitEnd / file.length()));</span>
+<span class="fc" id="L780">                return result.chunk();</span>
+            }
+
+<span class="fc" id="L783">            splitter = new ChunkSplitter(staging.openReader(), result.stored(), getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L784">            return nextPiece();</span>
+        }
+
+        /**
+         * Reads the next piece of the staged chunk that is being divided.
+         *
+         * @return next piece.
+         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException     if an I/O error occurs.
+         */
+        private DataChunk nextPiece() throws LoaderException, IOException {
+<span class="fc" id="L795">            final var piece = splitter.next();</span>
+<span class="fc" id="L796">            final var done = splitStart + (splitEnd - splitStart) * splitter.getProgress();</span>
+<span class="fc" id="L797">            notifyProgress((float) (done / file.length()));</span>
+<span class="fc bfc" id="L798" title="All 2 branches covered.">            if (!splitter.hasNext()) {</span>
+<span class="fc" id="L799">                splitter = null;</span>
+<span class="fc" id="L800">                staging.closeReader();</span>
+            }
+<span class="fc" id="L802">            return piece;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

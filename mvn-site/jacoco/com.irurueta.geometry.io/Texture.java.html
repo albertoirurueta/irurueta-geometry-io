@@ -1,0 +1,413 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Texture.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">Texture.java</span></div><h1>Texture.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+
+/**
+ * Contains data related to a texture.
+ */
+public class Texture {
+
+    /**
+     * Path to file containing texture image in any of the supported formats.
+     */
+    private final String fileName;
+
+    /**
+     * Reference to file actually containing the texture image.
+     */
+    private File file;
+
+    /**
+     * With of texture image expressed in pixels.
+     */
+    private int width;
+
+    /**
+     * Height of texture image expressed in pixels.
+     */
+    private int height;
+
+    /**
+     * Indicates if texture is valid or not. A texture will be considered to be
+     * invalid when its image cannot be loaded because the file cannot be found,
+     * it is corrupted or its format is not supported.
+     */
+    private boolean valid;
+
+    /**
+     * ID assigned to this texture. ID must be unique so that texture can be
+     * uniquely identified.
+     */
+    private final int id;
+
+    /**
+     * Scale applied to the U texture coordinate. The sampled coordinate is
+     * &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     */
+<span class="fc" id="L62">    private float scaleU = 1.0f;</span>
+
+    /**
+     * Scale applied to the V texture coordinate. The sampled coordinate is
+     * &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     */
+<span class="fc" id="L68">    private float scaleV = 1.0f;</span>
+
+    /**
+     * Offset added to the U texture coordinate. The sampled coordinate is
+     * &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     */
+    private float offsetU;
+
+    /**
+     * Offset added to the V texture coordinate. The sampled coordinate is
+     * &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     */
+    private float offsetV;
+
+    /**
+     * Wrap mode along the U coordinate.
+     */
+<span class="fc" id="L85">    private TextureWrapMode wrapModeU = TextureWrapMode.REPEAT;</span>
+
+    /**
+     * Wrap mode along the V coordinate.
+     */
+<span class="fc" id="L90">    private TextureWrapMode wrapModeV = TextureWrapMode.REPEAT;</span>
+
+    /**
+     * Index of the set of texture coordinates (UV set) used by this texture.
+     * Must be either 0 or 1.
+     */
+    private int textureCoordinatesSet;
+
+    /**
+     * Constructor.
+     *
+     * @param id id to be set for this texture.
+     */
+<span class="fc" id="L103">    public Texture(final int id) {</span>
+<span class="fc" id="L104">        fileName = &quot;&quot;;</span>
+<span class="fc" id="L105">        this.id = id;</span>
+<span class="fc" id="L106">        file = null;</span>
+<span class="fc" id="L107">        width = height = -1;</span>
+<span class="fc" id="L108">        valid = false;</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fileName path to file containing texture image in any of the
+     *                 supported formats.
+     * @param id       id to be set for this texture.
+     */
+<span class="fc" id="L118">    public Texture(final String fileName, final int id) {</span>
+<span class="fc" id="L119">        this.fileName = fileName;</span>
+<span class="fc" id="L120">        this.id = id;</span>
+<span class="fc" id="L121">        file = new File(fileName);</span>
+<span class="fc" id="L122">        width = height = -1;</span>
+<span class="fc" id="L123">        valid = false;</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Returns path to file containing texture image in any of the supported
+     * formats.
+     *
+     * @return path to file containing texture image in any of the supported
+     * formats.
+     */
+    public String getFileName() {
+<span class="fc" id="L134">        return fileName;</span>
+    }
+
+    /**
+     * Indicates if file name has been provided or not.
+     *
+     * @return true if file names has been provided, false otherwise.
+     */
+    public boolean isFileNameAvailable() {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        return !fileName.isEmpty();</span>
+    }
+
+    /**
+     * Returns id assigned to this texture. ID must be unique so that texture
+     * can be uniquely identified.
+     *
+     * @return id assigned to this texture.
+     */
+    public int getId() {
+<span class="fc" id="L153">        return id;</span>
+    }
+
+    /**
+     * Returns reference to file actually containing the texture image.
+     *
+     * @return reference to file actually containing the texture image.
+     */
+    public File getFile() {
+<span class="fc" id="L162">        return file;</span>
+    }
+
+    /**
+     * Sets file containing the texture image.
+     *
+     * @param file file containing the texture image.
+     */
+    public void setFile(final File file) {
+<span class="fc" id="L171">        this.file = file;</span>
+<span class="fc" id="L172">    }</span>
+
+    /**
+     * Indicates if file containing the texture image has already been provided.
+     *
+     * @return true if file containing the texture image is available, false
+     * otherwise.
+     */
+    public boolean isFileAvailable() {
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        return file != null;</span>
+    }
+
+    /**
+     * Returns texture image width expressed in pixels.
+     *
+     * @return texture image width expressed in pixels.
+     */
+    public int getWidth() {
+<span class="fc" id="L190">        return width;</span>
+    }
+
+    /**
+     * Sets texture image width expressed in pixels.
+     *
+     * @param width texture image width to be set and expressed in pixels.
+     */
+    public void setWidth(final int width) {
+<span class="fc" id="L199">        this.width = width;</span>
+<span class="fc" id="L200">    }</span>
+
+    /**
+     * Indicates whether width has been provided (when its value is positive).
+     *
+     * @return true if width is available, false otherwise.
+     */
+    public boolean isWidthAvailable() {
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        return width &gt;= 0;</span>
+    }
+
+    /**
+     * Returns texture image height expressed in pixels.
+     *
+     * @return texture image height expressed in pixels.
+     */
+    public int getHeight() {
+<span class="fc" id="L217">        return height;</span>
+    }
+
+    /**
+     * Sets texture image height expressed in pixels.
+     *
+     * @param height texture image height to be set and expressed in pixels.
+     */
+    public void setHeight(final int height) {
+<span class="fc" id="L226">        this.height = height;</span>
+<span class="fc" id="L227">    }</span>
+
+    /**
+     * Indicates whether height has been provided (when its value is positive).
+     *
+     * @return true if height is available, false otherwise.
+     */
+    public boolean isHeightAvailable() {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        return height &gt;= 0;</span>
+    }
+
+    /**
+     * Indicates if texture is valid or not. A texture will be considered to be
+     * invalid when its image cannot be loaded because the file cannot be found,
+     * it is corrupted or its format is not supported.
+     *
+     * @return true if texture is valid, false otherwise.
+     */
+    public boolean isValid() {
+<span class="fc" id="L246">        return valid;</span>
+    }
+
+    /**
+     * Specifies whether a texture is valid or not. A texture will be considered
+     * to be invalid when its image cannot be loaded because the file cannot be
+     * found, it is corrupted or its format is not supported.
+     *
+     * @param valid whether texture is to be set as valid or not.
+     */
+    public void setValid(final boolean valid) {
+<span class="fc" id="L257">        this.valid = valid;</span>
+<span class="fc" id="L258">    }</span>
+
+    /**
+     * Returns scale of the U texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @return scale of the U texture coordinate.
+     */
+    public float getScaleU() {
+<span class="fc" id="L266">        return scaleU;</span>
+    }
+
+    /**
+     * Sets scale of the U texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @param scaleU scale of the U texture coordinate to be set.
+     */
+    public void setScaleU(final float scaleU) {
+<span class="fc" id="L275">        this.scaleU = scaleU;</span>
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Returns scale of the V texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @return scale of the V texture coordinate.
+     */
+    public float getScaleV() {
+<span class="fc" id="L284">        return scaleV;</span>
+    }
+
+    /**
+     * Sets scale of the V texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @param scaleV scale of the V texture coordinate to be set.
+     */
+    public void setScaleV(final float scaleV) {
+<span class="fc" id="L293">        this.scaleV = scaleV;</span>
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Returns offset of the U texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @return offset of the U texture coordinate.
+     */
+    public float getOffsetU() {
+<span class="fc" id="L302">        return offsetU;</span>
+    }
+
+    /**
+     * Sets offset of the U texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @param offsetU offset of the U texture coordinate to be set.
+     */
+    public void setOffsetU(final float offsetU) {
+<span class="fc" id="L311">        this.offsetU = offsetU;</span>
+<span class="fc" id="L312">    }</span>
+
+    /**
+     * Returns offset of the V texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @return offset of the V texture coordinate.
+     */
+    public float getOffsetV() {
+<span class="fc" id="L320">        return offsetV;</span>
+    }
+
+    /**
+     * Sets offset of the V texture coordinate. The sampled coordinate is &lt;code&gt;offset + scale * uv&lt;/code&gt;.
+     *
+     * @param offsetV offset of the V texture coordinate to be set.
+     */
+    public void setOffsetV(final float offsetV) {
+<span class="fc" id="L329">        this.offsetV = offsetV;</span>
+<span class="fc" id="L330">    }</span>
+
+    /**
+     * Returns wrap mode along the U coordinate.
+     *
+     * @return wrap mode along the U coordinate (never null).
+     */
+    public TextureWrapMode getWrapModeU() {
+<span class="fc" id="L338">        return wrapModeU;</span>
+    }
+
+    /**
+     * Sets wrap mode along the U coordinate.
+     *
+     * @param wrapModeU wrap mode to be set.
+     * @throws IllegalArgumentException if provided value is null.
+     */
+    public void setWrapModeU(final TextureWrapMode wrapModeU) {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (wrapModeU == null) {</span>
+<span class="fc" id="L349">            throw new IllegalArgumentException(&quot;wrapModeU cannot be null&quot;);</span>
+        }
+<span class="fc" id="L351">        this.wrapModeU = wrapModeU;</span>
+<span class="fc" id="L352">    }</span>
+
+    /**
+     * Returns wrap mode along the V coordinate.
+     *
+     * @return wrap mode along the V coordinate (never null).
+     */
+    public TextureWrapMode getWrapModeV() {
+<span class="fc" id="L360">        return wrapModeV;</span>
+    }
+
+    /**
+     * Sets wrap mode along the V coordinate.
+     *
+     * @param wrapModeV wrap mode to be set.
+     * @throws IllegalArgumentException if provided value is null.
+     */
+    public void setWrapModeV(final TextureWrapMode wrapModeV) {
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (wrapModeV == null) {</span>
+<span class="fc" id="L371">            throw new IllegalArgumentException(&quot;wrapModeV cannot be null&quot;);</span>
+        }
+<span class="fc" id="L373">        this.wrapModeV = wrapModeV;</span>
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Returns index of the set of texture coordinates (UV set) used by this
+     * texture.
+     *
+     * @return index of the set of texture coordinates, either 0 (default) or 1.
+     */
+    public int getTextureCoordinatesSet() {
+<span class="fc" id="L383">        return textureCoordinatesSet;</span>
+    }
+
+    /**
+     * Sets index of the set of texture coordinates (UV set) used by this
+     * texture.
+     *
+     * @param textureCoordinatesSet index of the set of texture coordinates.
+     * @throws IllegalArgumentException if value is neither 0 nor 1.
+     */
+    public void setTextureCoordinatesSet(final int textureCoordinatesSet) {
+<span class="fc bfc" id="L394" title="All 4 branches covered.">        if (textureCoordinatesSet != 0 &amp;&amp; textureCoordinatesSet != 1) {</span>
+<span class="fc" id="L395">            throw new IllegalArgumentException(&quot;textureCoordinatesSet must be 0 or 1&quot;);</span>
+        }
+<span class="fc" id="L397">        this.textureCoordinatesSet = textureCoordinatesSet;</span>
+<span class="fc" id="L398">    }</span>
+
+    /**
+     * Indicates if sampling parameters have their default values: scale 1,
+     * offset 0, repeat wrap modes and texture coordinates set 0.
+     *
+     * @return true if all sampling parameters have their default values, false
+     * otherwise.
+     */
+    public boolean isSamplingDefault() {
+<span class="fc bfc" id="L408" title="All 14 branches covered.">        return scaleU == 1.0f &amp;&amp; scaleV == 1.0f &amp;&amp; offsetU == 0.0f &amp;&amp; offsetV == 0.0f</span>
+                &amp;&amp; wrapModeU == TextureWrapMode.REPEAT &amp;&amp; wrapModeV == TextureWrapMode.REPEAT
+                &amp;&amp; textureCoordinatesSet == 0;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

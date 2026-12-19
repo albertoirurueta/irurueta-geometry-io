@@ -1,0 +1,948 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>STLWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">STLWriter.java</span></div><h1>STLWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.BufferedOutputStream;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.EnumSet;
+
+/**
+ * Reads a 3D object and writes it as an STL file, either binary (default) or ASCII.
+ * &lt;p&gt;
+ * STL is a triangle soup: only the positions of the vertices and a normal for each facet are written. Normals, names
+ * (ASCII only, as the solid name) and colours are the only other data that STL can hold. Everything else that the
+ * source has is dropped and reported (see {@link #getLostFeatures()}), or makes {@link #write()} fail when this writer
+ * is strict. Chunks of points and lines cannot be written: they are skipped and reported as lost.
+ * &lt;p&gt;
+ * The normal of a facet is the normal of its three vertices when they are equal and not zero. Otherwise it is the
+ * normalised cross product of its edges (zero for a degenerate facet), and the normals are reported as lost when the
+ * three normals of the source differ. Transforms of the chunks are applied to a copy of the chunk, so the geometry is
+ * kept and transforms are not reported.
+ * &lt;p&gt;
+ * Binary files have an 80 byte header that does not start with {@code solid} and has neither {@code COLOR=} nor
+ * {@code MATERIAL=}, a facet count and 50 bytes for each facet, in little-endian order. Facet colours are written when
+ * enabled with the VisCAM convention (bit 15 set, then red, green and blue with 5 bits each), and a colour that changes
+ * when stored (because the vertices of a facet differ or it does not fit in 5 bits) is reported as lost. When writing to
+ * a file the facet count is patched at the end, and when writing to a stream the facets are staged in a temporary file,
+ * which is deleted when writing ends. Memory is bounded by a small buffer, never by the size of the mesh.
+ * &lt;p&gt;
+ * ASCII files hold a solid for each run of chunks with the same name, and no colours.
+ * &lt;p&gt;
+ * If writing fails, the output is left incomplete. When writing to a file, it can not be the file read by the loader.
+ */
+public class STLWriter extends GeometryWriter {
+
+    /**
+     * Default value of the ASCII option: binary files are written.
+     */
+    public static final boolean DEFAULT_ASCII_ENABLED = false;
+
+    /**
+     * Default value of the facet colours option: colours are not written, and are reported as lost.
+     */
+    public static final boolean DEFAULT_FACET_COLORS_ENABLED = false;
+
+    /**
+     * Size in bytes of the header of a binary file.
+     */
+    private static final int HEADER_SIZE = 80;
+
+    /**
+     * Size in bytes of the facet count of a binary file.
+     */
+    private static final int COUNT_SIZE = 4;
+
+    /**
+     * Size in bytes of a facet of a binary file.
+     */
+    private static final int FACET_SIZE = 50;
+
+    /**
+     * Number of facets that fit in the buffer used to write binary files.
+     */
+    private static final int FACETS_IN_BUFFER = 1024;
+
+    /**
+     * Maximum number of facets that a binary file can hold.
+     */
+    private static final long MAX_FACETS = 0xFFFFFFFFL;
+
+    /**
+     * Text of the header of binary files.
+     */
+    private static final String BINARY_HEADER = &quot;Binary STL written by irurueta-geometry-io&quot;;
+
+    /**
+     * Prefix of the temporary files used to stage facets.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;stl&quot;;
+
+    /**
+     * Suffix of the temporary files used to stage facets.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Keyword that starts a solid of ASCII files.
+     */
+    private static final String SOLID = &quot;solid&quot;;
+
+    /**
+     * Keyword that ends a solid of ASCII files.
+     */
+    private static final String END_SOLID = &quot;endsolid&quot;;
+
+    /**
+     * Line separator of ASCII files.
+     */
+    private static final String NEW_LINE = &quot;\n&quot;;
+
+    /**
+     * Line separator of ASCII files as a character.
+     */
+    private static final char NEW_LINE_CHAR = '\n';
+
+    /**
+     * Number of coordinates of a vertex or components of a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of vertices of a facet.
+     */
+    private static final int VERTICES_PER_FACET = 3;
+
+    /**
+     * Bit of the attribute of a facet that tells that it has a colour.
+     */
+    private static final int ATTRIBUTE_COLOR_FLAG = 0x8000;
+
+    /**
+     * Number of bits of each colour channel of the attribute of a facet.
+     */
+    private static final int ATTRIBUTE_CHANNEL_BITS = 5;
+
+    /**
+     * Maximum value of a colour channel of the attribute of a facet.
+     */
+    private static final float ATTRIBUTE_CHANNEL_MAX = 31.0f;
+
+    /**
+     * Maximum value of a colour channel.
+     */
+    private static final float COLOR_MAX = 255.0f;
+
+    /**
+     * Minimum number of color components needed to have separate red, green and blue values.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Features that STL never holds, other than the ones that depend on the chunk or the options.
+     */
+<span class="fc" id="L165">    private static final EnumSet&lt;GeometryFeature&gt; ALWAYS_LOST = EnumSet.complementOf(EnumSet.of(GeometryFeature.NORMALS,</span>
+            GeometryFeature.NAMES, GeometryFeature.VERTEX_COLORS, GeometryFeature.TRANSFORMS, GeometryFeature.POINTS,
+            GeometryFeature.LINES));
+
+    /**
+     * File where trans-coded data will be written to, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Indicates whether ASCII files are written instead of binary ones.
+     */
+<span class="fc" id="L177">    private boolean asciiEnabled = DEFAULT_ASCII_ENABLED;</span>
+
+    /**
+     * Indicates whether facet colours are written in binary files.
+     */
+<span class="fc" id="L182">    private boolean facetColorsEnabled = DEFAULT_FACET_COLORS_ENABLED;</span>
+
+    /**
+     * Folder where facets are staged when writing a binary file to a stream, or null to use the one of the system.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Constructor.
+     *
+     * @param loader loader to load a 3D file.
+     * @param file   file where trans-coded data will be written to. It is truncated if it exists.
+     */
+    public STLWriter(final GeometryLoader loader, final File file) {
+<span class="fc" id="L196">        super(loader, null);</span>
+<span class="fc" id="L197">        this.file = file;</span>
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param file     file where trans-coded data will be written to. It is truncated if it exists.
+     * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
+     *                 starts or finishes.
+     */
+    public STLWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L209">        super(loader, null, listener);</span>
+<span class="fc" id="L210">        this.file = file;</span>
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param loader loader to load a 3D file.
+     * @param stream stream where trans-coded data will be written to. It is flushed but never closed.
+     */
+    public STLWriter(final GeometryLoader loader, final OutputStream stream) {
+<span class="fc" id="L220">        super(loader, stream);</span>
+<span class="fc" id="L221">        this.file = null;</span>
+<span class="fc" id="L222">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param stream   stream where trans-coded data will be written to. It is flushed but never closed.
+     * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
+     *                 starts or finishes.
+     */
+    public STLWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L233">        super(loader, stream, listener);</span>
+<span class="fc" id="L234">        this.file = null;</span>
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Gets the file where trans-coded data will be written to.
+     *
+     * @return output file, or null if this writer writes to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L243">        return file;</span>
+    }
+
+    /**
+     * Indicates whether this writer has a loader and either a file or a stream.
+     *
+     * @return true if ready to write, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L253" title="All 6 branches covered.">        return loader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Indicates whether ASCII files are written instead of binary ones.
+     *
+     * @return true to write ASCII files, false (default) to write binary files.
+     */
+    public boolean isAsciiEnabled() {
+<span class="fc" id="L262">        return asciiEnabled;</span>
+    }
+
+    /**
+     * Sets whether ASCII files are written instead of binary ones.
+     *
+     * @param asciiEnabled true to write ASCII files, false to write binary files.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setAsciiEnabled(final boolean asciiEnabled) throws LockedException {
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L273">            throw new LockedException();</span>
+        }
+<span class="fc" id="L275">        this.asciiEnabled = asciiEnabled;</span>
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Indicates whether the colour of each facet is written in binary files, using the VisCAM convention. If disabled,
+     * the colours of the source are reported as lost. ASCII files never hold colours.
+     *
+     * @return true if facet colours are written, false (default) otherwise.
+     */
+    public boolean isFacetColorsEnabled() {
+<span class="fc" id="L285">        return facetColorsEnabled;</span>
+    }
+
+    /**
+     * Sets whether the colour of each facet is written in binary files.
+     *
+     * @param facetColorsEnabled true to write facet colours.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setFacetColorsEnabled(final boolean facetColorsEnabled) throws LockedException {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L296">            throw new LockedException();</span>
+        }
+<span class="fc" id="L298">        this.facetColorsEnabled = facetColorsEnabled;</span>
+<span class="fc" id="L299">    }</span>
+
+    /**
+     * Gets the folder where facets are staged when a binary file is written to a stream.
+     *
+     * @return temporary folder, or null (default) to use the one of the system.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L307">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder where facets are staged when a binary file is written to a stream. It needs free space of about
+     * the size of the output.
+     *
+     * @param temporaryFolder temporary folder, or null to use the one of the system.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L318" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L319">            throw new LockedException();</span>
+        }
+<span class="fc" id="L321">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L322">    }</span>
+
+    /**
+     * Processes input file provided to loader and writes it trans-coded into the output.
+     * &lt;p&gt;
+     * If writing fails, the output is left incomplete. The loader is unlocked when this method ends, so it can be
+     * configured and used again also after a failure.
+     *
+     * @throws LoaderException   if 3D file loading fails, a chunk is inconsistent, a binary file would need more than
+     *                           2^32 - 1 facets, or a feature is lost and this writer is strict
+     *                           ({@link LostDataException}).
+     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException if this writer is not ready because either a loader or an output has not been
+     *                           provided.
+     * @throws LockedException   if this writer is locked processing a file.
+     */
+    @Override
+    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L340">        checkCanWrite();</span>
+<span class="fc bfc" id="L341" title="All 4 branches covered.">        if (file != null &amp;&amp; isLoaderFile(file)) {</span>
+<span class="fc" id="L342">            throw new IOException(&quot;The output file is the file read by the loader&quot;);</span>
+        }
+
+<span class="fc" id="L345">        runWriting(() -&gt; {</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">            final var output = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc bfc" id="L347" title="All 2 branches covered.">            if (asciiEnabled) {</span>
+<span class="fc" id="L348">                writeAscii(output);</span>
+<span class="fc bfc" id="L349" title="All 2 branches covered.">            } else if (file != null) {</span>
+<span class="fc" id="L350">                writeBinaryToFile(output);</span>
+            } else {
+<span class="fc" id="L352">                writeBinaryToStream(output);</span>
+            }
+<span class="fc" id="L354">        });</span>
+<span class="fc" id="L355">    }</span>
+
+    /**
+     * Textures are not held by STL, so images are ignored. They are reported as lost with the chunks that use them.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file where texture is temporarily copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) {
+        // STL has no textures
+<span class="fc" id="L366">    }</span>
+
+    /**
+     * Gets the material library of an OBJ file from the folder of the source file when there is no listener, so
+     * the materials of the source are found and reported as lost, as STL holds none of them.
+     *
+     * @param sourceLoader OBJ loader requesting the material library.
+     * @param path         path of the material library as found in the OBJ file.
+     * @return material loader, or null if the library does not exist.
+     */
+    @Override
+    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+        try {
+<span class="fc" id="L379">            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),</span>
+<span class="fc" id="L380">                    (MaterialLoaderListener) getInternalListeners());</span>
+<span class="fc" id="L381">        } catch (final IOException ex) {</span>
+<span class="fc" id="L382">            return null;</span>
+        }
+    }
+
+    /**
+     * Writes an ASCII file.
+     *
+     * @param output destination.
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeAscii(final GeometryOutput output) throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc" id="L397">        try (var out = new BufferedWriter(new OutputStreamWriter(output.open(), StandardCharsets.UTF_8))) {</span>
+<span class="fc" id="L398">            final var sink = new AsciiSink(out);</span>
+<span class="fc" id="L399">            writeChunks(sink);</span>
+<span class="fc" id="L400">            sink.finish();</span>
+        }
+<span class="fc" id="L402">    }</span>
+
+    /**
+     * Writes a binary file, whose facet count is patched at the end.
+     *
+     * @param output destination.
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeBinaryToFile(final GeometryOutput output) throws GeometryIOException, IOException,
+            NotReadyException, NotAvailableException {
+        final long count;
+<span class="fc" id="L416">        try (var out = output.open()) {</span>
+<span class="fc" id="L417">            out.write(header(0L));</span>
+<span class="fc" id="L418">            final var sink = new BinarySink(out);</span>
+<span class="fc" id="L419">            writeChunks(sink);</span>
+<span class="fc" id="L420">            sink.finish();</span>
+<span class="fc" id="L421">            count = sink.count;</span>
+        }
+
+<span class="fc" id="L424">        try (var access = new RandomAccessFile(file, &quot;rw&quot;)) {</span>
+<span class="fc" id="L425">            access.seek(HEADER_SIZE);</span>
+<span class="fc" id="L426">            access.write(countBytes(count));</span>
+        }
+<span class="fc" id="L428">    }</span>
+
+    /**
+     * Writes a binary file to a stream, staging the facets in a temporary file to know their count.
+     *
+     * @param output destination.
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeBinaryToStream(final GeometryOutput output) throws GeometryIOException, IOException,
+            NotReadyException, NotAvailableException {
+<span class="fc" id="L441">        final var staged = File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, temporaryFolder);</span>
+        try {
+            final long count;
+<span class="fc" id="L444">            try (var out = new BufferedOutputStream(Files.newOutputStream(staged.toPath()),</span>
+                    GeometryOutput.BUFFER_SIZE)) {
+<span class="fc" id="L446">                final var sink = new BinarySink(out);</span>
+<span class="fc" id="L447">                writeChunks(sink);</span>
+<span class="fc" id="L448">                sink.finish();</span>
+<span class="fc" id="L449">                count = sink.count;</span>
+            }
+
+<span class="fc" id="L452">            try (var out = output.open()) {</span>
+<span class="fc" id="L453">                out.write(header(count));</span>
+<span class="fc" id="L454">                Files.copy(staged.toPath(), out);</span>
+            }
+        } finally {
+<span class="fc" id="L457">            Files.deleteIfExists(staged.toPath());</span>
+        }
+<span class="fc" id="L459">    }</span>
+
+    /**
+     * Loads the mesh and writes the facets of every chunk of triangles.
+     *
+     * @param sink destination of facets.
+     * @throws GeometryIOException if loading or writing fails.
+     * @throws IOException         if an I/O error occurs.
+     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeChunks(final FacetSink sink) throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc" id="L472">        final var iter = loader.load();</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L474">            final var chunk = iter.next();</span>
+<span class="fc bfc" id="L475" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L476">                listener.onChunkAvailable(this, chunk);</span>
+            }
+
+<span class="fc" id="L479">            throwPendingLoss();</span>
+<span class="fc" id="L480">            final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L481">            reportLostFeatures(chunk);</span>
+<span class="fc bfc" id="L482" title="All 2 branches covered.">            if (chunk.getPrimitiveType() == PrimitiveType.TRIANGLES) {</span>
+<span class="fc" id="L483">                writeTriangles(chunk.withTransformApplied(), vertexCount, sink);</span>
+            }
+<span class="fc" id="L485">        }</span>
+<span class="fc" id="L486">    }</span>
+
+    /**
+     * Reports the features of a chunk that STL cannot hold, except the colours that change when stored, which are
+     * checked when facets are encoded. Chunks that are skipped (points and lines) report their primitive type and the
+     * features that STL never holds, but not the names and colours, which STL could have held.
+     *
+     * @param chunk chunk about to be written.
+     * @throws LostDataException if this writer is strict and a feature is lost.
+     */
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        final var skipped = chunk.getPrimitiveType() != PrimitiveType.TRIANGLES;</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">        for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L499" title="All 4 branches covered.">            final boolean lost = switch (feature) {</span>
+<span class="fc" id="L500">                case POINTS, LINES -&gt; true;</span>
+<span class="fc bfc" id="L501" title="All 4 branches covered.">                case NAMES -&gt; !skipped &amp;&amp; !asciiEnabled;</span>
+<span class="fc bfc" id="L502" title="All 4 branches covered.">                case VERTEX_COLORS -&gt; !skipped &amp;&amp; !isBinaryWithFacetColors();</span>
+<span class="fc" id="L503">                default -&gt; ALWAYS_LOST.contains(feature);</span>
+            };
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            if (lost) {</span>
+<span class="fc" id="L506">                reportLost(feature);</span>
+            }
+<span class="fc" id="L508">        }</span>
+<span class="fc" id="L509">    }</span>
+
+    /**
+     * Indicates whether the colours of facets are written.
+     *
+     * @return true if the output is binary and facet colours are enabled.
+     */
+    private boolean isBinaryWithFacetColors() {
+<span class="fc bfc" id="L517" title="All 4 branches covered.">        return !asciiEnabled &amp;&amp; facetColorsEnabled;</span>
+    }
+
+    /**
+     * Writes the facets of a chunk of triangles.
+     *
+     * @param chunk       chunk with the transform applied.
+     * @param vertexCount number of vertices of the chunk.
+     * @param sink        destination of facets.
+     * @throws GeometryIOException if the number of facets is too large.
+     * @throws IOException         if an I/O error occurs.
+     */
+    private void writeTriangles(final DataChunk chunk, final int vertexCount, final FacetSink sink)
+            throws GeometryIOException, IOException {
+<span class="fc" id="L531">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L532">        final var normals = chunk.getNormalsData();</span>
+<span class="fc" id="L533">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L534" title="All 4 branches covered.">        final var colors = isBinaryWithFacetColors() &amp;&amp; chunk.isColorDataAvailable() ? chunk.getColorData() : null;</span>
+<span class="fc" id="L535">        final var colorComponents = chunk.getColorComponents();</span>
+
+<span class="fc bfc" id="L537" title="All 2 branches covered.">        sink.startChunk(chunk.isNameAvailable() ? sanitize(chunk.getName()) : &quot;&quot;);</span>
+
+<span class="fc bfc" id="L539" title="All 2 branches covered.">        final var facetCount = (indices != null ? indices.length : vertexCount) / VERTICES_PER_FACET;</span>
+<span class="fc" id="L540">        final var normal = new float[XYZ];</span>
+<span class="fc" id="L541">        final var vertices = new int[VERTICES_PER_FACET];</span>
+<span class="fc bfc" id="L542" title="All 2 branches covered.">        for (var facet = 0; facet &lt; facetCount; facet++) {</span>
+<span class="fc bfc" id="L543" title="All 2 branches covered.">            for (var k = 0; k &lt; VERTICES_PER_FACET; k++) {</span>
+<span class="fc" id="L544">                final var position = facet * VERTICES_PER_FACET + k;</span>
+<span class="fc bfc" id="L545" title="All 2 branches covered.">                vertices[k] = indices != null ? indices[position] : position;</span>
+            }
+
+<span class="fc bfc" id="L548" title="All 2 branches covered.">            if (facetNormal(coords, normals, vertices, normal)) {</span>
+<span class="fc" id="L549">                reportLost(GeometryFeature.NORMALS);</span>
+            }
+<span class="fc bfc" id="L551" title="All 2 branches covered.">            final var attribute = colors != null ? facetAttribute(colors, colorComponents, vertices) : 0;</span>
+<span class="fc" id="L552">            sink.facet(normal, coords, vertices, attribute);</span>
+        }
+<span class="fc" id="L554">    }</span>
+
+    /**
+     * Computes the normal of a facet.
+     *
+     * @param coords   coordinates of the vertices.
+     * @param normals  normals of the vertices, or null.
+     * @param vertices indices of the three vertices of the facet.
+     * @param result   array where the normal is stored.
+     * @return true if the source has normals and the three of them differ.
+     */
+    private static boolean facetNormal(final float[] coords, final float[] normals, final int[] vertices,
+                                       final float[] result) {
+<span class="fc" id="L567">        var differ = false;</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L569">            final var first = vertices[0] * XYZ;</span>
+<span class="fc" id="L570">            final var second = vertices[1] * XYZ;</span>
+<span class="fc" id="L571">            final var third = vertices[2] * XYZ;</span>
+<span class="fc bfc" id="L572" title="All 4 branches covered.">            final var equal = same(normals, first, second) &amp;&amp; same(normals, first, third);</span>
+<span class="fc bfc" id="L573" title="All 2 branches covered.">            differ = !equal;</span>
+<span class="fc bfc" id="L574" title="All 6 branches covered.">            final var zero = normals[first] == 0.0f &amp;&amp; normals[first + 1] == 0.0f &amp;&amp; normals[first + 2] == 0.0f;</span>
+<span class="fc bfc" id="L575" title="All 4 branches covered.">            if (equal &amp;&amp; !zero) {</span>
+<span class="fc" id="L576">                System.arraycopy(normals, first, result, 0, XYZ);</span>
+<span class="fc" id="L577">                return false;</span>
+            }
+        }
+
+<span class="fc" id="L581">        crossProduct(coords, vertices, result);</span>
+<span class="fc" id="L582">        return differ;</span>
+    }
+
+    /**
+     * Indicates whether two normals are equal.
+     *
+     * @param normals normals of the vertices.
+     * @param a       offset of the first normal.
+     * @param b       offset of the second normal.
+     * @return true if equal.
+     */
+    private static boolean same(final float[] normals, final int a, final int b) {
+<span class="fc bfc" id="L594" title="All 6 branches covered.">        return normals[a] == normals[b] &amp;&amp; normals[a + 1] == normals[b + 1] &amp;&amp; normals[a + 2] == normals[b + 2];</span>
+    }
+
+    /**
+     * Computes the normalised cross product of the edges of a facet.
+     *
+     * @param coords   coordinates of the vertices.
+     * @param vertices indices of the three vertices of the facet.
+     * @param result   array where the normal is stored, which is zero for a degenerate facet.
+     */
+    private static void crossProduct(final float[] coords, final int[] vertices, final float[] result) {
+<span class="fc" id="L605">        final var o = vertices[0] * XYZ;</span>
+<span class="fc" id="L606">        final var p = vertices[1] * XYZ;</span>
+<span class="fc" id="L607">        final var q = vertices[2] * XYZ;</span>
+<span class="fc" id="L608">        final double ux = (double) coords[p] - coords[o];</span>
+<span class="fc" id="L609">        final double uy = (double) coords[p + 1] - coords[o + 1];</span>
+<span class="fc" id="L610">        final double uz = (double) coords[p + 2] - coords[o + 2];</span>
+<span class="fc" id="L611">        final double vx = (double) coords[q] - coords[o];</span>
+<span class="fc" id="L612">        final double vy = (double) coords[q + 1] - coords[o + 1];</span>
+<span class="fc" id="L613">        final double vz = (double) coords[q + 2] - coords[o + 2];</span>
+
+<span class="fc" id="L615">        final var nx = uy * vz - uz * vy;</span>
+<span class="fc" id="L616">        final var ny = uz * vx - ux * vz;</span>
+<span class="fc" id="L617">        final var nz = ux * vy - uy * vx;</span>
+<span class="fc" id="L618">        final var norm = Math.sqrt(nx * nx + ny * ny + nz * nz);</span>
+<span class="pc bpc" id="L619" title="1 of 4 branches missed.">        if (norm &gt; 0.0 &amp;&amp; Double.isFinite(norm)) {</span>
+<span class="fc" id="L620">            result[0] = (float) (nx / norm);</span>
+<span class="fc" id="L621">            result[1] = (float) (ny / norm);</span>
+<span class="fc" id="L622">            result[2] = (float) (nz / norm);</span>
+        } else {
+<span class="fc" id="L624">            result[0] = 0.0f;</span>
+<span class="fc" id="L625">            result[1] = 0.0f;</span>
+<span class="fc" id="L626">            result[2] = 0.0f;</span>
+        }
+<span class="fc" id="L628">    }</span>
+
+    /**
+     * Computes the attribute bytes of a facet using the VisCAM convention, and reports the colours as lost when they
+     * change.
+     *
+     * @param colors     colours of the vertices.
+     * @param components colour components of each vertex.
+     * @param vertices   indices of the three vertices of the facet.
+     * @return attribute bytes.
+     * @throws LostDataException if this writer is strict and the colour changes.
+     */
+    private int facetAttribute(final short[] colors, final int components, final int[] vertices)
+            throws LostDataException {
+<span class="fc" id="L642">        var attribute = ATTRIBUTE_COLOR_FLAG;</span>
+<span class="fc" id="L643">        var changes = false;</span>
+<span class="fc bfc" id="L644" title="All 2 branches covered.">        for (var channel = 0; channel &lt; RGB_COMPONENTS; channel++) {</span>
+<span class="pc bpc" id="L645" title="1 of 2 branches missed.">            final var component = components &gt;= RGB_COMPONENTS ? channel : 0;</span>
+<span class="fc" id="L646">            final var first = channelValue(colors, components, vertices[0], component);</span>
+<span class="fc" id="L647">            var sum = (double) first;</span>
+<span class="fc bfc" id="L648" title="All 2 branches covered.">            for (var k = 1; k &lt; VERTICES_PER_FACET; k++) {</span>
+<span class="fc" id="L649">                final var value = channelValue(colors, components, vertices[k], component);</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">                changes |= value != first;</span>
+<span class="fc" id="L651">                sum += value;</span>
+            }
+<span class="fc" id="L653">            final var quantized = Math.round((float) (sum / VERTICES_PER_FACET) * ATTRIBUTE_CHANNEL_MAX / COLOR_MAX);</span>
+<span class="fc bfc" id="L654" title="All 2 branches covered.">            changes |= Math.round(quantized * COLOR_MAX / ATTRIBUTE_CHANNEL_MAX) != first;</span>
+            // red goes in the highest bits and blue in the lowest ones
+<span class="fc" id="L656">            attribute |= quantized &lt;&lt; ((RGB_COMPONENTS - 1 - channel) * ATTRIBUTE_CHANNEL_BITS);</span>
+        }
+<span class="fc bfc" id="L658" title="All 2 branches covered.">        if (changes) {</span>
+<span class="fc" id="L659">            reportLost(GeometryFeature.VERTEX_COLORS);</span>
+        }
+<span class="fc" id="L661">        return attribute;</span>
+    }
+
+    /**
+     * Gets a colour component of a vertex clamped to the range 0-255.
+     *
+     * @param colors     colours of the vertices.
+     * @param components colour components of each vertex.
+     * @param vertex     index of the vertex.
+     * @param component  component to read.
+     * @return value between 0 and 255.
+     */
+    private static int channelValue(final short[] colors, final int components, final int vertex,
+                                    final int component) {
+<span class="fc" id="L675">        return Math.max(0, Math.min((int) COLOR_MAX, colors[vertex * components + component]));</span>
+    }
+
+    /**
+     * Replaces control characters of a name, which would break the lines of an ASCII file.
+     *
+     * @param name name of a chunk.
+     * @return name without control characters.
+     */
+    private static String sanitize(final String name) {
+<span class="pc bpc" id="L685" title="1 of 2 branches missed.">        if (name == null) {</span>
+<span class="nc" id="L686">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L688">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L689" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L690">            final var c = name.charAt(i);</span>
+<span class="fc bfc" id="L691" title="All 2 branches covered.">            builder.append(Character.isISOControl(c) ? ' ' : c);</span>
+        }
+<span class="fc" id="L693">        return builder.toString();</span>
+    }
+
+    /**
+     * Builds the header and facet count of a binary file.
+     *
+     * @param count number of facets.
+     * @return 84 bytes.
+     */
+    private static byte[] header(final long count) {
+<span class="fc" id="L703">        final var result = new byte[HEADER_SIZE + COUNT_SIZE];</span>
+<span class="fc" id="L704">        final var text = BINARY_HEADER.getBytes(StandardCharsets.US_ASCII);</span>
+<span class="fc" id="L705">        System.arraycopy(text, 0, result, 0, text.length);</span>
+<span class="fc" id="L706">        System.arraycopy(countBytes(count), 0, result, HEADER_SIZE, COUNT_SIZE);</span>
+<span class="fc" id="L707">        return result;</span>
+    }
+
+    /**
+     * Encodes a facet count as an unsigned little-endian integer.
+     *
+     * @param count number of facets, up to 2^32 - 1.
+     * @return 4 bytes.
+     */
+    private static byte[] countBytes(final long count) {
+<span class="fc" id="L717">        return ByteBuffer.allocate(COUNT_SIZE).order(ByteOrder.LITTLE_ENDIAN).putInt((int) count).array();</span>
+    }
+
+    /**
+     * Destination of the facets of the chunks.
+     */
+    private interface FacetSink {
+
+        /**
+         * Starts a chunk of triangles.
+         *
+         * @param name name of the chunk, empty if it has none.
+         * @throws IOException if an I/O error occurs.
+         */
+        void startChunk(String name) throws IOException;
+
+        /**
+         * Writes a facet.
+         *
+         * @param normal    normal of the facet.
+         * @param coords    coordinates of the vertices of the chunk.
+         * @param vertices  indices of the three vertices of the facet.
+         * @param attribute attribute bytes (binary files only).
+         * @throws GeometryIOException if the number of facets is too large.
+         * @throws IOException         if an I/O error occurs.
+         */
+        void facet(float[] normal, float[] coords, int[] vertices, int attribute)
+                throws GeometryIOException, IOException;
+
+        /**
+         * Finishes the output.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        void finish() throws IOException;
+    }
+
+    /**
+     * Writes facets of a binary file through a reused buffer.
+     */
+    private static final class BinarySink implements FacetSink {
+
+        /**
+         * Stream receiving the facets.
+         */
+        private final OutputStream out;
+
+        /**
+         * Reused buffer.
+         */
+<span class="fc" id="L767">        private final ByteBuffer buffer = ByteBuffer.allocate(FACETS_IN_BUFFER * FACET_SIZE)</span>
+<span class="fc" id="L768">                .order(ByteOrder.LITTLE_ENDIAN);</span>
+
+        /**
+         * Number of facets written.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param out stream receiving the facets.
+         */
+<span class="fc" id="L780">        BinarySink(final OutputStream out) {</span>
+<span class="fc" id="L781">            this.out = out;</span>
+<span class="fc" id="L782">        }</span>
+
+        /**
+         * Does nothing, as binary files hold no names.
+         *
+         * @param name name of the chunk.
+         */
+        @Override
+        public void startChunk(final String name) {
+            // no names in binary files
+<span class="fc" id="L792">        }</span>
+
+        /**
+         * Writes a facet.
+         *
+         * @param normal    normal of the facet.
+         * @param coords    coordinates of the vertices of the chunk.
+         * @param vertices  indices of the three vertices of the facet.
+         * @param attribute attribute bytes.
+         * @throws GeometryIOException if more than 2^32 - 1 facets are written.
+         * @throws IOException         if an I/O error occurs.
+         */
+        @Override
+        public void facet(final float[] normal, final float[] coords, final int[] vertices, final int attribute)
+                throws GeometryIOException, IOException {
+<span class="pc bpc" id="L807" title="1 of 2 branches missed.">            if (++count &gt; MAX_FACETS) {</span>
+<span class="nc" id="L808">                throw new LoaderException(&quot;Binary STL files hold at most 2^32 - 1 facets&quot;);</span>
+            }
+<span class="fc bfc" id="L810" title="All 2 branches covered.">            if (buffer.remaining() &lt; FACET_SIZE) {</span>
+<span class="fc" id="L811">                flush();</span>
+            }
+<span class="fc bfc" id="L813" title="All 2 branches covered.">            for (final var value : normal) {</span>
+<span class="fc" id="L814">                buffer.putFloat(value);</span>
+            }
+<span class="fc bfc" id="L816" title="All 2 branches covered.">            for (final var vertex : vertices) {</span>
+<span class="fc" id="L817">                final var offset = vertex * XYZ;</span>
+<span class="fc" id="L818">                buffer.putFloat(coords[offset]).putFloat(coords[offset + 1]).putFloat(coords[offset + 2]);</span>
+            }
+<span class="fc" id="L820">            buffer.putShort((short) attribute);</span>
+<span class="fc" id="L821">        }</span>
+
+        /**
+         * Writes what is left in the buffer.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void finish() throws IOException {
+<span class="fc" id="L830">            flush();</span>
+<span class="fc" id="L831">        }</span>
+
+        /**
+         * Writes the buffer and clears it.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void flush() throws IOException {
+<span class="fc" id="L839">            out.write(buffer.array(), 0, buffer.position());</span>
+<span class="fc" id="L840">            buffer.clear();</span>
+<span class="fc" id="L841">        }</span>
+    }
+
+    /**
+     * Writes facets of an ASCII file.
+     */
+    private static final class AsciiSink implements FacetSink {
+
+        /**
+         * Writer receiving the text.
+         */
+        private final BufferedWriter out;
+
+        /**
+         * Name of the solid being written, or null if there is none.
+         */
+        private String solidName;
+
+        /**
+         * Constructor.
+         *
+         * @param out writer receiving the text.
+         */
+<span class="fc" id="L864">        AsciiSink(final BufferedWriter out) {</span>
+<span class="fc" id="L865">            this.out = out;</span>
+<span class="fc" id="L866">        }</span>
+
+        /**
+         * Starts a new solid if the name changes.
+         *
+         * @param name name of the chunk, empty if it has none.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void startChunk(final String name) throws IOException {
+<span class="fc bfc" id="L876" title="All 2 branches covered.">            if (name.equals(solidName)) {</span>
+<span class="fc" id="L877">                return;</span>
+            }
+<span class="fc" id="L879">            endSolid();</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">            out.write(name.isEmpty() ? SOLID + NEW_LINE : SOLID + ' ' + name + NEW_LINE);</span>
+<span class="fc" id="L881">            solidName = name;</span>
+<span class="fc" id="L882">        }</span>
+
+        /**
+         * Writes a facet.
+         *
+         * @param normal    normal of the facet.
+         * @param coords    coordinates of the vertices of the chunk.
+         * @param vertices  indices of the three vertices of the facet.
+         * @param attribute ignored, as ASCII files hold no colours.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void facet(final float[] normal, final float[] coords, final int[] vertices, final int attribute)
+                throws IOException {
+<span class="fc" id="L896">            out.write(&quot;facet normal &quot;);</span>
+<span class="fc" id="L897">            writeVector(normal, 0);</span>
+<span class="fc" id="L898">            out.write(NEW_LINE + &quot;outer loop&quot; + NEW_LINE);</span>
+<span class="fc bfc" id="L899" title="All 2 branches covered.">            for (final var vertex : vertices) {</span>
+<span class="fc" id="L900">                out.write(&quot;vertex &quot;);</span>
+<span class="fc" id="L901">                writeVector(coords, vertex * XYZ);</span>
+<span class="fc" id="L902">                out.write(NEW_LINE_CHAR);</span>
+            }
+<span class="fc" id="L904">            out.write(&quot;endloop&quot; + NEW_LINE + &quot;endfacet&quot; + NEW_LINE);</span>
+<span class="fc" id="L905">        }</span>
+
+        /**
+         * Ends the last solid, writing an empty one if there were none.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void finish() throws IOException {
+<span class="fc bfc" id="L914" title="All 2 branches covered.">            if (solidName == null) {</span>
+<span class="fc" id="L915">                startChunk(&quot;&quot;);</span>
+            }
+<span class="fc" id="L917">            endSolid();</span>
+<span class="fc" id="L918">        }</span>
+
+        /**
+         * Ends the solid being written, if any.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void endSolid() throws IOException {
+<span class="fc bfc" id="L926" title="All 2 branches covered.">            if (solidName != null) {</span>
+<span class="fc bfc" id="L927" title="All 2 branches covered.">                out.write(solidName.isEmpty() ? END_SOLID + NEW_LINE : END_SOLID + ' ' + solidName + NEW_LINE);</span>
+<span class="fc" id="L928">                solidName = null;</span>
+            }
+<span class="fc" id="L930">        }</span>
+
+        /**
+         * Writes three values separated by spaces.
+         *
+         * @param values array of values.
+         * @param offset position of the first value.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void writeVector(final float[] values, final int offset) throws IOException {
+<span class="fc" id="L940">            out.write(Float.toString(values[offset]));</span>
+<span class="fc" id="L941">            out.write(' ');</span>
+<span class="fc" id="L942">            out.write(Float.toString(values[offset + 1]));</span>
+<span class="fc" id="L943">            out.write(' ');</span>
+<span class="fc" id="L944">            out.write(Float.toString(values[offset + 2]));</span>
+<span class="fc" id="L945">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

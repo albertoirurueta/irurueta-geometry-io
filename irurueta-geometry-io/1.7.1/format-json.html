@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>JSON Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="JSON mesh format version 2 of irurueta-geometry-io: how JsonWriter writes it, how JsonLoader reads it, its specification and JSON Schema, base64 arrays, textures, footerOffset and the older version 1.">
+    <meta name="keywords" content="JSON mesh format, JsonWriter, JsonLoader, JSON Schema, base64 arrays, footerOffset, NaN as null, texture embedding, JSON v2, JSON v1">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-json.html">JSON</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-json.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">JSON Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p><code>JsonWriter</code> re-encodes a mesh into a JSON document and <code>JsonLoader</code> reads it back, so a mesh goes through JSON and returns
+without loss. Version 2 of the format has the same data model as <a href="format-binary.html" class="xref page">binary v3</a>: primitive types,
+names, second texture coordinates, float colours, extra attributes, node transforms, PBR materials and the sampling of
+textures. A binary v3 file converted to JSON v2 and back to binary v3 gives the same bytes.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+<strong>The default output of <code>JsonWriter</code> is now version 2.</strong> Version 1 (the output of previous releases) is still
+written with <code>setVersion(JsonWriter.VERSION_1)</code>, and <code>JsonLoader</code> reads both versions. Code that consumed the v1
+document directly (for example a JavaScript client) must read the new keys, or keep writing v1. See <a href="#_version_1">Version 1</a>.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_json_file"><a class="anchor" href="#_writing_a_json_file"></a>Writing a JSON file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>What a conversion into JSON keeps and loses is listed in <a href="conversion.html" class="xref page">Format conversion</a>: the writer reports it through
+<code>getLostFeatures()</code> (and throws <code>LostDataException</code> after <code>setStrict(true)</code>), without changing the output.</p>
+</div>
+<div class="paragraph">
+<p>Like <code>BinaryWriter</code>, <code>JsonWriter</code> wraps <strong>any</strong> <code>GeometryLoader</code> (already pointed at its own source file, in any
+supported format, JSON included) and drives it internally&#8201;&#8212;&#8201;you do not call <code>loader.load()</code> yourself:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var sourceLoader = new PLYLoader(new File("model.ply"));
+try (final var outStream = new FileOutputStream("model.json")) {
+    final var writer = new JsonWriter(sourceLoader, outStream);
+    writer.write();                        // JSON v2, numbers
+}
+
+try (final var outStream = new FileOutputStream("model-compact.json")) {
+    final var writer = new JsonWriter(new PLYLoader(new File("model.ply")), outStream);
+    writer.setBase64ArraysEnabled(true);   // arrays as base64 of little-endian values
+    writer.write();
+}
+
+try (final var outStream = new FileOutputStream("model-v1.json")) {
+    final var writer = new JsonWriter(new PLYLoader(new File("model.ply")), outStream);
+    writer.setVersion(JsonWriter.VERSION_1); // the previous format
+    writer.write();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>LoaderException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. Any <code>GeometryLoader</code> can be the
+source: <code>OBJLoader</code>, <code>STLLoader</code>, <code>PLYLoader</code>, <code>BinaryLoader</code> or <code>JsonLoader</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Setting</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setVersion(int)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEFAULT_VERSION</code> (<code>VERSION_2</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERSION_1</code> or <code>VERSION_2</code>; any other value throws <code>IllegalArgumentException</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setBase64ArraysEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEFAULT_BASE64_ARRAYS</code> (<code>false</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Version 2 only (ignored by v1). Numeric arrays are written as base64 strings: about half the size, about 10 times faster
+to write, 2 to 3 times faster to read, and every float is kept exactly, also <code>NaN</code> and infinite values.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setEmbedTexturedEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEFAULT_EMBED_TEXTURES</code> (<code>true</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeds the image of each texture as base64. The image comes from the <code>GeometryWriterListener</code> that provides the texture files.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setRemoteTextureUrlEnabled(boolean)</code>, <code>setRemoteTextureIdEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ask the <code>JsonWriterListener</code> for a remote URL or id of each texture and write them (see <a href="#_remote_textures">Remote textures</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setCharset(Charset)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">UTF-8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Version 1 only. Version 2 is always UTF-8 (RFC 8259): <code>write()</code> throws <code>LoaderException</code> before writing anything if the
+charset is not UTF-8.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The setters throw <code>LockedException</code> while writing. Version 2 is written with no temporary file and in bounded memory
+whatever the size of the mesh: textures and chunks are streamed as they arrive, and the data only known at the end (the
+shared materials, the counts and the global bounding box) goes after the chunks, see <a href="#_footeroffset">footerOffset</a>.</p>
+</div>
+<div class="paragraph">
+<p>NaN and infinite values of the numeric arrays are written as <code>null</code> (version 2 with numbers), and read back as <code>NaN</code>.
+With base64 arrays every value, infinite ones included, is kept.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_format_version_2"><a class="anchor" href="#_format_version_2"></a>Format version 2</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A document is a single JSON object (RFC 8259, UTF-8) written without white space in this order:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{"format":"irurueta-geometry-io","version":2,
+ "textures":[{"id":3,"width":512,"height":512,"remoteUrl":"https://example.com/a.png","remoteId":"a","data":"&lt;base64&gt;"}],
+ "chunks":[{
+   "primitiveType":"TRIANGLES","name":"roof","materialIndex":0,
+   "vertexCount":3,"indexCount":3,
+   "minCorner":[0.0,0.0,0.0],"maxCorner":[1.0,1.0,0.0],"transform":[16 numbers, column-major],
+   "indexComponentType":5123,"indices":[0,1,2],
+   "positions":[...],"normals":[...],"textureCoords":[...],"colorComponents":3,"colors":[...],
+   "textureCoords2":[...],"floatColors":[...],
+   "attributes":[{"name":"confidence","componentType":5126,"components":1,"values":[...]}]}],
+ "materials":[{"id":0,"ambientColor":[r,g,b],"diffuseColor":[r,g,b],"specularColor":[r,g,b],"specularCoefficient":1.0,
+   "transparency":255,"illumination":"HIGHLIGHT_ON","baseColor":[r,g,b,a],"metallic":0.0,"roughness":1.0,
+   "emissiveColor":[r,g,b],"alphaMode":"MASK","alphaCutoff":0.5,"doubleSided":true,
+   "textures":{"diffuse":{"id":3,"width":512,"height":512,
+     "scale":[1.0,1.0],"offset":[0.0,0.0],"wrap":["REPEAT","REPEAT"],"textureCoordinatesSet":0}}}],
+ "chunkCount":1,"materialCount":1,"textureCount":1,
+ "minCorner":[...],"maxCorner":[...],"footerOffset":12345}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>(The example is wrapped and abbreviated; real documents have no spaces or line breaks.) The loader accepts any order of
+members and any white space, ignores unknown members and rejects repeated known ones. The machine-readable description
+is the <a href="_attachments/mesh-v2.schema.json">JSON Schema</a> (draft 2020-12), checked against files written by
+<code>JsonWriter</code> in both encodings (see <a href="#_json_schema">JSON Schema</a>).</p>
+</div>
+<div class="sect2">
+<h3 id="_rules"><a class="anchor" href="#_rules"></a>Rules</h3>
+<div class="ulist">
+<ul>
+<li>
+<p>Members without data are omitted. <code>textures</code>, <code>chunks</code>, <code>materials</code>, the three counts and <code>footerOffset</code> are always
+written. The global <code>minCorner</code> and <code>maxCorner</code> unite the boxes of the chunks (with the transformed corners for a chunk
+that has a transform) and are omitted when no chunk has vertices.</p>
+</li>
+<li>
+<p>The scalars of a chunk go before its arrays, so a loader can allocate each array once. The counts are checked against
+the bytes left in the file before allocating.</p>
+</li>
+<li>
+<p><code>primitiveType</code> is <code>POINTS</code>, <code>LINES</code> (independent segments of 2 indices) or <code>TRIANGLES</code>. When it was not set, the writer
+chooses triangles for a chunk with indices or points for one without them.</p>
+</li>
+<li>
+<p>A chunk refers to its material by position in <code>materials</code> (<code>materialIndex</code>), not by <code>id</code>, because ids can clash.
+Materials are stored once, by content: chunks that share a material share its entry.</p>
+</li>
+<li>
+<p>Texture references of a material keep id, width and height, as in binary v3. The sampling (<code>scale</code>, <code>offset</code>, <code>wrap</code>,
+<code>textureCoordinatesSet</code>) is written only when it is not the default. The eleven maps are <code>ambient</code>, <code>diffuse</code>,
+<code>specular</code>, <code>alpha</code>, <code>bump</code>, <code>baseColor</code>, <code>metallic</code>, <code>roughness</code>, <code>emissive</code>, <code>normal</code> and <code>occlusion</code>. <code>wrap</code> uses
+<code>REPEAT</code>, <code>CLAMP_TO_EDGE</code> and <code>MIRRORED_REPEAT</code>.</p>
+</li>
+<li>
+<p><code>transform</code> has the 16 values of <code>ProjectiveTransformation3D.asMatrix()</code> in column-major order, normalised as in
+<a href="index.html#_node_transform" class="xref page">Node transform</a>. It has not been applied to the coordinates.</p>
+</li>
+<li>
+<p><code>colors</code> are integers from 0 to 255 with <code>colorComponents</code> (3 or 4) values per vertex. <code>floatColors</code> are linear from 0
+to 1.</p>
+</li>
+<li>
+<p>The colours and the transparency of a material are limited to 0 to 255 when they are written (an OBJ material can have
+colours over 1). <code>JsonLoader</code> also limits the colours of version 1 files, because previous releases wrote them without
+limit, and rejects them in version 2.</p>
+</li>
+<li>
+<p>The names of chunks and extra attributes have up to 65535 characters. <code>write()</code> throws <code>LoaderException</code> for a longer one.</p>
+</li>
+<li>
+<p>Names of materials are lost (<code>Material</code> has no name), as in binary v3.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_arrays_numbers_or_base64"><a class="anchor" href="#_arrays_numbers_or_base64"></a>Arrays: numbers or base64</h3>
+<div class="paragraph">
+<p>An array of numbers can be a string instead: the base64 (RFC 4648, with padding) of little-endian values. The types are
+float32 for <code>positions</code>, <code>normals</code>, <code>textureCoords</code>, <code>textureCoords2</code>, <code>floatColors</code> and the <code>values</code> of an attribute,
+unsigned 8 bits for <code>colors</code>, and <code>indexComponentType</code> for <code>indices</code>: <code>5123</code> (unsigned 16 bits) up to 65535 vertices and
+<code>5125</code> (unsigned 32 bits) above. <code>indexComponentType</code> is only written with base64 (<code>5126</code> is the <code>componentType</code> of
+attributes). Both encodings can be mixed in one document when it is read.</p>
+</div>
+<div class="paragraph">
+<p><code>null</code> is only valid as a float value, where it is read as <code>NaN</code>. It is an error in indices, colours, counts and
+transforms.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_footeroffset"><a class="anchor" href="#_footeroffset"></a>footerOffset</h3>
+<div class="paragraph">
+<p>The materials come after the chunks, but a loader needs them before it returns the first chunk. <code>footerOffset</code> is the
+last member and holds the byte position, from the start of the document, of the quote that opens the key <code>"materials"</code>.
+<code>JsonLoader</code> reads the last 64 bytes of the file, checks that <code>"materials"</code> really is at that position and after the start
+of the chunks, and jumps there, so opening a file takes about 20 ms whatever its size (measured from 142 MB to 7.2 GB).</p>
+</div>
+<div class="paragraph">
+<p>If the member is missing or wrong (a hand-made or reformatted file: any change of white space moves the position), the
+loader scans the file once instead, at about 0.5 GB/s for numbers and 1 GB/s for base64 (6.3 s for 3.25 GB of numbers).
+The result is the same; only the opening is slower.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_json_schema"><a class="anchor" href="#_json_schema"></a>JSON Schema</h3>
+<div class="paragraph">
+<p>The <a href="_attachments/mesh-v2.schema.json">mesh-v2.schema.json</a> file is a JSON Schema (draft 2020-12) of version 2.
+It does not allow to say that members are not repeated, and it accepts additional members because the loader ignores them.
+It was validated with Ajv 8 (run from a scratch folder, no dependency of the project) against 13 files written by
+<code>JsonWriter</code> and <code>JsonV2Writer</code>: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
+65535 vertices (32-bit indices), every material field, sampling, embedded images, remote URL and id, <code>null</code> values, and
+the documents read and written again by <code>JsonLoader</code>. All of them are valid, and documents with another version,
+format, a missing member, a wrong primitive type, a malformed base64 string or a negative index are rejected.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_loading_a_json_file"><a class="anchor" href="#_loading_a_json_file"></a>Loading a JSON file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>JsonLoader</code> reads versions 2 and 1 (detected from the start of the file) and returns the chunks one at a time, so memory
+does not depend on the size of the file:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new JsonLoader(new File("model.json"));
+final var iterator = loader.load();
+while (iterator.hasNext()) {
+    final var chunk = iterator.next();
+    // chunk.getVerticesCoordinatesData(), chunk.getMaterial(), chunk.getName(), ...
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>load()</code> reads the structure (textures and materials) and delivers the textures to the listener. Chunks that use the same
+material share the same <code>Material</code> instance (in version 1 each chunk has its own). Progress is notified with the
+position reached in the file, and the end of the document (counts, position of the materials) is checked after the last
+chunk. The loader is unlocked at the end or on any failure, so <code>load()</code> can be called again.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Strict parser.</strong> <code>JsonLoader</code> uses its own small streaming parser (RFC 8259, no library added), which rejects leading
+zeros, <code>+1</code>, <code>.5</code>, <code>1.</code>, <code>NaN</code>, comments, trailing commas, unescaped control characters, unknown escapes, documents deeper
+than 512 levels and strings longer than 1 MB held in memory. <strong>Malformed UTF-8 is an error</strong> (unlike the text readers of OBJ,
+STL and PLY, which replace it by <code>U+FFFD</code>); an unpaired surrogate escape becomes <code>U+FFFD</code>. A UTF-8 byte order mark is
+skipped. Errors are <code>LoaderException</code> with the byte position.</p>
+</li>
+<li>
+<p><strong>Validation.</strong> Lengths are checked against <code>vertexCount</code> and <code>indexCount</code> (missing counts are taken from the arrays),
+indices against the vertex count, the material index against <code>materials</code>, and the three counts against what was read, all
+before large allocations. Missing corners are computed from the positions.</p>
+</li>
+<li>
+<p><strong>Numbers.</strong> A finite number that overflows <code>float</code> is an error, and <code>Float.MAX_VALUE</code> is kept as written.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h3>
+<div class="paragraph">
+<p><code>GeometryLoader.create(File)</code> and <code>GeometryFormatDetector</code> recognise a JSON mesh (<code>GeometryFormat.JSON</code>) by content, before
+STL and OBJ, looking at the first 64 KB: after white space and an optional byte order mark, an object with the member
+<code>"format":"irurueta-geometry-io"</code> (version 2), or whose first key is <code>"textures"</code> followed by <code>"chunks"</code> or by an element
+that starts with <code>"id"</code> (version 1). Other files that start with <code>{</code> (glTF, Meshroom) are not taken as a mesh by content.
+A version 2 document can also start with <code>"textures"</code>: <code>JsonLoader</code> then looks for the member <code>format</code> and for the keys of
+the first chunk to know its version, so the order of the members does not matter.
+The extension <code>.json</code> is used as the last resort.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_splitting_chunks"><a class="anchor" href="#_splitting_chunks"></a>Splitting chunks</h3>
+<div class="paragraph">
+<p><code>JsonLoader</code> returns the chunks as stored (<code>UNLIMITED_VERTICES</code>), like <code>BinaryLoader</code>. When you set a lower
+<code>setMaxVerticesInChunk</code> and a chunk is larger, its arrays are copied by blocks to a temporary little-endian file (JSON
+numbers have no fixed size, so they cannot be read by position) and divided with the same algorithm as the binary loader:
+the pieces are equal to those of <code>BinaryLoader</code> for the same mesh and limit. A chunk is never held whole in the heap. The
+file is reused by every chunk and deleted at the end, on failure, and in <code>close()</code> or when the load is abandoned. A limit
+lower than the vertices of a primitive fails with <code>LoaderException</code>. A chunk that does not give its number of vertices
+before its first array (version 1) is copied first and compared afterwards. Loading with a limit of 10000 vertices costs
+about 1.3 to 1.5 times the time of the default.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_textures"><a class="anchor" href="#_textures"></a>Textures</h3>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new JsonLoader(new File("model.json"), new JsonLoaderListener() {
+    @Override
+    public File onTextureReceived(final JsonLoader loader, final int id, final int width, final int height) {
+        return new File("textures", id + ".png");   // the image is copied here; null skips the texture
+    }
+
+    @Override
+    public boolean onTextureDataAvailable(final JsonLoader loader, final File file, final int id,
+                                          final int width, final int height) {
+        return true;
+    }
+
+    @Override
+    public void onRemoteTexture(final JsonLoader loader, final int id, final int width, final int height,
+                                final String remoteUrl, final String remoteId) {
+        // the loader never downloads anything
+    }
+    // ... the methods of GeometryLoaderListener
+});</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The embedded image is copied by blocks to the file the listener returns from <code>onTextureReceived</code> (the size is -1 when the
+document does not give it), and <code>onTextureDataAvailable</code> returning <code>false</code> fails the load with <code>LoaderException</code>. Without a
+<code>JsonLoaderListener</code>, embedded images are skipped. <code>onRemoteTexture</code> is called for every texture with a remote URL or id,
+also when its image is embedded.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_remote_textures"><a class="anchor" href="#_remote_textures"></a>Remote textures</h3>
+<div class="paragraph">
+<p>The loader <strong>never downloads</strong> a remote texture: it calls <code>onRemoteTexture</code> with the id, size, URL and remote id found in
+the document. When <code>JsonWriter</code> has a JSON source, it always writes the URL and the id of the source, together with the
+image if it is embedded. If <code>setRemoteTextureUrlEnabled</code> or <code>setRemoteTextureIdEnabled</code> is on, the URL or id that the
+<code>JsonWriterListener</code> gives for a texture with an image replaces the one of the source. Other writers (binary, OBJ, PLY, STL)
+cannot store them, and report <code>TEXTURES</code> as lost when the image is not available either. An I/O error writing a remote
+texture makes <code>write()</code> fail.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_version_1"><a class="anchor" href="#_version_1"></a>Version 1</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Version 1 is the format that <code>JsonWriter</code> wrote before version 2 (<code>setVersion(JsonWriter.VERSION_1)</code> still writes it
+with the same bytes as before, except that remote URLs and ids are escaped and material colours are limited to 0 to 255). <code>JsonLoader</code> reads it: it shares the parser and most material keys with version 2. It is written as
+<code>{"textures":[&#8230;&#8203;],"chunks":[&#8230;&#8203;],"minCorner":[&#8230;&#8203;],"maxCorner":[&#8230;&#8203;]}</code> and its limits are:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>No <code>format</code>, <code>version</code>, counts or <code>footerOffset</code>, no base64 arrays (numbers only) and no shared materials: each chunk
+has its own complete <code>"material"</code> object, and a texture is referred to as <code>"&lt;map&gt;TextureId"</code> (and
+<code>"&lt;map&gt;TextureSampling"</code>), with no size. The loader takes the size from the <code>textures</code> array when the id is there.</p>
+</li>
+<li>
+<p>Keys of the arrays are <code>vertexPositions</code>, <code>vertexNormals</code>, <code>vertexTextureCoords</code>, <code>vertexTextureCoords2</code>,
+<code>vertexColors</code> and <code>vertexFloatColors</code>; the shared ones are <code>name</code>, <code>primitiveType</code>, <code>colorComponents</code>, <code>minCorner</code>,
+<code>maxCorner</code>, <code>attributes</code> and <code>transform</code>.</p>
+</li>
+<li>
+<p>NaN and infinite values are replaced by <code>Float.MAX_VALUE</code> (<code>Double.MAX_VALUE</code> in the transform), so they cannot be told
+from real values, and are read back as they are.</p>
+</li>
+<li>
+<p>The charset is configurable (<code>setCharset</code>, UTF-8 by default).</p>
+</li>
+<li>
+<p>The remote URL and id were not escaped before version 2 of the writer; they are now, with the rest of the strings.</p>
+</li>
+<li>
+<p>A v1 file read by <code>JsonLoader</code> and written as v2 keeps its data (see <a href="conversion.html" class="xref page">Format conversion</a> for what each conversion loses).</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/STLLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/STLLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonLoaderListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonLoaderListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JsonWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/JsonWriterListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/JsonWriterListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LockedException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LockedException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotReadyException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotReadyException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotReadyException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

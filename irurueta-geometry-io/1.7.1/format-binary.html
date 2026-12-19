@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Binary Format (v3 and v2) :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read and write the binary v3 and v2 mesh formats with BinaryLoader and BinaryWriter, this library's own compact, reloadable 3D mesh formats, including the byte layout of v3.">
+    <meta name="keywords" content="binary v3 format, binary v2 format, BinaryLoader, BinaryWriter, 32-bit indices, Java binary mesh format, mesh serialization, 3D mesh file conversion, file format specification">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-binary.html">Binary (v3 and v2)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-binary.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Binary Format (v3 and v2)</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The binary format is this library&#8217;s own compact, proprietary mesh format. Unlike OBJ, STL or PLY, it can be both
+written and read back by this library, making it a good target for re-saving a mesh loaded from another format into a
+smaller, faster-to-reload file. There are two versions, and <code>BinaryWriter</code> writes <strong>v3</strong> by default:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 40%;">
+<col style="width: 40%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"></th>
+<th class="tableblock halign-left valign-top">Binary v3</th>
+<th class="tableblock halign-left valign-top">Binary v2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Indices</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 or 32 bits, chosen for each chunk. A chunk can have any number of vertices that fits in a Java array.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Always 16 bits. A chunk can have at most 65535 vertices.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Byte order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Little-endian by default, big-endian is supported. It is stored in the header.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Big-endian.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Materials and textures</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Stored once, in their own sections. Chunks refer to them.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The material is repeated in every chunk.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Integrity</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Magic bytes, file length, bounds checks and an optional CRC32 for each section.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A version byte only.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random access</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A table of contents gives the offset of every section.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The file must be read in order.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alignment</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Every section and array starts at a multiple of 8 bytes.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">None.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Binary v2 files still load, and a loader returns the version of its file in <code>getGeometryFormat()</code>
+(<code>GeometryFormat.BINARY2</code> or <code>GeometryFormat.BINARY3</code>). <code>GeometryLoader.create(File)</code> recognises both.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_binary_file"><a class="anchor" href="#_writing_a_binary_file"></a>Writing a binary file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>What each conversion into binary keeps and loses is listed in <a href="conversion.html" class="xref page">Format conversion</a>: the writer reports it through
+<code>getLostFeatures()</code> (and throws <code>LostDataException</code> after <code>setStrict(true)</code>), without changing the bytes it writes.</p>
+</div>
+<div class="paragraph">
+<p><code>BinaryWriter</code> wraps <strong>any</strong> <code>GeometryLoader</code> (already pointed at its own source file, in any supported format) and
+re-encodes what that loader reads into a binary file. You do not call <code>loader.load()</code> yourself — <code>write()</code> drives the
+source loader internally:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var sourceLoader = new OBJLoader(new File("model.obj"));
+final var writer = new BinaryWriter(sourceLoader, new File("model.bin"));
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The output is a <code>File</code>, not an <code>OutputStream</code>, because the file is a random access file: the header is completed when
+the writing ends. <code>write()</code> throws <code>LoaderException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>.</p>
+</div>
+<div class="paragraph">
+<p>Any of <code>OBJLoader</code>, <code>STLLoader</code>, <code>PLYLoader</code> or even another <code>BinaryLoader</code> can be used as the source loader —
+this is how a mesh loaded from any supported format is converted into binary.</p>
+</div>
+<div class="paragraph">
+<p>Before <code>write()</code> the writer can be configured. The setters throw <code>LockedException</code> while the writer is writing:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Method</th>
+<th class="tableblock halign-left valign-top">Meaning</th>
+<th class="tableblock halign-left valign-top">Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setVersion(byte)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter.VERSION_3</code> or <code>BinaryWriter.VERSION_2</code>. Any other value throws <code>IllegalArgumentException</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERSION_3</code> (<code>BinaryWriter.VERSION</code>)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setEndianType(EndianType)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LITTLE_ENDIAN_TYPE</code> or <code>BIG_ENDIAN_TYPE</code>. Ignored by v2, which is always big-endian.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEFAULT_ENDIAN_TYPE</code> (little-endian)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setChecksumEnabled(boolean)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Stores a CRC32 for each section (and for the table of contents). Ignored by v2. It is off by default for speed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEFAULT_CHECKSUM_ENABLED</code> (<code>false</code>)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new BinaryWriter(sourceLoader, new File("model.bin"));
+writer.setChecksumEnabled(true);
+writer.write();</code></pre>
+</div>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The constructors that took an <code>OutputStream</code> were replaced by <code>BinaryWriter(GeometryLoader, File)</code> and
+<code>BinaryWriter(GeometryLoader, File, GeometryWriterListener)</code>. <code>getStream()</code> now returns <code>null</code> and <code>getFile()</code> returns the
+output file.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>When writing:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The existing output file is truncated. <code>write()</code> throws <code>IOException</code> before touching anything if the output file is
+the file that the loader is reading.</p>
+</li>
+<li>
+<p>The header is written last. If writing fails, the file is left incomplete (the header holds zeros), and loaders reject
+it. The writer and its loader are always unlocked and the file closed, also after a failure, so you can
+change the limit of the loader or the version of the writer and write again.</p>
+</li>
+<li>
+<p>A chunk with 65535 vertices or less uses 16-bit indices, and a larger one uses 32-bit indices.</p>
+</li>
+<li>
+<p>The primitive type of the chunk (<code>DataChunk.getPrimitiveType()</code>) is stored: points, lines or triangles. A chunk whose
+type was not set is stored as points when it has no indices and as triangles otherwise, as before.</p>
+</li>
+<li>
+<p>The name, the second texture coordinates, the float colours, the extra vertex attributes and the node transform of a
+chunk, the PBR fields of a material and the sampling of its textures are stored too (see
+<a href="#_binary_v3_additions">Additions to v3</a>). Files without any of them have exactly the same bytes as before.</p>
+</li>
+<li>
+<p>A chunk whose indices are not lower than its number of vertices, or whose arrays do not match the number of
+vertices, makes <code>write()</code> throw <code>LoaderException</code>.</p>
+</li>
+<li>
+<p>Materials are stored once by content, so chunks that share a material (or have equal ones, even with a different
+object) refer to the same section.</p>
+</li>
+<li>
+<p>Memory does not depend on the size of the mesh: arrays are written through a 64 KB buffer. Only the table of contents
+(24 bytes per section) and the materials are kept until the end.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_writing_binary_v2"><a class="anchor" href="#_writing_binary_v2"></a>Writing binary v2</h3>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new BinaryWriter(sourceLoader, new File("model-v2.bin"));
+writer.setVersion(BinaryWriter.VERSION_2);
+writer.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>v2 cannot hold the fields added to the data model: the name, second texture coordinates, float colours, extra vertex
+attributes and transform of a chunk, the PBR fields of a material (<code>baseColor</code>, metallic, roughness, emissive, alpha
+mode, alpha cutoff, double-sided and its six PBR texture maps) and the sampling (scale, offset, wrap and UV set) of its
+textures are <strong>dropped</strong> without a warning. A chunk whose primitive type v2 would read back as another one is not dropped
+but rejected: <code>write()</code> throws <code>LoaderException</code> suggesting v3 for lines, for triangles without indices and for points
+with indices. Write v3 to keep everything.</p>
+</div>
+<div class="paragraph">
+<p>v2 stores each index in 16 bits. Earlier releases silently truncated the indices of chunks with more than 65535
+vertices and produced a corrupt file. The v2 writer now throws <code>LoaderException</code> (naming the limit and v3) before
+writing a chunk that has more than 65535 vertices or an index over 65535. To write such a mesh as v2, load it with
+<code>setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES)</code> (the default of the OBJ, PLY and STL loaders), or write v3.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_converting_between_versions"><a class="anchor" href="#_converting_between_versions"></a>Converting between versions</h3>
+<div class="paragraph">
+<p>A <code>BinaryLoader</code> can be the source of a <code>BinaryWriter</code>, so a v2 file is converted to v3 (and back) by choosing the
+version of the writer:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var v2Loader = new BinaryLoader(new File("old.bin"));
+new BinaryWriter(v2Loader, new File("new.bin")).write();                    // v3</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>A v3 file with chunks over 65535 vertices can be converted to v2 by splitting its chunks first (see
+<a href="#_splitting_chunks">Splitting chunks</a>):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var v3Loader = new BinaryLoader(new File("big.bin"));
+v3Loader.setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES);
+final var writer = new BinaryWriter(v3Loader, new File("big-v2.bin"));
+writer.setVersion(BinaryWriter.VERSION_2);
+writer.write();</code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_loading_a_binary_file"><a class="anchor" href="#_loading_a_binary_file"></a>Loading a binary file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Reading a file previously written by <code>BinaryWriter</code> uses the same <code>GeometryLoader</code>/<code>GeometryLoaderIterator</code> contract as
+every other format:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var loader = new BinaryLoader(new File("model.bin"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    // process the chunk's geometry here
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>BinaryLoader(File)</code> constructor throws <code>IOException</code>; <code>load()</code> throws <code>LockedException</code>,
+<code>NotReadyException</code>, <code>IOException</code> and <code>LoaderException</code>; <code>GeometryLoaderIterator.next()</code> throws
+<code>NotAvailableException</code>, <code>LoaderException</code> and <code>IOException</code> (omitted above for brevity).</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The version is detected when the file is set. <code>isValidFile()</code> of a v3 file checks the magic bytes, version, byte
+order, sizes, that the table of contents is inside the file, and the length of the file.</p>
+</li>
+<li>
+<p>A v3 loader reads each chunk when <code>next()</code> is called, through its entry of the table of contents, so it never reads
+the whole table. Offsets, sizes and counts are validated with <code>long</code> arithmetic before allocating memory, and any
+violation (a truncated file, a wrong CRC32, an index not lower than the vertex count, an offset out of the file&#8230;&#8203;)
+throws <code>LoaderException</code>, leaving the loader unlocked.</p>
+</li>
+<li>
+<p>The CRC32 of each section is verified before decoding it when the header says that the file has them.</p>
+</li>
+<li>
+<p>Materials are read once and chunks share the same <code>Material</code> instance. Textures are delivered to a
+<code>BinaryLoaderListener</code>, as in v2.</p>
+</li>
+<li>
+<p><code>isValidFile()</code> followed by <code>load()</code> on the same <code>BinaryLoader</code> works.</p>
+</li>
+<li>
+<p>Unknown sections, attributes, material properties, flags, and the extra bytes of a larger header, table entry or
+descriptor are skipped, so later extensions do not need a new version.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_splitting_chunks"><a class="anchor" href="#_splitting_chunks"></a>Splitting chunks</h3>
+<div class="paragraph">
+<p><code>BinaryLoader</code> returns the chunks <strong>as stored</strong> by default: its limit is <code>GeometryLoader.UNLIMITED_VERTICES</code>. If you set a lower
+limit with <code>setMaxVerticesInChunk</code>, every stored chunk (v2 or v3) with more vertices than the limit is returned as
+several chunks:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>A chunk with indices is split taking whole primitives (triangles, or segments of 2 indices for lines) in order while
+their new vertices fit, and indices are renumbered. Each resulting chunk has its own bounding box and the material,
+primitive type, name and transform of the stored one.</p>
+</li>
+<li>
+<p>The per-vertex arrays of the stored chunk (second texture coordinates, float colours and extra attributes) are split
+with the vertices, so every piece has the values of its own vertices.</p>
+</li>
+<li>
+<p>A chunk without indices is split in consecutive ranges of vertices, with whole triangles if it has triangles.</p>
+</li>
+<li>
+<p>Memory is bounded by the limit, not by the stored chunk: the indices are read through a 64 KB buffer, and then only
+the attributes of the vertices of each new chunk are read from the file.</p>
+</li>
+<li>
+<p>A limit under the size of a primitive (3 for triangles, 2 for lines) throws <code>LoaderException</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>See <a href="reference.html#_chunk_size_limits" class="xref page">Chunk size limits</a> to choose a limit for your renderer.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_binary_v3_specification"><a class="anchor" href="#_binary_v3_specification"></a>Binary v3 specification</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Offsets and sizes are in bytes. Every multi-byte value uses the byte order stored in the header (little-endian by
+default). Every section and every array starts at a multiple of 8, with zeros as padding, so <code>ByteBuffer</code> views
+(<code>asFloatBuffer</code>, <code>asIntBuffer</code>) of a mapped file can be used directly. In the tables, <code>u</code>, <code>i</code> and <code>f</code> mean unsigned,
+signed and floating point.</p>
+</div>
+<div class="sect2">
+<h3 id="_file_layout"><a class="anchor" href="#_file_layout"></a>File layout</h3>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-none hljs">+------------------------------+  offset 0
+| Header (80 bytes)            |  written last
++------------------------------+
+| Texture sections             |  as the loader delivers them
+| Chunk sections               |  in order
+| Material sections            |
+| Table of contents            |  pointed at by the header
++------------------------------+</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Sections are padded to a multiple of 8 before they start. The size of a section does not include that padding.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_header"><a class="anchor" href="#_header"></a>Header</h3>
+<div class="paragraph">
+<p>The header has 80 bytes at offset 0.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 12.5%;">
+<col style="width: 25%;">
+<col style="width: 62.5%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8 bytes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Magic <code>89 49 47 4D 0D 0A 1A 0A</code> (<code>\x89IGM\r\n\x1a\n</code>). The first byte is not ASCII and differs from <code>2</code>, so v2 files and v3 files cannot be confused.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Version, <code>3</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Byte order: <code>0</code> little-endian, <code>1</code> big-endian</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Flags. Bit 0 = sections have a CRC32. Unknown bits are ignored</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Header size, <code>80</code>. A larger one is accepted and the rest is skipped</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Offset of the table of contents</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Length of the file, to detect truncated files</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of entries of the table of contents</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">36</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Size of an entry, <code>24</code>. A larger one is accepted</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of chunks</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">44</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of materials</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">48</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of textures</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">52</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">CRC32 of the table of contents, or 0 without CRC</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">56</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6 × f32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Global bounding box: min x, y, z, max x, y, z</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_table_of_contents"><a class="anchor" href="#_table_of_contents"></a>Table of contents</h3>
+<div class="paragraph">
+<p>The table of contents has one 24-byte entry for each section, ordered as chunks, materials, textures and others, so the
+entry of chunk <code>i</code> is read directly at <code>tocOffset + i * entrySize</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Section type: <code>1</code> chunk, <code>2</code> material, <code>3</code> texture. Others are skipped</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">CRC32 of the section, or 0 without CRC</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Offset of the section</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Size of the section</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_chunk_section"><a class="anchor" href="#_chunk_section"></a>Chunk section</h3>
+<div class="paragraph">
+<p>A chunk section starts with a fixed 48-byte header, followed by the attribute descriptors and then the arrays.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertex count</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index count</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Primitive type: <code>0</code> points, <code>1</code> lines, <code>4</code> triangles (the values of OpenGL and glTF). Lines are independent segments of
+2 indices. A loader rejects any other value</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Material index: position among the materials of the file, <code>-1</code> without material</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6 × f32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bounding box of the chunk: min x, y, z, max x, y, z</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Attribute count</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">44</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Size of a descriptor: <code>32</code>, or <code>40</code> when the chunk has extra attributes (see <a href="#_binary_v3_additions">Additions to v3</a>). A larger one is
+accepted</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Then come the attribute descriptors (32 or 40 bytes each, from offset 48), and then the arrays, each at its own offset.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<caption class="title">Table 1. Attribute descriptor</caption>
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Semantic: <code>1</code> positions, <code>2</code> normals, <code>3</code> texture coordinates, <code>4</code> colours, <code>5</code> indices, <code>6</code> name, <code>7</code> second texture
+coordinates, <code>8</code> float colours, <code>9</code> transform, <code>10</code> extra attribute. Others are skipped</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Component type: <code>5121</code> u8, <code>5123</code> u16, <code>5124</code> i32, <code>5125</code> u32, <code>5126</code> f32, <code>5130</code> f64 (the values of OpenGL and glTF)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Components per element</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Element count</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Offset of the array from the start of the section</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Size of the array in bytes</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The writer stores positions and normals as f32 with 3 components, texture coordinates as f32 with 2, colours as u8 (0
+to 255) with 3 or 4 components, and indices as u16 (up to 65535 vertices) or u32, with 1 component. The size of an
+array must be a multiple of its component size and consistent with the element count, and each index must be lower
+than the vertex count. A point cloud has no indices.</p>
+</div>
+<div class="sect3">
+<h4 id="_binary_v3_additions"><a class="anchor" href="#_binary_v3_additions"></a>Additions to v3</h4>
+<div class="paragraph">
+<p>These fields were added to the chunk section without a new version, because v3 had not been released and a reader skips
+the attributes and properties it does not know. Files that do not use them have exactly the same bytes as before.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 12.5%;">
+<col style="width: 37.5%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Semantic</th>
+<th class="tableblock halign-left valign-top">Content</th>
+<th class="tableblock halign-left valign-top">Type and components</th>
+<th class="tableblock halign-left valign-top">Element count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the chunk, UTF-8, at most 65535 bytes (the writer rejects longer names). It is not written for an empty name.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u8 × 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bytes of the name</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Second texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32 × 2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertices</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Float colours, linear from 0 to 1. Has the components of the colours of semantic 4 if both are present.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32 × colour components</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertices</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Node transform, the 4x4 matrix in column-major order (translation in the last column), as returned by
+<code>ProjectiveTransformation3D.asMatrix()</code>. Its values are normalised by <code>irurueta-geometry</code> (see <a href="index.html#_node_transform" class="xref page">Node transform</a>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f64 × 16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra attribute. It can be repeated, with different names.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32 × n</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vertices</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The descriptor of a chunk with extra attributes has 40 bytes, with two more fields:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Offset of the name of the attribute from the start of the section (0 for semantics other than 10)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">36</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Length in bytes of the name, from 1 to 65535 (0 for semantics other than 10)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The UTF-8 names of the extra attributes are placed right after the descriptors and before the arrays. A reader skips
+the attributes whose semantic it does not know, and a chunk without extra attributes keeps 32-byte descriptors.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_material_section"><a class="anchor" href="#_material_section"></a>Material section</h3>
+<div class="paragraph">
+<p>A material section starts with its id (i32) and its property count (u32), followed by the properties. Each property has
+a 16-byte header (tag u32, component type u32, component count u32, reserved u32) followed by its data padded to 8
+bytes.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 42.8571%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Tag</th>
+<th class="tableblock halign-left valign-top">Property</th>
+<th class="tableblock halign-left valign-top">Data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ambient colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × u8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × u8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specular colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × u8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specular coefficient</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transparency</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Illumination</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ambient texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specular texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">19</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alpha texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">20</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bump texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Base colour, linear. Components that are not set are written as 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4 × f32 (RGBA)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Metallic factor</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Roughness factor</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Emissive colour, linear. Components that are not set are written as 0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × f32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">11</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alpha mode</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32: 0 opaque, 1 mask, 2 blend</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alpha cutoff</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">f32</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">13</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Double-sided</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">21</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Base colour texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">22</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Metallic texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">23</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Roughness texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Emissive texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normal texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">26</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Occlusion texture</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: texture id, width, height</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Properties 7 to 13 and 21 to 26 are only written when the material has them (double-sided only when it is <code>true</code>). Other
+tags are skipped, but the component type of every property must be known.</p>
+</div>
+<div class="paragraph">
+<p><strong>Texture sampling.</strong> For a texture map with tag <code>t</code> (16 to 26), the following properties are written right after it, and
+only when the sampling of that texture is not the default one:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 42.8571%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Tag</th>
+<th class="tableblock halign-left valign-top">Property</th>
+<th class="tableblock halign-left valign-top">Data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>t + 32</code> (48 to 58)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scale and offset</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4 × f32: scale u, scale v, offset u, offset v</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>t + 64</code> (80 to 90)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrap modes and UV set</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3 × i32: wrap u, wrap v (0 repeat, 1 clamp to edge, 2 mirrored repeat) and the UV set (0 or 1)</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A sampling property without its texture, an unknown wrap value or a UV set other than 0 or 1 makes the load fail with
+<code>LoaderException</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_texture_section"><a class="anchor" href="#_texture_section"></a>Texture section</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Offset</th>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture id</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Width</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">i32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Height</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Size of this header, <code>24</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">u64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Length of the image in bytes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">24</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">bytes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The image, as supplied by the source loader</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_crc32"><a class="anchor" href="#_crc32"></a>CRC32</h3>
+<div class="paragraph">
+<p>When the CRC flag is set, the CRC32 (as computed by <code>java.util.zip.CRC32</code>) stored in the header covers the bytes of
+the table of contents (<code>entry count * entry size</code> bytes from the offset of the table), and the CRC32 of each entry
+covers the bytes of its section, from its offset up to its size. The loader verifies them before decoding.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_binary_v2"><a class="anchor" href="#_binary_v2"></a>Binary v2</h3>
+<div class="paragraph">
+<p>Binary v2 is the previous format, kept for compatibility. Its first byte is the version <code>2</code>, followed by the textures
+(each preceded by <code>true</code>, and a final <code>false</code>), and then the chunks. Each chunk stores its size, material, coordinates,
+colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 for new files.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STLLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/STLLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/STLLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PLYLoader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PLYLoader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PLYLoader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryLoaderIterator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BinaryLoaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/BinaryLoaderListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/BinaryLoaderListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LoaderException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LockedException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LockedException.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NotReadyException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NotReadyException.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NotReadyException.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_notes"><a class="anchor" href="#_notes"></a>Notes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Embedded textures are only written out to disk on load if a <code>BinaryLoaderListener</code> is set on the <code>BinaryLoader</code>
+instance to supply a destination file for each texture; without one, texture bytes in the file are simply
+skipped.</p>
+</li>
+<li>
+<p>Files are memory-mapped by default, like every other loader in this library (see
+<a href="index.html" class="xref page">Overview</a>).</p>
+</li>
+<li>
+<p><a href="format-json.html" class="xref page">JSON v2</a> has the same data model as binary v3 and can be read back by <code>JsonLoader</code>: binary v3 to
+JSON v2 and back to binary v3 gives the same bytes (with <code>setBase64ArraysEnabled(true)</code> also for non-finite values). Binary
+v3 is much smaller and 8 to 30 times faster to load than JSON; use JSON when the file must be read by web or scripting
+tools.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

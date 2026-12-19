@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Format conversion :: Irurueta Geometry I/O</title>
+    <meta name="description" content="What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2 and JSON v1 keeps and loses, how writers report lost data, and the strict option.">
+    <meta name="keywords" content="format conversion, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li><a href="conversion.html">Format conversion</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/conversion.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Format conversion</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Every <code>GeometryWriter</code> re-encodes what a <code>GeometryLoader</code> reads, and no two formats hold the same data. This page lists what each format
+can hold, what each conversion keeps or loses, and how a writer tells you what it dropped.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reporting_lost_data"><a class="anchor" href="#_reporting_lost_data"></a>Reporting lost data</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
+applies to every writer: <code>OBJWriter</code>, <code>PLYWriter</code>, <code>STLWriter</code>, <code>BinaryWriter</code> and <code>JsonWriter</code>. The report does not change what is written.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)</code> is a <code>default</code> method, called once for each feature and <code>write()</code>.</p>
+</li>
+<li>
+<p><code>GeometryWriter.getLostFeatures()</code> returns the features reported by the latest <code>write()</code>.</p>
+</li>
+<li>
+<p><code>GeometryWriter.setStrict(true)</code> makes <code>write()</code> throw <code>LostDataException</code> (a subclass of <code>LoaderException</code>, whose
+<code>getFeature()</code> is the first feature found) instead of going on. The output can then be incomplete, as after any other
+failure. <code>GeometryWriter.isStrict()</code> is <code>false</code> by default (<code>GeometryWriter.DEFAULT_STRICT</code>).</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var writer = new STLWriter(GeometryLoader.create(new File("model.ply")), new File("model.stl"));
+writer.setStrict(false);
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the STL file: " + feature);
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The report covers what the writer <strong>receives</strong>, so data that a loader does not return is not reported (see
+<a href="#_what_loaders_do_not_return">What loaders do not return</a>).</p>
+</div>
+<div class="sect2">
+<h3 id="_mesh_features"><a class="anchor" href="#_mesh_features"></a>Mesh features</h3>
+<div class="paragraph">
+<p>A feature is <strong>present</strong> in a chunk as shown below, and is <strong>lost</strong> when it is present and the output does not hold it.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>GeometryFeature</code></th>
+<th class="tableblock halign-left valign-top">Present when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NORMALS</code>, <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The array is available.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLOR_ALPHA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The colours have 4 components and any alpha is not 255.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POINTS</code>, <code>LINES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getPrimitiveType()</code> of a chunk that has vertices.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The chunk has a name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EXTRA_ATTRIBUTES</code>, <code>TRANSFORMS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any attribute, or a transform, is available.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIALS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The material has a Phong colour, specular coefficient, transparency or illumination.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIAL_NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OBJMaterial</code> or <code>ThreeDSMaterial</code> with a name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PBR_MATERIALS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>isPbrAvailable()</code>, an alpha mode or double sided.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The material has any texture map.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A texture map has <code>isSamplingDefault() == false</code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_each_format_holds"><a class="anchor" href="#_what_each_format_holds"></a>What each format holds</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 22.2222%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1112%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Data</th>
+<th class="tableblock halign-left valign-top">OBJ</th>
+<th class="tableblock halign-left valign-top">PLY</th>
+<th class="tableblock halign-left valign-top">STL</th>
+<th class="tableblock halign-left valign-top">Binary v3</th>
+<th class="tableblock halign-left valign-top">Binary v2</th>
+<th class="tableblock halign-left valign-top">JSON v2</th>
+<th class="tableblock halign-left valign-top">JSON v1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Positions and triangles</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">one for each facet</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates (first set)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Second texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours (0 to 255)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">extension, off by default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes, with alpha</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">facet colours (VisCAM), off by default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes, with alpha</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Float colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (<code>p</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (a vertex without faces)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lines</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (<code>l</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (<code>edge</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no (<code>LoaderException</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Names of chunks</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (<code>g</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASCII only (solid name)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra vertex attributes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transforms</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">baked into the coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">baked into the coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">baked into the coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Phong materials</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes (<code>.mtl</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Names of materials</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PBR materials</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">only metallic, roughness, emissive and the normal map</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Textures</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files next to the OBJ, in the <code>.mtl</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">several, through <code>comment TextureFile</code> and <code>texnumber</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">image not stored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">image not stored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">image embedded only when the listener provides it; remote URL and id</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">image embedded only when the listener provides it; remote URL and id</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
+<code>TRANSFORMS</code> is not reported. Binary v2 drops them and reports <code>TRANSFORMS</code>. JSON v2 and v1 hold them.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_conversion_matrix"><a class="anchor" href="#_conversion_matrix"></a>Conversion matrix</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Each row is a source loaded with every opt-in setting on (names, lines and points, edges) and with every feature that its
+format can hold. Each cell is the exact set of features that the writer reports as lost for that pair. <code>Full</code> means that
+nothing is reported, and <code>Unsupported</code> that <code>write()</code> throws <code>LoaderException</code> (binary v2 cannot hold lines). The JSON v2 and
+JSON v1 rows are the sources that <code>JsonLoader</code> reads, written from the binary v3 source, so they equal the binary v3 row.
+The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+by <code>Float.MAX_VALUE</code>, which is not a lost feature).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1112%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Source \ target</th>
+<th class="tableblock halign-left valign-top">OBJ</th>
+<th class="tableblock halign-left valign-top">PLY</th>
+<th class="tableblock halign-left valign-top">STL (ASCII)</th>
+<th class="tableblock halign-left valign-top">STL (binary)</th>
+<th class="tableblock halign-left valign-top">Binary v3</th>
+<th class="tableblock halign-left valign-top">Binary v2</th>
+<th class="tableblock halign-left valign-top">JSON v2</th>
+<th class="tableblock halign-left valign-top">JSON v1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OBJ</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>VERTEX_COLORS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>POINTS</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>MATERIAL_NAMES</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code> (of lines)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>POINTS</code>, <code>LINES</code>, <code>MATERIALS</code>, <code>MATERIAL_NAMES</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>POINTS</code>, <code>LINES</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>MATERIAL_NAMES</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>MATERIAL_NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unsupported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>MATERIAL_NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>MATERIAL_NAMES</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PLY</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>NORMALS</code>, <code>VERTEX_COLORS</code>, <code>COLOR_ALPHA</code>, <code>EXTRA_ATTRIBUTES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>COLOR_ALPHA</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>COLOR_ALPHA</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unsupported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">STL (ASCII)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>NAMES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">STL (binary)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>VERTEX_COLORS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>VERTEX_COLORS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>VERTEX_COLORS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary v3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>EXTRA_ATTRIBUTES</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>POINTS</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>NAMES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unsupported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary v2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>VERTEX_COLORS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>MATERIALS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>MATERIALS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>MATERIALS</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON v2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>EXTRA_ATTRIBUTES</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>POINTS</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>NAMES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unsupported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON v1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>EXTRA_ATTRIBUTES</code>, <code>TEXTURES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>POINTS</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lossy: <code>TEXTURE_COORDINATES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>VERTEX_COLORS</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code>, <code>POINTS</code>, <code>LINES</code>, <code>NAMES</code>, <code>EXTRA_ATTRIBUTES</code>, <code>MATERIALS</code>, <code>PBR_MATERIALS</code>, <code>TEXTURES</code>, <code>TEXTURE_SAMPLING</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unsupported</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The matrix is checked by <code>FormatConversionTest</code>, which keeps the same table in one constant (<code>EXPECTED_LOST</code>), with
+one row for each source and one column for each target, in the order above.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+Every later format issue of epic #41 must update both tables of this page and <code>FormatConversionTest</code>.
+</td>
+</tr>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_rules_behind_the_matrix"><a class="anchor" href="#_rules_behind_the_matrix"></a>Rules behind the matrix</h3>
+<div class="ulist">
+<ul>
+<li>
+<p>Binary v3 and JSON (both versions) always lose <code>MATERIAL_NAMES</code>. They lose <code>TEXTURES</code> when the image is not stored
+(binary) or not embedded and without remote URL or id (JSON). A JSON source forwards the remote URL and id of its textures
+to a JSON target; the other writers report <code>TEXTURES</code>, because they cannot hold a remote texture.</p>
+</li>
+<li>
+<p>Binary v2 always loses <code>MATERIAL_NAMES</code>, <code>NAMES</code>, <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>EXTRA_ATTRIBUTES</code>,
+<code>TRANSFORMS</code>, <code>PBR_MATERIALS</code> and <code>TEXTURE_SAMPLING</code>, and its <code>TEXTURES</code> lose the image.</p>
+</li>
+<li>
+<p>OBJ always loses <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>COLOR_ALPHA</code> and <code>EXTRA_ATTRIBUTES</code>. It loses
+<code>VERTEX_COLORS</code> when <code>setVertexColorsEnabled(true)</code> was not called, the <code>NORMALS</code> of lines and points, the
+<code>TEXTURE_COORDINATES</code> of points, the PBR data that is not metallic, roughness, emissive or the normal map (the base
+colour is approximated with <code>MaterialConverter.fillPhong</code> and still reported), <code>TEXTURE_SAMPLING</code> with wrap modes
+that are not both <code>REPEAT</code> or both <code>CLAMP_TO_EDGE</code> or with UV set 1, and <code>TEXTURES</code> without a file name or the occlusion
+map. Without an output for the <code>.mtl</code>, <code>MATERIALS</code>, <code>MATERIAL_NAMES</code> and <code>TEXTURES</code> are lost.</p>
+</li>
+<li>
+<p>PLY always loses <code>SECOND_TEXTURE_COORDINATES</code>, <code>FLOAT_COLORS</code>, <code>NAMES</code>, <code>MATERIALS</code>, <code>MATERIAL_NAMES</code>,
+<code>PBR_MATERIALS</code> and <code>TEXTURE_SAMPLING</code>. It loses <code>TEXTURES</code> that are not the diffuse map (or the base colour map when
+there is no diffuse one), have no file name, belong to lines or
+are not shared by all the points of a point cloud, and <code>POINTS</code> when the file also has faces or edges.</p>
+</li>
+<li>
+<p>STL loses everything but positions, <code>NORMALS</code>, <code>NAMES</code> (ASCII only), <code>VERTEX_COLORS</code> and <code>TRANSFORMS</code>. Colours are
+lost for ASCII files, when <code>setFacetColorsEnabled(true)</code> was not called, or when a colour changes when stored. <code>NORMALS</code>
+are lost when the three normals of a facet differ. Chunks of points and lines are skipped and reported.</p>
+</li>
+<li>
+<p>For every target, <code>MATERIALS</code> is lost when the source OBJ has an <code>mtllib</code> that could not be loaded.</p>
+</li>
+<li>
+<p>Binary and JSON writers ignore the materials of a source without a <code>GeometryWriterListener</code> that provides the library and the
+images, which is existing behaviour. <code>OBJWriter</code>, <code>PLYWriter</code> and <code>STLWriter</code> find the <code>.mtl</code> and the images in the
+folder of the source OBJ or PLY.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_loaders_do_not_return"><a class="anchor" href="#_what_loaders_do_not_return"></a>What loaders do not return</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The report only covers what reaches the writer. A conversion also loses data that the loader does not return:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Polygons are already triangulated by <code>OBJLoader</code> and <code>PLYLoader</code>.</p>
+</li>
+<li>
+<p>OBJ smoothing groups (<code>s</code>) are not read.</p>
+</li>
+<li>
+<p>OBJ lines and points, PLY edges, OBJ names and PLY face colours need the settings of the loader
+(<code>linesAndPointsEnabled</code>, <code>edgesEnabled</code>, <code>splitByNameEnabled</code>, <code>faceColorsEnabled</code>). Without them the data is not read
+and so not written.</p>
+</li>
+<li>
+<p>Texture options of the MTL that the loader drops (<code>-bm</code>, <code>-mm</code>, <code>-blendu</code>, <code>-t</code>&#8230;&#8203;).</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_guide_by_target"><a class="anchor" href="#_writing_guide_by_target"></a>Writing guide by target</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><a href="format-obj.html#_writing_an_obj_file" class="xref page">OBJ</a>, <a href="format-ply.html#_writing_a_ply_file" class="xref page">PLY</a> and
+<a href="format-stl.html#_writing_an_stl_file" class="xref page">STL</a>.</p>
+</li>
+<li>
+<p><a href="format-binary.html#_writing_a_binary_file" class="xref page">Binary</a> and <a href="format-json.html#_writing_a_json_file" class="xref page">JSON</a>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

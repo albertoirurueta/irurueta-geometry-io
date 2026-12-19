@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonStaging.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonStaging.java</span></div><h1>JsonStaging.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Temporary file where the arrays of a chunk of a JSON document are copied, in little-endian, when the chunk has more
+ * vertices than the limit of the loader. The arrays are copied by blocks of {@link BinaryV3Reader#BUFFER_SIZE} bytes
+ * from the parser, so the chunk is never held in the heap, and the file can then be read by a {@link ChunkSplitter}
+ * (or, when the chunk turns out to fit in the limit, read back by this class).
+ * &lt;p&gt;
+ * The same file is reused by every chunk, it is created when first needed and it is deleted by {@link #close()}.
+ * Instances are not thread safe.
+ */
+<span class="fc" id="L35">final class JsonStaging {</span>
+
+    /**
+     * Prefix of the name of the temporary file.
+     */
+    private static final String PREFIX = &quot;irurueta-json-&quot;;
+
+    /**
+     * Suffix of the name of the temporary file.
+     */
+    private static final String SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Block used to write and to read the file.
+     */
+<span class="fc" id="L60">    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];</span>
+
+    /**
+     * Little-endian view of the block.
+     */
+<span class="fc" id="L65">    private final ByteBuffer view = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+    /**
+     * Temporary file, or null if it has not been needed yet.
+     */
+    private Path path;
+
+    /**
+     * Stream used to write the file, or null if it is not being written.
+     */
+    private OutputStream out;
+
+    /**
+     * Reader of the file, or null if it is not open.
+     */
+    private FileReaderAndWriter reader;
+
+    /**
+     * Number of valid bytes of the block while writing.
+     */
+    private int length;
+
+    /**
+     * Number of bytes written to the file, including the ones of the block.
+     */
+    private long position;
+
+    /**
+     * Starts writing the file from its start, creating it if needed. A reader that was open is closed.
+     *
+     * @throws IOException if the file cannot be created or opened.
+     */
+    void begin() throws IOException {
+<span class="fc" id="L98">        closeReader();</span>
+<span class="fc" id="L99">        closeOutput();</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (path == null) {</span>
+<span class="fc" id="L101">            path = Files.createTempFile(PREFIX, SUFFIX);</span>
+        }
+<span class="fc" id="L103">        out = Files.newOutputStream(path);</span>
+<span class="fc" id="L104">        length = 0;</span>
+<span class="fc" id="L105">        position = 0;</span>
+<span class="fc" id="L106">    }</span>
+
+    /**
+     * Gets the number of bytes written since {@link #begin()}.
+     *
+     * @return position where the next byte is written.
+     */
+    long position() {
+<span class="fc" id="L114">        return position;</span>
+    }
+
+    /**
+     * Writes a float.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putFloat(final float value) throws IOException {
+<span class="fc" id="L124">        reserve(Float.BYTES);</span>
+<span class="fc" id="L125">        view.putFloat(length, value);</span>
+<span class="fc" id="L126">        advance(Float.BYTES);</span>
+<span class="fc" id="L127">    }</span>
+
+    /**
+     * Writes an integer of 4 bytes.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putInt(final int value) throws IOException {
+<span class="fc" id="L136">        reserve(Integer.BYTES);</span>
+<span class="fc" id="L137">        view.putInt(length, value);</span>
+<span class="fc" id="L138">        advance(Integer.BYTES);</span>
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Writes a byte.
+     *
+     * @param value value to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    void putByte(final int value) throws IOException {
+<span class="fc" id="L148">        reserve(1);</span>
+<span class="fc" id="L149">        buffer[length] = (byte) value;</span>
+<span class="fc" id="L150">        advance(1);</span>
+<span class="fc" id="L151">    }</span>
+
+    /**
+     * Writes a block of bytes.
+     *
+     * @param block       block with the bytes.
+     * @param blockLength number of valid bytes of the block.
+     * @throws IOException if an I/O error occurs.
+     */
+    void write(final byte[] block, final int blockLength) throws IOException {
+<span class="fc" id="L161">        flushBlock();</span>
+<span class="fc" id="L162">        out.write(block, 0, blockLength);</span>
+<span class="fc" id="L163">        position += blockLength;</span>
+<span class="fc" id="L164">    }</span>
+
+    /**
+     * Finishes writing the file, so that it can be read.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void end() throws IOException {
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        if (out == null) {</span>
+<span class="fc" id="L173">            return;</span>
+        }
+        try {
+<span class="fc" id="L176">            flushBlock();</span>
+        } finally {
+<span class="fc" id="L178">            closeOutput();</span>
+        }
+<span class="fc" id="L180">    }</span>
+
+    /**
+     * Opens a reader over the file, which must have been written. The reader is closed by {@link #closeReader()},
+     * {@link #begin()} and {@link #close()}.
+     *
+     * @return reader of the file.
+     * @throws IOException if the file cannot be opened.
+     */
+    AbstractFileReaderAndWriter openReader() throws IOException {
+<span class="fc" id="L190">        closeReader();</span>
+<span class="fc" id="L191">        reader = new FileReaderAndWriter(path.toFile(), FileChannel.MapMode.READ_ONLY);</span>
+<span class="fc" id="L192">        return reader;</span>
+    }
+
+    /**
+     * Reads floats that were written, using the reader opened by {@link #openReader()}.
+     *
+     * @param offset position of the first float.
+     * @param count  number of floats.
+     * @return the floats.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before the values.
+     */
+    float[] readFloats(final long offset, final int count) throws IOException, LoaderException {
+<span class="fc" id="L205">        final var result = new float[count];</span>
+<span class="fc" id="L206">        final var perBlock = buffer.length / Float.BYTES;</span>
+<span class="fc" id="L207">        var done = 0;</span>
+<span class="fc" id="L208">        reader.seek(offset);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L210">            final var n = Math.min(perBlock, count - done);</span>
+<span class="fc" id="L211">            readBlock(n * Float.BYTES);</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L213">                result[done + i] = view.getFloat(i * Float.BYTES);</span>
+            }
+<span class="fc" id="L215">            done += n;</span>
+<span class="fc" id="L216">        }</span>
+<span class="fc" id="L217">        return result;</span>
+    }
+
+    /**
+     * Reads unsigned integers of 1, 2 or 4 bytes that were written, using the reader opened by
+     * {@link #openReader()}.
+     *
+     * @param offset position of the first value.
+     * @param size   size of each value in bytes.
+     * @param count  number of values.
+     * @return the values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before the values.
+     */
+    int[] readInts(final long offset, final int size, final int count) throws IOException, LoaderException {
+<span class="fc" id="L232">        final var result = new int[count];</span>
+<span class="fc" id="L233">        final var perBlock = buffer.length / size;</span>
+<span class="fc" id="L234">        var done = 0;</span>
+<span class="fc" id="L235">        reader.seek(offset);</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L237">            final var n = Math.min(perBlock, count - done);</span>
+<span class="fc" id="L238">            readBlock(n * size);</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L240" title="All 3 branches covered.">                result[done + i] = switch (size) {</span>
+<span class="fc" id="L241">                    case Byte.BYTES -&gt; buffer[i] &amp; BYTE_MASK;</span>
+<span class="fc" id="L242">                    case Short.BYTES -&gt; view.getShort(i * Short.BYTES) &amp; SHORT_MASK;</span>
+<span class="fc" id="L243">                    default -&gt; view.getInt(i * Integer.BYTES);</span>
+                };
+            }
+<span class="fc" id="L246">            done += n;</span>
+<span class="fc" id="L247">        }</span>
+<span class="fc" id="L248">        return result;</span>
+    }
+
+    /**
+     * Reads unsigned bytes that were written, using the reader opened by {@link #openReader()}.
+     *
+     * @param offset position of the first value.
+     * @param count  number of values.
+     * @return the values.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before the values.
+     */
+    short[] readBytes(final long offset, final int count) throws IOException, LoaderException {
+<span class="fc" id="L261">        final var result = new short[count];</span>
+<span class="fc" id="L262">        var done = 0;</span>
+<span class="fc" id="L263">        reader.seek(offset);</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L265">            final var n = Math.min(buffer.length, count - done);</span>
+<span class="fc" id="L266">            readBlock(n);</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L268">                result[done + i] = (short) (buffer[i] &amp; BYTE_MASK);</span>
+            }
+<span class="fc" id="L270">            done += n;</span>
+<span class="fc" id="L271">        }</span>
+<span class="fc" id="L272">        return result;</span>
+    }
+
+    /**
+     * Closes the reader, if it is open.
+     */
+    void closeReader() {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (reader != null) {</span>
+            try {
+<span class="fc" id="L281">                reader.close();</span>
+<span class="nc" id="L282">            } catch (final IOException ignored) {</span>
+                // best effort: the file is deleted afterwards anyway
+<span class="fc" id="L284">            }</span>
+<span class="fc" id="L285">            reader = null;</span>
+        }
+<span class="fc" id="L287">    }</span>
+
+    /**
+     * Gets the temporary file.
+     *
+     * @return path of the file, or null if it has not been created or it has been deleted.
+     */
+    Path getPath() {
+<span class="fc" id="L295">        return path;</span>
+    }
+
+    /**
+     * Closes the reader and the stream, and deletes the temporary file. It can be called any number of times, and the
+     * staging can be used again afterwards.
+     */
+    void close() {
+<span class="fc" id="L303">        closeReader();</span>
+<span class="fc" id="L304">        closeOutput();</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        if (path != null) {</span>
+            try {
+<span class="fc" id="L307">                Files.deleteIfExists(path);</span>
+<span class="nc" id="L308">            } catch (final IOException ignored) {</span>
+                // best effort: nothing else can be done with the file
+<span class="fc" id="L310">            }</span>
+<span class="fc" id="L311">            path = null;</span>
+        }
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Makes room in the block.
+     *
+     * @param bytes number of bytes that are going to be written.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void reserve(final int bytes) throws IOException {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (length + bytes &gt; buffer.length) {</span>
+<span class="fc" id="L323">            flushBlock();</span>
+        }
+<span class="fc" id="L325">    }</span>
+
+    /**
+     * Accounts for bytes that have been put in the block.
+     *
+     * @param bytes number of bytes.
+     */
+    private void advance(final int bytes) {
+<span class="fc" id="L333">        length += bytes;</span>
+<span class="fc" id="L334">        position += bytes;</span>
+<span class="fc" id="L335">    }</span>
+
+    /**
+     * Writes the block to the stream.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flushBlock() throws IOException {
+<span class="fc bfc" id="L343" title="All 2 branches covered.">        if (length &gt; 0) {</span>
+<span class="fc" id="L344">            out.write(buffer, 0, length);</span>
+<span class="fc" id="L345">            length = 0;</span>
+        }
+<span class="fc" id="L347">    }</span>
+
+    /**
+     * Reads bytes from the reader into the block.
+     *
+     * @param bytes number of bytes to be read.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readBlock(final int bytes) throws IOException, LoaderException {
+<span class="fc" id="L357">        var read = 0;</span>
+<span class="fc bfc" id="L358" title="All 2 branches covered.">        while (read &lt; bytes) {</span>
+<span class="fc" id="L359">            final var n = reader.read(buffer, read, bytes - read);</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L361">                throw new LoaderException(&quot;Unexpected end of the temporary file&quot;);</span>
+            }
+<span class="fc" id="L363">            read += n;</span>
+<span class="fc" id="L364">        }</span>
+<span class="fc" id="L365">    }</span>
+
+    /**
+     * Closes the stream, if it is open.
+     */
+    private void closeOutput() {
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        if (out != null) {</span>
+            try {
+<span class="fc" id="L373">                out.close();</span>
+<span class="nc" id="L374">            } catch (final IOException ignored) {</span>
+                // best effort: the file is deleted afterwards anyway
+<span class="fc" id="L376">            }</span>
+<span class="fc" id="L377">            out = null;</span>
+        }
+<span class="fc" id="L379">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

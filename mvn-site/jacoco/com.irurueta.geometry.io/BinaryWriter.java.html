@@ -1,0 +1,853 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">BinaryWriter.java</span></div><h1>BinaryWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.BufferedOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.util.EnumSet;
+
+/**
+ * Reads a 3D object and converts it into custom binary format.
+ * &lt;p&gt;
+ * The output is a file, because the header of version 3 is completed at the end of the writing. Version 3 (the default)
+ * chooses 16 or 32-bit indices for each chunk, stores materials and textures once and supports both byte orders.
+ * Version 2 is kept to write files for old readers, and it fails with a {@link LoaderException} when a chunk has more
+ * than {@link GeometryLoader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
+ * &lt;p&gt;
+ * The file can not be the one that the loader is reading.
+ */
+public class BinaryWriter extends GeometryWriter {
+
+    /**
+     * Version 2 of the binary format, with 16-bit indices and big-endian values.
+     */
+    public static final byte VERSION_2 = 2;
+
+    /**
+     * Version 3 of the binary format.
+     */
+    public static final byte VERSION_3 = 3;
+
+    /**
+     * Version of the binary file written by default.
+     */
+    public static final byte VERSION = VERSION_3;
+
+    /**
+     * Default byte order of version 3.
+     */
+<span class="fc" id="L57">    public static final EndianType DEFAULT_ENDIAN_TYPE = EndianType.LITTLE_ENDIAN_TYPE;</span>
+
+    /**
+     * Default value indicating whether a CRC32 is written for each section of version 3.
+     */
+    public static final boolean DEFAULT_CHECKSUM_ENABLED = false;
+
+    /**
+     * Buffer size to write data into output stream.
+     */
+    public static final int BUFFER_SIZE = 1024;
+
+    /**
+     * Suffix of the messages of the chunks that version 2 cannot hold.
+     */
+    private static final String WRITE_VERSION_3_HINT = &quot;; write version 3 instead&quot;;
+
+    /**
+     * Features that version 2 cannot hold.
+     */
+<span class="fc" id="L77">    private static final EnumSet&lt;GeometryFeature&gt; LOST_IN_VERSION_2 = EnumSet.of(GeometryFeature.MATERIAL_NAMES,</span>
+            GeometryFeature.NAMES, GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRANSFORMS, GeometryFeature.PBR_MATERIALS,
+            GeometryFeature.TEXTURE_SAMPLING);
+
+    /**
+     * Features that version 3 cannot hold.
+     */
+<span class="fc" id="L85">    private static final EnumSet&lt;GeometryFeature&gt; LOST_IN_VERSION_3 = EnumSet.of(GeometryFeature.MATERIAL_NAMES);</span>
+
+    /**
+     * Mask to keep the lowest 8 bits of a value.
+     */
+    private static final int BYTE_MASK = 0x00ff;
+
+    /**
+     * Mask to keep the lowest 16 bits of a value.
+     */
+    private static final int SHORT_MASK = 0x0000ffff;
+
+    /**
+     * Number of color components (red, green, blue) stored for a color.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of integer fields storing sizes in a chunk.
+     */
+    private static final int SIZE_FIELDS_COUNT = 5;
+
+    /**
+     * Number of float values stored for the bounding box (min/max x, y, z) of a chunk.
+     */
+    private static final int MIN_MAX_VALUES_COUNT = 6;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * File where trans-coded data will be written to.
+     */
+    private final File file;
+
+    /**
+     * Version of the format to write.
+     */
+<span class="fc" id="L125">    private byte version = VERSION;</span>
+
+    /**
+     * Byte order of version 3.
+     */
+<span class="fc" id="L130">    private EndianType endianType = DEFAULT_ENDIAN_TYPE;</span>
+
+    /**
+     * Indicates whether a CRC32 is written for each section of version 3.
+     */
+<span class="fc" id="L135">    private boolean checksumEnabled = DEFAULT_CHECKSUM_ENABLED;</span>
+
+    /**
+     * Stream to write binary data of version 2 to output.
+     */
+    private DataOutputStream dataStream;
+
+    /**
+     * Writer of version 3, while writing.
+     */
+    private BinaryV3Writer v3Writer;
+
+    /**
+     * Constructor.
+     *
+     * @param loader loader to load a 3D file.
+     * @param file   file where trans-coded data will be written to. It is truncated if it exists.
+     */
+    public BinaryWriter(final GeometryLoader loader, final File file) {
+<span class="fc" id="L154">        super(loader, null);</span>
+<span class="fc" id="L155">        this.file = file;</span>
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param loader   loader to load a 3D file.
+     * @param file     file where trans-coded data will be written to. It is truncated if it exists.
+     * @param listener listener to be notified of progress changes or when
+     *                 transcoding process starts or finishes.
+     */
+    public BinaryWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L167">        super(loader, null, listener);</span>
+<span class="fc" id="L168">        this.file = file;</span>
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Gets the file where trans-coded data will be written to.
+     *
+     * @return output file.
+     */
+    public File getFile() {
+<span class="fc" id="L177">        return file;</span>
+    }
+
+    /**
+     * Gets the stream. This writer writes to a file, so it never has a stream.
+     *
+     * @return always null.
+     */
+    @Override
+    public OutputStream getStream() {
+<span class="fc" id="L187">        return null;</span>
+    }
+
+    /**
+     * Indicates whether this writer has a loader and a file.
+     *
+     * @return true if ready to write, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L197" title="All 4 branches covered.">        return loader != null &amp;&amp; file != null;</span>
+    }
+
+    /**
+     * Gets the version of the format to write.
+     *
+     * @return {@link #VERSION_2} or {@link #VERSION_3}.
+     */
+    public byte getVersion() {
+<span class="fc" id="L206">        return version;</span>
+    }
+
+    /**
+     * Sets the version of the format to write.
+     *
+     * @param version {@link #VERSION_2} or {@link #VERSION_3}.
+     * @throws LockedException          if this writer is writing.
+     * @throws IllegalArgumentException if the version is not supported.
+     */
+    public void setVersion(final byte version) throws LockedException {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L218">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L220" title="All 4 branches covered.">        if (version != VERSION_2 &amp;&amp; version != VERSION_3) {</span>
+<span class="fc" id="L221">            throw new IllegalArgumentException(&quot;Unsupported version &quot; + version);</span>
+        }
+<span class="fc" id="L223">        this.version = version;</span>
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Gets the byte order of version 3. Version 2 ignores it.
+     *
+     * @return byte order.
+     */
+    public EndianType getEndianType() {
+<span class="fc" id="L232">        return endianType;</span>
+    }
+
+    /**
+     * Sets the byte order of version 3. Version 2 ignores it.
+     *
+     * @param endianType byte order.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setEndianType(final EndianType endianType) throws LockedException {
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L243">            throw new LockedException();</span>
+        }
+<span class="fc" id="L245">        this.endianType = endianType;</span>
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Indicates whether a CRC32 is written for each section of version 3. Version 2 ignores it.
+     *
+     * @return true if CRC32 is written.
+     */
+    public boolean isChecksumEnabled() {
+<span class="fc" id="L254">        return checksumEnabled;</span>
+    }
+
+    /**
+     * Sets whether a CRC32 is written for each section of version 3. Version 2 ignores it.
+     *
+     * @param checksumEnabled true to write CRC32.
+     * @throws LockedException if this writer is writing.
+     */
+    public void setChecksumEnabled(final boolean checksumEnabled) throws LockedException {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L265">            throw new LockedException();</span>
+        }
+<span class="fc" id="L267">        this.checksumEnabled = checksumEnabled;</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Processes input file provided to loader and writes it trans-coded into
+     * the output file.
+     * &lt;p&gt;
+     * If writing fails, the file is left incomplete, and readers reject it.
+     * The loader is unlocked when this method ends, so it can be configured and
+     * used again also after a failure.
+     *
+     * @throws LoaderException   if 3D file loading fails, or a chunk cannot be stored in the version to write.
+     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException if mesh writer is not ready because either a
+     *                           loader has not been provided or an output file has not been provided.
+     * @throws LockedException   if this mesh writer is locked processing a file.
+     */
+    @Override
+    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+
+<span class="fc" id="L287">        checkCanWrite();</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        if (isLoaderFile(file)) {</span>
+<span class="fc" id="L289">            throw new IOException(&quot;The output file is the file read by the loader&quot;);</span>
+        }
+
+        try {
+<span class="fc" id="L293">            runWriting(() -&gt; {</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">                if (version == VERSION_2) {</span>
+<span class="fc" id="L295">                    writeVersion2();</span>
+                } else {
+<span class="fc" id="L297">                    writeVersion3();</span>
+                }
+<span class="fc" id="L299">            });</span>
+        } finally {
+<span class="fc" id="L301">            dataStream = null;</span>
+<span class="fc" id="L302">            v3Writer = null;</span>
+        }
+<span class="fc" id="L304">    }</span>
+
+    /**
+     * Processes texture file. By reading provided texture file that has been
+     * created in a temporal location and embedding it into resulting output
+     * file.
+     *
+     * @param texture     reference to texture that uses texture image.
+     * @param textureFile file containing texture image. File will usually be
+     *                    created in a temporal location.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+<span class="fc bfc" id="L318" title="All 2 branches covered.">        if (!textureFile.exists()) {</span>
+<span class="fc" id="L319">            recordLost(GeometryFeature.TEXTURES);</span>
+<span class="fc" id="L320">            return;</span>
+        }
+
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (v3Writer != null) {</span>
+<span class="fc" id="L324">            v3Writer.writeTexture(texture.getId(), texture.getWidth(), texture.getHeight(), textureFile);</span>
+<span class="fc" id="L325">            return;</span>
+        }
+
+<span class="fc" id="L328">        processTextureFileVersion2(texture, textureFile);</span>
+<span class="fc" id="L329">    }</span>
+
+    /**
+     * Reports the features of a chunk that the version to write cannot hold.
+     *
+     * @param chunk chunk about to be written.
+     * @throws LostDataException if this writer is strict and a feature is lost.
+     * @throws IOException       if a remote texture could not be written.
+     */
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException, IOException {
+<span class="fc" id="L339">        throwPendingLoss();</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">        final var lossy = version == VERSION_2 ? LOST_IN_VERSION_2 : LOST_IN_VERSION_3;</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">            if (lossy.contains(feature)) {</span>
+<span class="fc" id="L343">                reportLost(feature);</span>
+            }
+<span class="fc" id="L345">        }</span>
+<span class="fc" id="L346">    }</span>
+
+    /**
+     * Writes version 3.
+     *
+     * @throws GeometryIOException if loading or writing a chunk fails, or the loader is locked.
+     * @throws IOException        if an I/O error occurs.
+     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeVersion3() throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc bfc" id="L358" title="All 2 branches covered.">        final var order = endianType == EndianType.BIG_ENDIAN_TYPE ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN;</span>
+<span class="fc" id="L359">        try (var writer = new BinaryV3Writer(file, order, checksumEnabled)) {</span>
+<span class="fc" id="L360">            v3Writer = writer;</span>
+
+<span class="fc" id="L362">            final var iter = loader.load();</span>
+<span class="fc" id="L363">            writePlyTextures();</span>
+
+<span class="fc bfc" id="L365" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L366">                final var chunk = iter.next();</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">                if (listener != null) {</span>
+<span class="fc" id="L368">                    listener.onChunkAvailable(this, chunk);</span>
+                }
+
+                // so that no more textures are written
+<span class="fc" id="L372">                ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L374">                reportLostFeatures(chunk);</span>
+
+<span class="fc" id="L376">                writer.writeChunk(chunk);</span>
+<span class="fc" id="L377">            }</span>
+
+<span class="fc" id="L379">            writer.finish();</span>
+        }
+<span class="fc" id="L381">    }</span>
+
+    /**
+     * Writes version 2.
+     *
+     * @throws GeometryIOException if loading fails, a chunk does not fit in version 2, or the loader is locked.
+     * @throws IOException        if an I/O error occurs.
+     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeVersion2() throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc" id="L393">        try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file.toPath())))) {</span>
+<span class="fc" id="L394">            dataStream = output;</span>
+
+            // write version
+<span class="fc" id="L397">            dataStream.writeByte(VERSION_2);</span>
+
+<span class="fc" id="L399">            final var iter = loader.load();</span>
+<span class="fc" id="L400">            writePlyTextures();</span>
+
+<span class="fc bfc" id="L402" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L403">                final var chunk = iter.next();</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">                if (listener != null) {</span>
+<span class="fc" id="L405">                    listener.onChunkAvailable(this, chunk);</span>
+                }
+
+<span class="fc" id="L408">                final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L409">                final var colors = chunk.getColorData();</span>
+<span class="fc" id="L410">                final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L411">                final var textureCoords = chunk.getTextureCoordinatesData();</span>
+<span class="fc" id="L412">                final var normals = chunk.getNormalsData();</span>
+<span class="fc" id="L413">                final var colorComponents = chunk.getColorComponents();</span>
+
+<span class="fc" id="L415">                reportLostFeatures(chunk);</span>
+
+<span class="fc" id="L417">                checkFitsVersion2(chunk.getPrimitiveType(), coords, indices);</span>
+
+<span class="pc bpc" id="L419" title="1 of 2 branches missed.">                final var coordsAvailable = coords != null;</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">                final var colorsAvailable = colors != null;</span>
+<span class="pc bpc" id="L421" title="1 of 2 branches missed.">                final var indicesAvailable = indices != null;</span>
+<span class="fc bfc" id="L422" title="All 2 branches covered.">                final var textureCoordsAvailable = textureCoords != null;</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">                final var normalsAvailable = normals != null;</span>
+
+                // compute size of material in bytes
+<span class="fc" id="L426">                final var material = chunk.getMaterial();</span>
+                // boolean indicating availability
+                // of material
+<span class="fc" id="L429">                var materialSizeInBytes = 1;</span>
+
+<span class="fc bfc" id="L431" title="All 2 branches covered.">                if (material != null) {</span>
+                    // material id (int)
+<span class="fc" id="L433">                    materialSizeInBytes += Integer.BYTES;</span>
+                    // ambient color (RGB) -&gt; 3 bytes
+
+                    //boolean indicating availability
+<span class="fc" id="L437">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">                    if (material.isAmbientColorAvailable()) {</span>
+                        // RGB components
+<span class="fc" id="L440">                        materialSizeInBytes += RGB_COMPONENTS;</span>
+                    }
+
+                    // diffuse color
+
+                    // boolean indicating availability
+<span class="fc" id="L446">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">                    if (material.isDiffuseColorAvailable()) {</span>
+                        // RGB components
+<span class="fc" id="L449">                        materialSizeInBytes += RGB_COMPONENTS;</span>
+                    }
+
+                    // specular color
+
+                    // boolean indicating availability
+<span class="fc" id="L455">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">                    if (material.isSpecularColorAvailable()) {</span>
+                        // RGB components
+<span class="fc" id="L458">                        materialSizeInBytes += RGB_COMPONENTS;</span>
+                    }
+
+                    // specular coefficient (float)
+
+                    // boolean indicating availability
+<span class="fc" id="L464">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">                    if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L466">                        materialSizeInBytes += Float.BYTES;</span>
+                    }
+
+                    // ambient texture map
+
+                    // boolean indicating availability
+<span class="fc" id="L472">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">                    if (material.isAmbientTextureMapAvailable()) {</span>
+                        // id of texture (int)
+<span class="fc" id="L475">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture width (int)
+<span class="fc" id="L477">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture height (int)
+<span class="fc" id="L479">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+
+                    // diffuse texture map
+
+                    // boolean indicating availability
+<span class="fc" id="L485">                    materialSizeInBytes += 1;</span>
+<span class="pc bpc" id="L486" title="1 of 2 branches missed.">                    if (material.isDiffuseTextureMapAvailable()) {</span>
+                        // id of texture (int)
+<span class="fc" id="L488">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture width (int)
+<span class="fc" id="L490">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture height (int)
+<span class="fc" id="L492">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+
+                    // specular texture map
+
+                    // boolean indicating availability
+<span class="fc" id="L498">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L499" title="All 2 branches covered.">                    if (material.isSpecularTextureMapAvailable()) {</span>
+                        // id of texture (int)
+<span class="fc" id="L501">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture width (int)
+<span class="fc" id="L503">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture height (int)
+<span class="fc" id="L505">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+
+                    // alpha texture map
+
+                    // boolean indicating availability
+<span class="fc" id="L511">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">                    if (material.isAlphaTextureMapAvailable()) {</span>
+                        // id of texture (int)
+<span class="fc" id="L514">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture width (int)
+<span class="fc" id="L516">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture height (int)
+<span class="fc" id="L518">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+
+                    // bump texture map
+
+                    // boolean indicating availability
+<span class="fc" id="L524">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">                    if (material.isBumpTextureMapAvailable()) {</span>
+                        // id of texture (int)
+<span class="fc" id="L527">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture width (int)
+<span class="fc" id="L529">                        materialSizeInBytes += Integer.BYTES;</span>
+                        // texture height (int)
+<span class="fc" id="L531">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+
+                    // transparency
+
+                    // availability
+<span class="fc" id="L537">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L538" title="All 2 branches covered.">                    if (material.isTransparencyAvailable()) {</span>
+                        // one byte 0-255 of
+                        // transparency
+<span class="fc" id="L541">                        materialSizeInBytes += 1;</span>
+                    }
+
+                    // enum of illumination(int)
+                    // boolean containing availability
+<span class="fc" id="L546">                    materialSizeInBytes += 1;</span>
+<span class="fc bfc" id="L547" title="All 2 branches covered.">                    if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L548">                        materialSizeInBytes += Integer.BYTES;</span>
+                    }
+                }
+
+                // compute size of chunk data in bytes
+<span class="fc" id="L553">                var coordsSizeInBytes = 0;</span>
+<span class="fc" id="L554">                var colorsSizeInBytes = 0;</span>
+<span class="fc" id="L555">                var indicesSizeInBytes = 0;</span>
+<span class="fc" id="L556">                var textureCoordsSizeInBytes = 0;</span>
+<span class="fc" id="L557">                var normalsSizeInBytes = 0;</span>
+
+<span class="pc bpc" id="L559" title="1 of 2 branches missed.">                if (coordsAvailable) {</span>
+<span class="fc" id="L560">                    coordsSizeInBytes = coords.length * Float.BYTES;</span>
+                }
+<span class="fc bfc" id="L562" title="All 2 branches covered.">                if (colorsAvailable) {</span>
+<span class="fc" id="L563">                    colorsSizeInBytes = colors.length;</span>
+                }
+<span class="pc bpc" id="L565" title="1 of 2 branches missed.">                if (indicesAvailable) {</span>
+<span class="fc" id="L566">                    indicesSizeInBytes = indices.length * Short.BYTES;</span>
+                }
+<span class="fc bfc" id="L568" title="All 2 branches covered.">                if (textureCoordsAvailable) {</span>
+<span class="fc" id="L569">                    textureCoordsSizeInBytes = textureCoords.length * Float.BYTES;</span>
+                }
+<span class="fc bfc" id="L571" title="All 2 branches covered.">                if (normalsAvailable) {</span>
+<span class="fc" id="L572">                    normalsSizeInBytes = normals.length * Float.BYTES;</span>
+                }
+
+<span class="fc" id="L575">                var chunkSize = materialSizeInBytes + coordsSizeInBytes + colorsSizeInBytes + indicesSizeInBytes</span>
+                        + textureCoordsSizeInBytes + normalsSizeInBytes
+                        + SIZE_FIELDS_COUNT * Integer.BYTES
+                        + MIN_MAX_VALUES_COUNT * Float.BYTES;
+<span class="fc bfc" id="L579" title="All 2 branches covered.">                if (colorsAvailable) {</span>
+                    // bytes for number of color components
+<span class="fc" id="L581">                    chunkSize += Integer.BYTES;</span>
+                }
+
+                // indicate that no more textures follow
+<span class="fc bfc" id="L585" title="All 2 branches covered.">                if (!ignoreTextureValidation) {</span>
+                    // byte below is written only once after all textures and
+                    // before all vertex data
+<span class="fc" id="L588">                    dataStream.writeBoolean(false);</span>
+
+                    // so that no more textures are
+                    // written into stream
+<span class="fc" id="L592">                    ignoreTextureValidation = true;</span>
+                }
+
+                // write total chunk size
+<span class="fc" id="L596">                dataStream.writeInt(chunkSize);</span>
+
+                // indicate material availability
+<span class="fc bfc" id="L599" title="All 2 branches covered.">                dataStream.writeBoolean(material != null);</span>
+<span class="fc bfc" id="L600" title="All 2 branches covered.">                if (material != null) {</span>
+                    // material id
+<span class="fc" id="L602">                    dataStream.writeInt(material.getId());</span>
+
+                    // ambient color
+<span class="fc" id="L605">                    dataStream.writeBoolean(material.isAmbientColorAvailable());</span>
+<span class="fc bfc" id="L606" title="All 2 branches covered.">                    if (material.isAmbientColorAvailable()) {</span>
+<span class="fc" id="L607">                        var b = (byte) (material.getAmbientRedColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L608">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L609">                        b = (byte) (material.getAmbientGreenColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L610">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L611">                        b = (byte) (material.getAmbientBlueColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L612">                        dataStream.writeByte(b);</span>
+                    }
+
+                    // diffuse color
+<span class="fc" id="L616">                    dataStream.writeBoolean(material.isDiffuseColorAvailable());</span>
+<span class="fc bfc" id="L617" title="All 2 branches covered.">                    if (material.isDiffuseColorAvailable()) {</span>
+<span class="fc" id="L618">                        var b = (byte) (material.getDiffuseRedColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L619">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L620">                        b = (byte) (material.getDiffuseGreenColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L621">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L622">                        b = (byte) (material.getDiffuseBlueColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L623">                        dataStream.writeByte(b);</span>
+                    }
+
+                    // specular color
+<span class="fc" id="L627">                    dataStream.writeBoolean(material.isSpecularColorAvailable());</span>
+<span class="fc bfc" id="L628" title="All 2 branches covered.">                    if (material.isSpecularColorAvailable()) {</span>
+<span class="fc" id="L629">                        var b = (byte) (material.getSpecularRedColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L630">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L631">                        b = (byte) (material.getSpecularGreenColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L632">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L633">                        b = (byte) (material.getSpecularBlueColor() &amp; BYTE_MASK);</span>
+<span class="fc" id="L634">                        dataStream.writeByte(b);</span>
+                    }
+
+                    // specular coefficient (float)
+<span class="fc" id="L638">                    dataStream.writeBoolean(material.isSpecularCoefficientAvailable());</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">                    if (material.isSpecularCoefficientAvailable()) {</span>
+<span class="fc" id="L640">                        dataStream.writeFloat(material.getSpecularCoefficient());</span>
+                    }
+
+                    // ambient texture map
+<span class="fc" id="L644">                    dataStream.writeBoolean(material.isAmbientTextureMapAvailable());</span>
+<span class="fc bfc" id="L645" title="All 2 branches covered.">                    if (material.isAmbientTextureMapAvailable()) {</span>
+<span class="fc" id="L646">                        final var tex = material.getAmbientTextureMap();</span>
+                        // texture id
+<span class="fc" id="L648">                        dataStream.writeInt(tex.getId());</span>
+                        // texture width
+<span class="fc" id="L650">                        dataStream.writeInt(tex.getWidth());</span>
+                        // texture height
+<span class="fc" id="L652">                        dataStream.writeInt(tex.getHeight());</span>
+                    }
+
+                    // diffuse texture map
+<span class="fc" id="L656">                    dataStream.writeBoolean(material.isDiffuseTextureMapAvailable());</span>
+<span class="pc bpc" id="L657" title="1 of 2 branches missed.">                    if (material.isDiffuseTextureMapAvailable()) {</span>
+<span class="fc" id="L658">                        final var tex = material.getDiffuseTextureMap();</span>
+                        // texture id
+<span class="fc" id="L660">                        dataStream.writeInt(tex.getId());</span>
+                        // texture width
+<span class="fc" id="L662">                        dataStream.writeInt(tex.getWidth());</span>
+                        // texture height
+<span class="fc" id="L664">                        dataStream.writeInt(tex.getHeight());</span>
+                    }
+
+                    // specular texture map
+<span class="fc" id="L668">                    dataStream.writeBoolean(material.isSpecularTextureMapAvailable());</span>
+<span class="fc bfc" id="L669" title="All 2 branches covered.">                    if (material.isSpecularTextureMapAvailable()) {</span>
+<span class="fc" id="L670">                        final var tex = material.getSpecularTextureMap();</span>
+                        // texture id
+<span class="fc" id="L672">                        dataStream.writeInt(tex.getId());</span>
+                        // texture width
+<span class="fc" id="L674">                        dataStream.writeInt(tex.getWidth());</span>
+                        // texture height
+<span class="fc" id="L676">                        dataStream.writeInt(tex.getHeight());</span>
+                    }
+
+                    // alpha texture map
+<span class="fc" id="L680">                    dataStream.writeBoolean(material.isAlphaTextureMapAvailable());</span>
+<span class="fc bfc" id="L681" title="All 2 branches covered.">                    if (material.isAlphaTextureMapAvailable()) {</span>
+<span class="fc" id="L682">                        final var tex = material.getAlphaTextureMap();</span>
+                        // texture id
+<span class="fc" id="L684">                        dataStream.writeInt(tex.getId());</span>
+                        // texture width
+<span class="fc" id="L686">                        dataStream.writeInt(tex.getWidth());</span>
+                        // texture height
+<span class="fc" id="L688">                        dataStream.writeInt(tex.getHeight());</span>
+                    }
+
+                    // bump texture map
+<span class="fc" id="L692">                    dataStream.writeBoolean(material.isBumpTextureMapAvailable());</span>
+<span class="fc bfc" id="L693" title="All 2 branches covered.">                    if (material.isBumpTextureMapAvailable()) {</span>
+<span class="fc" id="L694">                        final var tex = material.getBumpTextureMap();</span>
+                        // texture id
+<span class="fc" id="L696">                        dataStream.writeInt(tex.getId());</span>
+                        // texture width
+<span class="fc" id="L698">                        dataStream.writeInt(tex.getWidth());</span>
+                        // texture height
+<span class="fc" id="L700">                        dataStream.writeInt(tex.getHeight());</span>
+                    }
+
+<span class="fc" id="L703">                    dataStream.writeBoolean(material.isTransparencyAvailable());</span>
+<span class="fc bfc" id="L704" title="All 2 branches covered.">                    if (material.isTransparencyAvailable()) {</span>
+<span class="fc" id="L705">                        final var b = (byte) (material.getTransparency() &amp; BYTE_MASK);</span>
+<span class="fc" id="L706">                        dataStream.writeByte(b);</span>
+                    }
+
+<span class="fc" id="L709">                    dataStream.writeBoolean(material.isIlluminationAvailable());</span>
+<span class="fc bfc" id="L710" title="All 2 branches covered.">                    if (material.isIlluminationAvailable()) {</span>
+<span class="fc" id="L711">                        dataStream.writeInt(material.getIllumination().value());</span>
+                    }
+                }
+
+                // write coords size
+<span class="fc" id="L716">                dataStream.writeInt(coordsSizeInBytes);</span>
+                // write coords
+<span class="pc bpc" id="L718" title="1 of 2 branches missed.">                if (coordsAvailable) {</span>
+<span class="fc bfc" id="L719" title="All 2 branches covered.">                    for (final var coord : coords) {</span>
+<span class="fc" id="L720">                        dataStream.writeFloat(coord);</span>
+                    }
+                }
+
+                // write colors size
+<span class="fc" id="L725">                dataStream.writeInt(colorsSizeInBytes);</span>
+                // write colors
+<span class="fc bfc" id="L727" title="All 2 branches covered.">                if (colorsAvailable) {</span>
+<span class="fc" id="L728">                    var i = 0;</span>
+<span class="fc bfc" id="L729" title="All 2 branches covered.">                    while (i &lt; colors.length) {</span>
+<span class="fc" id="L730">                        final var b = (byte) (colors[i] &amp; BYTE_MASK);</span>
+<span class="fc" id="L731">                        dataStream.writeByte(b);</span>
+<span class="fc" id="L732">                        i++;</span>
+<span class="fc" id="L733">                    }</span>
+<span class="fc" id="L734">                    dataStream.writeInt(colorComponents);</span>
+                }
+
+                // write indices size
+<span class="fc" id="L738">                dataStream.writeInt(indicesSizeInBytes);</span>
+                // write indices
+<span class="pc bpc" id="L740" title="1 of 2 branches missed.">                if (indicesAvailable) {</span>
+<span class="fc bfc" id="L741" title="All 2 branches covered.">                    for (final var index : indices) {</span>
+<span class="fc" id="L742">                        final var s = (short) (index &amp; SHORT_MASK);</span>
+<span class="fc" id="L743">                        dataStream.writeShort(s);</span>
+                    }
+                }
+
+                // write texture coords
+<span class="fc" id="L748">                dataStream.writeInt(textureCoordsSizeInBytes);</span>
+                // write texture coords
+<span class="fc bfc" id="L750" title="All 2 branches covered.">                if (textureCoordsAvailable) {</span>
+<span class="fc bfc" id="L751" title="All 2 branches covered.">                    for (final var textureCoord : textureCoords) {</span>
+<span class="fc" id="L752">                        dataStream.writeFloat(textureCoord);</span>
+                    }
+                }
+
+                // write normals
+<span class="fc" id="L757">                dataStream.writeInt(normalsSizeInBytes);</span>
+                // write normals
+<span class="fc bfc" id="L759" title="All 2 branches covered.">                if (normalsAvailable) {</span>
+<span class="fc bfc" id="L760" title="All 2 branches covered.">                    for (final var normal : normals) {</span>
+<span class="fc" id="L761">                        dataStream.writeFloat(normal);</span>
+                    }
+                }
+
+                // write min/max x, y, z
+<span class="fc" id="L766">                dataStream.writeFloat(chunk.getMinX());</span>
+<span class="fc" id="L767">                dataStream.writeFloat(chunk.getMinY());</span>
+<span class="fc" id="L768">                dataStream.writeFloat(chunk.getMinZ());</span>
+
+<span class="fc" id="L770">                dataStream.writeFloat(chunk.getMaxX());</span>
+<span class="fc" id="L771">                dataStream.writeFloat(chunk.getMaxY());</span>
+<span class="fc" id="L772">                dataStream.writeFloat(chunk.getMaxZ());</span>
+
+<span class="fc" id="L774">                dataStream.flush();</span>
+<span class="fc" id="L775">            }</span>
+        }
+<span class="fc" id="L777">    }</span>
+
+    /**
+     * Checks that a chunk can be stored in version 2: 16-bit indices, and either indexed triangles or non-indexed
+     * points. A chunk without coordinates and indices is accepted.
+     *
+     * @param type    primitive type of the chunk.
+     * @param coords  coordinates of the chunk, or null.
+     * @param indices indices of the chunk, or null.
+     * @throws LoaderException if the chunk has primitives that version 2 cannot hold, more vertices than 16-bit
+     *                         indices can address, or an index does not fit in 16 bits.
+     */
+    private static void checkFitsVersion2(final PrimitiveType type, final float[] coords, final int[] indices)
+            throws LoaderException {
+<span class="pc bpc" id="L791" title="3 of 12 branches missed.">        if ((coords != null || indices != null)</span>
+                &amp;&amp; !(type == PrimitiveType.TRIANGLES &amp;&amp; indices != null
+                || type == PrimitiveType.POINTS &amp;&amp; indices == null)) {
+<span class="fc" id="L794">            throw new LoaderException(&quot;Binary version 2 only stores indexed triangles or non-indexed points, not &quot;</span>
+<span class="pc bpc" id="L795" title="1 of 2 branches missed.">                    + type + (indices != null ? &quot; with indices&quot; : &quot; without indices&quot;) + WRITE_VERSION_3_HINT);</span>
+        }
+<span class="fc bfc" id="L797" title="All 4 branches covered.">        if (coords != null &amp;&amp; coords.length / XYZ &gt; GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {</span>
+<span class="fc" id="L798">            throw new LoaderException(&quot;Binary version 2 stores indices in 16 bits, so a chunk cannot have more than &quot;</span>
+                    + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + &quot; vertices; write version 3 instead&quot;);
+        }
+<span class="pc bpc" id="L801" title="1 of 2 branches missed.">        if (indices != null) {</span>
+<span class="fc bfc" id="L802" title="All 2 branches covered.">            for (final var index : indices) {</span>
+<span class="pc bpc" id="L803" title="1 of 4 branches missed.">                if (index &lt; 0 || index &gt; GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {</span>
+<span class="fc" id="L804">                    throw new LoaderException(&quot;Binary version 2 stores indices in 16 bits, so an index cannot &quot;</span>
+                            + &quot;exceed &quot; + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + WRITE_VERSION_3_HINT);
+                }
+            }
+        }
+<span class="fc" id="L809">    }</span>
+
+    /**
+     * Writes a texture of version 2.
+     *
+     * @param texture     reference to texture that uses texture image.
+     * @param textureFile file containing texture image.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void processTextureFileVersion2(final Texture texture, final File textureFile) throws IOException {
+<span class="pc bpc" id="L819" title="1 of 2 branches missed.">        if (!textureFile.exists()) {</span>
+<span class="nc" id="L820">            return;</span>
+        }
+
+        // write boolean to true indicating that a texture follows
+<span class="fc" id="L824">        dataStream.writeBoolean(true);</span>
+
+        // write int containing texture id
+<span class="fc" id="L827">        final var textureId = texture.getId();</span>
+<span class="fc" id="L828">        dataStream.writeInt(textureId);</span>
+
+        // write int containing image width
+<span class="fc" id="L831">        final var width = texture.getWidth();</span>
+<span class="fc" id="L832">        dataStream.writeInt(width);</span>
+
+        // write int containing image height
+<span class="fc" id="L835">        final var height = texture.getHeight();</span>
+<span class="fc" id="L836">        dataStream.writeInt(height);</span>
+
+        // write length of texture file in bytes
+<span class="fc" id="L839">        final var length = textureFile.length();</span>
+<span class="fc" id="L840">        dataStream.writeLong(length);</span>
+
+        // write file data
+<span class="fc" id="L843">        try (var textureStream = Files.newInputStream(textureFile.toPath())) {</span>
+<span class="fc" id="L844">            final var buffer = new byte[BUFFER_SIZE];</span>
+            int n;
+<span class="fc bfc" id="L846" title="All 2 branches covered.">            while ((n = textureStream.read(buffer)) &gt; 0) {</span>
+<span class="fc" id="L847">                dataStream.write(buffer, 0, n);</span>
+            }
+<span class="fc" id="L849">            dataStream.flush();</span>
+        }
+<span class="fc" id="L851">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

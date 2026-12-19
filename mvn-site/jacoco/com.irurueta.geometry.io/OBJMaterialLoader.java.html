@@ -1,0 +1,571 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJMaterialLoader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">OBJMaterialLoader.java</span></div><h1>OBJMaterialLoader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.StringTokenizer;
+import java.util.function.Consumer;
+
+/**
+ * MaterialLoader implementation for OBJ files, which is capable of reading its
+ * associated MTL file.
+ */
+public class OBJMaterialLoader extends MaterialLoader {
+
+    /**
+     * Maximum allowed color value.
+     */
+    public static final short MAX_COLOR_VALUE = 255;
+
+    /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final int MAX_TRANSPARENCY = 100;
+
+    /**
+     * Maximum number of numeric values accepted by the -o, -s and -t texture options.
+     */
+    private static final int MAX_TRANSFORM_VALUES = 3;
+
+    /**
+     * Texture option that sets the scale.
+     */
+    private static final String OPTION_SCALE = &quot;-s&quot;;
+
+    /**
+     * Texture option that sets the offset.
+     */
+    private static final String OPTION_OFFSET = &quot;-o&quot;;
+
+    /**
+     * Texture option that sets clamping.
+     */
+    private static final String OPTION_CLAMP = &quot;-clamp&quot;;
+
+    /**
+     * Set of materials loaded in MTL file.
+     */
+<span class="fc" id="L66">    private final Set&lt;Material&gt; materials = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Current material being loaded.
+     */
+    private OBJMaterial currentMaterial;
+
+    /**
+     * Number of textures that have been found in MTL file.
+     */
+    private int textureCounter;
+
+    /**
+     * Default Constructor.
+     */
+    public OBJMaterialLoader() {
+<span class="fc" id="L82">        super();</span>
+<span class="fc" id="L83">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f material file to be read.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    public OBJMaterialLoader(final File f) throws IOException {
+<span class="fc" id="L93">        super(f);</span>
+<span class="fc" id="L94">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener material listener to notify start, end and progress
+     *                 events.
+     */
+    public OBJMaterialLoader(final MaterialLoaderListener listener) {
+<span class="fc" id="L103">        super(listener);</span>
+<span class="fc" id="L104">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        material file to be read.
+     * @param listener material listener to notify start, end and progress
+     *                 events.
+     * @throws IOException raised if provided file does not exist or an I/O
+     *                     exception occurs.
+     */
+    public OBJMaterialLoader(final File f, final MaterialLoaderListener listener) throws IOException {
+<span class="fc" id="L116">        super(f, listener);</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Indicates if material loader is ready to be used because a file has
+     * already been provided.
+     *
+     * @return true if material loader is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L127">        return hasFile();</span>
+    }
+
+    /**
+     * Starts the loading process of provided file.
+     * This method returns a set containing all the materials that have been
+     * loaded.
+     *
+     * @return a set containing all the materials that have been loaded.
+     * @throws LockedException   raised if this instance is already locked.
+     * @throws NotReadyException raised if this instance is not yet ready.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public Set&lt;Material&gt; load() throws LockedException, NotReadyException, IOException, LoaderException {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L144">            throw new NotReadyException();</span>
+        }
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L147">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L150">        setLocked(true);</span>
+
+<span class="fc" id="L152">        materials.clear();</span>
+<span class="fc" id="L153">        textureCounter = 0;</span>
+<span class="fc" id="L154">        currentMaterial = null;</span>
+
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L157">            listener.onLoadStart(this);</span>
+        }
+
+        // do not leave this loader locked if file cannot be loaded
+<span class="fc" id="L161">        loadReleasingLockOnFailure(() -&gt; {</span>
+            String line;
+            do {
+<span class="fc" id="L164">                line = TextLines.readLogicalLine(reader);</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">                if (line != null) {</span>
+<span class="fc" id="L166">                    parseLine(line);</span>
+                }
+<span class="fc bfc" id="L168" title="All 2 branches covered.">            } while (line != null);</span>
+<span class="fc" id="L169">            return null;</span>
+        });
+
+        // files without any material definition produce an empty set
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        if (currentMaterial != null) {</span>
+<span class="fc" id="L174">            currentMaterial.setId(materials.size());</span>
+<span class="fc" id="L175">            materials.add(currentMaterial);</span>
+        }
+
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L179">            listener.onLoadEnd(this);</span>
+        }
+
+<span class="fc" id="L182">        setLocked(false);</span>
+
+<span class="fc" id="L184">        return materials;</span>
+    }
+
+    /**
+     * Indicates if any material has been loaded already.
+     *
+     * @return true if materials have been loaded, false otherwise.
+     */
+    public boolean areMaterialsAvailable() {
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        return !materials.isEmpty();</span>
+    }
+
+    /**
+     * Returns set of materials that have been read.
+     *
+     * @return set of materials that have been read.
+     */
+    public Set&lt;Material&gt; getMaterials() {
+<span class="fc" id="L202">        return materials;</span>
+    }
+
+    /**
+     * Gets a material by its name, or null if material is not found.
+     *
+     * @param name name of material to be found.
+     * @return a material having provided name or null if none is found.
+     */
+    public OBJMaterial getMaterialByName(final String name) {
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L213">            return null;</span>
+        }
+
+<span class="fc" id="L216">        return materials.stream()</span>
+<span class="fc" id="L217">                .filter(OBJMaterial.class::isInstance)</span>
+<span class="fc" id="L218">                .map(OBJMaterial.class::cast)</span>
+<span class="fc" id="L219">                .filter(m -&gt; name.equals(m.getMaterialName()))</span>
+<span class="fc" id="L220">                .findFirst()</span>
+<span class="fc" id="L221">                .orElse(null);</span>
+    }
+
+    /**
+     * Indicates if material having provided name has been loaded or not.
+     *
+     * @param name name to search material by.
+     * @return true if material having provided name exists, false otherwise.
+     */
+    public boolean containsMaterial(final String name) {
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        return getMaterialByName(name) != null;</span>
+    }
+
+    /**
+     * Returns material by texture name.
+     *
+     * @param name name of texture.
+     * @return texture that has been found or null if none has been found.
+     */
+    public Material getMaterialByTextureMapName(final String name) {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L242">            return null;</span>
+        }
+
+<span class="fc" id="L245">        return materials.stream()</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">                .filter(m -&gt; hasFileName(m.getAlphaTextureMap(), name)</span>
+<span class="fc bfc" id="L247" title="All 2 branches covered.">                        || hasFileName(m.getAmbientTextureMap(), name)</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">                        || hasFileName(m.getDiffuseTextureMap(), name)</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">                        || hasFileName(m.getSpecularTextureMap(), name))</span>
+<span class="fc" id="L250">                .findFirst()</span>
+<span class="fc" id="L251">                .orElse(null);</span>
+    }
+
+    /**
+     * Parses a line in an MTL file.
+     *
+     * @param line line being parsed.
+     * @throws LoaderException if line cannot be interpreted.
+     */
+    private void parseLine(final String line) throws LoaderException {
+<span class="pc bpc" id="L261" title="1 of 4 branches missed.">        if (line == null || line.isEmpty()) {</span>
+<span class="fc" id="L262">            return;</span>
+        }
+
+        try {
+<span class="fc" id="L266">            final var tokenizer = new StringTokenizer(line);</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">            if (!tokenizer.hasMoreTokens()) {</span>
+                // empty line or simply
+                // containing separators (tabs, line feeds, etc)
+<span class="fc" id="L270">                return;</span>
+            }
+
+<span class="fc" id="L273">            final var command = tokenizer.nextToken();</span>
+
+            // search for command position
+<span class="fc" id="L276">            final var commandPos = line.indexOf(command);</span>
+
+<span class="fc bfc" id="L278" title="All 21 branches covered.">            switch (command.toLowerCase(Locale.ROOT)) {</span>
+                case &quot;newmtl&quot; -&gt; {
+<span class="fc bfc" id="L280" title="All 2 branches covered.">                    if (currentMaterial != null) {</span>
+<span class="fc" id="L281">                        currentMaterial.setId(materials.size());</span>
+<span class="fc" id="L282">                        materials.add(currentMaterial);</span>
+                    }
+<span class="fc" id="L284">                    final var name = line.substring(commandPos + command.length()).trim();</span>
+<span class="fc" id="L285">                    currentMaterial = new OBJMaterial(name);</span>
+<span class="fc" id="L286">                }</span>
+<span class="fc" id="L287">                case &quot;ka&quot; -&gt; requireMaterial(command).setAmbientColor(</span>
+<span class="fc" id="L288">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L289">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L290">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));</span>
+<span class="fc" id="L291">                case &quot;kd&quot; -&gt; requireMaterial(command).setDiffuseColor(</span>
+<span class="fc" id="L292">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L293">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L294">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));</span>
+<span class="fc" id="L295">                case &quot;ks&quot; -&gt; requireMaterial(command).setSpecularColor(</span>
+<span class="fc" id="L296">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L297">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE),</span>
+<span class="fc" id="L298">                        (short) (Float.parseFloat(tokenizer.nextToken()) * MAX_COLOR_VALUE));</span>
+<span class="fc" id="L299">                case &quot;ns&quot; -&gt; requireMaterial(command).setSpecularCoefficient(</span>
+<span class="fc" id="L300">                        Float.parseFloat(tokenizer.nextToken()));</span>
+<span class="fc" id="L301">                case &quot;d&quot; -&gt; requireMaterial(command).setTransparency(</span>
+<span class="fc" id="L302">                        toTransparency(1.0f - Float.parseFloat(tokenizer.nextToken())));</span>
+<span class="fc" id="L303">                case &quot;tr&quot; -&gt; requireMaterial(command).setTransparency(</span>
+<span class="fc" id="L304">                        toTransparency(Float.parseFloat(tokenizer.nextToken())));</span>
+<span class="fc" id="L305">                case &quot;illum&quot; -&gt; requireMaterial(command).setIllumination(</span>
+<span class="fc" id="L306">                        Illumination.forValue(Integer.parseInt(tokenizer.nextToken())));</span>
+                case &quot;map_kd&quot; -&gt;
+<span class="fc" id="L308">                    requireMaterial(command).setDiffuseTextureMap(parseTexture(line, commandPos, command));</span>
+                case &quot;map_ka&quot; -&gt;
+<span class="fc" id="L310">                    requireMaterial(command).setAmbientTextureMap(parseTexture(line, commandPos, command));</span>
+                case &quot;map_ks&quot; -&gt;
+<span class="fc" id="L312">                    requireMaterial(command).setSpecularTextureMap(parseTexture(line, commandPos, command));</span>
+                case &quot;map_d&quot; -&gt;
+<span class="fc" id="L314">                    requireMaterial(command).setAlphaTextureMap(parseTexture(line, commandPos, command));</span>
+                case &quot;map_bump&quot;, &quot;bump&quot; -&gt;
+<span class="fc" id="L316">                    requireMaterial(command).setBumpTextureMap(parseTexture(line, commandPos, command));</span>
+<span class="fc" id="L317">                case &quot;pm&quot; -&gt; parseFloats(tokenizer, 1, v -&gt; currentMaterial.setMetallicFactor(v[0]));</span>
+<span class="fc" id="L318">                case &quot;pr&quot; -&gt; parseFloats(tokenizer, 1, v -&gt; currentMaterial.setRoughnessFactor(v[0]));</span>
+<span class="fc" id="L319">                case &quot;ke&quot; -&gt; parseFloats(tokenizer, MAX_TRANSFORM_VALUES,</span>
+<span class="fc" id="L320">                        v -&gt; currentMaterial.setEmissiveColor(v[0], v[1], v[2]));</span>
+<span class="fc" id="L321">                case &quot;map_pm&quot; -&gt; parseOptionalTexture(line, commandPos, command,</span>
+<span class="fc" id="L322">                        t -&gt; currentMaterial.setMetallicTextureMap(t));</span>
+<span class="fc" id="L323">                case &quot;map_pr&quot; -&gt; parseOptionalTexture(line, commandPos, command,</span>
+<span class="fc" id="L324">                        t -&gt; currentMaterial.setRoughnessTextureMap(t));</span>
+<span class="fc" id="L325">                case &quot;map_ke&quot; -&gt; parseOptionalTexture(line, commandPos, command,</span>
+<span class="fc" id="L326">                        t -&gt; currentMaterial.setEmissiveTextureMap(t));</span>
+<span class="fc" id="L327">                case &quot;norm&quot; -&gt; parseOptionalTexture(line, commandPos, command,</span>
+<span class="fc" id="L328">                        t -&gt; currentMaterial.setNormalTextureMap(t));</span>
+                default -&gt; {
+                    // unknown commands are ignored
+                }
+            }
+<span class="fc" id="L333">        } catch (final LoaderException e) {</span>
+<span class="fc" id="L334">            throw e;</span>
+<span class="fc" id="L335">        } catch (final RuntimeException e) {</span>
+<span class="fc" id="L336">            throw new LoaderException(e);</span>
+<span class="fc" id="L337">        }</span>
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Gets the material being loaded, which must have been declared by a previous &quot;newmtl&quot; command.
+     *
+     * @param command command that needs a material.
+     * @return current material.
+     * @throws LoaderException if no material has been declared yet.
+     */
+    private OBJMaterial requireMaterial(final String command) throws LoaderException {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (currentMaterial == null) {</span>
+<span class="fc" id="L349">            throw new LoaderException(&quot;Command '&quot; + command + &quot;' found before any newmtl&quot;);</span>
+        }
+<span class="fc" id="L351">        return currentMaterial;</span>
+    }
+
+    /**
+     * Converts a &quot;Tr&quot; value (0 is opaque, 1 is fully transparent) into the transparency stored by materials
+     * (0 is opaque, {@link #MAX_TRANSPARENCY} is fully transparent).
+     *
+     * @param tr value of the &quot;Tr&quot; command, or 1 minus the value of the &quot;d&quot; command.
+     * @return transparency clamped to the valid range.
+     */
+    private static short toTransparency(final float tr) {
+<span class="fc" id="L362">        return (short) Math.clamp(Math.round(tr * MAX_TRANSPARENCY), 0, MAX_TRANSPARENCY);</span>
+    }
+
+    /**
+     * Indicates whether provided texture has the given file name.
+     *
+     * @param texture texture to be checked, may be null.
+     * @param name    file name to compare with.
+     * @return true if texture is not null and its file name equals provided name, false otherwise.
+     */
+    private static boolean hasFileName(final Texture texture, final String name) {
+<span class="fc bfc" id="L373" title="All 4 branches covered.">        return texture != null &amp;&amp; name.equals(texture.getFileName());</span>
+    }
+
+    /**
+     * Reads the numeric values of a PBR statement and passes them to the consumer. The statement is
+     * ignored when there is no current material or when the values are missing or malformed, as it was
+     * before PBR statements were supported.
+     *
+     * @param tokenizer tokenizer positioned after the command.
+     * @param count     number of values required.
+     * @param consumer  receives the values.
+     */
+    private void parseFloats(final StringTokenizer tokenizer, final int count, final Consumer&lt;float[]&gt; consumer) {
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (currentMaterial == null) {</span>
+<span class="fc" id="L387">            return;</span>
+        }
+<span class="fc" id="L389">        final var values = new float[count];</span>
+        try {
+<span class="fc bfc" id="L391" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L392">                values[i] = Float.parseFloat(tokenizer.nextToken());</span>
+            }
+<span class="fc" id="L394">        } catch (final NoSuchElementException | NumberFormatException e) {</span>
+<span class="fc" id="L395">            return;</span>
+<span class="fc" id="L396">        }</span>
+<span class="fc" id="L397">        consumer.accept(values);</span>
+<span class="fc" id="L398">    }</span>
+
+    /**
+     * Creates the texture of a PBR statement and passes it to the consumer. The statement is ignored when
+     * there is no current material or no file name, and a texture rejected by validation is left out
+     * instead of failing the load.
+     *
+     * @param line       line being parsed.
+     * @param commandPos position of the command within the line.
+     * @param command    command found in the line.
+     * @param consumer   receives the texture.
+     */
+    private void parseOptionalTexture(final String line, final int commandPos, final String command,
+                                      final Consumer&lt;Texture&gt; consumer) {
+<span class="fc bfc" id="L412" title="All 4 branches covered.">        if (currentMaterial == null || line.substring(commandPos + command.length()).isBlank()) {</span>
+<span class="fc" id="L413">            return;</span>
+        }
+<span class="fc" id="L415">        final var tex = createTexture(line.substring(commandPos + command.length()));</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">        if (isValid(tex)) {</span>
+<span class="fc" id="L417">            consumer.accept(tex);</span>
+        }
+<span class="fc" id="L419">    }</span>
+
+    /**
+     * Creates a texture from the text following the command in provided line, validating it
+     * if validation is enabled.
+     *
+     * @param line       line being parsed.
+     * @param commandPos position of the command within the line.
+     * @param command    command found in the line.
+     * @return created texture.
+     * @throws InvalidTextureException if texture is not valid.
+     */
+    private Texture parseTexture(final String line, final int commandPos, final String command)
+            throws InvalidTextureException {
+<span class="fc" id="L433">        final var tex = createTexture(line.substring(commandPos + command.length()));</span>
+<span class="fc bfc" id="L434" title="All 2 branches covered.">        if (!isValid(tex)) {</span>
+<span class="fc" id="L435">            throw new InvalidTextureException();</span>
+        }
+<span class="fc" id="L437">        return tex;</span>
+    }
+
+    /**
+     * Validates a texture if validation is enabled.
+     *
+     * @param tex texture to be validated.
+     * @return true if texture is valid or validation is disabled, false otherwise.
+     */
+    private boolean isValid(final Texture tex) {
+<span class="fc bfc" id="L447" title="All 4 branches covered.">        if (textureValidationEnabled &amp;&amp; listener != null) {</span>
+<span class="fc" id="L448">            return listener.onValidateTexture(this, tex);</span>
+        }
+<span class="fc" id="L450">        return true;</span>
+    }
+
+    /**
+     * Creates a texture from the arguments of a texture command, setting the file name and the options
+     * that a texture can store (-s, -o and -clamp) before it is validated. The other options are parsed
+     * and dropped.
+     * At least one token is always kept as name, and a name starting with an unknown &quot;-word&quot; is kept
+     * whole. Inner spaces of the name are preserved.
+     *
+     * @param arguments text following the texture command.
+     * @return created texture.
+     */
+    private Texture createTexture(final String arguments) {
+<span class="fc" id="L464">        final var tokens = TextLines.split(arguments);</span>
+<span class="fc" id="L465">        var index = 0;</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        while (index &lt; tokens.length - 1) {</span>
+<span class="fc" id="L467">            final var values = optionValues(tokens, index);</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">            if (values &lt; 0) {</span>
+<span class="fc" id="L469">                break;</span>
+            }
+<span class="fc" id="L471">            index += 1 + values;</span>
+<span class="fc" id="L472">        }</span>
+
+<span class="fc" id="L474">        var rest = arguments.strip();</span>
+<span class="fc bfc" id="L475" title="All 2 branches covered.">        for (var i = 0; i &lt; index; i++) {</span>
+<span class="fc" id="L476">            var end = 0;</span>
+<span class="pc bpc" id="L477" title="1 of 4 branches missed.">            while (end &lt; rest.length() &amp;&amp; !Character.isWhitespace(rest.charAt(end))) {</span>
+<span class="fc" id="L478">                end++;</span>
+            }
+<span class="fc" id="L480">            rest = rest.substring(end).stripLeading();</span>
+        }
+
+<span class="fc" id="L483">        final var tex = new Texture(rest, textureCounter);</span>
+<span class="fc" id="L484">        textureCounter++;</span>
+
+<span class="fc" id="L486">        var i = 0;</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        while (i &lt; index) {</span>
+<span class="fc" id="L488">            final var values = optionValues(tokens, i);</span>
+<span class="fc" id="L489">            applyOption(tex, tokens, i, values);</span>
+<span class="fc" id="L490">            i += 1 + values;</span>
+<span class="fc" id="L491">        }</span>
+<span class="fc" id="L492">        return tex;</span>
+    }
+
+    /**
+     * Applies an option to a texture when the texture can store it.
+     *
+     * @param tex    texture to be updated.
+     * @param tokens tokens of the texture command arguments.
+     * @param index  position of the option.
+     * @param values number of values following the option.
+     */
+    private static void applyOption(final Texture tex, final String[] tokens, final int index, final int values) {
+<span class="fc bfc" id="L504" title="All 4 branches covered.">        switch (tokens[index]) {</span>
+            case OPTION_SCALE -&gt; {
+<span class="fc" id="L506">                tex.setScaleU(Float.parseFloat(tokens[index + 1]));</span>
+<span class="fc bfc" id="L507" title="All 2 branches covered.">                tex.setScaleV(values &gt; 1 ? Float.parseFloat(tokens[index + 2]) : 1.0f);</span>
+<span class="fc" id="L508">            }</span>
+            case OPTION_OFFSET -&gt; {
+<span class="fc" id="L510">                tex.setOffsetU(Float.parseFloat(tokens[index + 1]));</span>
+<span class="fc bfc" id="L511" title="All 2 branches covered.">                tex.setOffsetV(values &gt; 1 ? Float.parseFloat(tokens[index + 2]) : 0.0f);</span>
+<span class="fc" id="L512">            }</span>
+            case OPTION_CLAMP -&gt; {
+<span class="fc bfc" id="L514" title="All 2 branches covered.">                if (&quot;on&quot;.equalsIgnoreCase(tokens[index + 1])) {</span>
+<span class="fc" id="L515">                    tex.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);</span>
+<span class="fc" id="L516">                    tex.setWrapModeV(TextureWrapMode.CLAMP_TO_EDGE);</span>
+                }
+            }
+            default -&gt; {
+                // the other options cannot be stored by a texture
+            }
+        }
+<span class="fc" id="L523">    }</span>
+
+    /**
+     * Gets the number of values of the option at given position, always leaving at least one token after them
+     * to be used as name.
+     *
+     * @param tokens tokens of the texture command arguments.
+     * @param index  position of the candidate option.
+     * @return number of values following the option, or -1 if the token is not a known option.
+     */
+    private static int optionValues(final String[] tokens, final int index) {
+<span class="fc" id="L534">        final var available = tokens.length - 2 - index;</span>
+<span class="fc" id="L535">        final var option = tokens[index];</span>
+        final int expected;
+<span class="fc bfc" id="L537" title="All 4 branches covered.">        switch (option) {</span>
+            case &quot;-blendu&quot;, &quot;-blendv&quot;, &quot;-cc&quot;, OPTION_CLAMP, &quot;-boost&quot;, &quot;-bm&quot;, &quot;-texres&quot;, &quot;-imfchan&quot;,
+                 &quot;-type&quot; -&gt;
+<span class="fc" id="L540">                expected = 1;</span>
+<span class="fc" id="L541">            case &quot;-mm&quot; -&gt; expected = 2;</span>
+            case OPTION_OFFSET, OPTION_SCALE, &quot;-t&quot; -&gt; {
+<span class="fc" id="L543">                var count = 0;</span>
+<span class="fc bfc" id="L544" title="All 6 branches covered.">                while (count &lt; MAX_TRANSFORM_VALUES &amp;&amp; count &lt; available &amp;&amp; isNumber(tokens[index + 1 + count])) {</span>
+<span class="fc" id="L545">                    count++;</span>
+                }
+<span class="fc bfc" id="L547" title="All 2 branches covered.">                return count == 0 ? -1 : count;</span>
+            }
+            default -&gt; {
+<span class="fc" id="L550">                return -1;</span>
+            }
+        }
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        return available &gt;= expected ? expected : -1;</span>
+    }
+
+    /**
+     * Indicates whether a token is a number.
+     *
+     * @param token token to be checked.
+     * @return true if token can be parsed as a number, false otherwise.
+     */
+    private static boolean isNumber(final String token) {
+        try {
+<span class="fc" id="L564">            Float.parseFloat(token);</span>
+<span class="fc" id="L565">            return true;</span>
+<span class="fc" id="L566">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L567">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
