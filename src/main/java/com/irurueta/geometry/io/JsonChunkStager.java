@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Copies the arrays of a chunk of a JSON document to a {@link JsonStaging} file, by blocks and in little-endian, so
+ * Copies the arrays of a chunk of a JSON document to a {@link ChunkStaging} file, by blocks and in little-endian, so
  * that a chunk with more vertices than the limit of the loader is never held in the heap. Once the chunk has been read
  * it either describes the stored chunk, to be divided by a {@link ChunkSplitter}, or, when the chunk turns out to fit in
  * the limit, reads the arrays back into a {@link DataChunk}.
@@ -73,7 +73,7 @@ final class JsonChunkStager {
     /**
      * Staging file.
      */
-    private final JsonStaging staging;
+    private final ChunkStaging staging;
 
     /**
      * Indicates that numeric arrays can also be strings with base64.
@@ -126,7 +126,7 @@ final class JsonChunkStager {
     private StagedValues indices;
 
     /**
-     * Indicates that {@link JsonStaging#begin()} has been called for this chunk.
+     * Indicates that {@link ChunkStaging#begin()} has been called for this chunk.
      */
     private boolean started;
 
@@ -138,7 +138,7 @@ final class JsonChunkStager {
      * @param base64Allowed true if numeric arrays can be written as base64.
      * @param end           position after the last byte of the document.
      */
-    JsonChunkStager(final JsonParser parser, final JsonStaging staging, final boolean base64Allowed,
+    JsonChunkStager(final JsonParser parser, final ChunkStaging staging, final boolean base64Allowed,
                     final long end) {
         this.parser = parser;
         this.staging = staging;

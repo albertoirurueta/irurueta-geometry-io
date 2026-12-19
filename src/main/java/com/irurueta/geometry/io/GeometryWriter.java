@@ -367,6 +367,9 @@ public abstract class GeometryWriter {
             loaderUsed = true;
 
             operation.run();
+            for (final var feature : loader.getRepairedFeatures()) {
+                recordLost(feature);
+            }
             throwPendingLoss();
 
             if (listener != null) {
@@ -410,8 +413,10 @@ public abstract class GeometryWriter {
      */
     boolean isLoaderFile(final File output) throws IOException {
         final var source = loader.file;
-        return source != null && output.exists() && source.exists()
-                && Files.isSameFile(source.toPath(), output.toPath());
+        if (source == null || !output.exists()) {
+            return false;
+        }
+        return source.exists() && Files.isSameFile(source.toPath(), output.toPath()) || loader.readsFile(output);
     }
 
     /**
@@ -434,6 +439,16 @@ public abstract class GeometryWriter {
      */
     void onSourceMaterialFile(final File materialFile) {
         // no action by default
+    }
+
+    /**
+     * Gets the file where a loader writes an image embedded in the source (binary or JSON) when there is no listener.
+     * It is only used by writers that keep these images, which are responsible for deleting the file.
+     *
+     * @return file where the image is written, or null (default) to discard embedded images.
+     */
+    File defaultReceivedTextureFile() {
+        return null;
     }
 
     /**
@@ -518,7 +533,7 @@ public abstract class GeometryWriter {
      * Internal class implementing listeners for different specific loaders.
      */
     private class Listeners implements GeometryLoaderListener, OBJLoaderListener, BinaryLoaderListener,
-            JsonLoaderListener, MaterialLoaderListener {
+            JsonLoaderListener, GLTFLoaderListener, MaterialLoaderListener {
 
         /**
          * Reference to mesh writer.
@@ -664,6 +679,21 @@ public abstract class GeometryWriter {
         }
 
         /**
+         * Called when a glTF loader has found an image used by a material.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final GLTFLoader sourceLoader, final int textureId,
+                                      final int textureImageWidth, final int textureImageHeight) {
+            return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
          * Called when texture data is available to be retrieved.
          *
          * @param sourceLoader       reference to loader.
@@ -704,6 +734,24 @@ public abstract class GeometryWriter {
                 sourceRemoteUrl = null;
                 sourceRemoteId = null;
             }
+        }
+
+        /**
+         * Called when the data of an image of a glTF loader is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final GLTFLoader sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
         }
 
         /**
@@ -764,7 +812,7 @@ public abstract class GeometryWriter {
                 return listener.onTextureReceived(writer, textureImageWidth, textureImageHeight);
             }
 
-            return null;
+            return defaultReceivedTextureFile();
         }
 
         /**

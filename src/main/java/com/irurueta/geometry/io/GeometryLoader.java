@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
+import java.util.Set;
 
 /**
  * Abstract class defining the interface for file loaders.
@@ -164,6 +165,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case BINARY2, BINARY3 -> new BinaryLoader(file, listener);
             case OBJ -> new OBJLoader(file, listener);
             case JSON -> new JsonLoader(file, listener);
+            case GLTF -> new GLTFLoader(file, listener);
         };
     }
 
@@ -378,6 +380,28 @@ public abstract class GeometryLoader extends AbstractFileLoader {
         if (listener != null) {
             listener.onLoadStart(this);
         }
+    }
+
+    /**
+     * Gets the features whose invalid data was replaced by valid values while loading, which a writer reports as lost.
+     * By default, loaders do not repair data.
+     *
+     * @return features repaired by the loading in progress or by the last one.
+     */
+    Set<GeometryFeature> getRepairedFeatures() {
+        return Set.of();
+    }
+
+    /**
+     * Indicates whether a file is read by this loader besides the main file, such as the external buffers of a glTF
+     * file. A writer must not write over it. By default, a loader reads only its main file.
+     *
+     * @param output file to be checked, which exists.
+     * @return true if the loader reads the file.
+     * @throws IOException if files cannot be compared.
+     */
+    boolean readsFile(final File output) throws IOException {
+        return false;
     }
 
     /**

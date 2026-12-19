@@ -100,6 +100,16 @@ class JsonParserTest {
     private static final int TOO_LONG_NUMBER = 1025;
 
     /**
+     * Content of the data URIs of the tests, as text.
+     */
+    private static final String DATA_URI_TEXT = "foobar";
+
+    /**
+     * Base64 of {@link #DATA_URI_TEXT}.
+     */
+    private static final String DATA_URI_BASE64 = "Zm9vYmFy";
+
+    /**
      * Number of padding positions tried around the end of the buffer.
      */
     private static final int PADDING_RANGE = 12;
@@ -1292,6 +1302,221 @@ class JsonParserTest {
         final var sink = mock(Base64Sink.class);
 
         assertThrows(LoaderException.class, () -> parser.nextBase64(sink));
+    }
+
+    /**
+     * Checks that the media type is returned and the data is decoded.
+     *
+     * @param mediaType media type to be written in the URI.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"application/octet-stream", "image/png", "text/plain;charset=utf-8", "",
+            "model/gltf-buffer"})
+    void nextDataUri_whenBase64DataUri_returnsMediaTypeAndDecodesData(final String mediaType)
+            throws IOException, LoaderException {
+        final var output = new ByteArrayOutputStream();
+        final var parser = parser("[\"data:" + mediaType + ";base64," + DATA_URI_BASE64 + "\",1]");
+        parser.beginArray();
+
+        final var result = parser.nextDataUri(collector(output));
+
+        assertEquals(mediaType, result);
+        assertEquals(DATA_URI_TEXT, output.toString(StandardCharsets.UTF_8));
+        assertEquals(1, parser.nextInt());
+        assertDoesNotThrow(parser::endArray);
+    }
+
+    /**
+     * Checks that the data is given by blocks and is equal to the original.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @Test
+    void nextDataUri_whenLongData_givesTheDecodedBytes() throws IOException, LoaderException {
+        final var data = new byte[BASE64_LENGTH];
+        new Random(SEED).nextBytes(data);
+        final var output = new ByteArrayOutputStream();
+        final var parser = parser("\"data:application/octet-stream;base64,"
+                + Base64.getEncoder().encodeToString(data) + "\"");
+
+        parser.nextDataUri(collector(output));
+
+        assertArrayEquals(data, output.toByteArray());
+        assertDoesNotThrow(parser::endDocument);
+    }
+
+    /**
+     * Checks that a prefix without {@code ;base64} is rejected.
+     *
+     * @param prefix text before the comma, after {@code data:}.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"image/png", "", "image/png;base", "image/png;BASE64", "image/png;base64;charset=utf-8",
+            "base64"})
+    void nextDataUri_whenMissingBase64Marker_throwsLoaderException(final String prefix) throws IOException {
+        final var parser = parser("\"data:" + prefix + "," + DATA_URI_BASE64 + "\"");
+        final var sink = mock(Base64Sink.class);
+
+        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+    }
+
+    /**
+     * Checks that percent characters of the media type are kept as they are written.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @Test
+    void nextDataUri_whenPercentCharacters_keepsThemInTheMediaType() throws IOException, LoaderException {
+        final var output = new ByteArrayOutputStream();
+        final var parser = parser("\"data:text/pl%61in;base64," + DATA_URI_BASE64 + "\"");
+
+        final var result = parser.nextDataUri(collector(output));
+
+        assertEquals("text/pl%61in", result);
+        assertEquals(DATA_URI_TEXT, output.toString(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Checks that escapes are decoded in the prefix and in the data.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @Test
+    void nextDataUri_whenEscapes_decodesThem() throws IOException, LoaderException {
+        final var expected = new byte[]{(byte) 0xFF, (byte) 0xFE, (byte) 0xFD, (byte) 0xFB, (byte) 0xEF};
+        final var encoded = Base64.getEncoder().encodeToString(expected).replace("/", "\\/").replace("+", "\\u002B");
+        final var output = new ByteArrayOutputStream();
+        final var parser = parser("\"d\\u0061ta:image\\/png;base64," + encoded + "\"");
+
+        final var result = parser.nextDataUri(collector(output));
+
+        assertEquals("image/png", result);
+        assertArrayEquals(expected, output.toByteArray());
+    }
+
+    /**
+     * Checks that a string that is not a data URI, or a token that is not a string, is rejected.
+     *
+     * @param json document to be parsed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"buffer.bin\"", "\"dat\"", "\"\"", "\"data:image/png;base64\"", "\"Data:a;base64,Zg==\"",
+            "[1]"})
+    void nextDataUri_whenNotADataUri_throwsLoaderException(final String json) throws IOException {
+        final var parser = parser(json);
+        final var sink = mock(Base64Sink.class);
+
+        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+    }
+
+    /**
+     * Checks that a prefix over the limit of a string is rejected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void nextDataUri_whenPrefixTooLong_throwsLoaderException() throws IOException {
+        final var parser = parser("\"data:" + "a".repeat(TOO_LONG_STRING) + ";base64,Zg==\"");
+        final var sink = mock(Base64Sink.class);
+
+        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+    }
+
+    /**
+     * Checks that a prefix that crosses the end of the buffer is read.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @Test
+    void nextDataUri_whenPrefixCrossesTheBuffer_decodesIt() throws IOException, LoaderException {
+        for (var offset = 0; offset < PADDING_RANGE; offset++) {
+            final var output = new ByteArrayOutputStream();
+            final var filler = "x".repeat(BUFFER_SIZE - offset);
+            final var parser = parser("[\"" + filler + "\",\"data:image/png;base64," + DATA_URI_BASE64 + "\"]");
+            parser.beginArray();
+            assertEquals(filler, parser.nextString());
+
+            assertTrue(parser.peekStringStartsWith("data:"), "offset " + offset);
+            final var result = parser.nextDataUri(collector(output));
+
+            assertEquals("image/png", result, "offset " + offset);
+            assertEquals(DATA_URI_TEXT, output.toString(StandardCharsets.UTF_8), "offset " + offset);
+        }
+    }
+
+    /**
+     * Checks that invalid base64 after the prefix is rejected.
+     *
+     * @param data content after the comma.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"Zg=", "Z", "Zm 9v", "Zg==x", "Zm-v"})
+    void nextDataUri_whenInvalidBase64_throwsLoaderException(final String data) throws IOException {
+        final var parser = parser("\"data:image/png;base64," + data + "\"");
+        final var sink = mock(Base64Sink.class);
+
+        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+    }
+
+    /**
+     * Checks that an unterminated string is rejected, either in the prefix or in the data.
+     *
+     * @param json document to be parsed.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"data:image/png", "\"data:image/png;base64,Zm9v", "\"data:image/png;base64,Zg=="})
+    void nextDataUri_whenUnterminatedString_throwsLoaderException(final String json) throws IOException {
+        final var parser = parser(json);
+        final var sink = mock(Base64Sink.class);
+
+        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+    }
+
+    /**
+     * Checks that the token is not consumed when the string starts with the prefix.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the string is malformed.
+     */
+    @Test
+    void peekStringStartsWith_whenStringStartsWithPrefix_returnsTrueWithoutConsuming()
+            throws IOException, LoaderException {
+        final var parser = parser("[\"data:text/plain;base64,Zg==\"]");
+        parser.beginArray();
+        final var position = parser.getPosition();
+
+        assertTrue(parser.peekStringStartsWith("data:"));
+        assertTrue(parser.peekStringStartsWith("data:text/plain;base64,"));
+        assertEquals(position, parser.getPosition());
+        assertEquals("data:text/plain;base64,Zg==", parser.nextString());
+    }
+
+    /**
+     * Checks the cases where the next token does not start with the prefix.
+     *
+     * @param json document to be parsed.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the document is malformed.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"\"buffer.bin\"", "\"dat\"", "\"\"", "\"d\\u0061ta:\"", "7", "[1]", "\"Data:\""})
+    void peekStringStartsWith_whenStringDoesNotStartWithPrefix_returnsFalse(final String json)
+            throws IOException, LoaderException {
+        final var parser = parser(json);
+        final var position = parser.getPosition();
+
+        assertFalse(parser.peekStringStartsWith("data:"));
+        assertEquals(position, parser.getPosition());
     }
 
     /**

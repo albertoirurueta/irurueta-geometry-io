@@ -1,0 +1,1443 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/**
+ * Unit tests for {@link GLTFWriter} and {@link GLTFWriterListener}.
+ */
+class GLTFWriterTest {
+
+    /**
+     * Folder containing the input files used by tests.
+     */
+    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
+
+    /**
+     * Name of the OBJ file with materials and textures.
+     */
+    private static final String TEXTURED_OBJ = "M1112.obj";
+
+    /**
+     * Name of the material library of the OBJ file with materials and textures.
+     */
+    private static final String TEXTURED_MTL = "M1112.mtl";
+
+    /**
+     * Name of the JPEG image used by the OBJ file with materials and textures.
+     */
+    private static final String JPEG_IMAGE = "hierronegro.jpg";
+
+    /**
+     * Name of the BMP image.
+     */
+    private static final String BMP_IMAGE = "Svalbard.bmp";
+
+    /**
+     * Name of the binary STL file.
+     */
+    private static final String STL_FILE = "booksBinary.stl";
+
+    /**
+     * Name of the PLY file.
+     */
+    private static final String PLY_FILE = "booksAscii.ply";
+
+    /**
+     * Name of the OBJ file without materials.
+     */
+    private static final String PLAIN_OBJ = "books.obj";
+
+    /**
+     * Maximum number of bytes of the JSON that tests need to read.
+     */
+    private static final int ENOUGH = 1_000_000;
+
+    /**
+     * Alignment in bytes of the chunks of a GLB.
+     */
+    private static final int ALIGNMENT = 4;
+
+    /**
+     * Number of bytes of the header and the chunk header of a GLB.
+     */
+    private static final int HEADERS = 20;
+
+    /**
+     * Size of the image written by tests.
+     */
+    private static final int IMAGE_SIZE = 4;
+
+    /**
+     * Number of bytes of the positions of a triangle.
+     */
+    private static final int TRIANGLE_BYTES = 36;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final int TRIANGLE_VERTICES = 3;
+
+    /**
+     * Small limit of the size of a buffer in bytes, so that the second triangle needs another buffer.
+     */
+    private static final long SMALL_BUFFER = 48L;
+
+    /**
+     * Limit of the size of a buffer that makes every array need a buffer of its own.
+     */
+    private static final long SMALL_LIMIT = 16L;
+
+    /**
+     * Small limit of the length of a GLB.
+     */
+    private static final long SMALL_GLB = 40L;
+
+    /**
+     * Name with spaces and non-ASCII characters.
+     */
+    private static final String SPECIAL_NAME = "mi modelo \u00f1";
+
+    /**
+     * Precision of the data that is written and read again.
+     */
+    private static final float PRECISION = 1e-6f;
+
+    /**
+     * Folder for temporary files.
+     */
+    @TempDir
+    Path tempDir;
+
+    /**
+     * Folder for the files that are parsed to check them.
+     */
+    @TempDir
+    Path checkDir;
+
+    /**
+     * Readers to be closed after parsing.
+     */
+    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+
+    /**
+     * Checks the default state of the writers.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void constructor_whenFileOrStream_hasDefaultState() throws Exception {
+        final var loader = createLoader(triangle(0.0f));
+        final var listener = mock(GeometryWriterListener.class);
+        final var gltf = tempDir.resolve("a.gltf").toFile();
+        final var glb = tempDir.resolve("a.glb").toFile();
+        final var stream = new ByteArrayOutputStream();
+
+        final var gltfWriter = new GLTFWriter(loader, gltf);
+        final var glbWriter = new GLTFWriter(loader, glb, listener);
+        final var streamWriter = new GLTFWriter(loader, stream);
+        final var listenedStreamWriter = new GLTFWriter(loader, stream, listener);
+
+        assertEquals(gltf, gltfWriter.getFile());
+        assertEquals(GLTFStorageMode.SEPARATE, gltfWriter.getStorageMode());
+        assertEquals(GLTFStorageMode.GLB, glbWriter.getStorageMode());
+        assertEquals(GLTFStorageMode.GLB, streamWriter.getStorageMode());
+        assertEquals(GLTFStorageMode.SEPARATE,
+                new GLTFWriter(loader, tempDir.resolve("A.GLTF").toFile()).getStorageMode());
+        assertSame(listener, glbWriter.getListener());
+        assertSame(listener, listenedStreamWriter.getListener());
+        assertNull(streamWriter.getFile());
+        assertNull(streamWriter.getTemporaryFolder());
+        assertTrue(gltfWriter.isReady());
+        assertTrue(streamWriter.isReady());
+        assertFalse(new GLTFWriter(loader, (File) null).isReady());
+        assertFalse(new GLTFWriter(null, stream).isReady());
+    }
+
+    /**
+     * Checks the setters.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setters_whenNotLocked_changeState() throws Exception {
+        final var writer = new GLTFWriter(createLoader(), new ByteArrayOutputStream());
+
+        writer.setStorageMode(GLTFStorageMode.EMBEDDED);
+        writer.setTemporaryFolder(tempDir.toFile());
+
+        assertEquals(GLTFStorageMode.EMBEDDED, writer.getStorageMode());
+        assertEquals(tempDir.toFile(), writer.getTemporaryFolder());
+
+        writer.setStorageMode(null);
+        assertEquals(GLTFStorageMode.GLB, writer.getStorageMode());
+    }
+
+    /**
+     * Checks that setters and write fail while writing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void setters_whenLocked_throwLockedException() throws Exception {
+        final var failures = new ArrayList<AssertionError>();
+        final var listener = mock(GeometryWriterListener.class);
+        doAnswer(invocation -> {
+            final var writer = (GLTFWriter) invocation.<GeometryWriter>getArgument(0);
+            try {
+                assertThrows(LockedException.class, () -> writer.setStorageMode(GLTFStorageMode.GLB));
+                assertThrows(LockedException.class, () -> writer.setTemporaryFolder(null));
+                assertThrows(LockedException.class, writer::write);
+            } catch (final AssertionError e) {
+                failures.add(e);
+            }
+            return null;
+        }).when(listener).onChunkAvailable(any(), any());
+
+        new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream(), listener).write();
+
+        verify(listener).onChunkAvailable(any(), any());
+        assertTrue(failures.isEmpty(), failures::toString);
+    }
+
+    /**
+     * Checks that a writer that is not ready cannot write.
+     */
+    @Test
+    void write_whenNotReady_throwsNotReadyException() {
+        assertThrows(NotReadyException.class, new GLTFWriter(createLoader(), (File) null)::write);
+    }
+
+    /**
+     * Checks the header, the paddings and the chunks of a GLB written to a stream.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenGlbToStream_writesHeaderAndPaddedChunks() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f), triangle(1.0f)), out);
+        writer.setTemporaryFolder(Files.createDirectory(tempDir.resolve("staging")).toFile());
+
+        writer.write();
+        final var glb = Glb.of(out.toByteArray());
+
+        assertEquals(GLTFFormat.GLB_MAGIC, glb.magic);
+        assertEquals(GLTFFormat.GLB_VERSION, glb.version);
+        assertEquals(out.size(), glb.totalLength);
+        assertEquals(0, glb.json.length % ALIGNMENT);
+        assertEquals(0, glb.bin.length % ALIGNMENT);
+        assertEquals(0, out.size() % ALIGNMENT);
+        assertTrue(glb.jsonText().endsWith("}") || glb.jsonText().endsWith(" "));
+        assertTrue(glb.jsonText().contains("\"generator\":\"" + GLTFFormat.GENERATOR + "\""));
+        assertTrue(glb.jsonText().contains("\"nodes\":[0,1]"));
+        assertFalse(glb.jsonText().contains("\"uri\""));
+        assertEquals(1, glb.jsonText().split("\"buffers\"").length - 1);
+        parse(glb.json);
+        assertTrue(glb.bin.length >= 2 * TRIANGLE_BYTES);
+        assertTrue(writer.getLostFeatures().isEmpty());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that the GLB written to a file is the same as the one written to a stream.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenGlbToFile_writesTheSameAsToStream() throws Exception {
+        final var file = tempDir.resolve("model.glb").toFile();
+        final var out = new ByteArrayOutputStream();
+
+        new GLTFWriter(createLoader(triangle(0.0f)), file).write();
+        new GLTFWriter(createLoader(triangle(0.0f)), out).write();
+
+        assertArrayEquals(out.toByteArray(), Files.readAllBytes(file.toPath()));
+        assertEquals(1, Files.list(tempDir).count());
+    }
+
+    /**
+     * Checks that an empty mesh is a valid GLB without binary chunk.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenMeshIsEmpty_writesGlbWithoutBinaryChunk() throws Exception {
+        final var out = new ByteArrayOutputStream();
+
+        new GLTFWriter(createLoader(), out).write();
+        final var glb = Glb.of(out.toByteArray());
+
+        assertEquals(0, glb.bin.length);
+        assertFalse(glb.jsonText().contains("\"buffers\""));
+        assertFalse(glb.jsonText().contains("\"nodes\":["));
+        parse(glb.json);
+    }
+
+    /**
+     * Checks the separate mode: the {@code .bin} is written and referenced, and the JSON goes last.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparate_writesGltfAndBin() throws Exception {
+        final var file = tempDir.resolve("model.gltf").toFile();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f)), file);
+
+        writer.write();
+        final var json = Files.readString(file.toPath());
+        final var bin = Files.readAllBytes(tempDir.resolve("model.bin"));
+
+        parse(json.getBytes(StandardCharsets.UTF_8));
+        assertTrue(json.contains("\"uri\":\"model.bin\""));
+        assertTrue(json.contains("\"buffers\":[{\"byteLength\":" + bin.length + ",\"uri\":\"model.bin\"}]"), json);
+        assertEquals(0, bin.length % ALIGNMENT);
+        assertEquals(2, Files.list(tempDir).count());
+    }
+
+    /**
+     * Checks that a buffer that would exceed the limit starts another file.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenBufferLimitIsReached_startsAnotherBin() throws Exception {
+        final var file = tempDir.resolve("big.gltf").toFile();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f), triangle(1.0f)), file);
+        writer.setMaxBufferBytes(SMALL_BUFFER);
+
+        writer.write();
+        final var json = Files.readString(file.toPath());
+
+        assertTrue(Files.exists(tempDir.resolve("big.bin")));
+        assertTrue(Files.exists(tempDir.resolve("big_1.bin")));
+        assertTrue(json.contains("\"uri\":\"big.bin\""));
+        assertTrue(json.contains("\"uri\":\"big_1.bin\""));
+        assertEquals(Files.size(tempDir.resolve("big_1.bin")), lengthOfBuffer(json, 1));
+        assertEquals(Files.size(tempDir.resolve("big.bin")), lengthOfBuffer(json, 0));
+    }
+
+    /**
+     * Checks that a mesh without data does not leave an empty {@code .bin}.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparateAndMeshIsEmpty_leavesNoBin() throws Exception {
+        final var file = tempDir.resolve("empty.gltf").toFile();
+
+        new GLTFWriter(createLoader(), file).write();
+
+        assertFalse(Files.exists(tempDir.resolve("empty.bin")));
+        assertFalse(Files.readString(file.toPath()).contains("buffers"));
+    }
+
+    /**
+     * Checks the embedded mode: one data URI that has the declared length.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenEmbedded_writesDataUri() throws Exception {
+        final var file = tempDir.resolve("embedded.gltf").toFile();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f)), file);
+        writer.setStorageMode(GLTFStorageMode.EMBEDDED);
+
+        writer.write();
+        final var json = Files.readString(file.toPath());
+        final var prefix = "\"uri\":\"data:application/octet-stream;base64,";
+        final var start = json.indexOf(prefix) + prefix.length();
+        final var data = Base64.getDecoder().decode(json.substring(start, json.indexOf('"', start)));
+
+        parse(json.getBytes(StandardCharsets.UTF_8));
+        assertEquals(lengthOfBuffer(json, 0), data.length);
+        assertEquals(1, Files.list(tempDir).count());
+    }
+
+    /**
+     * Checks that the stream receives the JSON and the listener receives the buffers.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparateToStream_usesListenerForBuffers() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var buffers = new HashMap<String, ByteArrayOutputStream>();
+        final var listener = mock(GLTFWriterListener.class);
+        doAnswer(invocation -> {
+            final var buffer = new ByteArrayOutputStream();
+            buffers.put(invocation.getArgument(1), buffer);
+            return buffer;
+        }).when(listener).onBufferRequested(any(), any());
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f), triangle(1.0f)), out, listener);
+        writer.setStorageMode(GLTFStorageMode.SEPARATE);
+        writer.setMaxBufferBytes(SMALL_BUFFER);
+
+        writer.write();
+        final var json = out.toString(StandardCharsets.UTF_8);
+
+        assertEquals(Set.of("model.bin", "model_1.bin"), buffers.keySet());
+        assertTrue(json.contains("\"uri\":\"model_1.bin\""));
+        assertEquals(buffers.get("model.bin").size(), lengthOfBuffer(json, 0));
+        verify(listener).onWriteEnd(writer);
+    }
+
+    /**
+     * Checks that writing to a stream in separate mode without the listener fails before anything happens.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenSeparateToStreamWithoutGltfListener_failsBeforeWriting() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var listener = mock(GeometryWriterListener.class);
+        final var withoutListener = new GLTFWriter(createLoader(triangle(0.0f)), out);
+        withoutListener.setStorageMode(GLTFStorageMode.SEPARATE);
+        final var withOther = new GLTFWriter(createLoader(triangle(0.0f)), out, listener);
+        withOther.setStorageMode(GLTFStorageMode.SEPARATE);
+
+        assertThrows(LoaderException.class, withoutListener::write);
+        assertThrows(LoaderException.class, withOther::write);
+
+        assertEquals(0, out.size());
+        verify(listener, never()).onWriteStart(any());
+        assertFalse(withOther.isLocked());
+    }
+
+    /**
+     * Checks that a listener that gives no stream for a buffer makes writing fail.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenListenerGivesNoBufferStream_throwsIoException() throws Exception {
+        final var listener = mock(GLTFWriterListener.class);
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream(), listener);
+        writer.setStorageMode(GLTFStorageMode.SEPARATE);
+
+        assertThrows(IOException.class, writer::write);
+
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks names with spaces and non-ASCII characters in the nodes, the files and the URIs.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenNamesAreSpecial_encodesUris() throws Exception {
+        final var chunk = triangle(0.0f);
+        chunk.setName(SPECIAL_NAME);
+        final var file = tempDir.resolve(SPECIAL_NAME + ".gltf").toFile();
+
+        new GLTFWriter(createLoader(chunk), file).write();
+        final var json = Files.readString(file.toPath());
+
+        parse(json.getBytes(StandardCharsets.UTF_8));
+        assertTrue(json.contains("\"name\":\"" + SPECIAL_NAME + "\""));
+        assertTrue(json.contains("\"uri\":\"mi%20modelo%20%C3%B1.bin\""));
+        assertTrue(Files.exists(tempDir.resolve(SPECIAL_NAME + ".bin")));
+        assertEquals("a%20b%C3%B1%2F.png-_~", GLTFWriter.encodeUri("a b\u00f1/.png-_~"));
+    }
+
+    /**
+     * Checks that a name that is blank or has control characters still gives a valid buffer name.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenFileNameHasOnlyAnExtension_usesDefaultBufferName() throws Exception {
+        final var file = tempDir.resolve(".gltf").toFile();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f)), file);
+        writer.setStorageMode(GLTFStorageMode.SEPARATE);
+
+        writer.write();
+
+        assertTrue(Files.exists(tempDir.resolve("model.bin")));
+    }
+
+    /**
+     * Checks the names of the buffers of files without the standard extension, with a leading dot or with control
+     * characters.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparateFileHasOtherNames_derivesBufferNames() throws Exception {
+        for (final var name : new String[]{"plain", ".hidden", "ctrl\u0001.json"}) {
+            final var folder = Files.createDirectory(tempDir.resolve("n" + Math.abs(name.hashCode())));
+            final var writer = new GLTFWriter(createLoader(triangle(0.0f)), folder.resolve(name).toFile());
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+
+            writer.write();
+
+            try (var files = Files.list(folder)) {
+                assertEquals(Set.of(name, name.equals("plain") ? "plain.bin" : name.equals(".hidden")
+                        ? "model.bin" : "ctrl_.bin"), files.map(f -> f.getFileName().toString())
+                        .collect(Collectors.toSet()));
+            }
+        }
+    }
+
+    /**
+     * Checks that a buffer file that has the name of the output file or of the source is rejected.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenBufferWouldOverwriteOutputOrSource_throwsIoException() throws Exception {
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f)), tempDir.resolve("same.bin").toFile());
+        writer.setStorageMode(GLTFStorageMode.SEPARATE);
+        final var original = Files.readAllBytes(Path.of(INPUT_FOLDER, STL_FILE));
+        final var second = tempDir.resolve("big_1.bin");
+        Files.write(second, original);
+
+        assertThrows(IOException.class, writer::write);
+        try (var loader = new STLLoader(second.toFile())) {
+            final var splitting = new GLTFWriter(loader, tempDir.resolve("big.gltf").toFile());
+            splitting.setMaxBufferBytes(SMALL_LIMIT);
+
+            assertThrows(IOException.class, splitting::write);
+        }
+
+        assertArrayEquals(original, Files.readAllBytes(second));
+        assertFalse(Files.exists(tempDir.resolve("big.bin")));
+    }
+
+    /**
+     * Checks that a temporary image file that cannot be created is reported as no file.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void defaultReceivedTextureFile_whenFolderDoesNotExist_returnsNull() throws Exception {
+        final var writer = new GLTFWriter(createLoader(), new ByteArrayOutputStream());
+        writer.setTemporaryFolder(tempDir.resolve("missing").toFile());
+
+        assertNull(writer.defaultReceivedTextureFile());
+    }
+
+    /**
+     * Checks the sources: PLY, OBJ, STL, binary and JSON, in the three modes.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSourcesAreOfEveryFormat_writesValidDocuments() throws Exception {
+        final var sources = new HashMap<String, File>();
+        sources.put("ply", Path.of(INPUT_FOLDER, PLY_FILE).toFile());
+        sources.put("obj", Path.of(INPUT_FOLDER, PLAIN_OBJ).toFile());
+        sources.put("stl", Path.of(INPUT_FOLDER, STL_FILE).toFile());
+        sources.put("binary", convertTextured(true));
+        sources.put("json", convertTextured(false));
+
+        for (final var entry : sources.entrySet()) {
+            for (final var mode : GLTFStorageMode.values()) {
+                final var file = tempDir.resolve(entry.getKey() + "-" + mode + (mode == GLTFStorageMode.GLB
+                        ? ".glb" : ".gltf")).toFile();
+                try (var loader = GeometryLoader.create(entry.getValue())) {
+                    final var writer = new GLTFWriter(loader, file);
+                    writer.setStorageMode(mode);
+                    writer.write();
+                }
+
+                final var json = mode == GLTFStorageMode.GLB ? Glb.of(Files.readAllBytes(file.toPath())).json
+                        : Files.readAllBytes(file.toPath());
+                parse(json);
+                assertTrue(new String(json, StandardCharsets.UTF_8).contains("\"meshes\""), entry.getKey());
+            }
+        }
+    }
+
+    /**
+     * Checks that a glTF source is written in the three modes with the same data.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSourceIsGltf_writesSameDataInEveryMode() throws Exception {
+        final var source = texturedGlb();
+        final var expected = loadAll(source);
+
+        for (final var mode : GLTFStorageMode.values()) {
+            final var file = tempDir.resolve("copy-" + mode + (mode == GLTFStorageMode.GLB ? ".glb" : ".gltf"))
+                    .toFile();
+            try (var loader = new GLTFLoader(source)) {
+                final var writer = new GLTFWriter(loader, file);
+                writer.setStorageMode(mode);
+                writer.write();
+            }
+
+            final var chunks = loadAll(file);
+            assertEquals(expected.size(), chunks.size(), mode.toString());
+            for (var i = 0; i < chunks.size(); i++) {
+                assertArrayEquals(expected.get(i).getVerticesCoordinatesData(),
+                        chunks.get(i).getVerticesCoordinatesData(), 0.0f);
+                assertArrayEquals(expected.get(i).getIndicesData(), chunks.get(i).getIndicesData());
+                assertArrayEquals(expected.get(i).getNormalsData(), chunks.get(i).getNormalsData(), PRECISION);
+                assertArrayEquals(expected.get(i).getTextureCoordinatesData(),
+                        chunks.get(i).getTextureCoordinatesData(), PRECISION);
+                assertEquals(expected.get(i).getMaterial().getBaseColorTextureMap() != null,
+                        chunks.get(i).getMaterial().getBaseColorTextureMap() != null, mode.toString());
+            }
+        }
+    }
+
+    /**
+     * Checks that a glTF source is written in every other format.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSourceIsGltf_writesEveryFormat() throws Exception {
+        final var source = texturedGlb();
+        final var expected = loadAll(source);
+        var vertices = 0;
+        for (final var chunk : expected) {
+            vertices += chunk.getVerticesCoordinatesData().length / TRIANGLE_VERTICES;
+        }
+        final var targets = new HashMap<GeometryFormat, File>();
+        targets.put(GeometryFormat.OBJ, tempDir.resolve("from-gltf.obj").toFile());
+        targets.put(GeometryFormat.PLY, tempDir.resolve("from-gltf.ply").toFile());
+        targets.put(GeometryFormat.STL, tempDir.resolve("from-gltf.stl").toFile());
+        targets.put(GeometryFormat.BINARY3, tempDir.resolve("from-gltf.bin3").toFile());
+        targets.put(GeometryFormat.JSON, tempDir.resolve("from-gltf.json").toFile());
+
+        for (final var entry : targets.entrySet()) {
+            try (var loader = new GLTFLoader(source)) {
+                switch (entry.getKey()) {
+                    case OBJ -> new OBJWriter(loader, entry.getValue()).write();
+                    case PLY -> new PLYWriter(loader, entry.getValue()).write();
+                    case STL -> new STLWriter(loader, entry.getValue()).write();
+                    case BINARY3 -> new BinaryWriter(loader, entry.getValue()).write();
+                    default -> {
+                        try (var out = Files.newOutputStream(entry.getValue().toPath())) {
+                            new JsonWriter(loader, out).write();
+                        }
+                    }
+                }
+            }
+
+            assertEquals(entry.getKey() == GeometryFormat.STL ? null : entry.getKey(),
+                    entry.getKey() == GeometryFormat.STL ? null : GeometryFormatDetector.detect(entry.getValue()));
+            try (var loader = GeometryLoader.create(entry.getValue())) {
+                var count = 0;
+                final var iterator = loader.load();
+                while (iterator.hasNext()) {
+                    count += iterator.next().getVerticesCoordinatesData().length / TRIANGLE_VERTICES;
+                }
+                if (entry.getKey() != GeometryFormat.STL && entry.getKey() != GeometryFormat.OBJ) {
+                    assertEquals(vertices, count, entry.getKey().toString());
+                }
+                assertTrue(count > 0, entry.getKey().toString());
+            }
+        }
+    }
+
+    /**
+     * Checks that data that was repaired while loading a glTF source is reported as lost, and fails when strict.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenGltfSourceHasInvalidNormals_reportsLostFeature() throws Exception {
+        final var source = tempDir.resolve("invalid.gltf");
+        final var data = ByteBuffer.allocate(TRIANGLE_BYTES * 2).order(ByteOrder.LITTLE_ENDIAN);
+        data.putFloat(0).putFloat(0).putFloat(0).putFloat(1).putFloat(0).putFloat(0).putFloat(0).putFloat(1)
+                .putFloat(0);
+        for (var i = 0; i < TRIANGLE_VERTICES * 3; i++) {
+            data.putFloat(0);
+        }
+        Files.writeString(source, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":72,\"uri\":"
+                + "\"data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(data.array())
+                + "\"}],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":36},{\"buffer\":0,"
+                + "\"byteOffset\":36,\"byteLength\":36}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
+                + "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5126,\"count\":3,"
+                + "\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,"
+                + "\"NORMAL\":1}}]}]}");
+        final var listener = mock(GeometryWriterListener.class);
+
+        try (var loader = new GLTFLoader(source.toFile())) {
+            new GLTFWriter(loader, new ByteArrayOutputStream(), listener).write();
+        }
+        verify(listener).onFeatureLost(any(), eq(GeometryFeature.NORMALS));
+
+        try (var loader = new GLTFLoader(source.toFile())) {
+            final var strict = new GLTFWriter(loader, new ByteArrayOutputStream());
+            strict.setStrict(true);
+            assertThrows(LostDataException.class, strict::write);
+        }
+    }
+
+    /**
+     * Checks that an external buffer of a glTF source is never written over.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenBufferIsTheExternalBufferOfGltfSource_throwsIoException() throws Exception {
+        final var original = tempDir.resolve("original.gltf");
+        final var bin = tempDir.resolve("geometry.bin");
+        final var data = ByteBuffer.allocate(TRIANGLE_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        data.putFloat(0).putFloat(0).putFloat(0).putFloat(1).putFloat(0).putFloat(0).putFloat(0).putFloat(1)
+                .putFloat(0);
+        Files.write(bin, data.array());
+        Files.writeString(original, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":36,\"uri\":"
+                + "\"geometry.bin\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],\"accessors\":[{"
+                + "\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],\"meshes\":[{"
+                + "\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}]}");
+
+        try (var loader = new GLTFLoader(original.toFile())) {
+            final var writer = new GLTFWriter(loader, tempDir.resolve("geometry.gltf").toFile());
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+
+            assertThrows(IOException.class, writer::write);
+        }
+        try (var loader = new GLTFLoader(original.toFile())) {
+            final var writer = new GLTFWriter(loader, tempDir.resolve("fine.gltf").toFile());
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+
+            assertDoesNotThrow(writer::write);
+        }
+
+        assertArrayEquals(data.array(), Files.readAllBytes(bin));
+    }
+
+    /**
+     * Loads every chunk of a file.
+     *
+     * @param file file in any format.
+     * @return chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> loadAll(final File file) throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (var loader = GeometryLoader.create(file)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Creates a GLB from the OBJ with materials and textures.
+     *
+     * @return GLB file.
+     * @throws Exception if writing fails.
+     */
+    private File texturedGlb() throws Exception {
+        final var obj = copyTexturedObj();
+        final var target = tempDir.resolve("textured.glb").toFile();
+        try (var loader = new OBJLoader(obj)) {
+            new GLTFWriter(loader, target).write();
+        }
+        return target;
+    }
+
+    /**
+     * Checks that an OBJ with materials keeps its JPEG image in the GLB, and reports what is lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenObjHasTextures_embedsJpegAndReportsLostFeatures() throws Exception {
+        final var obj = copyTexturedObj();
+        final var out = new ByteArrayOutputStream();
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, out);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.MATERIALS));
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+        final var glb = Glb.of(out.toByteArray());
+        final var json = glb.jsonText();
+        final var image = Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE));
+
+        parse(glb.json);
+        assertTrue(json.contains("\"images\":[{\"bufferView\":"), json);
+        assertTrue(json.contains("\"mimeType\":\"image/jpeg\""));
+        assertTrue(indexOf(glb.bin, image) >= 0);
+        assertTrue(json.contains("\"baseColorTexture\""));
+    }
+
+    /**
+     * Checks that strict mode fails when features are lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenStrictAndFeaturesAreLost_throwsLostDataException() throws Exception {
+        final var obj = copyTexturedObj();
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
+            writer.setStrict(true);
+
+            assertThrows(LostDataException.class, writer::write);
+            assertFalse(writer.isLocked());
+        }
+    }
+
+    /**
+     * Checks the separate mode with images: copied next to the document and referenced with encoded URIs.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparateObjHasTextures_copiesImage() throws Exception {
+        final var obj = copyTexturedObj();
+        final var target = Files.createDirectory(tempDir.resolve("target"));
+        final var file = target.resolve("out model.gltf").toFile();
+
+        try (var loader = new OBJLoader(obj)) {
+            new GLTFWriter(loader, file).write();
+        }
+        final var json = Files.readString(file.toPath());
+
+        parse(json.getBytes(StandardCharsets.UTF_8));
+        assertTrue(json.contains("\"images\":[{\"uri\":\"" + JPEG_IMAGE + "\",\"mimeType\":\"image/jpeg\"}]"), json);
+        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)),
+                Files.readAllBytes(target.resolve(JPEG_IMAGE)));
+        assertTrue(json.contains("\"uri\":\"out%20model.bin\""));
+    }
+
+    /**
+     * Checks that an image that is neither PNG nor JPEG is reported as lost and not written.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenImageIsBmp_losesTextures() throws Exception {
+        final var obj = writeObj("bmp", BMP_IMAGE);
+        Files.copy(Path.of(INPUT_FOLDER, BMP_IMAGE), tempDir.resolve(BMP_IMAGE));
+        final var out = new ByteArrayOutputStream();
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, out);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+
+        assertFalse(Glb.of(out.toByteArray()).jsonText().contains("\"images\""));
+    }
+
+    /**
+     * Checks that PNG images are written in the three modes, and that a missing image is lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenImageIsPng_writesItInEveryMode() throws Exception {
+        final var obj = writeObj("png", "tex.png");
+        final var image = new BufferedImage(IMAGE_SIZE, IMAGE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        assertTrue(ImageIO.write(image, "png", tempDir.resolve("tex.png").toFile()));
+        final var pngBytes = Files.readAllBytes(tempDir.resolve("tex.png"));
+
+        final var glbOut = new ByteArrayOutputStream();
+        try (var loader = new OBJLoader(obj)) {
+            new GLTFWriter(loader, glbOut).write();
+            final var embedded = tempDir.resolve("embedded.gltf").toFile();
+            final var embeddedWriter = new GLTFWriter(loader, embedded);
+            embeddedWriter.setStorageMode(GLTFStorageMode.EMBEDDED);
+            embeddedWriter.write();
+            final var separate = Files.createDirectory(tempDir.resolve("separate")).resolve("s.gltf").toFile();
+            new GLTFWriter(loader, separate).write();
+
+            final var glb = Glb.of(glbOut.toByteArray());
+            assertTrue(glb.jsonText().contains("\"mimeType\":\"image/png\""));
+            assertTrue(indexOf(glb.bin, pngBytes) >= 0);
+            final var embeddedJson = Files.readString(embedded.toPath());
+            assertTrue(embeddedJson.contains("\"mimeType\":\"image/png\""));
+            parse(embeddedJson.getBytes(StandardCharsets.UTF_8));
+            assertTrue(Files.readString(separate.toPath()).contains("\"uri\":\"tex.png\""));
+            assertArrayEquals(pngBytes, Files.readAllBytes(separate.toPath().resolveSibling("tex.png")));
+        }
+    }
+
+    /**
+     * Checks that an OBJ without its image reports textures as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenImageIsMissing_losesTextures() throws Exception {
+        final var obj = writeObj("missing", "missing.png");
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+    }
+
+    /**
+     * Checks that the images of a binary or JSON source are kept and their temporary files are deleted.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSourceEmbedsImages_keepsThemAndDeletesTemporaryFiles() throws Exception {
+        for (final var binary : new boolean[]{true, false}) {
+            final var source = convertTextured(binary);
+            final var staging = Files.createDirectories(tempDir.resolve("staging-" + binary));
+            final var out = new ByteArrayOutputStream();
+
+            try (var loader = GeometryLoader.create(source)) {
+                final var writer = new GLTFWriter(loader, out);
+                writer.setTemporaryFolder(staging.toFile());
+                writer.write();
+            }
+            final var glb = Glb.of(out.toByteArray());
+
+            assertTrue(glb.jsonText().contains("\"mimeType\":\"image/jpeg\""), "binary=" + binary);
+            try (var files = Files.list(staging)) {
+                assertEquals(0, files.count());
+            }
+        }
+    }
+
+    /**
+     * Checks that the listener receives the images in the separate mode when writing to a stream, and that skipping
+     * an image reports textures as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenSeparateToStreamWithImages_usesListenerForImages() throws Exception {
+        final var obj = copyTexturedObj();
+        final var images = new HashMap<String, ByteArrayOutputStream>();
+        final var listener = mock(GLTFWriterListener.class);
+        doAnswer(invocation -> new ByteArrayOutputStream()).when(listener).onBufferRequested(any(), any());
+        doReturn(new File(obj.getParentFile(), TEXTURED_MTL)).when(listener).onMaterialFileRequested(any(), any());
+        doAnswer(invocation -> {
+            invocation.<Texture>getArgument(1).setValid(true);
+            return new File(obj.getParentFile(), JPEG_IMAGE);
+        }).when(listener).onValidateTexture(any(), any());
+        doAnswer(invocation -> {
+            final var image = new ByteArrayOutputStream();
+            images.put(invocation.getArgument(2), image);
+            return image;
+        }).when(listener).onTextureRequested(any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, out, listener);
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+            writer.write();
+        }
+
+        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)), images.get(JPEG_IMAGE).toByteArray());
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"uri\":\"" + JPEG_IMAGE + "\""));
+
+        final var skipping = mock(GLTFWriterListener.class);
+        doAnswer(invocation -> new ByteArrayOutputStream()).when(skipping).onBufferRequested(any(), any());
+        doReturn(new File(obj.getParentFile(), TEXTURED_MTL)).when(skipping).onMaterialFileRequested(any(), any());
+        doAnswer(invocation -> {
+            invocation.<Texture>getArgument(1).setValid(true);
+            return new File(obj.getParentFile(), JPEG_IMAGE);
+        }).when(skipping).onValidateTexture(any(), any());
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, new ByteArrayOutputStream(), skipping);
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+    }
+
+    /**
+     * Checks that a listener that is not a GLTF listener can still write embedded images.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenListenerOnlyReceivesTextures_embedsImage() throws Exception {
+        final var obj = copyTexturedObj();
+        final var listener = mock(GeometryWriterListener.class);
+        doReturn(new File(obj.getParentFile(), TEXTURED_MTL)).when(listener).onMaterialFileRequested(any(), any());
+        doAnswer(invocation -> {
+            final var texture = invocation.<Texture>getArgument(1);
+            texture.setValid(true);
+            return Path.of(INPUT_FOLDER, JPEG_IMAGE).toFile();
+        }).when(listener).onValidateTexture(any(), any());
+        final var out = new ByteArrayOutputStream();
+
+        try (var loader = new OBJLoader(obj)) {
+            new GLTFWriter(loader, out, listener).write();
+        }
+
+        verify(listener).onWriteEnd(any());
+        assertTrue(Glb.of(out.toByteArray()).jsonText().contains("\"mimeType\":\"image/jpeg\""));
+    }
+
+    /**
+     * Checks that a failure unlocks the writer and leaves no temporary files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenLoadingFails_unlocksAndLeavesNoTemporaryFiles() throws Exception {
+        final var staging = Files.createDirectory(tempDir.resolve("staging"));
+        final var loader = mock(GeometryLoader.class);
+        doThrow(new LoaderException()).when(loader).load();
+        final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
+        writer.setTemporaryFolder(staging.toFile());
+        final var embedded = new GLTFWriter(loader, new ByteArrayOutputStream());
+        embedded.setStorageMode(GLTFStorageMode.EMBEDDED);
+        embedded.setTemporaryFolder(staging.toFile());
+
+        assertThrows(LoaderException.class, writer::write);
+        assertThrows(LoaderException.class, embedded::write);
+
+        assertFalse(writer.isLocked());
+        assertFalse(embedded.isLocked());
+        try (var files = Files.list(staging)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    /**
+     * Checks that a failure in the middle of the separate mode removes the {@code .bin} files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenChunkFailsInSeparateMode_deletesBuffers() throws Exception {
+        final var invalid = new DataChunk();
+        invalid.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        invalid.setIndicesData(new int[]{0, 1, 2});
+        invalid.setNormalsData(new float[]{0, 0, 1});
+        final var file = tempDir.resolve("failing.gltf").toFile();
+        final var writer = new GLTFWriter(createLoader(triangle(0.0f), invalid), file);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertFalse(Files.exists(tempDir.resolve("failing.bin")));
+        assertFalse(file.exists());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that a GLB that exceeds the limit fails while staging, and that one that exceeds it only with the JSON
+     * fails too, without leaving temporary files.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenGlbExceedsLimit_throwsLoaderException() throws Exception {
+        final var staging = Files.createDirectory(tempDir.resolve("staging"));
+        final var small = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
+        small.setMaxGlbLength(SMALL_GLB);
+        small.setTemporaryFolder(staging.toFile());
+        final var exact = new ByteArrayOutputStream();
+        new GLTFWriter(createLoader(triangle(0.0f)), exact).write();
+        final var almost = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
+        almost.setMaxGlbLength(exact.size() - 1L);
+        almost.setTemporaryFolder(staging.toFile());
+        final var fits = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
+        fits.setMaxGlbLength(exact.size());
+
+        final var error = assertThrows(LoaderException.class, small::write);
+        assertThrows(LoaderException.class, almost::write);
+        assertDoesNotThrow(fits::write);
+
+        assertTrue(error.getMessage().contains("SEPARATE"));
+        try (var files = Files.list(staging)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    /**
+     * Checks that an image that makes a GLB exceed the limit fails the writing, although the failure happens while
+     * the image is copied by a callback of the loader.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenImageExceedsGlbLimit_throwsLoaderException() throws Exception {
+        final var obj = copyTexturedObj();
+        final var staging = Files.createDirectory(tempDir.resolve("staging"));
+
+        try (var loader = new OBJLoader(obj)) {
+            final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
+            writer.setMaxGlbLength(Files.size(Path.of(INPUT_FOLDER, JPEG_IMAGE)) / 2);
+            writer.setTemporaryFolder(staging.toFile());
+
+            assertThrows(LoaderException.class, writer::write);
+        }
+
+        try (var files = Files.list(staging)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    /**
+     * Checks that the writer never writes over the file read by the loader.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenOutputIsTheSource_failsWithoutChangingIt() throws Exception {
+        final var original = Files.readAllBytes(Path.of(INPUT_FOLDER, STL_FILE));
+        final var glb = tempDir.resolve("source.glb");
+        final var bin = tempDir.resolve("source.bin");
+        final var gltf = tempDir.resolve("source.gltf");
+        Files.write(glb, original);
+        Files.write(bin, original);
+        Files.write(gltf, original);
+
+        try (var loader = new STLLoader(glb.toFile())) {
+            assertThrows(IOException.class, new GLTFWriter(loader, glb.toFile())::write);
+        }
+        try (var loader = new STLLoader(bin.toFile())) {
+            assertThrows(IOException.class, new GLTFWriter(loader, gltf.toFile())::write);
+        }
+        try (var loader = new STLLoader(bin.toFile())) {
+            final var other = tempDir.resolve("source.bin.gltf").toFile();
+            final var writer = new GLTFWriter(loader, other);
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+            assertDoesNotThrow(writer::write);
+        }
+        try (var loader = new STLLoader(bin.toFile())) {
+            final var named = tempDir.resolve("source.bin").toFile();
+            final var writer = new GLTFWriter(loader, named);
+            writer.setStorageMode(GLTFStorageMode.SEPARATE);
+            assertThrows(IOException.class, writer::write);
+        }
+
+        assertArrayEquals(original, Files.readAllBytes(glb));
+        assertArrayEquals(original, Files.readAllBytes(bin));
+        assertArrayEquals(original, Files.readAllBytes(gltf));
+    }
+
+    /**
+     * Checks that lost features of the chunks are reported to the listener.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenChunkHasExtraAttributeOfFiveComponents_reportsLostFeature() throws Exception {
+        final var chunk = triangle(0.0f);
+        chunk.addVertexAttribute(new VertexAttribute("FIVE", 5, new float[TRIANGLE_VERTICES * 5]));
+        final var listener = mock(GeometryWriterListener.class);
+        final var writer = new GLTFWriter(createLoader(chunk), new ByteArrayOutputStream(), listener);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.EXTRA_ATTRIBUTES), writer.getLostFeatures());
+        verify(listener).onFeatureLost(writer, GeometryFeature.EXTRA_ATTRIBUTES);
+    }
+
+    /**
+     * Checks that the hook for embedded images creates a temporary file that the caller deletes.
+     */
+    @Test
+    void defaultReceivedTextureFile_whenNotWriting_isDeletedByWriter() {
+        final var writer = new GLTFWriter(createLoader(), new ByteArrayOutputStream());
+
+        final var file = writer.defaultReceivedTextureFile();
+
+        assertTrue(file.exists());
+        assertTrue(file.delete());
+    }
+
+    /**
+     * Checks that the base class does not keep embedded images by default.
+     */
+    @Test
+    void defaultReceivedTextureFile_whenWriterIsNotGltf_isNull() {
+        assertNull(new OBJWriter(createLoader(), new ByteArrayOutputStream()).defaultReceivedTextureFile());
+    }
+
+    /**
+     * Checks that a texture file that does not exist is ignored.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void processTextureFile_whenFileDoesNotExist_isIgnored() throws Exception {
+        final var writer = new GLTFWriter(createLoader(), new ByteArrayOutputStream());
+
+        assertDoesNotThrow(() -> writer.processTextureFile(new Texture(1), tempDir.resolve("none.png").toFile()));
+    }
+
+    /**
+     * Gets the declared length of a buffer.
+     *
+     * @param json  JSON document.
+     * @param index index of the buffer.
+     * @return declared length.
+     */
+    private static long lengthOfBuffer(final String json, final int index) {
+        final var buffers = json.substring(json.indexOf("\"buffers\":["));
+        var start = 0;
+        for (var i = 0; i <= index; i++) {
+            start = buffers.indexOf("\"byteLength\":", start) + "\"byteLength\":".length();
+        }
+        var end = start;
+        while (Character.isDigit(buffers.charAt(end))) {
+            end++;
+        }
+        return Long.parseLong(buffers.substring(start, end));
+    }
+
+    /**
+     * Finds an array within another.
+     *
+     * @param data   array to search.
+     * @param target array to find.
+     * @return index of the first match, or -1.
+     */
+    private static int indexOf(final byte[] data, final byte[] target) {
+        for (var i = 0; i + target.length <= data.length; i++) {
+            if (data[i] == target[0] && Arrays.equals(data, i, i + target.length, target, 0, target.length)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Checks that a document is well-formed JSON.
+     *
+     * @param json bytes of the document.
+     * @throws Exception if it is not valid.
+     */
+    private void parse(final byte[] json) throws Exception {
+        final var file = Files.createTempFile(checkDir, "check", ".json").toFile();
+        Files.write(file.toPath(), json);
+        final var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+        readers.add(reader);
+        final var parser = new JsonParser(reader, 0, json.length);
+        parser.skipValue();
+        parser.endDocument();
+        reader.close();
+    }
+
+    /**
+     * Writes an OBJ with a material that has a texture.
+     *
+     * @param name  name of the files.
+     * @param image name of the image of the material.
+     * @return OBJ file.
+     * @throws IOException if the files cannot be written.
+     */
+    private File writeObj(final String name, final String image) throws IOException {
+        Files.writeString(tempDir.resolve(name + ".mtl"), "newmtl m\nKd 1 1 1\nmap_Kd " + image + "\n");
+        final var obj = tempDir.resolve(name + ".obj");
+        Files.writeString(obj, "mtllib " + name + ".mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\n"
+                + "usemtl m\nf 1/1 2/2 3/3\n");
+        return obj.toFile();
+    }
+
+    /**
+     * Copies the OBJ with materials and its library and image to a folder.
+     *
+     * @return copied OBJ file.
+     * @throws IOException if the files cannot be copied.
+     */
+    private File copyTexturedObj() throws IOException {
+        final var folder = Files.createDirectories(tempDir.resolve("textured"));
+        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+                StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
+        return Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+                StandardCopyOption.REPLACE_EXISTING).toFile();
+    }
+
+    /**
+     * Converts the OBJ with materials to a binary or JSON file with embedded images.
+     *
+     * @param binary true to convert to binary, false to convert to JSON.
+     * @return converted file.
+     * @throws Exception if the conversion fails.
+     */
+    private File convertTextured(final boolean binary) throws Exception {
+        final var obj = copyTexturedObj();
+        final var target = tempDir.resolve("converted-" + binary + (binary ? ".bin3" : ".json")).toFile();
+        final var listener = mock(GeometryWriterListener.class);
+        doReturn(new File(obj.getParentFile(), TEXTURED_MTL)).when(listener).onMaterialFileRequested(any(), any());
+        doAnswer(invocation -> {
+            invocation.<Texture>getArgument(1).setValid(true);
+            return new File(obj.getParentFile(), JPEG_IMAGE);
+        }).when(listener).onValidateTexture(any(), any());
+        try (var loader = new OBJLoader(obj)) {
+            if (binary) {
+                new BinaryWriter(loader, target, listener).write();
+            } else {
+                try (var out = Files.newOutputStream(target.toPath())) {
+                    new JsonWriter(loader, out, listener).write();
+                }
+            }
+        }
+        return target;
+    }
+
+    /**
+     * Creates a loader that returns chunks.
+     *
+     * @param chunks chunks to be returned.
+     * @return mocked loader.
+     */
+    private static GeometryLoader createLoader(final DataChunk... chunks) {
+        final var loader = mock(GeometryLoader.class);
+        final var iterator = Arrays.asList(chunks).iterator();
+        try {
+            doReturn(new GeometryLoaderIterator() {
+                @Override
+                public boolean hasNext() {
+                    return iterator.hasNext();
+                }
+
+                @Override
+                public DataChunk next() {
+                    return iterator.next();
+                }
+            }).when(loader).load();
+        } catch (final Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return loader;
+    }
+
+    /**
+     * Creates a triangle chunk.
+     *
+     * @param dx displacement along X.
+     * @return chunk with one triangle.
+     */
+    private static DataChunk triangle(final float dx) {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{dx, 0, 0, dx + 1, 0, 0, dx, 1, 0});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        return chunk;
+    }
+
+    /**
+     * Parts of a GLB.
+     */
+    private static final class Glb {
+
+        /**
+         * Magic number.
+         */
+        private int magic;
+
+        /**
+         * Version.
+         */
+        private int version;
+
+        /**
+         * Length declared by the header.
+         */
+        private long totalLength;
+
+        /**
+         * Content of the JSON chunk, with padding.
+         */
+        private byte[] json;
+
+        /**
+         * Content of the binary chunk, with padding, empty if there is none.
+         */
+        private byte[] bin = new byte[0];
+
+        /**
+         * Splits a GLB.
+         *
+         * @param data bytes of the file.
+         * @return parts of the file.
+         */
+        static Glb of(final byte[] data) {
+            final var buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+            final var result = new Glb();
+            result.magic = buffer.getInt();
+            result.version = buffer.getInt();
+            result.totalLength = Integer.toUnsignedLong(buffer.getInt());
+            assertEquals(GLTFFormat.GLB_CHUNK_TYPE_JSON, buffer.getInt(HEADERS - 4));
+            final var jsonLength = buffer.getInt(HEADERS - 8);
+            result.json = Arrays.copyOfRange(data, HEADERS, HEADERS + jsonLength);
+            final var next = HEADERS + jsonLength;
+            if (next < data.length) {
+                final var binLength = buffer.getInt(next);
+                assertEquals(GLTFFormat.GLB_CHUNK_TYPE_BIN, buffer.getInt(next + 4));
+                result.bin = Arrays.copyOfRange(data, next + 8, next + 8 + binLength);
+                assertEquals(next + 8 + binLength, data.length);
+            }
+            return result;
+        }
+
+        /**
+         * Gets the JSON as text.
+         *
+         * @return JSON text.
+         */
+        String jsonText() {
+            return new String(json, StandardCharsets.UTF_8).stripTrailing();
+        }
+    }
+}

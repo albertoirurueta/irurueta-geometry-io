@@ -32,7 +32,7 @@ import java.nio.file.Path;
  * The same file is reused by every chunk, it is created when first needed and it is deleted by {@link #close()}.
  * Instances are not thread safe.
  */
-final class JsonStaging {
+final class ChunkStaging {
 
     /**
      * Prefix of the name of the temporary file.

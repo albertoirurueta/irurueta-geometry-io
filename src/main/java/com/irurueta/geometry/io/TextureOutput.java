@@ -217,10 +217,21 @@ final class TextureOutput {
         if (loader == null || loader.file == null || !texture.isFileNameAvailable()) {
             return null;
         }
+        return resolveInside(loader.file, texture.getFileName());
+    }
+
+    /**
+     * Finds a file named by a relative path, which must be in the folder of a source file or below it, after resolving
+     * symbolic links.
+     *
+     * @param source source file, whose folder confines the search.
+     * @param path   relative path of the file to be found. Both kinds of separators are accepted.
+     * @return file, or null if it does not exist, is not a regular file or is outside the folder of the source file.
+     */
+    static File resolveInside(final File source, final String path) {
         try {
-            final var folder = loader.file.getAbsoluteFile().getParentFile().toPath().toRealPath();
-            final var path = texture.getFileName().replace('\\', '/');
-            final var candidate = folder.resolve(path).normalize();
+            final var folder = source.getAbsoluteFile().getParentFile().toPath().toRealPath();
+            final var candidate = folder.resolve(path.replace('\\', '/')).normalize();
             if (!candidate.startsWith(folder) || !Files.isRegularFile(candidate)) {
                 return null;
             }

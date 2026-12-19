@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `GLTFWriter`, `GLTFWriterListener`, `GLTFStorageMode`, `GLTFLoader`, `GLTFLoaderListener` and `GeometryFormat.GLTF`:
+  write and read glTF 2.0. `GLTFWriter` writes a `.glb` (default), a `.gltf` with `.bin` files (`SEPARATE`, a new one
+  before 1 GiB) or a `.gltf` with the buffer as a base64 data URI (`EMBEDDED`), to a `File` or an `OutputStream`, with
+  bounded memory; a `.glb` over 4 GiB fails with a clear error. `GLTFLoader` reads both containers, flattens the node
+  hierarchy (transforms applied), accessors of every component type, interleaved and sparse data, strips, fans and loops,
+  and buffers in the BIN chunk, external files or data URIs. `GeometryLoader.create(File)` and `GeometryFormatDetector`
+  recognise glTF by content and by the `.gltf` and `.glb` extensions. No new dependency.
+- Materials in glTF: PBR fields, texture sampling with `KHR_texture_transform` (rotation ignored) and
+  `KHR_materials_emissive_strength`; `KHR_materials_unlit` and `KHR_materials_pbrSpecularGlossiness` are read, and the
+  other `KHR_materials_*` are ignored. Draco and meshopt compressed files are rejected with a clear `LoaderException`.
+  V of the texture coordinates is flipped (the library keeps it at the bottom) and 8-bit colours are converted between sRGB
+  and linear.
+- glTF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the glTF row and column.
+  New page `format-gltf.adoc`.
+
 - `JsonLoader`, `JsonLoaderListener` and `GeometryFormat.JSON`: read JSON versions 2 and 1, with a strict streaming
   parser (no new dependency, malformed UTF-8 is an error), bounded memory, optional division of chunks over
   `maxVerticesInChunk`, and remote textures reported to the listener but never downloaded. `GeometryLoader.create(File)`
@@ -181,6 +196,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `BinaryLoader`: `isValidFile()` followed by `load()` on the same instance now works.
 - `BinaryWriter` throws `IOException` if the output file is the file that its loader reads, and always closes the
   output and unlocks itself and its loader after a failure.
+
+- `JsonStaging` is renamed `ChunkStaging` (package-private), because glTF shares it. There is no public API change.
 
 ### Fixed
 
