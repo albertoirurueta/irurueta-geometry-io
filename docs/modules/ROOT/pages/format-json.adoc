@@ -128,6 +128,10 @@ Materials are stored once, by content: chunks that share a material share its en
 xref:index.adoc#_node_transform[Node transform]. It has not been applied to the coordinates.
 * `colors` are integers from 0 to 255 with `colorComponents` (3 or 4) values per vertex. `floatColors` are linear from 0
 to 1.
+* The colours and the transparency of a material are limited to 0 to 255 when they are written (an OBJ material can have
+colours over 1). `LoaderJson` also limits the colours of version 1 files, because previous releases wrote them without
+limit, and rejects them in version 2.
+* The names of chunks and extra attributes have up to 65535 characters. `write()` throws `LoaderException` for a longer one.
 * Names of materials are lost (`Material` has no name), as in binary v3.
 
 === Arrays: numbers or base64
@@ -198,6 +202,8 @@ before large allocations. Missing corners are computed from the positions.
 STL and OBJ, looking at the first 64 KB: after white space and an optional byte order mark, an object with the member
 `"format":"irurueta-geometry-io"` (version 2), or whose first key is `"textures"` followed by `"chunks"` or by an element
 that starts with `"id"` (version 1). Other files that start with `{` (glTF, Meshroom) are not taken as a mesh by content.
+A version 2 document can also start with `"textures"`: `LoaderJson` then looks for the member `format` and for the keys of
+the first chunk to know its version, so the order of the members does not matter.
 The extension `.json` is used as the last resort.
 
 === Splitting chunks
@@ -244,14 +250,16 @@ also when its image is embedded.
 === Remote textures
 
 The loader *never downloads* a remote texture: it calls `onRemoteTexture` with the id, size, URL and remote id found in
-the document. When `WriterJson` has a JSON source, it forwards the URL and the id to its own `WriterListenerJson` and
-writes them (if `setRemoteTextureUrlEnabled` or `setRemoteTextureIdEnabled` is on). Other writers (binary, OBJ, PLY, STL)
-cannot store them and report `TEXTURES` as lost.
+the document. When `WriterJson` has a JSON source, it always writes the URL and the id of the source, together with the
+image if it is embedded. If `setRemoteTextureUrlEnabled` or `setRemoteTextureIdEnabled` is on, the URL or id that the
+`WriterListenerJson` gives for a texture with an image replaces the one of the source. Other writers (binary, OBJ, PLY, STL)
+cannot store them, and report `TEXTURES` as lost when the image is not available either. An I/O error writing a remote
+texture makes `write()` fail.
 
 == Version 1
 
-Version 1 is the format that `WriterJson` wrote before version 2 (`setVersion(WriterJson.VERSION_1)` still writes it, byte
-for byte as before). `LoaderJson` reads it: it shares the parser and most material keys with version 2. It is written as
+Version 1 is the format that `WriterJson` wrote before version 2 (`setVersion(WriterJson.VERSION_1)` still writes it
+with the same bytes as before, except that remote URLs and ids are escaped and material colours are limited to 0 to 255). `LoaderJson` reads it: it shares the parser and most material keys with version 2. It is written as
 `{"textures":[...],"chunks":[...],"minCorner":[...],"maxCorner":[...]}` and its limits are:
 
 * No `format`, `version`, counts or `footerOffset`, no base64 arrays (numbers only) and no shared materials: each chunk

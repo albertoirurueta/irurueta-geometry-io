@@ -110,9 +110,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`WriterJson` writes JSON version 2 by default.** The document has other keys (`positions` instead of
   `vertexPositions`, `materialIndex` and a `materials` array instead of one material in each chunk, counts, `format`,
   `version`, `footerOffset`), so code that reads the old document directly must change. Call
-  `setVersion(WriterJson.VERSION_1)` to keep writing the previous format, byte for byte.
+  `setVersion(WriterJson.VERSION_1)` to keep writing the previous format, with the same bytes except for the
+  two changes below.
 - With version 2, `WriterJson.write()` throws `LoaderException` when the charset is not UTF-8. Remote texture URLs and ids
-  are now escaped in version 1 too.
+  are now escaped, and the colours and the transparency of materials limited to 0 to 255, in version 1 too.
 - **Incompatible:** writers now follow the naming scheme of loaders. Behaviour, methods and written files do not
   change, and there are no deprecated aliases: replace the old names in your code.
   - `MeshWriter` is now `Writer`.

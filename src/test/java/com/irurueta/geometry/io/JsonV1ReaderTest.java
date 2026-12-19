@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
@@ -509,7 +510,7 @@ class JsonV1ReaderTest {
             "{\"diffuseTextureId\":1,\"diffuseTextureSampling\":{\"wrap\":[\"REPEAT\",\"NONE\"]}}",
             "{\"diffuseTextureId\":\"1\"}",
             "{\"diffuseColor\":[1,2]}",
-            "{\"diffuseColor\":[1,2,256]}",
+            "{\"diffuseColor\":[1,2,1.5]}",
             "{\"transparency\":256}",
             "{\"illumination\":\"NONE\"}",
             "{\"alphaMode\":1}"
@@ -658,6 +659,48 @@ class JsonV1ReaderTest {
         assertEquals(TEXTURE_WIDTH, chunks.getFirst().getMaterial().getDiffuseTextureMap().getWidth());
         assertEquals(-1, reader.getMaterialCount());
         assertNull(reader.getMinCorner());
+    }
+
+    /**
+     * Checks that the version of a document that starts like version 1 is found from its members.
+     *
+     * @param text     document.
+     * @param expected true if the document has version 2.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+            "{\"textures\":[],\"chunks\":[{\"indices\":[0],\"positions\":[1,2,3]}]}|true",
+            "{\"textures\":[],\"chunks\":[{\"indices\":[0],\"vertexPositions\":[1,2,3]}]}|false",
+            "{\"textures\":[],\"chunks\":[{}],\"a\":1,\"format\":\"irurueta-geometry-io\"}|true",
+            "{\"textures\":[],\"chunks\":[],\"a\":1,\"format\":\"other\"}|false",
+            "{\"textures\":[],\"format\":2,\"chunks\":[]}|false",
+            "{\"textures\":[],\"format\":\"irurueta-geometry-io\",\"chunks\":[]}|true",
+            "{\"textures\":[],\"chunks\":[]}|false",
+            "{\"textures\":[],\"chunks\":[{\"indices\":[}|false"
+    })
+    void isVersion2_whenDocumentStartsLikeVersion1_dependsOnMembers(final String text, final boolean expected)
+            throws Exception {
+        final var reader = open(text, true);
+
+        reader.readStructure();
+
+        assertEquals(expected, reader.isVersion2());
+    }
+
+    /**
+     * Checks that the colours of a material out of 0 to 255, which previous releases could write, are limited.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void readChunk_whenMaterialColorIsOutOfRange_limitsIt() throws Exception {
+        final var material = readFirst("{\"textures\":[],\"chunks\":[{\"material\":{\"id\":0,"
+                + "\"specularColor\":[382,-5,1]}}]}", true).getMaterial();
+
+        assertEquals(JsonText.MAX_UNSIGNED_BYTE, material.getSpecularRedColor());
+        assertEquals(0, material.getSpecularGreenColor());
+        assertEquals(1, material.getSpecularBlueColor());
     }
 
     /**

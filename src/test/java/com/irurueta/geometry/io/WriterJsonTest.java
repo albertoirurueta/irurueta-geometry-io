@@ -21,6 +21,7 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 
@@ -63,6 +64,11 @@ import static org.mockito.Mockito.verify;
  * Unit tests for {@link WriterJson}.
  */
 class WriterJsonTest {
+
+    /**
+     * Value over the maximum of a colour, as loaded from an OBJ material whose colour is 1.5.
+     */
+    private static final short OVER_RANGE = 382;
 
     /**
      * One half.
@@ -1847,8 +1853,9 @@ class WriterJsonTest {
         final var json = writeFromJson(source, version, createListener(tempDir), false);
 
         assertEquals(textures, countOccurrences(json, "\"data\":\""));
-        // the remote location of the source is not written again as a second texture
-        assertFalse(json.contains("\"remoteUrl\""));
+        // the remote location is written with the image, not as a second texture
+        assertEquals(textures, countOccurrences(json, "\"remoteUrl\""));
+        assertEquals(textures, countOccurrences(json, "\"remoteId\""));
     }
 
     /**
@@ -1874,6 +1881,72 @@ class WriterJsonTest {
                 writer.write();
                 assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
             }
+        }
+    }
+
+    /**
+     * Checks that the remote reference of a texture of a JSON source is written together with its image, or alone
+     * when images are not embedded, and nothing is lost.
+     *
+     * @param version version to write.
+     * @param embed   true to embed images.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"1,true", "1,false", "2,true", "2,false"})
+    void write_whenJsonSourceTextureHasImageAndRemoteReference_keepsReference(final int version,
+                                                                              final boolean embed) throws Exception {
+        final var source = "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"textures\":[{\"id\":3,\"width\":1,"
+                + "\"height\":1,\"remoteUrl\":\"https://x.test/a.png\",\"remoteId\":\"a\","
+                + "\"data\":\"AAAA\"}],\"chunks\":[]}";
+        final var listener = createListener(tempDir);
+        final var out = new ByteArrayOutputStream();
+        try (final var loader = jsonLoader(source)) {
+            final var writer = new WriterJson(loader, out, listener);
+            writer.setVersion(version);
+            writer.setEmbedTexturedEnabled(embed);
+            writer.setStrict(true);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().isEmpty());
+        }
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        assertEquals(1, countOccurrences(json, "\"remoteUrl\":\"https://x.test/a.png\""));
+        assertEquals(1, countOccurrences(json, "\"remoteId\":"));
+        assertEquals(embed ? 1 : 0, countOccurrences(json, "\"data\":\"AAAA\""));
+        assertEquals(1, countOccurrences(json, "\"id\":3"));
+    }
+
+    /**
+     * Checks that the colours and the transparency of a material are limited to the range that the loader accepts.
+     *
+     * @param version version to write.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {WriterJson.VERSION_1, WriterJson.VERSION_2})
+    void write_whenMaterialValuesAreOutOfRange_limitsThem(final int version) throws Exception {
+        final var material = new Material();
+        material.setAmbientColor(OVER_RANGE, (short) 0, (short) 1);
+        material.setDiffuseColor((short) 1, OVER_RANGE, (short) 2);
+        material.setSpecularColor((short) 1, (short) 2, OVER_RANGE);
+        material.setTransparency(OVER_RANGE);
+        final var chunk = createTriangleChunk();
+        chunk.setMaterial(material);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(createLoader(chunk), out);
+        writer.setVersion(version);
+
+        writer.write();
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"ambientColor\":[255,0,1]"));
+        assertTrue(json.contains("\"diffuseColor\":[1,255,2]"));
+        assertTrue(json.contains("\"specularColor\":[1,2,255]"));
+        assertTrue(json.contains("\"transparency\":255"));
+        try (final var loader = jsonLoader(json)) {
+            assertEquals(JsonText.MAX_UNSIGNED_BYTE, loader.load().next().getMaterial().getAmbientRedColor());
         }
     }
 

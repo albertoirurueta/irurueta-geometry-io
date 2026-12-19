@@ -65,6 +65,27 @@ import static org.mockito.Mockito.when;
 class LoaderJsonTest {
 
     /**
+     * Format and version members of a version 2 document.
+     */
+    private static final String V2_FORMAT = "\"format\":\"irurueta-geometry-io\",\"version\":2";
+
+    /**
+     * Textures of a document that start with the id, as in version 1.
+     */
+    private static final String ID_FIRST_TEXTURES = "\"textures\":[{\"id\":3,\"width\":1,\"height\":1}]";
+
+    /**
+     * Chunks of a version 2 document with one point, and their materials.
+     */
+    private static final String V2_CHUNKS = "\"chunks\":[{\"name\":\"n\",\"materialIndex\":0,\"positions\":[1,2,3]}],"
+            + "\"materials\":[{\"id\":7}]";
+
+    /**
+     * Identifier of the material of {@link #V2_CHUNKS}.
+     */
+    private static final int V2_MATERIAL_ID = 7;
+
+    /**
      * Start of every document, without the footer.
      */
     private static final String HEAD = "{\"format\":\"irurueta-geometry-io\",\"version\":2,";
@@ -540,6 +561,49 @@ class LoaderJsonTest {
         final var content = "{" + prefix + (prefix.endsWith(",") ? "" : ",") + "\"format\":\"irurueta-geometry-io\"}";
         try (final var loader = new LoaderJson(write("mesh.json", content))) {
             assertEquals(valid, loader.isValidFile());
+        }
+    }
+
+    /**
+     * Checks that a version 2 document is read as such when its first member is the textures, wherever the format is.
+     *
+     * @param content document.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{" + ID_FIRST_TEXTURES + "," + V2_FORMAT + "," + V2_CHUNKS + "}",
+            "{" + ID_FIRST_TEXTURES + "," + V2_CHUNKS + "," + V2_FORMAT + "}",
+            "{\"textures\":[]," + V2_FORMAT + "," + V2_CHUNKS + "}",
+            "{\"textures\":[]," + V2_CHUNKS + "," + V2_FORMAT + "}"
+    })
+    void load_whenVersion2StartsWithTextures_readsVersion2(final String content) throws Exception {
+        try (final var loader = new LoaderJson(write("mesh.json", content))) {
+            assertTrue(loader.isValidFile());
+
+            final var chunks = readAll(loader);
+
+            assertEquals(1, chunks.size());
+            assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f}, chunks.getFirst().getVerticesCoordinatesData());
+            assertEquals(V2_MATERIAL_ID, chunks.getFirst().getMaterial().getId());
+        }
+    }
+
+    /**
+     * Checks that a version 2 document is read as such when its textures are so large that the format is out of the
+     * inspected bytes.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void load_whenVersion2StartsWithLargeTextures_readsVersion2() throws Exception {
+        final var textures = "\"textures\":[{\"id\":3,\"data\":\"" + "AAAA".repeat(PADDING) + "\"}]";
+        try (final var loader = new LoaderJson(write("mesh.json", "{" + textures + "," + V2_FORMAT + "," + V2_CHUNKS
+                + "}"))) {
+            final var chunks = readAll(loader);
+
+            assertEquals(1, chunks.size());
+            assertEquals(V2_MATERIAL_ID, chunks.getFirst().getMaterial().getId());
         }
     }
 

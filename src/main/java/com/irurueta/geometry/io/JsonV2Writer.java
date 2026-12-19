@@ -232,8 +232,8 @@ final class JsonV2Writer {
      *
      * @param chunk chunk to write.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if the chunk is not consistent, has colours out of 0 to 255 or a transform with
-     *                               non-finite values.
+     * @throws LoaderException       if the chunk is not consistent, has colours out of 0 to 255, a name that is too
+     *                               long or a transform with non-finite values.
      * @throws IllegalStateException if chunks cannot be written now.
      */
     void writeChunk(final DataChunk chunk) throws IOException, LoaderException {
@@ -241,6 +241,7 @@ final class JsonV2Writer {
         final var vertexCount = ChunkChecks.check(chunk);
         final var colors = chunk.getColorData();
         checkColors(colors);
+        checkNames(chunk);
         final var matrix = chunk.isTransformAvailable() ? chunk.getTransform().asMatrix() : null;
         if (matrix != null) {
             checkTransform(matrix);
@@ -387,6 +388,37 @@ final class JsonV2Writer {
     }
 
     /**
+     * Checks that the names of a chunk and of its extra attributes are not longer than what the loader accepts.
+     *
+     * @param chunk chunk to check.
+     * @throws LoaderException if a name is too long.
+     */
+    private static void checkNames(final DataChunk chunk) throws LoaderException {
+        if (chunk.isNameAvailable()) {
+            checkNameLength(chunk.getName(), "name of the chunk");
+        }
+        if (chunk.areVertexAttributesAvailable()) {
+            for (final var attribute : chunk.getVertexAttributes()) {
+                checkNameLength(attribute.getName(), "name of an attribute");
+            }
+        }
+    }
+
+    /**
+     * Checks that a name is not longer than what the loader accepts.
+     *
+     * @param name name to check.
+     * @param what description of the name, used in the message.
+     * @throws LoaderException if the name is too long.
+     */
+    private static void checkNameLength(final String name, final String what) throws LoaderException {
+        if (name.length() > BinaryV3Format.MAX_NAME_LENGTH) {
+            throw new LoaderException("The " + what + " has " + name.length() + " characters, more than "
+                    + BinaryV3Format.MAX_NAME_LENGTH);
+        }
+    }
+
+    /**
      * Checks that all values of a transform are finite.
      *
      * @param matrix matrix of the transform.
@@ -446,7 +478,7 @@ final class JsonV2Writer {
         }
         if (material.isTransparencyAvailable()) {
             builder.append(nextKey(JsonV2Format.KEY_TRANSPARENCY))
-                    .append(material.getTransparency());
+                    .append(JsonText.unsignedByte(material.getTransparency()));
         }
         if (material.isIlluminationAvailable()) {
             builder.append(nextKey(JsonV2Format.KEY_ILLUMINATION))
@@ -576,7 +608,7 @@ final class JsonV2Writer {
     }
 
     /**
-     * Appends a colour.
+     * Appends a colour, limited to 0 to 255.
      *
      * @param builder destination.
      * @param key     key of the colour.
@@ -586,8 +618,8 @@ final class JsonV2Writer {
      */
     private static void appendColor(final StringBuilder builder, final String key, final short red,
                                     final short green, final short blue) {
-        builder.append(nextKey(key)).append('[').append(red).append(COMMA).append(green).append(COMMA)
-                .append(blue).append(']');
+        builder.append(nextKey(key)).append('[').append(JsonText.unsignedByte(red)).append(COMMA)
+                .append(JsonText.unsignedByte(green)).append(COMMA).append(JsonText.unsignedByte(blue)).append(']');
     }
 
     /**

@@ -117,6 +117,11 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
     private boolean documentRead;
 
     /**
+     * Indicates if the document has version 2, although it starts like version 1.
+     */
+    private boolean version2;
+
+    /**
      * Constructor.
      *
      * @param reader reader of the bytes of the document. It is moved by this reader but not closed.
@@ -142,6 +147,7 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
         minCorner = null;
         maxCorner = null;
         documentRead = false;
+        version2 = false;
         seenTop = new HashSet<>();
         textureSizes.clear();
         references.clear();
@@ -154,6 +160,8 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
             if (JsonV2Format.KEY_CHUNKS.equals(name) && texturesPosition >= 0) {
                 // the textures are known, so the chunks are read later, without scanning them
                 chunksPosition = parser.getPosition();
+                version2 = version2 || looksLikeVersion2();
+                parser.seek(chunksPosition, TOP_DEPTH);
                 return;
             }
             readTopMember(name);
@@ -162,6 +170,16 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
         if (chunksPosition < 0) {
             throw new LoaderException("The chunks are missing");
         }
+    }
+
+    /**
+     * Indicates if the document has version 2, although it starts like version 1. In that case it cannot be read with
+     * this reader. It is known after reading the structure.
+     *
+     * @return true if the document has version 2.
+     */
+    boolean isVersion2() {
+        return version2;
     }
 
     /**
@@ -301,6 +319,24 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
     }
 
     /**
+     * Reads a colour of a material. Values out of 0 to 255 are limited to that range, because previous releases wrote
+     * them for the OBJ materials that have colours over 1.
+     *
+     * @return red, green and blue between 0 and 255.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the colour does not have 3 integers.
+     */
+    @Override
+    short[] readColor() throws IOException, LoaderException {
+        final var values = parser.nextInts(RGB);
+        final var result = new short[RGB];
+        for (var i = 0; i < RGB; i++) {
+            result[i] = (short) Math.clamp(values[i], 0, JsonText.MAX_UNSIGNED_BYTE);
+        }
+        return result;
+    }
+
+    /**
      * Reads the value of a member of the top object.
      *
      * @param name name of the member, already consumed.
@@ -319,8 +355,62 @@ final class JsonV1Reader extends AbstractJsonMeshReader {
             }
             case JsonV2Format.KEY_MIN_CORNER -> minCorner = parser.nextFloats(XYZ);
             case JsonV2Format.KEY_MAX_CORNER -> maxCorner = parser.nextFloats(XYZ);
+            case JsonV2Format.KEY_FORMAT -> version2 = readFormat() || version2;
             default -> parser.skipValue();
         }
+    }
+
+    /**
+     * Reads the format, which only documents of version 2 have.
+     *
+     * @return true if it is the name of the format of version 2.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the value is not valid.
+     */
+    private boolean readFormat() throws IOException, LoaderException {
+        if (parser.peek() != JsonParser.Token.STRING) {
+            parser.skipValue();
+            return false;
+        }
+        return JsonV2Format.FORMAT_NAME.equals(parser.nextString());
+    }
+
+    /**
+     * Checks whether the document has version 2, starting at the value of the chunks. It stops at the first key of a
+     * chunk that only one of the versions has, so normally only the start of the first chunk is read. If there is
+     * none, it looks for the format in the members that follow the chunks. An invalid document is not reported here,
+     * but when it is read afterwards.
+     *
+     * @return true if the document has version 2.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean looksLikeVersion2() throws IOException {
+        try {
+            parser.beginArray();
+            while (parser.hasNext()) {
+                parser.beginObject();
+                while (parser.hasNext()) {
+                    final var name = parser.nextName();
+                    final var inVersion1 = CHUNK_KEYS_V1.containsKey(name);
+                    final var inVersion2 = CHUNK_KEYS.contains(name);
+                    if (inVersion1 != inVersion2) {
+                        return inVersion2;
+                    }
+                    parser.skipValue();
+                }
+                parser.endObject();
+            }
+            parser.endArray();
+            while (parser.hasNext()) {
+                if (JsonV2Format.KEY_FORMAT.equals(parser.nextName())) {
+                    return readFormat();
+                }
+                parser.skipValue();
+            }
+        } catch (final LoaderException ignored) {
+            // reported when the document is read
+        }
+        return false;
     }
 
     /**

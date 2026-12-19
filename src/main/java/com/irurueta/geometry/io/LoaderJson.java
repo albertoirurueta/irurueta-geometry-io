@@ -103,6 +103,16 @@ public class LoaderJson extends Loader {
     private float lastProgress;
 
     /**
+     * Remote URL of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteUrl;
+
+    /**
+     * Remote identifier of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteId;
+
+    /**
      * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no loading has
      * started.
      */
@@ -245,6 +255,26 @@ public class LoaderJson extends Loader {
     }
 
     /**
+     * Gets the remote URL of the texture that is being delivered to the listener, so that a writer knows it before the
+     * image is written.
+     *
+     * @return remote URL, or null if the texture has none.
+     */
+    String getTextureRemoteUrl() {
+        return textureRemoteUrl;
+    }
+
+    /**
+     * Gets the remote identifier of the texture that is being delivered to the listener, so that a writer knows it
+     * before the image is written.
+     *
+     * @return remote identifier, or null if the texture has none.
+     */
+    String getTextureRemoteId() {
+        return textureRemoteId;
+    }
+
+    /**
      * Gets the temporary file used to divide chunks.
      *
      * @return path of the file, or null if it does not exist, which is the case when no chunk has been divided yet,
@@ -279,41 +309,43 @@ public class LoaderJson extends Loader {
         }
         pos++;
 
+        // version 1 is only a candidate: a later format member means that the document has version 2
+        var version = 0;
         var first = true;
         while (true) {
             pos = skipWhiteSpace(head, pos, length);
             if (pos >= length || head[pos] != '"') {
-                return 0;
+                return version;
             }
             final var keyEnd = skipString(head, pos, length);
             if (keyEnd < 0) {
-                return 0;
+                return version;
             }
             final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);
             pos = skipWhiteSpace(head, keyEnd, length);
             if (pos >= length || head[pos] != ':') {
-                return 0;
+                return version;
             }
             pos = skipWhiteSpace(head, pos + 1, length);
             if (pos >= length) {
-                return 0;
+                return version;
             }
 
             if (FORMAT_KEY.equals(key)) {
-                return isFormatName(head, pos, length) ? 2 : 0;
+                return isFormatName(head, pos, length) ? 2 : version;
             }
             if (first && TEXTURES_KEY.equals(key)) {
-                return isVersion1Textures(head, pos, length) ? 1 : 0;
+                version = isVersion1Textures(head, pos, length) ? 1 : 0;
             }
             first = false;
 
             final var valueEnd = skipValue(head, pos, length);
             if (valueEnd < 0) {
-                return 0;
+                return version;
             }
             pos = skipWhiteSpace(head, valueEnd, length);
             if (pos >= length || head[pos] != ',') {
-                return 0;
+                return version;
             }
             pos++;
         }
@@ -349,16 +381,34 @@ public class LoaderJson extends Loader {
      * @throws LoaderException if file is corrupted or cannot be interpreted.
      */
     private LoaderIteratorJson startLoading() throws IOException, LoaderException {
-        final var head = readHead();
-        final JsonMeshReader meshReader = jsonVersion(head, head.length) == 1
-                ? new JsonV1Reader(reader, 0, file.length())
-                : new JsonV2Reader(reader, 0, file.length());
-        meshReader.readStructure();
+        final var meshReader = openMeshReader();
         meshReader.readTextures(this::processTexture);
         meshReader.readMaterials();
         releaseStaging();
         staging = new JsonStaging();
         return new LoaderIteratorJson(meshReader, createRestartingIteratorListener());
+    }
+
+    /**
+     * Creates the reader for the version of the document, and reads its structure. The start of a document of version
+     * 2 whose first member is the textures looks like version 1, so the reader of version 1 checks it.
+     *
+     * @return reader with the structure already read.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     */
+    private JsonMeshReader openMeshReader() throws IOException, LoaderException {
+        final var head = readHead();
+        if (jsonVersion(head, head.length) == 1) {
+            final var version1Reader = new JsonV1Reader(reader, 0, file.length());
+            version1Reader.readStructure();
+            if (!version1Reader.isVersion2()) {
+                return version1Reader;
+            }
+        }
+        final var version2Reader = new JsonV2Reader(reader, 0, file.length());
+        version2Reader.readStructure();
+        return version2Reader;
     }
 
     /**
@@ -381,6 +431,8 @@ public class LoaderJson extends Loader {
             return;
         }
 
+        textureRemoteUrl = remoteUrl;
+        textureRemoteId = remoteId;
         if (image != null) {
             // request file where texture will be stored
             final var texFile = jsonListener.onTextureReceived(this, id, width, height);

@@ -333,8 +333,9 @@ public class WriterBinary extends Writer {
      *
      * @param chunk chunk about to be written.
      * @throws LostDataException if this writer is strict and a feature is lost.
+     * @throws IOException       if a remote texture could not be written.
      */
-    private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException, IOException {
         throwPendingLoss();
         final var lossy = version == VERSION_2 ? LOST_IN_VERSION_2 : LOST_IN_VERSION_3;
         for (final var feature : MeshFeatures.of(chunk)) {

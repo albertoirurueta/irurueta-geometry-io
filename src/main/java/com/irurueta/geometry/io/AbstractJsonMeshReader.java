@@ -686,6 +686,17 @@ abstract class AbstractJsonMeshReader implements JsonMeshReader {
     }
 
     /**
+     * Reads a colour of a material.
+     *
+     * @return red, green and blue between 0 and 255.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the colour is not valid.
+     */
+    short[] readColor() throws IOException, LoaderException {
+        return parser.nextUnsignedBytes(RGB);
+    }
+
+    /**
      * Throws an exception if a known key is repeated.
      *
      * @param known keys that cannot be repeated.
@@ -1051,17 +1062,6 @@ abstract class AbstractJsonMeshReader implements JsonMeshReader {
             case JsonV2Format.KEY_DOUBLE_SIDED -> material.setDoubleSided(parser.nextBoolean());
             default -> readMaterialExtra(name, material);
         }
-    }
-
-    /**
-     * Reads a colour of a material.
-     *
-     * @return red, green and blue between 0 and 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the colour is not valid.
-     */
-    private short[] readColor() throws IOException, LoaderException {
-        return parser.nextUnsignedBytes(RGB);
     }
 
     /**

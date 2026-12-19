@@ -22,6 +22,11 @@ package com.irurueta.geometry.io;
 final class JsonText {
 
     /**
+     * Maximum value of the components of the colours and of the transparency of a material.
+     */
+    static final int MAX_UNSIGNED_BYTE = 255;
+
+    /**
      * First character above the control characters, which must be escaped.
      */
     private static final char FIRST_NON_CONTROL = 0x20;
@@ -35,6 +40,17 @@ final class JsonText {
      * Constructor.
      */
     private JsonText() {
+    }
+
+    /**
+     * Limits a component of a colour or a transparency to the range that the format accepts. The materials of an OBJ
+     * file can have colours over 1, which are loaded as values over 255.
+     *
+     * @param value value of the component.
+     * @return value between 0 and {@link #MAX_UNSIGNED_BYTE}.
+     */
+    static int unsignedByte(final short value) {
+        return Math.clamp(value, 0, MAX_UNSIGNED_BYTE);
     }
 
     /**

@@ -83,6 +83,21 @@ public abstract class Writer {
     private LostDataException pendingLoss;
 
     /**
+     * I/O error found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     */
+    private IOException pendingFailure;
+
+    /**
+     * Remote URL that a JSON source gives to the texture whose image is being processed, or null.
+     */
+    private String sourceRemoteUrl;
+
+    /**
+     * Remote identifier that a JSON source gives to the texture whose image is being processed, or null.
+     */
+    private String sourceRemoteId;
+
+    /**
      * Constructor.
      *
      * @param loader loader to load a 3D file.
@@ -248,6 +263,24 @@ public abstract class Writer {
     }
 
     /**
+     * Gets the remote URL that a JSON source gives to the texture whose image is being processed.
+     *
+     * @return remote URL, or null if there is none.
+     */
+    final String getSourceRemoteUrl() {
+        return sourceRemoteUrl;
+    }
+
+    /**
+     * Gets the remote identifier that a JSON source gives to the texture whose image is being processed.
+     *
+     * @return remote identifier, or null if there is none.
+     */
+    final String getSourceRemoteId() {
+        return sourceRemoteId;
+    }
+
+    /**
      * Reports that a feature is lost. The listener is notified once for each feature and writing.
      *
      * @param feature feature that the output cannot hold.
@@ -282,12 +315,18 @@ public abstract class Writer {
     }
 
     /**
-     * Throws the failure kept by {@link #recordLost(MeshFeature)}, if any. It must be called after loading and before
-     * writing each chunk.
+     * Throws the failure kept by a callback that cannot throw, if any: an I/O error writing a remote texture, or the
+     * one of {@link #recordLost(MeshFeature)}. It must be called after loading and before writing each chunk.
      *
      * @throws LostDataException if a feature was lost while this writer was strict.
+     * @throws IOException       if a remote texture could not be written.
      */
-    void throwPendingLoss() throws LostDataException {
+    void throwPendingLoss() throws LostDataException, IOException {
+        if (pendingFailure != null) {
+            final var failure = pendingFailure;
+            pendingFailure = null;
+            throw failure;
+        }
         if (pendingLoss != null) {
             final var failure = pendingLoss;
             pendingLoss = null;
@@ -315,6 +354,7 @@ public abstract class Writer {
         try {
             lostFeatures.clear();
             pendingLoss = null;
+            pendingFailure = null;
             internalListeners.resetTextures();
             ignoreTextureValidation = false;
             if (listener != null) {
@@ -655,12 +695,20 @@ public abstract class Writer {
         public boolean onTextureDataAvailable(final LoaderJson sourceLoader, final File textureFile,
                                               final int textureId, final int textureImageWidth,
                                               final int textureImageHeight) {
-            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+            sourceRemoteUrl = sourceLoader.getTextureRemoteUrl();
+            sourceRemoteId = sourceLoader.getTextureRemoteId();
+            try {
+                return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+            } finally {
+                sourceRemoteUrl = null;
+                sourceRemoteId = null;
+            }
         }
 
         /**
          * Called when a JSON loader finds a texture that has a remote URL or identifier. When its image was
-         * embedded too, it has already been written and nothing is done.
+         * embedded too, it has already been written (with the remote reference if the output can hold it) and
+         * nothing is done.
          *
          * @param sourceLoader       reference to loader.
          * @param textureId          id assigned to the texture.
@@ -672,6 +720,10 @@ public abstract class Writer {
         @Override
         public void onRemoteTexture(final LoaderJson sourceLoader, final int textureId, final int textureImageWidth,
                                     final int textureImageHeight, final String remoteUrl, final String remoteId) {
+            if (pendingFailure != null) {
+                // the output is already incomplete
+                return;
+            }
             if (lastEmbeddedTextureId != null && lastEmbeddedTextureId == textureId) {
                 lastEmbeddedTextureId = null;
                 return;
@@ -682,15 +734,13 @@ public abstract class Writer {
             tex.setHeight(textureImageHeight);
             tex.setValid(true);
 
-            boolean kept;
             try {
-                kept = processRemoteTexture(tex, remoteUrl, remoteId);
+                if (!processRemoteTexture(tex, remoteUrl, remoteId)) {
+                    recordLost(MeshFeature.TEXTURES);
+                }
             } catch (final IOException ex) {
-                // the reference cannot be written
-                kept = false;
-            }
-            if (!kept) {
-                recordLost(MeshFeature.TEXTURES);
+                // this callback cannot throw: the failure is thrown after loading
+                pendingFailure = ex;
             }
         }
 

@@ -45,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -557,18 +558,54 @@ class WriterTest {
     }
 
     /**
-     * Checks that a failure writing a remote texture records the texture as lost.
+     * Checks that a failure writing a remote texture is thrown after loading instead of being reported as a lost
+     * texture, and that no more remote textures are written.
      *
      * @throws Exception never happens.
      */
     @Test
-    void onRemoteTexture_whenWritingFails_recordsTextures() throws Exception {
-        doThrow(IOException.class).when(writer).processRemoteTexture(any(), any(), any());
+    void onRemoteTexture_whenWritingFails_writingThrowsTheFailure() throws Exception {
+        final var failure = new IOException();
+        doThrow(failure).when(writer).processRemoteTexture(any(), any(), any());
+        final var internal = jsonListener(writer);
+        final var jsonLoader = mock(LoaderJson.class);
 
-        jsonListener(writer).onRemoteTexture(mock(LoaderJson.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
-                REMOTE_URL, null);
+        final var ex = assertThrows(IOException.class, () -> writer.runWriting(() -> {
+            internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+            internal.onRemoteTexture(jsonLoader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+        }));
 
-        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+        assertSame(failure, ex);
+        assertTrue(writer.getLostFeatures().isEmpty());
+        assertFalse(writer.isLocked());
+        verify(writer, times(1)).processRemoteTexture(any(), any(), any());
+        assertDoesNotThrow(() -> writer.throwPendingLoss());
+    }
+
+    /**
+     * Checks that the remote reference of a JSON source is known only while the image of its texture is processed.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenJsonSourceHasRemoteReference_isKnownWhileProcessing() throws Exception {
+        final var jsonLoader = mock(LoaderJson.class);
+        when(jsonLoader.getTextureRemoteUrl()).thenReturn(REMOTE_URL);
+        when(jsonLoader.getTextureRemoteId()).thenReturn(REMOTE_ID);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        doAnswer(invocation -> {
+            assertEquals(REMOTE_URL, writer.getSourceRemoteUrl());
+            assertEquals(REMOTE_ID, writer.getSourceRemoteId());
+            return null;
+        }).when(writer).processTextureFile(any(), any());
+
+        assertTrue(jsonListener(writer).onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH,
+                TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(any(), eq(file));
+        assertNull(writer.getSourceRemoteUrl());
+        assertNull(writer.getSourceRemoteId());
     }
 
     /**
@@ -811,7 +848,7 @@ class WriterTest {
      * @throws LostDataException never happens.
      */
     @Test
-    void throwPendingLoss_whenNotStrict_doesNothing() throws LostDataException {
+    void throwPendingLoss_whenNotStrict_doesNothing() throws IOException, LostDataException {
         writer.recordLost(MeshFeature.TEXTURES);
         writer.recordLost(MeshFeature.TEXTURES);
 

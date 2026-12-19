@@ -21,6 +21,8 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -840,6 +842,32 @@ class JsonV2WriterTest {
 
         verify(stream).flush();
         verify(stream, never()).close();
+    }
+
+    /**
+     * Checks that a name that the loader would reject is not written, and nothing of its chunk is.
+     *
+     * @param attribute true to use the long name in an attribute, false to use it in the chunk.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void writeChunk_whenNameIsTooLong_throwsLoaderExceptionAndWritesNothing(final boolean attribute)
+            throws Exception {
+        writer.beginChunks();
+        final var name = "n".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
+        final var chunk = triangle();
+        if (attribute) {
+            chunk.addVertexAttribute(new VertexAttribute(name, AbstractJsonMeshReader.XYZ,
+                    chunk.getVerticesCoordinatesData()));
+        } else {
+            chunk.setName(name);
+        }
+
+        assertThrows(LoaderException.class, () -> writer.writeChunk(chunk));
+
+        writer.finish();
+        assertTrue(text().contains("\"chunks\":[]"));
     }
 
     /**

@@ -634,21 +634,20 @@ public class WriterJson extends Writer {
      */
     @Override
     protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
-        if (v2Writer != null) {
-            processTextureFileV2(texture, textureFile);
-            return;
-        }
-        String remoteUrl = null;
-        String remoteId = null;
+        // a reference given by the listener replaces the one that a JSON source already has
+        var remoteUrl = getSourceRemoteUrl();
+        var remoteId = getSourceRemoteId();
         if (listener instanceof final WriterListenerJson listener2) {
             if (remoteTextureUrlEnabled) {
-                remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+                final var url = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+                remoteUrl = url != null ? url : remoteUrl;
             }
             if (remoteTextureIdEnabled) {
-                remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
+                final var id = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
+                remoteId = id != null ? id : remoteId;
             }
         }
-        writeTextureV1(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
+        writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
         if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
             recordLost(MeshFeature.TEXTURES);
         }
@@ -665,13 +664,27 @@ public class WriterJson extends Writer {
      */
     @Override
     boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
-        if (v2Writer != null) {
-            v2Writer.writeTexture(texture, url, id, null);
-            textureCounter++;
-        } else {
-            writeTextureV1(texture, url, id, null);
-        }
+        writeTexture(texture, url, id, null);
         return true;
+    }
+
+    /**
+     * Writes a texture into the document, in the version that is being written.
+     *
+     * @param texture   reference to the texture.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote identifier of the texture, or null.
+     * @param image     file with the image to embed as base64, or null if it is not embedded.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTexture(final Texture texture, final String remoteUrl, final String remoteId,
+                              final File image) throws IOException {
+        if (v2Writer != null) {
+            v2Writer.writeTexture(texture, remoteUrl, remoteId, image);
+        } else {
+            writeTextureV1(texture, remoteUrl, remoteId, image);
+        }
+        textureCounter++;
     }
 
     /**
@@ -705,7 +718,6 @@ public class WriterJson extends Writer {
             writer.write(QUOTE);
         }
         writer.write(CLOSE_BRACE);
-        textureCounter++;
     }
 
     /**
@@ -734,31 +746,6 @@ public class WriterJson extends Writer {
     }
 
     /**
-     * Writes a texture into a version 2 document.
-     *
-     * @param texture     reference to texture that uses texture image.
-     * @param textureFile file containing texture image.
-     * @throws IOException if an I/O error occurs.
-     */
-    private void processTextureFileV2(final Texture texture, final File textureFile) throws IOException {
-        String remoteUrl = null;
-        String remoteId = null;
-        if (listener instanceof final WriterListenerJson listener2) {
-            if (remoteTextureUrlEnabled) {
-                remoteUrl = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
-            }
-            if (remoteTextureIdEnabled) {
-                remoteId = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
-            }
-        }
-        v2Writer.writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
-        textureCounter++;
-        if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
-            recordLost(MeshFeature.TEXTURES);
-        }
-    }
-
-    /**
      * Writes material into output JSON file.
      *
      * @param material material to be written.
@@ -768,16 +755,16 @@ public class WriterJson extends Writer {
         writer.write("\"material\":{");
         writer.write("\"id\":" + material.getId());
         if (material.isAmbientColorAvailable()) {
-            writer.write(",\"ambientColor\":[" + material.getAmbientRedColor() + COMMA
-                    + material.getAmbientGreenColor() + COMMA + material.getAmbientBlueColor() + CLOSE_BRACKET);
+            writer.write(",\"ambientColor\":" + colorText(material.getAmbientRedColor(),
+                    material.getAmbientGreenColor(), material.getAmbientBlueColor()));
         }
         if (material.isDiffuseColorAvailable()) {
-            writer.write(",\"diffuseColor\":[" + material.getDiffuseRedColor() + COMMA
-                    + material.getDiffuseGreenColor() + COMMA + material.getDiffuseBlueColor() + CLOSE_BRACKET);
+            writer.write(",\"diffuseColor\":" + colorText(material.getDiffuseRedColor(),
+                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor()));
         }
         if (material.isSpecularColorAvailable()) {
-            writer.write(",\"specularColor\":[" + material.getSpecularRedColor() + COMMA
-                    + material.getSpecularGreenColor() + COMMA + material.getSpecularBlueColor() + CLOSE_BRACKET);
+            writer.write(",\"specularColor\":" + colorText(material.getSpecularRedColor(),
+                    material.getSpecularGreenColor(), material.getSpecularBlueColor()));
         }
         if (material.isSpecularCoefficientAvailable()) {
             writer.write(",\"specularCoefficient\":" + material.getSpecularCoefficient());
@@ -788,13 +775,26 @@ public class WriterJson extends Writer {
         writeTextureMap("alpha", material.getAlphaTextureMap());
         writeTextureMap("bump", material.getBumpTextureMap());
         if (material.isTransparencyAvailable()) {
-            writer.write(",\"transparency\":" + material.getTransparency());
+            writer.write(",\"transparency\":" + JsonText.unsignedByte(material.getTransparency()));
         }
         if (material.isIlluminationAvailable()) {
             writer.write(",\"illumination\":\"" + material.getIllumination().name() + QUOTE);
         }
         writePbrMaterial(material);
         writer.write(CLOSE_BRACE);
+    }
+
+    /**
+     * Gets the text of a colour of a material, limited to 0 to 255.
+     *
+     * @param red   red component.
+     * @param green green component.
+     * @param blue  blue component.
+     * @return JSON array with the three components.
+     */
+    private static String colorText(final short red, final short green, final short blue) {
+        return OPEN_BRACKET + JsonText.unsignedByte(red) + COMMA + JsonText.unsignedByte(green) + COMMA
+                + JsonText.unsignedByte(blue) + CLOSE_BRACKET;
     }
 
     /**
