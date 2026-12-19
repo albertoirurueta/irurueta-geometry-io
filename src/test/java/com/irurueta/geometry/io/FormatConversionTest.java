@@ -15,17 +15,20 @@
  */
 package com.irurueta.geometry.io;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -224,6 +227,17 @@ class FormatConversionTest {
             0.0, 1.0};
 
     /**
+     * Normalised transform with a translation, in column-major order.
+     */
+    private static final double[] TRANSLATION = {1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0,
+            3.0, 1.0};
+
+    /**
+     * Number of triangles of the chunk of the round trip that needs 32-bit indices (more than 65535 vertices).
+     */
+    private static final int WIDE_TRIANGLES = 22000;
+
+    /**
      * Marks a pair of formats that cannot be converted, because the target cannot hold lines.
      */
     private static final Set<MeshFeature> UNSUPPORTED = EnumSet.noneOf(MeshFeature.class);
@@ -245,6 +259,7 @@ class FormatConversionTest {
                             MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES),
                     lost(MeshFeature.MATERIAL_NAMES),
                     UNSUPPORTED,
+                    lost(MeshFeature.MATERIAL_NAMES),
                     lost(MeshFeature.MATERIAL_NAMES)),
             Source.PLY, List.of(
                     lost(MeshFeature.NORMALS, MeshFeature.VERTEX_COLORS, MeshFeature.COLOR_ALPHA,
@@ -256,6 +271,7 @@ class FormatConversionTest {
                             MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES, MeshFeature.TEXTURES),
                     lost(),
                     UNSUPPORTED,
+                    lost(),
                     lost()),
             Source.STL_ASCII, List.of(
                     lost(),
@@ -264,12 +280,14 @@ class FormatConversionTest {
                     lost(MeshFeature.NAMES),
                     lost(),
                     lost(MeshFeature.NAMES),
+                    lost(),
                     lost()),
             Source.STL_BINARY, List.of(
                     lost(MeshFeature.VERTEX_COLORS),
                     lost(),
                     lost(MeshFeature.VERTEX_COLORS),
                     lost(MeshFeature.VERTEX_COLORS),
+                    lost(),
                     lost(),
                     lost(),
                     lost()),
@@ -292,6 +310,7 @@ class FormatConversionTest {
                             MeshFeature.TEXTURE_SAMPLING),
                     lost(),
                     UNSUPPORTED,
+                    lost(),
                     lost()),
             Source.BINARY_V2, List.of(
                     lost(MeshFeature.VERTEX_COLORS, MeshFeature.TEXTURES),
@@ -301,6 +320,49 @@ class FormatConversionTest {
                     lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS, MeshFeature.MATERIALS,
                             MeshFeature.TEXTURES),
                     lost(),
+                    lost(),
+                    lost(),
+                    lost()),
+            Source.JSON_V2, List.of(
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
+                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.TEXTURES),
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
+                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
+                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost()),
+            Source.JSON_V1, List.of(
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.VERTEX_COLORS,
+                            MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.TEXTURES),
+                    lost(MeshFeature.SECOND_TEXTURE_COORDINATES, MeshFeature.FLOAT_COLORS, MeshFeature.POINTS,
+                            MeshFeature.NAMES, MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS,
+                            MeshFeature.TEXTURES, MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(MeshFeature.TEXTURE_COORDINATES, MeshFeature.SECOND_TEXTURE_COORDINATES,
+                            MeshFeature.VERTEX_COLORS, MeshFeature.FLOAT_COLORS, MeshFeature.COLOR_ALPHA,
+                            MeshFeature.POINTS, MeshFeature.LINES, MeshFeature.NAMES, MeshFeature.EXTRA_ATTRIBUTES,
+                            MeshFeature.MATERIALS, MeshFeature.PBR_MATERIALS, MeshFeature.TEXTURES,
+                            MeshFeature.TEXTURE_SAMPLING),
+                    lost(),
+                    UNSUPPORTED,
                     lost(),
                     lost())));
 
@@ -354,7 +416,17 @@ class FormatConversionTest {
         /**
          * Binary version 2 with a material and a texture.
          */
-        BINARY_V2
+        BINARY_V2,
+
+        /**
+         * JSON version 2 written from the binary version 3 source, with every kind of data.
+         */
+        JSON_V2,
+
+        /**
+         * JSON version 1 written from the binary version 3 source.
+         */
+        JSON_V1
     }
 
     /**
@@ -392,9 +464,14 @@ class FormatConversionTest {
         BINARY_V2,
 
         /**
-         * JSON.
+         * JSON version 2.
          */
-        JSON
+        JSON,
+
+        /**
+         * JSON version 1.
+         */
+        JSON_V1
     }
 
     /**
@@ -570,6 +647,123 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a binary version 3 file converted to JSON version 2 and back to binary version 3 gives the same bytes
+     * as the conversion of the original, with several chunks, shared materials, textures, names, attributes, a
+     * transform, and 16 and 32-bit indices, with numbers in plain text and in base64.
+     *
+     * @param base64 true to write the arrays in base64.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void write_whenBinaryToJsonToBinary_givesSameBytes(final boolean base64) throws Exception {
+        final var source = createRichV3(folder, false);
+        final var direct = folder.resolve("direct.bin").toFile();
+        final var json = folder.resolve("round.json").toFile();
+        final var back = folder.resolve("back.bin").toFile();
+        final var listener = listener(folder.toFile());
+
+        writeBinary(source, direct, listener);
+        try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
+            final var writer = new WriterJson(loader, stream, listener);
+            writer.setBase64ArraysEnabled(base64);
+            writer.write();
+            assertTrue(writer.getLostFeatures().isEmpty());
+        }
+        writeBinary(json, back, listener);
+
+        assertArrayEquals(Files.readAllBytes(direct.toPath()), Files.readAllBytes(back.toPath()));
+    }
+
+    /**
+     * Checks that infinite values, which are written as {@code null} in plain text and kept in base64, survive the round
+     * trip to JSON with base64 arrays.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenBinaryWithInfiniteValuesToJsonBase64ToBinary_givesSameBytes() throws Exception {
+        final var source = createRichV3(folder, true);
+        final var direct = folder.resolve("direct.bin").toFile();
+        final var json = folder.resolve("round.json").toFile();
+        final var back = folder.resolve("back.bin").toFile();
+        final var listener = listener(folder.toFile());
+
+        writeBinary(source, direct, listener);
+        try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
+            final var writer = new WriterJson(loader, stream, listener);
+            writer.setBase64ArraysEnabled(true);
+            writer.write();
+        }
+        writeBinary(json, back, listener);
+
+        assertArrayEquals(Files.readAllBytes(direct.toPath()), Files.readAllBytes(back.toPath()));
+    }
+
+    /**
+     * Writes a file in binary version 3.
+     *
+     * @param file     file to be read.
+     * @param out      file to be written.
+     * @param listener listener that provides the images.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static void writeBinary(final File file, final File out, final WriterListener listener) throws Exception {
+        try (var loader = openSource(file, true)) {
+            new WriterBinary(loader, out, listener).write();
+        }
+    }
+
+    /**
+     * Creates a binary version 3 file with several chunks that share materials, two textures, names, an extra
+     * attribute, a normalised transform, a chunk with 16-bit indices and another one with 32-bit indices, lines and
+     * points.
+     *
+     * @param dir      folder of the file.
+     * @param infinite true to put infinite values in the extra attribute.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createRichV3(final Path dir, final boolean infinite) throws IOException {
+        final var order = ByteOrder.LITTLE_ENDIAN;
+        final var first = new BinaryV3TestFileBuilder.Material(1)
+                .ambient(AMBIENT, AMBIENT, AMBIENT).diffuse(DIFFUSE_RED, DIFFUSE_OTHER, DIFFUSE_OTHER)
+                .specular(HALF, HALF, HALF).specularCoefficient(SPECULAR_COEFFICIENT, order).transparency(HALF)
+                .floats(BinaryV3TestFileBuilder.TAG_METALLIC, order, METALLIC)
+                .floats(BinaryV3TestFileBuilder.TAG_ROUGHNESS, order, ROUGHNESS)
+                .texture(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, TEXTURE_ID, IMAGE_SIZE, IMAGE_SIZE, order);
+        final var second = new BinaryV3TestFileBuilder.Material(2)
+                .ambient(AMBIENT, AMBIENT, AMBIENT).diffuse(DIFFUSE_OTHER, DIFFUSE_RED, DIFFUSE_OTHER)
+                .texture(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, TEXTURE_ID + 1, IMAGE_SIZE, IMAGE_SIZE, order)
+                .wrap(BinaryV3TestFileBuilder.TAG_DIFFUSE_TEXTURE, order, 1, 0, 0);
+        final var attribute = infinite ? new float[]{Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0.5f, 0.25f}
+                : V3_CONFIDENCE;
+        final var rich = new BinaryV3TestFileBuilder.Chunk()
+                .positions(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0)
+                .normals(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1)
+                .textureCoordinates(0, 0, 1, 0, 0, 1, 1, 1)
+                .colors(COLOR_COMPONENTS, V3_COLORS)
+                .name("rich")
+                .secondTextureCoordinates(0, 0, 1, 0, 0, 1, 1, 1)
+                .floatColors(COLOR_COMPONENTS, V3_FLOAT_COLORS)
+                .transform(TRANSLATION)
+                .namedAttribute("confidence", 1, attribute)
+                .indices(V3_INDICES).materialIndex(0);
+        final var shared = new BinaryV3TestFileBuilder.Chunk()
+                .positions(0, 0, 1, 1, 0, 1, 0, 1, 1).name("shared").indices(0, 1, 2).materialIndex(0);
+        final var wide = BinaryV3TestFileBuilder.Chunk.triangles(WIDE_TRIANGLES).name("wide").materialIndex(1);
+        final var builder = new BinaryV3TestFileBuilder().addMaterial(first).addMaterial(second)
+                .addTexture(new BinaryV3TestFileBuilder.Texture(TEXTURE_ID, IMAGE_SIZE, IMAGE_SIZE, new byte[16]))
+                .addTexture(new BinaryV3TestFileBuilder.Texture(TEXTURE_ID + 1, IMAGE_SIZE, IMAGE_SIZE, new byte[16]))
+                .addChunk(rich).addChunk(shared).addChunk(wide)
+                .addChunk(new BinaryV3TestFileBuilder.Chunk().positions(0, 0, 0, 1, 1, 0).indices(0, 1)
+                        .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_LINES))
+                .addChunk(new BinaryV3TestFileBuilder.Chunk().positions(0, 1, 0)
+                        .primitiveType(BinaryV3TestFileBuilder.PRIMITIVE_POINTS));
+        return builder.write(dir.resolve("source-rich.bin").toFile());
+    }
+
+    /**
      * Provides every source and target.
      *
      * @return pairs of source and target.
@@ -588,7 +782,7 @@ class FormatConversionTest {
         return pairs().filter(arguments -> {
             final var source = (Source) arguments.get()[0];
             final var target = (Target) arguments.get()[1];
-            return target != Target.JSON && EXPECTED_LOST.get(source).get(target.ordinal()) != UNSUPPORTED;
+            return EXPECTED_LOST.get(source).get(target.ordinal()) != UNSUPPORTED;
         });
     }
 
@@ -598,7 +792,8 @@ class FormatConversionTest {
      * @return pairs of fixture and target.
      */
     private static Stream<Arguments> fixtureConversions() {
-        return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY, Target.STL_BINARY)
+        return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY,
+                Target.STL_BINARY, Target.JSON, Target.JSON_V1)
                 .map(target -> Arguments.of(fixture, target)));
     }
 
@@ -649,10 +844,11 @@ class FormatConversionTest {
             case PLY -> "ply";
             case STL_ASCII, STL_BINARY -> "stl";
             case BINARY_V3, BINARY_V2 -> "bin";
-            case JSON -> "json";
+            case JSON, JSON_V1 -> "json";
         }).toFile();
         final var listener = listener(file.getParentFile());
-        try (var loader = openSource(file, lines)) {
+        final var isJson = target == Target.JSON || target == Target.JSON_V1;
+        try (var loader = openSource(file, lines); OutputStream stream = isJson ? new FileOutputStream(out) : null) {
             final Writer writer;
             switch (target) {
                 case OBJ -> writer = new WriterOBJ(loader, out);
@@ -669,7 +865,12 @@ class FormatConversionTest {
                     binary.setVersion(WriterBinary.VERSION_2);
                     writer = binary;
                 }
-                default -> writer = new WriterJson(loader, new ByteArrayOutputStream(), listener);
+                case JSON -> writer = new WriterJson(loader, stream, listener);
+                default -> {
+                    final var json = new WriterJson(loader, stream, listener);
+                    json.setVersion(WriterJson.VERSION_1);
+                    writer = json;
+                }
             }
             writer.write();
             return new Result(writer.getLostFeatures(), out);
@@ -793,6 +994,8 @@ class FormatConversionTest {
             case STL_BINARY -> createBinaryStl(dir);
             case BINARY_V3 -> createV3(dir, true);
             case BINARY_V2 -> createV2(dir);
+            case JSON_V2 -> createJson(dir, WriterJson.VERSION_2);
+            case JSON_V1 -> createJson(dir, WriterJson.VERSION_1);
         };
     }
 
@@ -941,6 +1144,25 @@ class FormatConversionTest {
         try (var loader = openSource(obj, false)) {
             final var writer = new WriterBinary(loader, file, listener(dir.toFile()));
             writer.setVersion(WriterBinary.VERSION_2);
+            writer.write();
+        }
+        return file;
+    }
+
+    /**
+     * Creates a JSON file from the binary version 3 source with its lines and points.
+     *
+     * @param dir     folder of the files.
+     * @param version version of the JSON format.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createJson(final Path dir, final int version) throws Exception {
+        final var binary = createV3(dir, true);
+        final var file = dir.resolve("source-v" + version + ".json").toFile();
+        try (var loader = openSource(binary, true); var stream = new FileOutputStream(file)) {
+            final var writer = new WriterJson(loader, stream, listener(dir.toFile()));
+            writer.setVersion(version);
             writer.write();
         }
         return file;

@@ -162,6 +162,7 @@ public abstract class Loader extends AbstractFileLoader {
             case MESH_FORMAT_STL -> new LoaderSTL(file, listener);
             case MESH_FORMAT_BINARY2, MESH_FORMAT_BINARY3 -> new LoaderBinary(file, listener);
             case MESH_FORMAT_OBJ -> new LoaderOBJ(file, listener);
+            case MESH_FORMAT_JSON -> new LoaderJson(file, listener);
         };
     }
 

@@ -69,6 +69,12 @@ Unknown sections, attributes, properties, flags and extra bytes of larger header
 Garbage or binary input only produces `LoaderException` or `IOException`.
 | `LoaderException` / `IOException`
 
+| JSON (v2 and v1)
+| Anything that is not strict RFC 8259 (leading zeros, `+1`, `.5`, `1.`, `NaN`, comments, trailing commas, unescaped control characters, unknown escapes), malformed UTF-8, nesting over 512 levels, strings over 1 MB held in memory, a wrong base64 string, `format` or `version`, repeated known keys, counts that exceed the bytes left in the file, lengths that differ from `vertexCount` or `indexCount`, indices not lower than the vertex count, a material index outside `materials`, colours out of 0 to 255, `null` outside float values, and counts or `footerOffset` that do not match what was read.
+A wrong or missing `footerOffset` is not an error: the file is scanned once instead.
+All of them are checked before large allocations, with the byte position in the message.
+| `LoaderException`
+
 | MTL
 | A file without `newmtl` yields an empty material set.
 A second load does not keep materials from the previous one.
@@ -99,7 +105,7 @@ A second load does not keep materials from the previous one.
 |===
 
 * `LoaderOBJ`, `LoaderPLY` and `LoaderSTL` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
-* `LoaderBinary` defaults to `UNLIMITED_VERTICES`: it returns the chunks as stored in the file, and splits them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks].
+* `LoaderBinary` and `LoaderJson` default to `UNLIMITED_VERTICES`: they return the chunks as stored in the file, and split them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks] and xref:format-json.adoc#_splitting_chunks[JSON splitting].
 * A high limit costs nothing for a small mesh: chunk buffers start small (at most 65535 vertices) and grow by 1.5 times when needed. With a very high limit a chunk can need a large part of the Java heap, because all of its arrays are in memory at the same time (about 12 bytes per vertex for positions, plus normals, texture coordinates, colours and 4 bytes per index), so size the heap or choose a lower limit.
 * Writing a chunk with more than 65535 vertices needs binary v3 (see xref:format-binary.adoc[]).
 
@@ -153,3 +159,58 @@ Measured with JDK 21, `-Xmx200m`, 200000 vertices in a chunk, macOS and a local 
 |===
 
 With a PLY source, the live heap is that of the cache of `LoaderPLY` (bounded, and it fills the available heap), the same as `WriterBinary` on `develop`; with an OBJ source it stays at 25 MB. `WriterBinary` and `WriterJson` take the same time as on `develop` within the noise, and write identical bytes for the fixtures.
+
+=== JSON: memory and speed
+
+`WriterJson` (version 2) and `LoaderJson` use bounded memory whatever the size of the file: the heap peak stayed between 90 and 196 MB with `-Xmx200m` for files from 54 MB to 7.2 GB, never growing with the file. Measured with JDK 21 on an Apple silicon Mac and a local SSD, on generated grids of triangles (S: 2.25 M vertices and 4.5 M faces; B: 49 M vertices and 98 M faces; R: 36 M vertices and 72 M faces, faces in random order), with the default limit (the same files are written by binary sources with 65535 vertices):
+
+[cols="3,1,1,1", options="header"]
+|===
+| Case | File size | Time | Heap peak (MB)
+
+| S write binary v3 / JSON v2 numbers / JSON v2 base64 / JSON v1
+| 54.6 / 141.6 / 72.8 / 141.6 MB
+| 0.95 / 0.53 / 0.11 / 0.54 s
+| 158 / 128 / 122 / 135
+
+| S load binary v3 / JSON v2 numbers / JSON v2 base64
+|
+| 0.04 / 0.38 / 0.18 s
+| 14 / 93 / 92
+
+| S random order, write binary v3 / JSON v2 numbers / JSON v2 base64
+| 188.8 / 446.6 / 251.7 MB
+| 2.9 / 2.0 / 0.18 s
+| 192 / 121 / 166
+
+| S random order, load binary v3 / JSON v2 numbers / JSON v2 base64
+|
+| 0.06 / 1.27 / 0.52 s
+| 22 / 117 / 118
+
+| B write binary v3 / JSON v2 base64 / JSON v2 numbers / JSON v1
+| 1.25 / 1.66 / 3.25 / 3.25 GB
+| 21.2 / 0.94 / 11.0 / 11.9 s
+| 167 / 142 / 139 / 137
+
+| B load binary v3 / JSON v2 base64 / JSON v2 numbers / JSON v1
+|
+| 0.28 / 3.3 / 8.1 / 9.3 s
+| 90 / 89 / 90 / 106
+
+| R random order, write binary v3 / JSON v2 numbers / JSON v2 base64
+| 3.02 / 7.22 / 4.03 GB
+| 46.6 / 30.4 / 4.5 s
+| 185 / 129 / 196
+
+| R random order, load binary v3 / JSON v2 numbers / JSON v2 base64
+|
+| 0.43 / 19.6 / 8.0 s
+| 117 / 118 / 117
+|===
+
+* Writing version 1 takes the same time and memory as on `develop` (537 against 543 ms, 10.8 against 11.9 s) and writes the same bytes.
+* Loading JSON is 8 to 30 times slower than binary v3, because it parses text. Base64 loads 2 to 3 times faster than numbers and is written about 10 times faster, in half the space.
+* Loading with a limit of 10000 vertices (the chunks are staged in a temporary file) costs 1.3 to 1.5 times the default (B, numbers: 11.3 against 8.1 s). Version 1 files are staged in the same way and take about 20% more than without a limit.
+* A valid `footerOffset` makes opening a file take about 20 ms whatever its size. Without it the file is scanned once: 0.31 s for 141.6 MB and 6.3 s for 3.25 GB of numbers, about 0.5 GB/s, and about 1 GB/s with base64.
+* An embedded image of 900 MB, in a document of 1.26 GB with `-Xmx200m`, is skipped in 0.8 s and copied to the file of the listener in 2.7 s.

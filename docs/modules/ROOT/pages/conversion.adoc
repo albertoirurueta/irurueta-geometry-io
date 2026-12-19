@@ -1,5 +1,5 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2 and JSON keeps and loses, how writers report lost data, and the strict option.
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2 and JSON v1 keeps and loses, how writers report lost data, and the strict option.
 :keywords: format conversion, lost data, MeshFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -10,8 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson`. The bytes that
-`WriterBinary` and `WriterJson` write do not change.
+applies to every writer: `WriterOBJ`, `WriterPLY`, `WriterSTL`, `WriterBinary` and `WriterJson`. The report does not change what is written.
 
 * `WriterListener.onFeatureLost(Writer, MeshFeature)` is a `default` method, called once for each feature and `write()`.
 * `Writer.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -73,11 +72,12 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 
 == What each format holds
 
-[cols="2,1,1,1,1,1,1", options="header"]
+[cols="2,1,1,1,1,1,1,1", options="header"]
 |===
-| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1
 
 | Positions and triangles
+| yes
 | yes
 | yes
 | yes
@@ -92,11 +92,13 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes
+| yes
 
 | Texture coordinates (first set)
 | yes
 | yes
 | no
+| yes
 | yes
 | yes
 | yes
@@ -108,12 +110,14 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no
 | yes
+| yes
 
 | Colours (0 to 255)
 | extension, off by default
 | yes, with alpha
 | facet colours (VisCAM), off by default
 | yes, with alpha
+| yes
 | yes
 | yes
 
@@ -124,11 +128,13 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no
 | yes
+| yes
 
 | Points
 | yes (`p`)
 | yes (a vertex without faces)
 | no
+| yes
 | yes
 | yes
 | yes
@@ -140,6 +146,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no (`LoaderException`)
 | yes
+| yes
 
 | Names of chunks
 | yes (`g`)
@@ -147,6 +154,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | ASCII only (solid name)
 | yes
 | no
+| yes
 | yes
 
 | Extra vertex attributes
@@ -156,6 +164,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no
 | yes
+| yes
 
 | Transforms
 | baked into the coordinates
@@ -163,6 +172,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | baked into the coordinates
 | yes
 | no
+| yes
 | yes
 
 | Phong materials
@@ -172,9 +182,11 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes
+| yes
 
 | Names of materials
 | yes
+| no
 | no
 | no
 | no
@@ -188,6 +200,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no
 | yes
+| yes
 
 | Textures
 | files next to the OBJ, in the `.mtl`
@@ -195,21 +208,25 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | no
 | image not stored
 | image not stored
-| image not embedded unless the listener provides it
+| image embedded only when the listener provides it; remote URL and id
+| image embedded only when the listener provides it; remote URL and id
 |===
 
 Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
-`TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`.
+`TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`. JSON v2 and v1 hold them.
 
 == Conversion matrix
 
 Each row is a source loaded with every opt-in setting on (names, lines and points, edges) and with every feature that its
 format can hold. Each cell is the exact set of features that the writer reports as lost for that pair. `Full` means that
-nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines).
+nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines). The JSON v2 and
+JSON v1 rows are the sources that `LoaderJson` reads, written from the binary v3 source, so they equal the binary v3 row.
+The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+by `Float.MAX_VALUE`, which is not a lost feature).
 
-[cols="1,1,1,1,1,1,1,1", options="header"]
+[cols="1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1
 
 | OBJ
 | Lossy: `VERTEX_COLORS`
@@ -218,6 +235,7 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 | Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `POINTS`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
 | Lossy: `MATERIAL_NAMES`
 | Unsupported
+| Lossy: `MATERIAL_NAMES`
 | Lossy: `MATERIAL_NAMES`
 
 | PLY
@@ -228,6 +246,7 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 | Full
 | Unsupported
 | Full
+| Full
 
 | STL (ASCII)
 | Full
@@ -237,12 +256,14 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 | Full
 | Lossy: `NAMES`
 | Full
+| Full
 
 | STL (binary)
 | Lossy: `VERTEX_COLORS`
 | Full
 | Lossy: `VERTEX_COLORS`
 | Lossy: `VERTEX_COLORS`
+| Full
 | Full
 | Full
 | Full
@@ -255,6 +276,7 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 | Full
 | Unsupported
 | Full
+| Full
 
 | Binary v2
 | Lossy: `VERTEX_COLORS`, `TEXTURES`
@@ -264,7 +286,29 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 | Full
 | Full
 | Full
+| Full
+
+| JSON v2
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Full
+| Unsupported
+| Full
+| Full
+
+| JSON v1
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `POINTS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Full
+| Unsupported
+| Full
+| Full
 |===
+
 
 
 The matrix is checked by `FormatConversionTest`, which keeps the same table in one constant (`EXPECTED_LOST`), with
@@ -274,8 +318,9 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
 
 === Rules behind the matrix
 
-* Binary v3 and JSON always lose `MATERIAL_NAMES`. They lose `TEXTURES` when the image is not stored (binary) or not
-  embedded and without remote URL or id (JSON).
+* Binary v3 and JSON (both versions) always lose `MATERIAL_NAMES`. They lose `TEXTURES` when the image is not stored
+  (binary) or not embedded and without remote URL or id (JSON). A JSON source forwards the remote URL and id of its textures
+  to a JSON target; the other writers report `TEXTURES`, because they cannot hold a remote texture.
 * Binary v2 always loses `MATERIAL_NAMES`, `NAMES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`,
   `TRANSFORMS`, `PBR_MATERIALS` and `TEXTURE_SAMPLING`, and its `TEXTURES` lose the image.
 * OBJ always loses `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA` and `EXTRA_ATTRIBUTES`. It loses

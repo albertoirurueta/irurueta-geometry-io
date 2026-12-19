@@ -21,6 +21,7 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 
@@ -36,6 +37,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -62,6 +64,11 @@ import static org.mockito.Mockito.verify;
  * Unit tests for {@link WriterJson}.
  */
 class WriterJsonTest {
+
+    /**
+     * Value over the maximum of a colour, as loaded from an OBJ material whose colour is 1.5.
+     */
+    private static final short OVER_RANGE = 382;
 
     /**
      * One half.
@@ -148,6 +155,21 @@ class WriterJsonTest {
      * Name of the chunks written by tests.
      */
     private static final String CHUNK_NAME = "mesh";
+
+    /**
+     * Size in bytes of the blocks in which the writer reads images.
+     */
+    private static final int IMAGE_BLOCK_SIZE = 3 * 4096;
+
+    /**
+     * Remote value with a quote and a backslash, as provided by listeners.
+     */
+    private static final String RAW_REMOTE_VALUE = "a\"b\\c";
+
+    /**
+     * JSON text of {@link #RAW_REMOTE_VALUE}.
+     */
+    private static final String ESCAPED_REMOTE_VALUE = "\"a\\\"b\\\\c\"";
 
     /**
      * Size of the transformation matrices.
@@ -798,6 +820,7 @@ class WriterJsonTest {
         final var out = new ByteArrayOutputStream();
 
         final var writer = new WriterJson(new LoaderOBJ(objFile), out);
+        writer.setVersion(WriterJson.VERSION_1);
         writer.setCharset(StandardCharsets.UTF_8);
         writer.write();
 
@@ -822,6 +845,7 @@ class WriterJsonTest {
         final var out = new ByteArrayOutputStream();
 
         final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
+        writer.setVersion(WriterJson.VERSION_1);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
         writer.setEmbedTexturedEnabled(true);
@@ -1255,6 +1279,447 @@ class WriterJsonTest {
     }
 
     /**
+     * Checks the default version and base64 options of a new writer.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void constructor_whenCreated_usesDefaultVersionAndArrays() throws Exception {
+        final var writer = new WriterJson(createLoader(), new ByteArrayOutputStream());
+
+        assertEquals(WriterJson.DEFAULT_VERSION, writer.getVersion());
+        assertEquals(WriterJson.VERSION_2, writer.getVersion());
+        assertEquals(WriterJson.DEFAULT_BASE64_ARRAYS, writer.isBase64ArraysEnabled());
+        assertFalse(writer.isBase64ArraysEnabled());
+    }
+
+    /**
+     * Checks that a supported version is stored.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void setVersion_whenSupportedVersion_setsVersion() throws Exception {
+        final var writer = new WriterJson(createLoader(), new ByteArrayOutputStream());
+
+        writer.setVersion(WriterJson.VERSION_1);
+        assertEquals(WriterJson.VERSION_1, writer.getVersion());
+        writer.setVersion(WriterJson.VERSION_2);
+        assertEquals(WriterJson.VERSION_2, writer.getVersion());
+    }
+
+    /**
+     * Checks that an unsupported version is rejected and the previous one is kept.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void setVersion_whenUnsupportedVersion_throwsIllegalArgumentException() throws Exception {
+        final var writer = new WriterJson(createLoader(), new ByteArrayOutputStream());
+
+        assertThrows(IllegalArgumentException.class, () -> writer.setVersion(0));
+        assertThrows(IllegalArgumentException.class, () -> writer.setVersion(WriterJson.VERSION_2 + 1));
+        assertEquals(WriterJson.DEFAULT_VERSION, writer.getVersion());
+    }
+
+    /**
+     * Checks that the base64 option is stored.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void setBase64ArraysEnabled_whenNotLocked_setsValue() throws Exception {
+        final var writer = new WriterJson(createLoader(), new ByteArrayOutputStream());
+
+        writer.setBase64ArraysEnabled(true);
+        assertTrue(writer.isBase64ArraysEnabled());
+        writer.setBase64ArraysEnabled(false);
+        assertFalse(writer.isBase64ArraysEnabled());
+    }
+
+    /**
+     * Checks that the default version writes a version 2 document.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenDefaultVersion_writesVersion2Document() throws Exception {
+        final var json = writeV2(false, createTriangleChunk());
+
+        assertTrue(json.startsWith("{\"format\":\"irurueta-geometry-io\",\"version\":2,\"textures\":[],"
+                + "\"chunks\":[{"));
+        assertTrue(json.contains("\"chunkCount\":1"));
+        assertTrue(json.contains("\"positions\":[0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0]"));
+        assertTrue(json.contains("\"footerOffset\":"));
+        assertTrue(json.endsWith("}"));
+    }
+
+    /**
+     * Checks that arrays are written as base64 text when enabled in version 2.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndBase64Arrays_writesArraysAsText() throws Exception {
+        final var json = writeV2(true, createTriangleChunk());
+
+        assertFalse(json.contains("\"positions\":[0.0"));
+        assertTrue(json.contains("\"positions\":\""));
+    }
+
+    /**
+     * Checks that version 1 ignores the base64 option.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion1AndBase64Arrays_ignoresOption() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(createLoader(createTriangleChunk()), out);
+        writer.setVersion(WriterJson.VERSION_1);
+        writer.setBase64ArraysEnabled(true);
+        writer.write();
+
+        final var json = out.toString(Charset.defaultCharset());
+        assertTrue(json.startsWith("{\"textures\":[],\"chunks\":[{\"indices\":[0,1,2],"));
+    }
+
+    /**
+     * Checks that version 2 accepts UTF-8 explicitly and writes non-ASCII text as UTF-8.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndUtf8Charset_writesUtf8() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setName("caf\u00e9");
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(createLoader(chunk), out);
+        writer.setCharset(StandardCharsets.UTF_8);
+        writer.write();
+
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"name\":\"caf\u00e9\""));
+    }
+
+    /**
+     * Checks that version 2 fails before writing anything when the charset is not UTF-8.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2AndCharsetIsNotUtf8_throwsLoaderExceptionWithoutWriting() throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var loader = createLoader(createTriangleChunk());
+        final var writer = new WriterJson(loader, out);
+        writer.setCharset(StandardCharsets.ISO_8859_1);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertEquals(0, out.size());
+        assertFalse(writer.isLocked());
+        verify(loader).abandonLoading();
+    }
+
+    /**
+     * Checks that version 2 reports the same lost features as version 1.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2AndMaterialHasName_reportsMaterialNamesAsLost() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setMaterial(new MaterialOBJ("steel"));
+        final var writer = new WriterJson(createLoader(chunk), new ByteArrayOutputStream());
+
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a strict writer fails in version 2 when a feature is lost.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2StrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setMaterial(new MaterialOBJ("steel"));
+        final var loader = createLoader(chunk);
+        final var writer = new WriterJson(loader, new ByteArrayOutputStream());
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.MATERIAL_NAMES, ex.getFeature());
+        assertFalse(writer.isLocked());
+        verify(loader).abandonLoading();
+    }
+
+    /**
+     * Checks that a strict writer fails in version 2 when textures are not embedded nor referenced.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2StrictAndTexturesNotStored_throwsLostDataException() throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(),
+                createListener(tempDir));
+        writer.setEmbedTexturedEnabled(false);
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.TEXTURES, ex.getFeature());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that version 2 embeds textures as base64 data by default.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndEmbeddedTextures_writesDataOnly() throws Exception {
+        final var json = writeTexturedObjV2(true, false, false);
+
+        assertTrue(json.contains("\"data\":\""));
+        assertFalse(json.contains("\"remoteUrl\""));
+        assertFalse(json.contains("\"remoteId\""));
+        assertTrue(json.contains("\"textureCount\":"));
+    }
+
+    /**
+     * Checks that version 2 writes the remote url of textures.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndRemoteUrl_writesRemoteUrlOnly() throws Exception {
+        final var json = writeTexturedObjV2(false, true, false);
+
+        assertTrue(json.contains("\"remoteUrl\":\"" + REMOTE_URL_PREFIX));
+        assertFalse(json.contains("\"remoteId\""));
+        assertFalse(json.contains("\"data\""));
+    }
+
+    /**
+     * Checks that version 2 writes the remote id of textures.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndRemoteId_writesRemoteIdOnly() throws Exception {
+        final var json = writeTexturedObjV2(false, false, true);
+
+        assertTrue(json.contains("\"remoteId\":\""));
+        assertFalse(json.contains("\"remoteUrl\""));
+        assertFalse(json.contains("\"data\""));
+    }
+
+    /**
+     * Checks that version 2 writes embedded data, remote url and remote id together.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndAllTextureOptions_writesEverything() throws Exception {
+        final var json = writeTexturedObjV2(true, true, true);
+
+        assertTrue(json.contains("\"remoteUrl\""));
+        assertTrue(json.contains("\"remoteId\""));
+        assertTrue(json.contains("\"data\""));
+    }
+
+    /**
+     * Checks that version 2 writes no remote values when the listener returns none.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndRemoteValuesAreNull_omitsRemoteProperties() throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doReturn(null).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        doReturn(null).when(listener).onRemoteTextureIdRequested(any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
+        writer.setRemoteTextureUrlEnabled(true);
+        writer.setRemoteTextureIdEnabled(true);
+        writer.write();
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        assertFalse(json.contains("\"remoteUrl\""));
+        assertFalse(json.contains("\"remoteId\""));
+    }
+
+    /**
+     * Checks that a texture file that cannot be read fails version 2 and unlocks the writer.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2AndEmbeddedTextureFileMissing_throwsLoaderExceptionAndUnlocks() throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        Files.delete(tempDir.resolve(TEXTURE_NAME));
+        final var writer = new WriterJson(new LoaderOBJ(objFile), new ByteArrayOutputStream(), listener);
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that a failure of the stream in version 2 unlocks the writer and its loader, and that it can be used
+     * again.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2StreamFails_unlocksWriterAndLoader() throws Exception {
+        final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
+        final var failingStream = mock(OutputStream.class);
+        doThrow(new IOException()).when(failingStream).write(any(byte[].class), anyInt(), anyInt());
+
+        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
+            final var writer = new WriterJson(loader, failingStream);
+            assertThrows(IOException.class, writer::write);
+            assertFalse(writer.isLocked());
+            assertFalse(loader.isLocked());
+
+            final var stream = new ByteArrayOutputStream();
+            new WriterJson(loader, stream).write();
+
+            final var json = stream.toString(StandardCharsets.UTF_8);
+            assertEquals(2, json.split("\"indices\"", -1).length - 1);
+            assertTrue(json.contains("\"chunkCount\":2"));
+        }
+    }
+
+    /**
+     * Checks that an inconsistent chunk fails version 2 without leaving the writer locked.
+     *
+     * @throws Exception if the test setup fails.
+     */
+    @Test
+    void write_whenVersion2AndChunkIsInconsistent_throwsLoaderExceptionAndUnlocks() throws Exception {
+        final var chunk = createTriangleChunk();
+        chunk.setColorData(new short[]{1, 2, 3, 4});
+        final var writer = new WriterJson(createLoader(chunk), new ByteArrayOutputStream());
+
+        assertThrows(LoaderException.class, writer::write);
+
+        assertFalse(writer.isLocked());
+    }
+
+    /**
+     * Checks that remote url and id are escaped in version 1.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion1AndRemoteValuesNeedEscaping_escapesThem() throws Exception {
+        final var json = writeEscapedRemoteValues(WriterJson.VERSION_1);
+
+        assertTrue(json.contains("\"remoteUrl\":" + ESCAPED_REMOTE_VALUE));
+        assertTrue(json.contains("\"remoteId\": " + ESCAPED_REMOTE_VALUE));
+    }
+
+    /**
+     * Checks that remote url and id are escaped in version 2.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion2AndRemoteValuesNeedEscaping_escapesThem() throws Exception {
+        final var json = writeEscapedRemoteValues(WriterJson.VERSION_2);
+
+        assertTrue(json.contains("\"remoteUrl\":" + ESCAPED_REMOTE_VALUE));
+        assertTrue(json.contains("\"remoteId\":" + ESCAPED_REMOTE_VALUE));
+    }
+
+    /**
+     * Checks that a version 1 image larger than one block is embedded completely as base64 text with escaped
+     * slashes.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenVersion1AndImageIsLargerThanOneBlock_embedsWholeImage() throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, createListener(tempDir));
+        writer.setVersion(WriterJson.VERSION_1);
+        writer.write();
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        final var image = Files.readAllBytes(tempDir.resolve(TEXTURE_NAME));
+        final var expected = Base64.getEncoder().encodeToString(image).replace("/", "\\/");
+        assertTrue(image.length > IMAGE_BLOCK_SIZE);
+        assertTrue(json.contains("\"data\":\"" + expected + "\""));
+    }
+
+    /**
+     * Writes chunks as version 2 through a mocked loader.
+     *
+     * @param base64 true to write arrays as base64.
+     * @param chunks chunks to be written.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private static String writeV2(final boolean base64, final DataChunk... chunks) throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(createLoader(chunks), out);
+        writer.setBase64ArraysEnabled(base64);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes an OBJ with textures as version 2 using the given texture options.
+     *
+     * @param embed     true to embed textures.
+     * @param remoteUrl true to enable remote urls.
+     * @param remoteId  true to enable remote ids.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private String writeTexturedObjV2(final boolean embed, final boolean remoteUrl, final boolean remoteId)
+            throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, createListener(tempDir));
+        writer.setEmbedTexturedEnabled(embed);
+        writer.setRemoteTextureUrlEnabled(remoteUrl);
+        writer.setRemoteTextureIdEnabled(remoteId);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes an OBJ with textures whose remote url and id contain quotes and backslashes.
+     *
+     * @param version version to write.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private String writeEscapedRemoteValues(final int version) throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureIdRequested(any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
+        writer.setVersion(version);
+        writer.setRemoteTextureUrlEnabled(true);
+        writer.setRemoteTextureIdEnabled(true);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
      * Writes an OBJ with textures using the given texture options.
      *
      * @param embed     true to embed textures.
@@ -1318,6 +1783,227 @@ class WriterJsonTest {
     }
 
     /**
+     * Checks that the remote location of the textures of a JSON source is kept, without image, in both versions.
+     *
+     * @param version version to write.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {WriterJson.VERSION_1, WriterJson.VERSION_2})
+    void write_whenJsonSourceHasRemoteTextures_keepsRemoteLocation(final int version) throws Exception {
+        final var source = writeTexturedObjV2(false, true, true);
+
+        final var json = writeFromJson(source, version, createListener(tempDir), false);
+
+        assertTrue(json.contains("\"remoteUrl\":\"" + REMOTE_URL_PREFIX));
+        assertTrue(json.contains("\"remoteId\""));
+        assertFalse(json.contains("\"data\""));
+        assertEquals(countOccurrences(source, "\"remoteUrl\""), countOccurrences(json, "\"remoteUrl\""));
+    }
+
+    /**
+     * Checks that a strict writer does not fail when the remote textures of a JSON source are kept.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenStrictAndJsonSourceHasRemoteTextures_doesNotLoseTextures() throws Exception {
+        final var source = writeTexturedObjV2(false, true, false);
+        final var out = new ByteArrayOutputStream();
+        try (final var loader = jsonLoader(source)) {
+            final var writer = new WriterJson(loader, out);
+            writer.setStrict(true);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().isEmpty());
+        }
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"remoteUrl\""));
+    }
+
+    /**
+     * Checks that the remote textures of a JSON source are kept without listener.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenJsonSourceHasRemoteTexturesAndNoListener_keepsRemoteLocation() throws Exception {
+        final var source = writeTexturedObjV2(false, false, true);
+
+        final var json = writeFromJson(source, WriterJson.VERSION_2, null, false);
+
+        assertTrue(json.contains("\"remoteId\":\""));
+        assertEquals(countOccurrences(source, "\"remoteId\""), countOccurrences(json, "\"remoteId\""));
+    }
+
+    /**
+     * Checks that the embedded textures of a JSON source are written once, also when they have a remote location,
+     * in both versions.
+     *
+     * @param version version to write.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {WriterJson.VERSION_1, WriterJson.VERSION_2})
+    void write_whenJsonSourceHasEmbeddedAndRemoteTextures_writesEachTextureOnce(final int version)
+            throws Exception {
+        final var source = writeTexturedObjV2(true, true, true);
+        final var textures = countOccurrences(source, "\"data\":\"");
+        assertTrue(textures > 0);
+
+        final var json = writeFromJson(source, version, createListener(tempDir), false);
+
+        assertEquals(textures, countOccurrences(json, "\"data\":\""));
+        // the remote location is written with the image, not as a second texture
+        assertEquals(textures, countOccurrences(json, "\"remoteUrl\""));
+        assertEquals(textures, countOccurrences(json, "\"remoteId\""));
+    }
+
+    /**
+     * Checks that the embedded textures of a JSON source are lost when this writer does not embed them, and a
+     * strict writer fails.
+     *
+     * @param strict true if the writer is strict.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void write_whenJsonSourceHasEmbeddedTexturesAndNoEmbedding_losesTextures(final boolean strict)
+            throws Exception {
+        final var source = writeTexturedObjV2(true, false, false);
+        try (final var loader = jsonLoader(source)) {
+            final var writer = new WriterJson(loader, new ByteArrayOutputStream(), createListener(tempDir));
+            writer.setEmbedTexturedEnabled(false);
+            writer.setStrict(strict);
+            if (strict) {
+                final var ex = assertThrows(LostDataException.class, writer::write);
+                assertEquals(MeshFeature.TEXTURES, ex.getFeature());
+            } else {
+                writer.write();
+                assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+            }
+        }
+    }
+
+    /**
+     * Checks that the remote reference of a texture of a JSON source is written together with its image, or alone
+     * when images are not embedded, and nothing is lost.
+     *
+     * @param version version to write.
+     * @param embed   true to embed images.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"1,true", "1,false", "2,true", "2,false"})
+    void write_whenJsonSourceTextureHasImageAndRemoteReference_keepsReference(final int version,
+                                                                              final boolean embed) throws Exception {
+        final var source = "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"textures\":[{\"id\":3,\"width\":1,"
+                + "\"height\":1,\"remoteUrl\":\"https://x.test/a.png\",\"remoteId\":\"a\","
+                + "\"data\":\"AAAA\"}],\"chunks\":[]}";
+        final var listener = createListener(tempDir);
+        final var out = new ByteArrayOutputStream();
+        try (final var loader = jsonLoader(source)) {
+            final var writer = new WriterJson(loader, out, listener);
+            writer.setVersion(version);
+            writer.setEmbedTexturedEnabled(embed);
+            writer.setStrict(true);
+            writer.write();
+
+            assertTrue(writer.getLostFeatures().isEmpty());
+        }
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        assertEquals(1, countOccurrences(json, "\"remoteUrl\":\"https://x.test/a.png\""));
+        assertEquals(1, countOccurrences(json, "\"remoteId\":"));
+        assertEquals(embed ? 1 : 0, countOccurrences(json, "\"data\":\"AAAA\""));
+        assertEquals(1, countOccurrences(json, "\"id\":3"));
+    }
+
+    /**
+     * Checks that the colours and the transparency of a material are limited to the range that the loader accepts.
+     *
+     * @param version version to write.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {WriterJson.VERSION_1, WriterJson.VERSION_2})
+    void write_whenMaterialValuesAreOutOfRange_limitsThem(final int version) throws Exception {
+        final var material = new Material();
+        material.setAmbientColor(OVER_RANGE, (short) 0, (short) 1);
+        material.setDiffuseColor((short) 1, OVER_RANGE, (short) 2);
+        material.setSpecularColor((short) 1, (short) 2, OVER_RANGE);
+        material.setTransparency(OVER_RANGE);
+        final var chunk = createTriangleChunk();
+        chunk.setMaterial(material);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(createLoader(chunk), out);
+        writer.setVersion(version);
+
+        writer.write();
+
+        final var json = out.toString(StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"ambientColor\":[255,0,1]"));
+        assertTrue(json.contains("\"diffuseColor\":[1,255,2]"));
+        assertTrue(json.contains("\"specularColor\":[1,2,255]"));
+        assertTrue(json.contains("\"transparency\":255"));
+        try (final var loader = jsonLoader(json)) {
+            assertEquals(JsonText.MAX_UNSIGNED_BYTE, loader.load().next().getMaterial().getAmbientRedColor());
+        }
+    }
+
+    /**
+     * Creates a JSON loader over a document.
+     *
+     * @param json document.
+     * @return loader.
+     * @throws IOException if the document cannot be stored.
+     */
+    private LoaderJson jsonLoader(final String json) throws IOException {
+        final var file = Files.createTempFile(tempDir, "source", ".json");
+        Files.writeString(file, json);
+        return new LoaderJson(file.toFile());
+    }
+
+    /**
+     * Writes a JSON document from another JSON document.
+     *
+     * @param source   source document.
+     * @param version  version to write.
+     * @param listener listener of the writer, or null.
+     * @param strict   true if the writer is strict.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private String writeFromJson(final String source, final int version, final WriterListener listener,
+                                 final boolean strict) throws Exception {
+        final var out = new ByteArrayOutputStream();
+        try (final var loader = jsonLoader(source)) {
+            final var writer = listener != null ? new WriterJson(loader, out, listener)
+                    : new WriterJson(loader, out);
+            writer.setVersion(version);
+            writer.setStrict(strict);
+            writer.write();
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Counts the occurrences of a text.
+     *
+     * @param text   text to search in.
+     * @param target text to count.
+     * @return number of occurrences.
+     */
+    private static int countOccurrences(final String text, final String target) {
+        var count = 0;
+        var index = text.indexOf(target);
+        while (index >= 0) {
+            count++;
+            index = text.indexOf(target, index + target.length());
+        }
+        return count;
+    }
+
+    /**
      * Writes chunks into JSON through a mocked loader.
      *
      * @param chunks chunks to be written.
@@ -1340,7 +2026,9 @@ class WriterJsonTest {
         }).when(loader).load();
         final var out = new ByteArrayOutputStream();
 
-        new WriterJson(loader, out).write();
+        final var writer = new WriterJson(loader, out);
+        writer.setVersion(WriterJson.VERSION_1);
+        writer.write();
 
         return out.toString(Charset.defaultCharset());
     }
@@ -1453,6 +2141,8 @@ class WriterJsonTest {
             assertThrows(LockedException.class, () -> writer.setListener(null));
             assertThrows(LockedException.class, writer::write);
             assertThrows(LockedException.class, () -> writer.setCharset(null));
+            assertThrows(LockedException.class, () -> writer.setVersion(WriterJson.VERSION_1));
+            assertThrows(LockedException.class, () -> writer.setBase64ArraysEnabled(true));
             assertThrows(LockedException.class, () -> writer.setEmbedTexturedEnabled(true));
             assertThrows(LockedException.class, () -> writer.setRemoteTextureUrlEnabled(true));
             assertThrows(LockedException.class, () -> writer.setRemoteTextureIdEnabled(true));

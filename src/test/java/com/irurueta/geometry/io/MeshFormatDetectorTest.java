@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -78,6 +79,33 @@ class MeshFormatDetectorTest {
      * Content of a minimal OBJ file.
      */
     private static final String OBJ_CONTENT = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+
+    /**
+     * Start of a JSON v2 document.
+     */
+    private static final String V2_HEAD = "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"textures\":[],";
+
+    /**
+     * Start of a JSON v1 document without textures.
+     */
+    private static final String V1_EMPTY_TEXTURES = "{\"textures\":[],\"chunks\":[]}";
+
+    /**
+     * Start of a JSON v1 document with a texture.
+     */
+    private static final String V1_TEXTURE = "{\"textures\":[{\"id\":0,\"width\":1,\"height\":1}],\"chunks\":[]}";
+
+    /**
+     * Content of a glTF file.
+     */
+    private static final String GLTF = "{\"asset\":{\"version\":\"2.0\"},\"scenes\":[{\"nodes\":[0]}],"
+            + "\"meshes\":[{\"primitives\":[]}]}";
+
+    /**
+     * Content of a Meshroom file.
+     */
+    private static final String MESHROOM = "{\"header\":{\"releaseVersion\":\"2024.1\",\"fileVersion\":\"1.1\"},"
+            + "\"graph\":{\"CameraInit_1\":{}}}";
 
     /**
      * Temporary folder where generated files are stored.
@@ -308,7 +336,7 @@ class MeshFormatDetectorTest {
      */
     @ParameterizedTest
     @CsvSource({"a.PLY,MESH_FORMAT_PLY", "a.Ply,MESH_FORMAT_PLY", "a.STL,MESH_FORMAT_STL", "a.sTl,MESH_FORMAT_STL",
-            "a.OBJ,MESH_FORMAT_OBJ", "a.Obj,MESH_FORMAT_OBJ"})
+            "a.OBJ,MESH_FORMAT_OBJ", "a.Obj,MESH_FORMAT_OBJ", "a.JSON,MESH_FORMAT_JSON", "a.Json,MESH_FORMAT_JSON"})
     void detect_whenUnrecognisedContent_usesExtensionIgnoringCase(final String name, final MeshFormat format)
             throws IOException {
         final var f = write(name, "not a mesh\n".getBytes(StandardCharsets.US_ASCII));
@@ -399,5 +427,59 @@ class MeshFormatDetectorTest {
         final var target = tempDir.resolve(name);
         Files.write(target, content);
         return target.toFile();
+    }
+
+    /**
+     * Checks that a JSON v2 document is detected by content, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.stl", "mesh.obj", "mesh.dat", "mesh"})
+    void detect_whenJsonV2Content_returnsJson(final String name) throws IOException {
+        final var f = write(name, (V2_HEAD + "\"chunks\":[]}").getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(MeshFormat.MESH_FORMAT_JSON, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that JSON v1 documents are detected by content, even when the extension is another one.
+     *
+     * @param content content of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {V1_EMPTY_TEXTURES, V1_TEXTURE})
+    void detect_whenJsonV1Content_returnsJson(final String content) throws IOException {
+        final var f = write("mesh.obj", content.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(MeshFormat.MESH_FORMAT_JSON, MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that glTF and Meshroom files are not detected as JSON meshes by content.
+     *
+     * @param content content of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {GLTF, MESHROOM})
+    void detect_whenOtherJsonContent_returnsNull(final String content) throws IOException {
+        final var f = write("other.dat", content.getBytes(StandardCharsets.UTF_8));
+
+        assertNull(MeshFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file with the extension of JSON and unknown content is resolved by its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOtherJsonContentWithJsonExtension_usesExtension() throws IOException {
+        final var f = write("scene.json", GLTF.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(MeshFormat.MESH_FORMAT_JSON, MeshFormatDetector.detect(f));
     }
 }

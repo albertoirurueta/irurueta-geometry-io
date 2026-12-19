@@ -25,6 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serial;
@@ -49,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -1201,6 +1203,94 @@ class WriterBinaryTest {
         new WriterBinary(new LoaderBinary(binaryFile), out).write();
 
         assertTrue(out.length() > 0);
+    }
+
+    /**
+     * Checks that the embedded textures of a JSON source are dispatched to the listener, like those of a binary one.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenSourceIsJsonWithEmbeddedTextures_notifiesTextureCallbacks() throws Exception {
+        final var json = createJsonWithTextures(true);
+        final var listener = createListener(tempDir);
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+
+        new WriterBinary(new LoaderJson(json), out, listener).write();
+
+        assertTrue(out.length() > 0);
+        assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
+        assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_AVAILABLE));
+        assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_PROCESSED));
+        final var binaryListener = mock(LoaderListenerBinary.class);
+        doAnswer(invocation -> Files.createTempFile(tempDir, "back", ".jpg").toFile())
+                .when(binaryListener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
+        doReturn(true).when(binaryListener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
+        try (final var loader = new LoaderBinary(out, binaryListener)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                assertNotNull(iterator.next());
+            }
+        }
+        verify(binaryListener, times((int) count(listener, ON_TEXTURE_RECEIVED))).onTextureReceived(any(), anyInt(),
+                anyInt(), anyInt());
+    }
+
+    /**
+     * Checks that a JSON source with embedded textures is written without listener, without losing data.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenSourceIsJsonWithEmbeddedTexturesAndNoListener_writesFile() throws Exception {
+        final var json = createJsonWithTextures(true);
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+
+        final var writer = new WriterBinary(new LoaderJson(json), out);
+        writer.write();
+
+        assertTrue(out.length() > 0);
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that remote textures of a JSON source are lost, as binary files cannot hold them, with and without
+     * listener.
+     *
+     * @param useListener true to write with a listener.
+     * @throws Exception if something fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void write_whenSourceIsJsonWithRemoteTextures_reportsTextures(final boolean useListener) throws Exception {
+        final var json = createJsonWithTextures(false);
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var listener = useListener ? createListener(tempDir) : null;
+
+        final var writer = new WriterBinary(new LoaderJson(json), out, listener);
+        writer.write();
+
+        assertEquals(EnumSet.of(MeshFeature.TEXTURES), writer.getLostFeatures());
+        if (useListener) {
+            verify(listener).onFeatureLost(writer, MeshFeature.TEXTURES);
+        }
+    }
+
+    /**
+     * Checks that a strict writer fails when the source is a JSON file with remote textures.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenStrictAndSourceIsJsonWithRemoteTextures_throwsLostDataException() throws Exception {
+        final var json = createJsonWithTextures(false);
+        final var writer = new WriterBinary(new LoaderJson(json), tempDir.resolve(OUTPUT_NAME).toFile());
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(MeshFeature.TEXTURES, ex.getFeature());
+        assertFalse(writer.isLocked());
     }
 
     /**
@@ -2485,6 +2575,38 @@ class WriterBinaryTest {
         final var listener = createListener(tempDir);
         new WriterBinary(new LoaderOBJ(objFile), binaryFile, listener).write();
         return binaryFile;
+    }
+
+    /**
+     * Creates a JSON file with textures, either embedded or only remote, from a mesh with every texture map.
+     *
+     * @param embedded true to embed the images, false to only write remote URLs.
+     * @return created JSON file.
+     * @throws Exception if something fails.
+     */
+    private File createJsonWithTextures(final boolean embedded) throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var jsonFile = tempDir.resolve("mesh.json").toFile();
+        final var listener = mock(WriterListenerJson.class);
+        doAnswer(invocation -> new File(tempDir.toFile(), new File(invocation.<String>getArgument(1)).getName()))
+                .when(listener).onMaterialFileRequested(any(), anyString());
+        doAnswer(invocation -> {
+            final Texture texture = invocation.getArgument(1);
+            texture.setValid(true);
+            return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
+        }).when(listener).onValidateTexture(any(), any());
+        doAnswer(invocation -> Files.createTempFile(tempDir, "tex", ".jpg").toFile())
+                .when(listener).onTextureReceived(any(), anyInt(), anyInt());
+        doAnswer(invocation -> invocation.<File>getArgument(1))
+                .when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        doReturn("http://example.com/texture").when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+        final var writer = new WriterJson(new LoaderOBJ(objFile), out, listener);
+        writer.setEmbedTexturedEnabled(embedded);
+        writer.setRemoteTextureUrlEnabled(!embedded);
+        writer.write();
+        Files.write(jsonFile.toPath(), out.toByteArray());
+        return jsonFile;
     }
 
     /**

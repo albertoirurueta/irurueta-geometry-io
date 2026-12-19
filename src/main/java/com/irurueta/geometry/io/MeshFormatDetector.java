@@ -58,6 +58,11 @@ final class MeshFormatDetector {
     private static final String STL_EXTENSION = ".stl";
 
     /**
+     * Extension of JSON files, in lower case and including the dot.
+     */
+    private static final String JSON_EXTENSION = ".json";
+
+    /**
      * Extension of OBJ files, in lower case and including the dot.
      */
     private static final String OBJ_EXTENSION = ".obj";
@@ -73,7 +78,7 @@ final class MeshFormatDetector {
      * Content is checked first, in this order: PLY (first line is {@code ply}),
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
-     * STL and OBJ. If the content is not recognised, the file extension is used,
+     * JSON (see {@link LoaderJson#isJsonHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
      * ignoring case.
      *
      * @param file file to be inspected.
@@ -91,6 +96,9 @@ final class MeshFormatDetector {
         }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return MeshFormat.MESH_FORMAT_BINARY2;
+        }
+        if (hasJsonHead(file)) {
+            return MeshFormat.MESH_FORMAT_JSON;
         }
         if (isValidStl(file)) {
             return MeshFormat.MESH_FORMAT_STL;
@@ -160,6 +168,21 @@ final class MeshFormatDetector {
     }
 
     /**
+     * Indicates whether the first bytes of the file are the start of a JSON document written by this library
+     * (see {@link LoaderJson#isJsonHead(byte[], int)}).
+     *
+     * @param file file to be checked.
+     * @return true if the head of the file looks like a JSON mesh, false otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean hasJsonHead(final File file) throws IOException {
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            final var head = in.readNBytes(LoaderJson.HEAD_SIZE);
+            return LoaderJson.isJsonHead(head, head.length);
+        }
+    }
+
+    /**
      * Indicates whether file content is a valid STL file.
      *
      * @param file file to be checked.
@@ -207,6 +230,9 @@ final class MeshFormatDetector {
         }
         if (lower.endsWith(OBJ_EXTENSION)) {
             return MeshFormat.MESH_FORMAT_OBJ;
+        }
+        if (lower.endsWith(JSON_EXTENSION)) {
+            return MeshFormat.MESH_FORMAT_JSON;
         }
         return null;
     }

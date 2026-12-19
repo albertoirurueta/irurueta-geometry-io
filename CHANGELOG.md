@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `LoaderJson`, `LoaderListenerJson` and `MeshFormat.MESH_FORMAT_JSON`: read JSON versions 2 and 1, with a strict streaming
+  parser (no new dependency, malformed UTF-8 is an error), bounded memory, optional division of chunks over
+  `maxVerticesInChunk`, and remote textures reported to the listener but never downloaded. `Loader.create(File)` and
+  `MeshFormatDetector` recognise JSON files by content and by the `.json` extension.
+- JSON version 2 in `WriterJson` (`VERSION_1`, `VERSION_2`, `DEFAULT_VERSION`, `getVersion`, `setVersion`): same data model
+  as binary v3, materials stored once, counts, global bounding box, `footerOffset`, non-finite values written as `null`,
+  and `setBase64ArraysEnabled` for numeric arrays as base64 of little-endian values. No temporary file is used.
+- JSON is a valid source for every writer, and the conversion matrix of `conversion.adoc` has JSON v2 and JSON v1 rows and
+  columns. Binary v3 to JSON v2 and back to binary v3 gives the same bytes.
+- JSON Schema (draft 2020-12) of version 2, published with the documentation (`mesh-v2.schema.json`).
+
 - `WriterOBJ`, `WriterPLY` and `WriterSTL` write a mesh to a `File` or an `OutputStream`. `WriterOBJ` writes the `.mtl` and
   copies the textures (or asks a `WriterListenerOBJ` for their streams) and can write vertex colours (off by default).
   `WriterPLY` writes ASCII, little-endian (default) or big-endian PLY, staged in a temporary file of about the size of the
@@ -96,6 +107,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **`WriterJson` writes JSON version 2 by default.** The document has other keys (`positions` instead of
+  `vertexPositions`, `materialIndex` and a `materials` array instead of one material in each chunk, counts, `format`,
+  `version`, `footerOffset`), so code that reads the old document directly must change. Call
+  `setVersion(WriterJson.VERSION_1)` to keep writing the previous format, with the same bytes except for the
+  two changes below.
+- With version 2, `WriterJson.write()` throws `LoaderException` when the charset is not UTF-8. Remote texture URLs and ids
+  are now escaped, and the colours and the transparency of materials limited to 0 to 255, in version 1 too.
 - **Incompatible:** writers now follow the naming scheme of loaders. Behaviour, methods and written files do not
   change, and there are no deprecated aliases: replace the old names in your code.
   - `MeshWriter` is now `Writer`.

@@ -687,3 +687,7 @@ colours, 16-bit indices, texture coordinates, normals and bounding box. Use v3 f
   skipped.
 * Files are memory-mapped by default, like every other loader in this library (see
   xref:index.adoc[]).
+* xref:format-json.adoc[JSON v2] has the same data model as binary v3 and can be read back by `LoaderJson`: binary v3 to
+  JSON v2 and back to binary v3 gives the same bytes (with `setBase64ArraysEnabled(true)` also for non-finite values). Binary
+  v3 is much smaller and 8 to 30 times faster to load than JSON; use JSON when the file must be read by web or scripting
+  tools.
