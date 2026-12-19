@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -121,6 +122,21 @@ class GLTFWriterTest {
      * Size of the image written by tests.
      */
     private static final int IMAGE_SIZE = 4;
+
+    /**
+     * Name of the external image of a glTF source.
+     */
+    private static final String EXTERNAL_IMAGE = "my image.png";
+
+    /**
+     * Maximum length of a GLB that does not hold the external image.
+     */
+    private static final long IMAGE_LIMIT = 64L;
+
+    /**
+     * Number of bytes of the texture coordinates of a triangle.
+     */
+    private static final int TRIANGLE_UV_BYTES = 24;
 
     /**
      * Number of bytes of the positions of a triangle.
@@ -722,6 +738,115 @@ class GLTFWriterTest {
             strict.setStrict(true);
             assertThrows(LostDataException.class, strict::write);
         }
+    }
+
+    /**
+     * Checks that the image of a glTF source that is an external file keeps its texture in every mode, without a listener and
+     * with one that receives the image.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenGltfSourceHasExternalImage_keepsTexture() throws Exception {
+        final var source = gltfWithExternalImage();
+        final var image = Files.readAllBytes(source.toPath().resolveSibling(EXTERNAL_IMAGE));
+        for (final var withListener : new boolean[]{false, true}) {
+            for (final var mode : GLTFStorageMode.values()) {
+                final var folder = Files.createDirectory(tempDir.resolve(mode + "-" + withListener));
+                final var file = folder.resolve("out" + (mode == GLTFStorageMode.GLB ? ".glb" : ".gltf")).toFile();
+                try (var loader = new GLTFLoader(source)) {
+                    final var writer = new GLTFWriter(loader, file, withListener ? imageListener() : null);
+                    writer.setStorageMode(mode);
+                    writer.write();
+
+                    assertEquals(Set.of(), writer.getLostFeatures(), mode.toString());
+                }
+
+                final var map = loadAll(file).getFirst().getMaterial().getBaseColorTextureMap();
+                assertEquals(mode == GLTFStorageMode.SEPARATE ? EXTERNAL_IMAGE : "", map.getFileName());
+                if (mode == GLTFStorageMode.SEPARATE) {
+                    assertArrayEquals(image, Files.readAllBytes(folder.resolve(EXTERNAL_IMAGE)));
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that the image of a glTF source that is an external file is copied next to an OBJ with the name that its library
+     * refers to.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenGltfSourceHasExternalImageAndTargetIsObj_copiesImageWithItsName() throws Exception {
+        final var source = gltfWithExternalImage();
+        final var image = Files.readAllBytes(source.toPath().resolveSibling(EXTERNAL_IMAGE));
+        for (final var withListener : new boolean[]{false, true}) {
+            final var folder = Files.createDirectory(tempDir.resolve("obj-" + withListener));
+            try (var loader = new GLTFLoader(source)) {
+                new OBJWriter(loader, folder.resolve("out.obj").toFile(), withListener ? imageListener() : null)
+                        .write();
+            }
+
+            assertTrue(Files.readString(folder.resolve("out.mtl")).contains("map_Kd " + EXTERNAL_IMAGE));
+            assertArrayEquals(image, Files.readAllBytes(folder.resolve(EXTERNAL_IMAGE)));
+        }
+    }
+
+    /**
+     * Checks that an external image that cannot be written fails.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void write_whenExternalImageOfGltfSourceExceedsLimit_throwsLoaderException() throws Exception {
+        final var source = gltfWithExternalImage();
+        try (var loader = new GLTFLoader(source)) {
+            final var writer = new GLTFWriter(loader, tempDir.resolve("limited.glb").toFile());
+            writer.setMaxGlbLength(IMAGE_LIMIT);
+
+            assertThrows(LoaderException.class, writer::write);
+            assertFalse(writer.isLocked());
+        }
+    }
+
+    /**
+     * Creates a glTF file with a triangle whose texture is an external image, in its own folder.
+     *
+     * @return created file.
+     * @throws Exception never happens.
+     */
+    private File gltfWithExternalImage() throws Exception {
+        final var folder = Files.createDirectory(tempDir.resolve("external"));
+        assertTrue(ImageIO.write(new BufferedImage(IMAGE_SIZE, IMAGE_SIZE, BufferedImage.TYPE_INT_RGB), "png",
+                folder.resolve(EXTERNAL_IMAGE).toFile()));
+        final var data = ByteBuffer.allocate(TRIANGLE_BYTES + TRIANGLE_UV_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        data.putFloat(TRIANGLE_BYTES / 3, 1.0f).putFloat(TRIANGLE_BYTES - 2 * Float.BYTES, 1.0f);
+        Files.write(folder.resolve("data.bin"), data.array());
+        final var result = folder.resolve("source.gltf");
+        Files.writeString(result, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":60,\"uri\":"
+                + "\"data.bin\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,"
+                + "\"byteOffset\":36,\"byteLength\":24}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
+                + "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5126,\"count\":3,"
+                + "\"type\":\"VEC2\"}],\"images\":[{\"uri\":\"my%20image.png\"}],\"textures\":[{\"source\":0}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
+                + "\"material\":0}]}]}");
+        return result.toFile();
+    }
+
+    /**
+     * Creates a listener that gives a file for each image that is received, and accepts it.
+     *
+     * @return a listener.
+     */
+    private GeometryWriterListener imageListener() {
+        final var listener = mock(GeometryWriterListener.class);
+        doAnswer(invocation -> Files.createTempFile(tempDir, "received", ".img").toFile()).when(listener)
+                .onTextureReceived(any(), anyInt(), anyInt());
+        doAnswer(invocation -> invocation.getArgument(1)).when(listener)
+                .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        return listener;
     }
 
     /**

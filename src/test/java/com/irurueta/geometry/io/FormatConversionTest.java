@@ -849,7 +849,8 @@ class FormatConversionTest {
             assertEquals(attribute.getComponents(), read.getComponents());
             assertArrayEquals(attribute.getValues(), read.getValues(), ABSOLUTE_ERROR);
         }
-        assertEquals(expected.isMaterialAvailable(), actual.isMaterialAvailable());
+        // a chunk without a material gets the one that replaces the metallic default of glTF
+        assertTrue(actual.isMaterialAvailable());
     }
 
     /**

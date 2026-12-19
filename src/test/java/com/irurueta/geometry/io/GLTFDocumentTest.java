@@ -520,6 +520,21 @@ class GLTFDocumentTest {
     }
 
     /**
+     * Verifies that the transforms of nodes keep the precision of double, and that their length is checked.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void open_whenNodeArrays_keepsDoublePrecisionAndChecksLength() throws Exception {
+        final var start = "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"translation\":[4500000.37,";
+        final var document = open(start + "431234.567,0]}]}");
+
+        assertArrayEquals(new double[]{4500000.37, 431234.567, 0}, document.getNodes().getFirst().translation());
+        assertThrows(LoaderException.class, () -> open(start + "0]}]}"));
+        assertThrows(LoaderException.class, () -> open(start + "0,0,0]}]}"));
+    }
+
+    /**
      * Checks nodes, with and without transforms, and scenes.
      *
      * @throws Exception if the document cannot be read.
@@ -542,16 +557,16 @@ class GLTFDocumentTest {
         assertArrayEquals(new int[]{1}, first.children());
         assertEquals(MATRIX_SIZE, first.matrix().length);
         assertEquals(MATRIX_Z, first.matrix()[MATRIX_SIZE - 2], DELTA);
-        assertArrayEquals(new float[]{0, 0, 0}, first.translation(), DELTA);
-        assertArrayEquals(new float[]{0, 0, 0, 1}, first.rotation(), DELTA);
-        assertArrayEquals(new float[]{1, 1, 1}, first.scale(), DELTA);
+        assertArrayEquals(new double[]{0, 0, 0}, first.translation(), DELTA);
+        assertArrayEquals(new double[]{0, 0, 0, 1}, first.rotation(), DELTA);
+        assertArrayEquals(new double[]{1, 1, 1}, first.scale(), DELTA);
 
         final var second = document.getNodes().get(1);
         assertNull(second.matrix());
         assertEquals(0, second.children().length);
-        assertArrayEquals(new float[]{1, 2, 3}, second.translation(), DELTA);
-        assertArrayEquals(new float[]{0, 0, 1, 0}, second.rotation(), DELTA);
-        assertArrayEquals(new float[]{2, 2, 2}, second.scale(), DELTA);
+        assertArrayEquals(new double[]{1, 2, 3}, second.translation(), DELTA);
+        assertArrayEquals(new double[]{0, 0, 1, 0}, second.rotation(), DELTA);
+        assertArrayEquals(new double[]{2, 2, 2}, second.scale(), DELTA);
     }
 
     /**

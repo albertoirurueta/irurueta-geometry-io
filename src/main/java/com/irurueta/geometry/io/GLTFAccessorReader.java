@@ -16,6 +16,9 @@
 package com.irurueta.geometry.io;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.Arrays;
 
 /**
@@ -32,11 +35,34 @@ import java.util.Arrays;
  * Every layout is validated with {@code long} arithmetic by the constructor, before any block is allocated or read: the
  * type, the alignment, and that the data fits in the buffer view and the buffer. Positions are {@code long}.
  * <p>
- * This class is not thread safe and moves the position of the reader: each call seeks where it needs.
+ * Data is read from the reader by blocks of up to {@value #BUFFER_SIZE} bytes and decoded from them, because a call to the
+ * reader for each value is slow, and is a system call when the file is not mapped.
+ * <p>
+ * This class is not thread safe and moves the position of the reader: each block seeks where it needs.
  * It takes plain parameters instead of a document because glTF documents are parsed elsewhere; a local class
  * is needed because no irurueta library reads glTF accessors.
  */
 final class GLTFAccessorReader {
+
+    /**
+     * Maximum size in bytes of the blocks that are read. It is larger than any element.
+     */
+    static final int BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final int SHORT_MASK = 0xFFFF;
+
+    /**
+     * Mask to get an unsigned int.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
 
     /**
      * Alignment in bytes of the columns of a matrix.
@@ -169,6 +195,31 @@ final class GLTFAccessorReader {
     private final int sparseIndexSize;
 
     /**
+     * Block of the data of the accessor, or {@code null} when there is no buffer view.
+     */
+    private final Window data;
+
+    /**
+     * Block of the sparse indices, or {@code null} when there is no sparse substitution.
+     */
+    private final Window sparseIndices;
+
+    /**
+     * Block of the sparse values, or {@code null} when there is no sparse substitution.
+     */
+    private final Window sparseValues;
+
+    /**
+     * Element that follows the last block that was merged with the sparse substitution.
+     */
+    private long nextMergeStart;
+
+    /**
+     * First sparse entry that is not before {@link #nextMergeStart}.
+     */
+    private long nextSparseEntry;
+
+    /**
      * Validates the layout and prepares the reader.
      *
      * @param reader        reader of the buffers.
@@ -248,6 +299,7 @@ final class GLTFAccessorReader {
         if (view == null) {
             this.stride = elementSize;
             this.dataStart = -1;
+            this.data = null;
         } else {
             this.stride = view.byteStride() == 0 ? elementSize : view.byteStride();
             if (view.byteStride() < 0 || (view.byteStride() != 0
@@ -255,12 +307,15 @@ final class GLTFAccessorReader {
                 throw new LoaderException("Invalid byte stride: " + view.byteStride());
             }
             this.dataStart = checkRegion(view, count, elementSize, stride, componentSize, "Accessor");
+            this.data = new Window(count == 0 ? dataStart : dataStart + (count - 1) * stride + elementSize);
         }
 
         if (sparse == null) {
             sparseIndicesStart = -1;
             sparseValuesStart = -1;
             sparseIndexSize = 0;
+            sparseIndices = null;
+            sparseValues = null;
         } else {
             if (sparse.count() < 1 || sparse.count() > count || sparse.indices() == null
                     || sparse.values() == null) {
@@ -276,6 +331,8 @@ final class GLTFAccessorReader {
                     sparseIndexSize, "Sparse indices");
             sparseValuesStart = checkRegion(sparse.values(), sparse.count(), elementSize, elementSize,
                     componentSize, "Sparse values");
+            sparseIndices = new Window(sparseIndicesStart + sparse.count() * sparseIndexSize);
+            sparseValues = new Window(sparseValuesStart + sparse.count() * elementSize);
             checkSparseIndices();
         }
     }
@@ -315,7 +372,7 @@ final class GLTFAccessorReader {
         if (dataStart < 0) {
             Arrays.fill(dest, destPosition, destPosition + n * components, 0.0f);
         } else {
-            readBase(dataStart, stride, start, n, dest, null, destPosition);
+            readElements(data, dataStart + start * stride, stride, n, dest, null, destPosition);
         }
         if (sparse != null) {
             mergeSparse(start, n, dest, null, destPosition);
@@ -342,7 +399,7 @@ final class GLTFAccessorReader {
         if (dataStart < 0) {
             Arrays.fill(dest, destPosition, destPosition + n * components, 0);
         } else {
-            readBase(dataStart, stride, start, n, null, dest, destPosition);
+            readElements(data, dataStart + start * stride, stride, n, null, dest, destPosition);
         }
         if (sparse != null) {
             mergeSparse(start, n, null, dest, destPosition);
@@ -375,57 +432,82 @@ final class GLTFAccessorReader {
     /**
      * Reads elements stored with a stride.
      *
-     * @param first        position of the first element of the accessor (or of the sparse values).
+     * @param window       block of the data.
+     * @param first        position of the first element to be read.
      * @param step         distance between elements.
-     * @param start        index of the first element.
      * @param n            number of elements.
      * @param floats       destination of floats, or {@code null}.
      * @param ints         destination of ints, or {@code null}.
      * @param destPosition first position in the destination.
-     * @throws LoaderException if a value is not valid.
+     * @throws LoaderException if a value is not valid or data ends before expected.
      * @throws IOException     if the reader fails.
      */
-    private void readBase(final long first, final long step, final long start, final int n, final float[] floats,
-                          final int[] ints, final int destPosition) throws LoaderException, IOException {
+    private void readElements(final Window window, final long first, final long step, final int n,
+                              final float[] floats, final int[] ints, final int destPosition)
+            throws LoaderException, IOException {
+        if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT && step == (long) components * INT_SIZE) {
+            readContiguousFloats(window, first, n * components, floats, destPosition);
+            return;
+        }
         var position = destPosition;
         for (var i = 0; i < n; i++) {
-            final var elementPosition = first + (start + i) * step;
+            final var offset = window.locate(first + i * step, elementSize);
             if (matrix) {
                 for (var c = 0; c < components; c++) {
-                    final var column = c / rows;
-                    final var row = c % rows;
-                    reader.seek(elementPosition + (long) column * columnSize + (long) row * componentSize);
-                    store(floats, ints, position++);
+                    store(window.bytes, offset + c / rows * columnSize + c % rows * componentSize, floats, ints,
+                            position++);
                 }
             } else {
-                if (i == 0 || step != elementSize) {
-                    reader.seek(elementPosition);
-                }
                 for (var c = 0; c < components; c++) {
-                    store(floats, ints, position++);
+                    store(window.bytes, offset + c * componentSize, floats, ints, position++);
                 }
             }
         }
     }
 
     /**
-     * Reads the component at the position of the reader and stores it.
+     * Reads {@code float} values without gaps between them, copying them by blocks.
      *
+     * @param window       block of the data.
+     * @param first        position of the first value.
+     * @param length       number of values.
+     * @param dest         destination.
+     * @param destPosition first position in the destination.
+     * @throws LoaderException if data ends before expected.
+     * @throws IOException     if the reader fails.
+     */
+    private static void readContiguousFloats(final Window window, final long first, final int length,
+                                             final float[] dest, final int destPosition)
+            throws LoaderException, IOException {
+        var done = 0;
+        while (done < length) {
+            final var offset = window.locate(first + (long) done * INT_SIZE, INT_SIZE);
+            // all the positions of the values are multiples of the size of a float from the start of the block
+            final var n = Math.min(length - done, (window.length - offset) / INT_SIZE);
+            window.floats.get(offset / INT_SIZE, dest, destPosition + done, n);
+            done += n;
+        }
+    }
+
+    /**
+     * Decodes a component and stores it.
+     *
+     * @param bytes    block that has the component.
+     * @param offset   offset of the component in the block.
      * @param floats   destination of floats, or {@code null}.
      * @param ints     destination of ints, or {@code null}.
      * @param position index in the destination.
      * @throws LoaderException if the value does not fit in an {@code int}.
-     * @throws IOException     if the reader fails.
      */
-    private void store(final float[] floats, final int[] ints, final int position)
-            throws LoaderException, IOException {
+    private void store(final ByteBuffer bytes, final int offset, final float[] floats, final int[] ints,
+                       final int position) throws LoaderException {
         if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT) {
-            floats[position] = reader.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
+            floats[position] = bytes.getFloat(offset);
             return;
         }
-        final var raw = readInteger(reader, componentType);
+        final var raw = integerAt(bytes, offset, componentType);
         if (ints != null) {
-            if (raw > Integer.MAX_VALUE || raw < Integer.MIN_VALUE) {
+            if (raw > Integer.MAX_VALUE) {
                 throw new LoaderException("Value does not fit in an int: " + raw);
             }
             ints[position] = (int) raw;
@@ -462,7 +544,31 @@ final class GLTFAccessorReader {
      */
     private void mergeSparse(final long start, final int n, final float[] floats, final int[] ints,
                              final int destPosition) throws LoaderException, IOException {
-        // first sparse entry whose index is not below start (indices are sorted and were validated)
+        // indices are sorted and were validated, and blocks are normally read in order
+        var k = start == nextMergeStart ? nextSparseEntry : firstSparseEntry(start);
+        final var end = start + n;
+        while (k < sparse.count()) {
+            final var index = readSparseIndex(k);
+            if (index >= end) {
+                break;
+            }
+            final var destination = destPosition + (int) (index - start) * components;
+            readElements(sparseValues, sparseValuesStart + k * elementSize, elementSize, 1, floats, ints, destination);
+            k++;
+        }
+        nextMergeStart = end;
+        nextSparseEntry = k;
+    }
+
+    /**
+     * Finds the first sparse entry whose element is not before another one.
+     *
+     * @param start index of an element of the accessor.
+     * @return number of the entry, or the number of entries if there is none.
+     * @throws LoaderException if data ends before expected.
+     * @throws IOException     if the reader fails.
+     */
+    private long firstSparseEntry(final long start) throws LoaderException, IOException {
         var low = 0L;
         var high = sparse.count();
         while (low < high) {
@@ -473,30 +579,7 @@ final class GLTFAccessorReader {
                 high = middle;
             }
         }
-        final var end = start + n;
-        for (var k = low; k < sparse.count(); k++) {
-            final var index = readSparseIndex(k);
-            if (index >= end) {
-                break;
-            }
-            final var destination = destPosition + (int) (index - start) * components;
-            readSparseValue(k, floats, ints, destination);
-        }
-    }
-
-    /**
-     * Reads the values of a sparse entry.
-     *
-     * @param k           index of the sparse entry.
-     * @param floats      destination of floats, or {@code null}.
-     * @param ints        destination of ints, or {@code null}.
-     * @param destination first position in the destination.
-     * @throws LoaderException if a value is not valid.
-     * @throws IOException     if the reader fails.
-     */
-    private void readSparseValue(final long k, final float[] floats, final int[] ints, final int destination)
-            throws LoaderException, IOException {
-        readBase(sparseValuesStart, elementSize, k, 1, floats, ints, destination);
+        return low;
     }
 
     /**
@@ -504,11 +587,12 @@ final class GLTFAccessorReader {
      *
      * @param k number of the entry.
      * @return index of the substituted element.
-     * @throws IOException if the reader fails.
+     * @throws LoaderException if data ends before expected.
+     * @throws IOException     if the reader fails.
      */
-    private long readSparseIndex(final long k) throws IOException {
-        reader.seek(sparseIndicesStart + k * sparseIndexSize);
-        return readInteger(reader, sparse.indicesComponentType());
+    private long readSparseIndex(final long k) throws LoaderException, IOException {
+        final var offset = sparseIndices.locate(sparseIndicesStart + k * sparseIndexSize, sparseIndexSize);
+        return integerAt(sparseIndices.bytes, offset, sparse.indicesComponentType());
     }
 
     /**
@@ -519,9 +603,8 @@ final class GLTFAccessorReader {
      */
     private void checkSparseIndices() throws LoaderException, IOException {
         var previous = -1L;
-        reader.seek(sparseIndicesStart);
         for (var k = 0L; k < sparse.count(); k++) {
-            final var index = readInteger(reader, sparse.indicesComponentType());
+            final var index = readSparseIndex(k);
             if (index <= previous || index >= count) {
                 throw new LoaderException("Sparse indices must be strictly increasing and below the count: "
                         + index);
@@ -598,20 +681,20 @@ final class GLTFAccessorReader {
     }
 
     /**
-     * Reads an integer component, little-endian.
+     * Decodes an integer component, little-endian.
      *
-     * @param r    reader.
-     * @param type integer component type.
+     * @param bytes  block that has the component.
+     * @param offset offset of the component in the block.
+     * @param type   integer component type.
      * @return value as a {@code long}.
-     * @throws IOException if the reader fails.
      */
-    private static long readInteger(final AbstractFileReaderAndWriter r, final int type) throws IOException {
+    private static long integerAt(final ByteBuffer bytes, final int offset, final int type) {
         return switch (type) {
-            case GLTFFormat.COMPONENT_TYPE_BYTE -> r.readByte();
-            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -> r.readUnsignedByte();
-            case GLTFFormat.COMPONENT_TYPE_SHORT -> r.readShort(EndianType.LITTLE_ENDIAN_TYPE);
-            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT -> r.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
-            default -> r.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            case GLTFFormat.COMPONENT_TYPE_BYTE -> bytes.get(offset);
+            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -> bytes.get(offset) & BYTE_MASK;
+            case GLTFFormat.COMPONENT_TYPE_SHORT -> bytes.getShort(offset);
+            case GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT -> bytes.getShort(offset) & SHORT_MASK;
+            default -> bytes.getInt(offset) & INT_MASK;
         };
     }
 
@@ -639,5 +722,86 @@ final class GLTFAccessorReader {
      * @param values                where the values are stored (its stride is ignored: they are tightly packed).
      */
     record Sparse(long count, View indices, int indicesComponentType, View values) {
+    }
+
+    /**
+     * Block of the file that has been read into memory.
+     */
+    private final class Window {
+
+        /**
+         * Position of the file where the data ends, which is never exceeded.
+         */
+        private final long limit;
+
+        /**
+         * Bytes of the block, or {@code null} until the first one is read.
+         */
+        private ByteBuffer bytes;
+
+        /**
+         * The same bytes as {@code float} values.
+         */
+        private FloatBuffer floats;
+
+        /**
+         * Position in the file of the first byte of the block.
+         */
+        private long start;
+
+        /**
+         * Number of bytes of the block.
+         */
+        private int length;
+
+        /**
+         * Constructor.
+         *
+         * @param limit position of the file where the data ends.
+         */
+        Window(final long limit) {
+            this.limit = limit;
+        }
+
+        /**
+         * Makes some bytes of the file available, reading the block that starts at them if needed.
+         *
+         * @param position position of the first byte in the file.
+         * @param size     number of bytes, at most {@link #BUFFER_SIZE}.
+         * @return offset of the first byte in the block.
+         * @throws LoaderException if the file ends before expected.
+         * @throws IOException     if the reader fails.
+         */
+        int locate(final long position, final int size) throws LoaderException, IOException {
+            if (position < start || position + size > start + length) {
+                fill(position);
+            }
+            return (int) (position - start);
+        }
+
+        /**
+         * Reads the block that starts at a position.
+         *
+         * @param position position of the file.
+         * @throws LoaderException if the file ends before expected.
+         * @throws IOException     if the reader fails.
+         */
+        private void fill(final long position) throws LoaderException, IOException {
+            final var size = (int) Math.min(BUFFER_SIZE, limit - position);
+            if (bytes == null || bytes.capacity() < size) {
+                bytes = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
+                floats = bytes.asFloatBuffer();
+            }
+            length = 0;
+            reader.seek(position);
+            while (length < size) {
+                final var n = reader.read(bytes.array(), length, size - length);
+                if (n <= 0) {
+                    throw new LoaderException("Unexpected end of the data of an accessor");
+                }
+                length += n;
+            }
+            start = position;
+        }
     }
 }

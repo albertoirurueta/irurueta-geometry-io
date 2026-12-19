@@ -131,6 +131,11 @@ public class GLTFLoader extends GeometryLoader {
     private List<File> externalFiles;
 
     /**
+     * File name of the image that is being delivered to the listener, or null if it has none.
+     */
+    private String textureFileName;
+
+    /**
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
@@ -331,6 +336,16 @@ public class GLTFLoader extends GeometryLoader {
     }
 
     /**
+     * Gets the file name of the image that is being delivered to the listener, which is the one of the textures of the
+     * materials that use it, so that a writer can relate them.
+     *
+     * @return file name, or null if the image is stored in the glTF file or no image is being delivered.
+     */
+    String getTextureFileName() {
+        return textureFileName;
+    }
+
+    /**
      * Indicates whether a file is one of the external buffers of the glTF file. While loading, the buffers that
      * have been found are used. Otherwise the file is inspected, which is cheap because only its JSON is read.
      *
@@ -435,13 +450,16 @@ public class GLTFLoader extends GeometryLoader {
         }
         try {
             for (final var imageIndex : usedImages()) {
-                final var source = buffers.image(document.getImages().get(imageIndex));
+                final var image = document.getImages().get(imageIndex);
+                final var source = buffers.image(image);
                 if (source != null) {
+                    textureFileName = GLTFMaterialReader.fileNameOf(image.uri());
                     deliverImage(gltfListener, imageIndex, source);
                 }
                 buffers.releaseImages();
             }
         } finally {
+            textureFileName = null;
             buffers.releaseImages();
         }
     }
@@ -517,8 +535,8 @@ public class GLTFLoader extends GeometryLoader {
     private List<GLTFScene.Instance> flattenScene() throws LoaderException {
         final var nodes = new ArrayList<GLTFScene.Node>();
         for (final var node : document.getNodes()) {
-            nodes.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), toDouble(node.matrix()),
-                    toDouble(node.translation()), toDouble(node.rotation()), toDouble(node.scale())));
+            nodes.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), node.matrix(),
+                    node.translation(), node.rotation(), node.scale()));
         }
         final var meshes = new ArrayList<GLTFScene.Mesh>();
         for (final var mesh : document.getMeshes()) {
@@ -602,23 +620,6 @@ public class GLTFLoader extends GeometryLoader {
         } catch (final WrongSizeException | IllegalArgumentException e) {
             throw new LoaderException("A node has a matrix that is not a transformation", e);
         }
-    }
-
-    /**
-     * Converts an optional array of floats.
-     *
-     * @param values values, or null.
-     * @return the same values as doubles, or null.
-     */
-    private static double[] toDouble(final float[] values) {
-        if (values == null) {
-            return null;
-        }
-        final var result = new double[values.length];
-        for (var i = 0; i < values.length; i++) {
-            result[i] = values[i];
-        }
-        return result;
     }
 
     /**

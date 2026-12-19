@@ -37,6 +37,8 @@ import java.util.Set;
  * <ul>
  * <li>coordinates are {@code POSITION}, with the exact minimum and maximum of the stored values, and normals are
  * {@code NORMAL} with unit length (a zero normal is written as +Z);</li>
+ * <li>a chunk without a material uses a white and rough material that is not metallic, because the default one of glTF
+ * is fully metallic;</li>
  * <li>texture coordinates are {@code TEXCOORD_0} and {@code TEXCOORD_1} with V flipped. If only the second set is
  * present, {@code TEXCOORD_0} is an accessor without data (all zeros) because sets must be consecutive;</li>
  * <li>colours are {@code COLOR_0}: 8-bit sRGB colours become linear normalised {@code UNSIGNED_SHORT} values (alpha
@@ -50,7 +52,9 @@ import java.util.Set;
  * columns of its 3x3 block are orthogonal (so it can be decomposed into translation, rotation and scale, with
  * possibly a reflection); it is omitted when it is the identity, and otherwise it is applied to the coordinates.</li>
  * </ul>
- * Non finite values are written as zero. Chunks without vertices or without primitives are skipped.
+ * glTF cannot hold non-finite values: in the coordinates they are an error, because the geometry would change, and in the
+ * other attributes they are written as zero and the feature is lost. The matrix is written with the precision of
+ * {@code double}. Chunks without vertices or without primitives are skipped.
  */
 class GLTFChunkWriter {
 
@@ -264,7 +268,7 @@ class GLTFChunkWriter {
      *
      * @param chunk chunk to write.
      * @return features of the chunk that glTF cannot hold, which is empty if nothing is lost or the chunk is skipped.
-     * @throws LoaderException if the arrays of the chunk are not consistent.
+     * @throws LoaderException if the arrays of the chunk are not consistent or a coordinate is not finite.
      * @throws IOException     if the data cannot be written.
      */
     Set<GeometryFeature> writeChunk(final DataChunk chunk) throws LoaderException, IOException {
@@ -304,12 +308,16 @@ class GLTFChunkWriter {
             primitive.append(",\"indices\":").append(writeIndices(sourceIndices, vertexCount));
         }
         primitive.append(",\"mode\":").append(source.getPrimitiveType().value());
+        final int material;
         if (chunk.isMaterialAvailable()) {
             final var registration = materials.register(chunk.getMaterial(),
                     chunk.isTextureCoordinatesDataAvailable(), chunk.isSecondTextureCoordinatesDataAvailable());
             lost.addAll(registration.lostFeatures());
-            primitive.append(",\"material\":").append(registration.index());
+            material = registration.index();
+        } else {
+            material = materials.registerDefault();
         }
+        primitive.append(",\"material\":").append(material);
         primitive.append('}');
 
         final var name = chunk.isNameAvailable() ? "\"name\":" + GLTFMaterialWriter.quote(chunk.getName()) + COMMA : "";
@@ -319,7 +327,7 @@ class GLTFChunkWriter {
         if (matrix != null) {
             node.append(",\"matrix\":[");
             for (var i = 0; i < matrix.length; i++) {
-                node.append(i > 0 ? COMMA : "").append(GLTFMaterialWriter.number((float) matrix[i]));
+                node.append(i > 0 ? COMMA : "").append(matrix[i]);
             }
             node.append(']');
         }
@@ -414,40 +422,41 @@ class GLTFChunkWriter {
      * @param vertexCount number of vertices.
      * @param attributes  receives the accessor of each attribute.
      * @param lost        receives the features that cannot be written.
-     * @throws IOException if the data cannot be written.
+     * @throws LoaderException if a coordinate is not finite.
+     * @throws IOException     if the data cannot be written.
      */
     private void writeAttributes(final DataChunk chunk, final int vertexCount,
                                  final Map<String, Integer> attributes, final Set<GeometryFeature> lost)
-            throws IOException {
+            throws LoaderException, IOException {
         final var min = new float[XYZ];
         final var max = new float[XYZ];
         Arrays.fill(min, Float.POSITIVE_INFINITY);
         Arrays.fill(max, Float.NEGATIVE_INFINITY);
-        final var positions = writeFloatArray(chunk.getVerticesCoordinatesData(), XYZ, Kind.POSITION, min, max);
+        final var positions = writePositions(chunk.getVerticesCoordinatesData(), min, max);
         attributes.put(GLTFFormat.ATTRIBUTE_POSITION, addAccessor(
                 addBufferView(positions, GLTFFormat.TARGET_ARRAY_BUFFER, 0), GLTFFormat.COMPONENT_TYPE_FLOAT,
                 vertexCount, GLTFFormat.TYPE_VEC3, false, min, max));
 
         if (chunk.isNormalsDataAvailable()) {
             attributes.put(GLTFFormat.ATTRIBUTE_NORMAL, addFloatAccessor(
-                    writeFloatArray(chunk.getNormalsData(), XYZ, Kind.NORMAL, null, null), vertexCount,
-                    GLTFFormat.TYPE_VEC3));
+                    writeFloatArray(chunk.getNormalsData(), XYZ, Kind.NORMAL, GeometryFeature.NORMALS, lost),
+                    vertexCount, GLTFFormat.TYPE_VEC3));
         }
         if (chunk.isTextureCoordinatesDataAvailable()) {
             attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_0, addFloatAccessor(
-                    writeFloatArray(chunk.getTextureCoordinatesData(), UV, Kind.UV, null, null), vertexCount,
-                    GLTFFormat.TYPE_VEC2));
+                    writeFloatArray(chunk.getTextureCoordinatesData(), UV, Kind.UV,
+                            GeometryFeature.TEXTURE_COORDINATES, lost), vertexCount, GLTFFormat.TYPE_VEC2));
         } else if (chunk.isSecondTextureCoordinatesDataAvailable()) {
             attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_0, addAccessor(-1, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     vertexCount, GLTFFormat.TYPE_VEC2, false, null, null));
         }
         if (chunk.isSecondTextureCoordinatesDataAvailable()) {
             attributes.put(GLTFFormat.ATTRIBUTE_TEXCOORD_1, addFloatAccessor(
-                    writeFloatArray(chunk.getSecondTextureCoordinatesData(), UV, Kind.UV, null, null), vertexCount,
-                    GLTFFormat.TYPE_VEC2));
+                    writeFloatArray(chunk.getSecondTextureCoordinatesData(), UV, Kind.UV,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, lost), vertexCount, GLTFFormat.TYPE_VEC2));
         }
         if (chunk.isFloatColorDataAvailable()) {
-            writeFloatColors(chunk, vertexCount, attributes);
+            writeFloatColors(chunk, vertexCount, attributes, lost);
             if (chunk.isColorDataAvailable()) {
                 // glTF has a single set of colors: the colors from 0 to 255 are not written
                 lost.add(GeometryFeature.VERTEX_COLORS);
@@ -460,10 +469,34 @@ class GLTFChunkWriter {
                 lost.add(GeometryFeature.EXTRA_ATTRIBUTES);
             } else {
                 attributes.put("_" + extra.getName(), addFloatAccessor(
-                        writeFloatArray(extra.getValues(), extra.getComponents(), Kind.PLAIN, null, null),
+                        writeFloatArray(extra.getValues(), extra.getComponents(), Kind.PLAIN,
+                                GeometryFeature.EXTRA_ATTRIBUTES, lost),
                         vertexCount, typeOf(extra.getComponents())));
             }
         }
+    }
+
+    /**
+     * Writes the coordinates by blocks.
+     *
+     * @param values coordinates to write.
+     * @param min    receives the minimum of each coordinate.
+     * @param max    receives the maximum of each coordinate.
+     * @return location of the data.
+     * @throws LoaderException if a coordinate is not finite.
+     * @throws IOException     if the data cannot be written.
+     */
+    private GLTFBufferOutput.Location writePositions(final float[] values, final float[] min, final float[] max)
+            throws LoaderException, IOException {
+        for (var i = 0; i < values.length; i++) {
+            if (!Float.isFinite(values[i])) {
+                throw new LoaderException("The coordinates of the vertex " + i / XYZ
+                        + " of a chunk are not finite, and glTF cannot hold them");
+            }
+            min[i % XYZ] = Math.min(min[i % XYZ], values[i]);
+            max[i % XYZ] = Math.max(max[i % XYZ], values[i]);
+        }
+        return output.writeFloats(values, 0, values.length);
     }
 
     /**
@@ -472,24 +505,23 @@ class GLTFChunkWriter {
      * @param values     values to write.
      * @param components number of values of each vertex.
      * @param kind       conversion applied to each block.
-     * @param min        receives the minimum of each coordinate when the kind is {@link Kind#POSITION}.
-     * @param max        receives the maximum of each coordinate when the kind is {@link Kind#POSITION}.
+     * @param feature    feature that is lost if a value is not finite.
+     * @param lost       receives the feature if a value is not finite.
      * @return location of the data.
      * @throws IOException if the data cannot be written.
      */
     private GLTFBufferOutput.Location writeFloatArray(final float[] values, final int components, final Kind kind,
-                                                      final float[] min, final float[] max) throws IOException {
+                                                      final GeometryFeature feature,
+                                                      final Set<GeometryFeature> lost) throws IOException {
         final var bytes = (long) values.length * FLOAT_BYTES;
         final var start = output.beginArray(bytes);
         final var perBlock = VERTICES_PER_BLOCK * components;
         for (var from = 0; from < values.length; from += perBlock) {
             final var count = Math.min(perBlock, values.length - from);
             for (var i = 0; i < count; i++) {
-                final var value = values[from + i];
-                floatBlock[i] = Float.isFinite(value) ? value : 0.0f;
+                floatBlock[i] = finite(values[from + i], feature, lost);
             }
             switch (kind) {
-                case POSITION -> trackBounds(count, min, max);
                 case NORMAL -> normalise(count);
                 case UV -> flipV(count);
                 default -> {
@@ -499,23 +531,6 @@ class GLTFChunkWriter {
             output.appendFloats(floatBlock, 0, count);
         }
         return output.endArray(start, bytes);
-    }
-
-    /**
-     * Updates the bounds with the positions of the block.
-     *
-     * @param count number of values of the block.
-     * @param min   minimum of each coordinate.
-     * @param max   maximum of each coordinate.
-     */
-    private void trackBounds(final int count, final float[] min, final float[] max) {
-        for (var i = 0; i < count; i += XYZ) {
-            for (var j = 0; j < XYZ; j++) {
-                final var value = floatBlock[i + j];
-                min[j] = Math.min(min[j], value);
-                max[j] = Math.max(max[j], value);
-            }
-        }
     }
 
     /**
@@ -596,10 +611,12 @@ class GLTFChunkWriter {
      * @param chunk       chunk with colours.
      * @param vertexCount number of vertices.
      * @param attributes  receives the accessor.
+     * @param lost        receives the feature if a component is not finite.
      * @throws IOException if the data cannot be written.
      */
     private void writeFloatColors(final DataChunk chunk, final int vertexCount,
-                                  final Map<String, Integer> attributes) throws IOException {
+                                  final Map<String, Integer> attributes, final Set<GeometryFeature> lost)
+            throws IOException {
         final var colors = chunk.getFloatColorData();
         final var components = chunk.getColorComponents();
         final var alpha = hasAlpha(components);
@@ -614,11 +631,11 @@ class GLTFChunkWriter {
             for (var v = 0; v < count; v++) {
                 final var base = (from + v) * components;
                 final var target = v * outComponents;
-                floatBlock[target] = unit(colors[base]);
-                floatBlock[target + 1] = unit(colors[base + green]);
-                floatBlock[target + 2] = unit(colors[base + blue]);
+                floatBlock[target] = unit(colors[base], lost);
+                floatBlock[target + 1] = unit(colors[base + green], lost);
+                floatBlock[target + 2] = unit(colors[base + blue], lost);
                 if (alpha) {
-                    floatBlock[target + XYZ] = unit(colors[base + alphaIndex]);
+                    floatBlock[target + XYZ] = unit(colors[base + alphaIndex], lost);
                 }
             }
             output.appendFloats(floatBlock, 0, count * outComponents);
@@ -786,10 +803,27 @@ class GLTFChunkWriter {
      * Limits a floating point colour component to 0 to 1, with zero for non finite values.
      *
      * @param value component.
+     * @param lost  receives {@link GeometryFeature#FLOAT_COLORS} if the component is not finite.
      * @return component from 0 to 1.
      */
-    private static float unit(final float value) {
-        return Float.isFinite(value) ? Math.min(Math.max(value, 0.0f), 1.0f) : 0.0f;
+    private static float unit(final float value, final Set<GeometryFeature> lost) {
+        return Math.min(Math.max(finite(value, GeometryFeature.FLOAT_COLORS, lost), 0.0f), 1.0f);
+    }
+
+    /**
+     * Replaces a non-finite value by zero, and reports it.
+     *
+     * @param value   value to be written.
+     * @param feature feature that the value belongs to.
+     * @param lost    receives the feature if the value is not finite.
+     * @return the value, or zero if it is not finite.
+     */
+    private static float finite(final float value, final GeometryFeature feature, final Set<GeometryFeature> lost) {
+        if (Float.isFinite(value)) {
+            return value;
+        }
+        lost.add(feature);
+        return 0.0f;
     }
 
     /**
@@ -954,10 +988,6 @@ class GLTFChunkWriter {
          * Written as they are.
          */
         PLAIN,
-        /**
-         * Coordinates, whose bounds are tracked.
-         */
-        POSITION,
         /**
          * Normals, which get unit length.
          */

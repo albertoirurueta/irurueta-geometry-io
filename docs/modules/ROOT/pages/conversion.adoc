@@ -384,11 +384,13 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   UV set the chunk does not have (the images of binary and JSON sources that are not stored are missing). A chunk with both
   kinds of colours writes a single set (`COLOR_0`, the float one) and loses `VERTEX_COLORS`, and attributes with more than 4
   components are lost as `EXTRA_ATTRIBUTES`. The name of an `OBJMaterial` or `ThreeDSMaterial` is kept as the `name` of the
-  material, so `MATERIAL_NAMES` is not lost. Non-finite values are written as zero. The rotation of `KHR_texture_transform`
+  material, so `MATERIAL_NAMES` is not lost. A coordinate that is not finite is an error, and in
+  other attributes it is written as zero and the attribute is lost. Chunks without a material get a white one that is not metallic. The rotation of `KHR_texture_transform`
   is not held by `Texture` and is ignored when reading (see xref:format-gltf.adoc[]).
 * Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
-  folder of the source OBJ or PLY.
+  folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
+  images, and keep their names.
 
 == What loaders do not return
 

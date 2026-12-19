@@ -182,6 +182,18 @@ class GLTFMaterialReader {
     }
 
     /**
+     * Gets the file name that the textures of an image have. The same name identifies the image when it is delivered,
+     * so that a writer can relate both.
+     *
+     * @param uri URI of the image as written in the file, or null.
+     * @return decoded URI, or null if the image is stored in the file (in a buffer view or in a data URI).
+     * @throws LoaderException if the URI has a malformed escape.
+     */
+    static String fileNameOf(final String uri) throws LoaderException {
+        return uri == null || uri.startsWith(GLTFFormat.DATA_URI_PREFIX) ? null : decode(uri);
+    }
+
+    /**
      * Decodes a percent-encoded URI. Unlike a form decoder, a plus sign is kept.
      *
      * @param uri encoded URI.
@@ -296,9 +308,8 @@ class GLTFMaterialReader {
             return null;
         }
 
-        final var uri = images.get(data.source()).uri();
-        final var texture = uri == null || uri.startsWith(GLTFFormat.DATA_URI_PREFIX)
-                ? new Texture(data.source()) : new Texture(decode(uri), data.source());
+        final var fileName = fileNameOf(images.get(data.source()).uri());
+        final var texture = fileName == null ? new Texture(data.source()) : new Texture(fileName, data.source());
         texture.setTextureCoordinatesSet(set);
         if (transform != null) {
             texture.setScaleU(transform.scaleU());

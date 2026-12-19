@@ -30,11 +30,32 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.atMost;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests for {@link GLTFAccessorReader}.
  */
 class GLTFAccessorReaderTest {
+
+    /**
+     * Number of elements whose data is larger than a block.
+     */
+    private static final int MANY_ELEMENTS = 20000;
+
+    /**
+     * Distance between interleaved elements, which does not divide the size of a block.
+     */
+    private static final int WIDE_STRIDE = 20;
+
+    /**
+     * Number of bytes of the indices and values of three sparse entries.
+     */
+    private static final int SPARSE_DATA_BYTES = 20;
 
     /**
      * Seed of the randomiser.
@@ -605,6 +626,85 @@ class GLTFAccessorReaderTest {
             assertThrows(IllegalArgumentException.class, () -> accessor.readFloats(0, 1, null, 0));
             assertThrows(IllegalArgumentException.class, () -> new GLTFAccessorReader(null, 1,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false, null, null));
+        }
+    }
+
+    /**
+     * Checks that data larger than a block is read with every reader, interleaved or not, with a few calls to the reader.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readFloats_whenDataIsLargerThanABlock_readsByBlocks() throws Exception {
+        final var random = new Random(SEED);
+        for (final var stride : new int[]{VEC3_COMPONENTS * ONE_FLOAT_BYTES, WIDE_STRIDE}) {
+            final var expected = new float[MANY_ELEMENTS * VEC3_COMPONENTS];
+            final var data = ByteBuffer.allocate(MANY_ELEMENTS * stride).order(ByteOrder.LITTLE_ENDIAN);
+            for (var i = 0; i < expected.length; i++) {
+                expected[i] = random.nextFloat();
+                data.putFloat(i / VEC3_COMPONENTS * stride + i % VEC3_COMPONENTS * ONE_FLOAT_BYTES, expected[i]);
+            }
+            for (final var mapped : new boolean[]{true, false}) {
+                try (var reader = spy(open(data.array(), mapped))) {
+                    final var accessor = new GLTFAccessorReader(reader, MANY_ELEMENTS,
+                            GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_VEC3, false,
+                            view(data.capacity(), 0, data.capacity(), 0, stride), null);
+
+                    assertArrayEquals(expected, readAll(accessor), 0.0f);
+
+                    final var blocks = data.capacity() / GLTFAccessorReader.BUFFER_SIZE + 2;
+                    verify(reader, atMost(blocks)).read(any(byte[].class), anyInt(), anyInt());
+                    verify(reader, never()).readFloat(any());
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks that elements can be read in any order, also with sparse data.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readFloats_whenBlocksAreReadInAnyOrder_readsSameValues() throws Exception {
+        final var data = ByteBuffer.allocate(SPARSE_DATA_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        // three entries: the elements 1, 70 and 199 are replaced by 10, 20 and 30
+        data.putShort((short) 1).putShort((short) SPARSE_FIRST_INDEX).putShort((short) SPARSE_SECOND_INDEX);
+        data.position(SPARSE_VALUES_OFFSET);
+        final var values = new float[]{10.0f, 20.0f, 30.0f};
+        data.asFloatBuffer().put(values);
+        try (var reader = open(data.array(), true)) {
+            final var length = data.capacity();
+            final var sparse = new GLTFAccessorReader.Sparse(3, view(length, 0, length, 0, 0),
+                    GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT, view(length, 0, length, SPARSE_VALUES_OFFSET, 0));
+            final var accessor = new GLTFAccessorReader(reader, SPARSE_SECOND_INDEX + 1L,
+                    GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false, null, sparse);
+            final var last = new float[2];
+            final var first = new float[2];
+            final var middle = new float[2];
+
+            accessor.readFloats(SPARSE_SECOND_INDEX - 1L, 2, last, 0);
+            accessor.readFloats(0, 2, first, 0);
+            accessor.readFloats(SPARSE_FIRST_INDEX, 2, middle, 0);
+
+            assertArrayEquals(new float[]{0.0f, values[2]}, last);
+            assertArrayEquals(new float[]{0.0f, values[0]}, first);
+            assertArrayEquals(new float[]{values[1], 0.0f}, middle);
+        }
+    }
+
+    /**
+     * Checks that a file that ends before its declared length is an error.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void readFloats_whenFileIsShorterThanDeclared_throwsLoaderException() throws Exception {
+        try (var reader = open(new byte[ONE_FLOAT_BYTES], true)) {
+            final var accessor = new GLTFAccessorReader(reader, 2, GLTFFormat.COMPONENT_TYPE_FLOAT,
+                    GLTFFormat.TYPE_SCALAR, false, view(TWO_INTS_BYTES, 0, TWO_INTS_BYTES, 0, 0), null);
+
+            assertThrows(LoaderException.class, () -> accessor.readFloats(0, 2, new float[2], 0));
         }
     }
 

@@ -140,14 +140,16 @@ reported as lost (see <<_colours>>).
 | The `matrix` of the node (column-major) when it is affine, finite and not degenerate and the columns of its 3x3 block are
 orthogonal, so that it can be decomposed into translation, rotation and scale (also with a reflection). It is omitted when
 it is the identity, and otherwise applied to a copy of the coordinates and normals (a perspective, shear or degenerate
-matrix).
+matrix). The elements are written with the precision of `double`, so a large translation (for instance, a georeferenced
+mesh) is kept.
 
 | Materials, textures, extensions
 | See <<_materials>>.
 |===
 
-Non-finite values are written as zero (glTF cannot hold them). Data is converted by blocks, without copying whole arrays,
-and `getLostFeatures()` reports what could not be stored; see xref:conversion.adoc[] for the conversion matrix.
+glTF cannot hold non-finite values. A coordinate that is `NaN` or infinite is a `LoaderException`, because the geometry would
+change. In the other attributes the value is written as zero (+Z for a whole normal) and the attribute is reported as lost. Data is
+converted by blocks, without copying whole arrays, and `getLostFeatures()` reports what could not be stored; see xref:conversion.adoc[] for the conversion matrix.
 
 === Materials
 
@@ -156,6 +158,8 @@ Materials are stored once by content, with their images, samplers and textures:
 * The PBR fields go to `pbrMetallicRoughness` (base colour, metallic, roughness and their maps; metallic and roughness maps
 that share the image are one texture, roughness in green and metallic in blue), `emissiveFactor` and emissive map,
 `normalTexture`, `occlusionTexture`, `alphaMode`, `alphaCutoff` (only with `MASK`) and `doubleSided`. Factors are clamped to 0 to 1.
+* A chunk without a material uses a white material with metallic 0 and roughness 1, shared by all of them. Without it, the
+default material of glTF would apply, which is fully metallic and is drawn almost black by viewers that have no environment map.
 * An emissive colour with a component over 1 is written as `emissiveFactor` plus `KHR_materials_emissive_strength`.
 * The scale and offset of a texture are written with `KHR_texture_transform` (`offset` and `scale`, with the V of the offset
 converted, see <<_texture_coordinates_and_v>>). The wrap modes go to the `sampler` (`REPEAT`, `CLAMP_TO_EDGE`,
@@ -169,7 +173,8 @@ image of the base colour, metallic and roughness maps with different images, an 
 nor JPEG, and a map whose UV set the chunk does not have are reported as lost `TEXTURES`.
 * In `GLB` and `EMBEDDED` the images are copied to the buffer as soon as they arrive, because a `GeometryWriterListener`
 can delete them afterwards. The images that binary and JSON sources embed are kept in temporary files that are deleted once
-copied. Without a listener the `.mtl` and the images of an OBJ source are found next to it, as `OBJWriter` does.
+copied. Without a listener the `.mtl` and the images of an OBJ source, and the external images of a glTF source, are found next to
+it, as `OBJWriter` does.
 
 === Colours
 
@@ -209,7 +214,7 @@ depth of the hierarchy is not limited by the stack. A node reached twice or a cy
 every mesh once.
 * *Transforms.* The matrix of each node (or its translation, rotation and scale, computed with `Quaternion` of
 irurueta-geometry and `Matrix` of irurueta-algebra) is multiplied along the path to the root and applied to the data, so
-the chunks that are returned have no transform.
+the chunks that are returned have no transform. The numbers of the nodes are read with the precision of `double`.
 * *Primitives.* Points, lines and triangles are read as they are; line strips and loops, and triangle strips and fans, become
 lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
 `POSITION`, `NORMAL` (normalised; a zero or non-finite normal becomes +Z), `TEXCOORD_0`, `TEXCOORD_1`, `COLOR_0`

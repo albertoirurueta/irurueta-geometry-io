@@ -20,7 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `KHR_materials_emissive_strength`; `KHR_materials_unlit` and `KHR_materials_pbrSpecularGlossiness` are read, and the
   other `KHR_materials_*` are ignored. Draco and meshopt compressed files are rejected with a clear `LoaderException`.
   V of the texture coordinates is flipped (the library keeps it at the bottom) and 8-bit colours are converted between sRGB
-  and linear.
+  and linear. Chunks without a material get a white one that is not metallic, node matrices keep the precision of
+  `double`, and a coordinate that is not finite is an error (other attributes are reported as lost).
 - glTF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the glTF row and column.
   New page `format-gltf.adoc`.
 

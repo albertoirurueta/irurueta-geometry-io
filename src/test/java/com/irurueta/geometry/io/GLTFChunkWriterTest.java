@@ -25,6 +25,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -37,6 +38,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link GLTFChunkWriter}.
  */
 class GLTFChunkWriterTest {
+
+    /**
+     * Translation along X of a georeferenced mesh, which a float cannot hold.
+     */
+    private static final double EASTING = 4500000.37;
+
+    /**
+     * Translation along Y of a georeferenced mesh, which a float cannot hold.
+     */
+    private static final double NORTHING = 431234.567;
+
+    /**
+     * Number of floats of the coordinates of a vertex.
+     */
+    private static final int VERTEX_FLOATS = 3;
 
     /**
      * Error allowed when comparing floats.
@@ -478,7 +494,7 @@ class GLTFChunkWriterTest {
         final var json = fixture.json();
         final var bin = fixture.bin();
 
-        assertEquals(Set.of(GeometryFeature.VERTEX_COLORS), lost);
+        assertEquals(Set.of(GeometryFeature.VERTEX_COLORS, GeometryFeature.FLOAT_COLORS), lost);
         assertTrue(json.contains("\"COLOR_0\":1"), json);
         assertTrue(json.contains("{\"bufferView\":1,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}"), json);
         assertArrayEquals(new float[]{0.5f, 1.0f, 0.0f, 1.0f, 0.0f, 0.25f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f, 0.0f},
@@ -530,22 +546,87 @@ class GLTFChunkWriterTest {
     }
 
     /**
-     * Verifies that non finite coordinates are written as zero and the bounds are those of the stored values.
+     * Verifies that a coordinate that is not finite is an error, and nothing is written.
      *
      * @throws Exception never happens.
      */
     @Test
-    void writeChunk_whenNonFiniteCoordinates_writesZero() throws Exception {
+    void writeChunk_whenNonFiniteCoordinates_throwsLoaderException() throws Exception {
+        for (final var value : new float[]{Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY}) {
+            final var fixture = new Fixture();
+            final var chunk = new DataChunk();
+            final var coordinates = TRIANGLE.clone();
+            coordinates[coordinates.length - 1] = value;
+            chunk.setVerticesCoordinatesData(coordinates);
+
+            final var ex = assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(chunk));
+
+            assertTrue(ex.getMessage().contains("vertex 2"), ex.getMessage());
+            assertEquals(0, fixture.bin().capacity());
+        }
+    }
+
+    /**
+     * Verifies that values that are not finite in other attributes are written as valid values and reported.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenNonFiniteAttributes_reportsLostFeatures() throws Exception {
         final var fixture = new Fixture();
         final var chunk = new DataChunk();
-        chunk.setVerticesCoordinatesData(new float[]{Float.NaN, 1.0f, 2.0f, 3.0f, Float.NEGATIVE_INFINITY, 5.0f,
-                4.0f, 5.0f, Float.POSITIVE_INFINITY});
+        final var normals = new float[TRIANGLE.length];
+        Arrays.fill(normals, Float.NaN);
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+        chunk.setNormalsData(normals);
+        chunk.setTextureCoordinatesData(new float[]{Float.NaN, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f});
+        chunk.setSecondTextureCoordinatesData(new float[]{0.0f, Float.POSITIVE_INFINITY, 0.0f, 0.0f, 0.0f, 0.0f});
+        chunk.addVertexAttribute(new VertexAttribute("TEMP", 1, new float[]{1.0f, Float.NEGATIVE_INFINITY, 3.0f}));
 
+        final var lost = fixture.writer.writeChunk(chunk);
+
+        assertEquals(Set.of(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.EXTRA_ATTRIBUTES), lost);
+        final var bin = fixture.bin();
+        for (var i = 0; i < bin.capacity(); i += FLOAT_BYTES) {
+            assertTrue(Float.isFinite(bin.getFloat(i)));
+        }
+    }
+
+    /**
+     * Verifies that the chunks without a material share one that is not metallic.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenNoMaterial_writesSharedMaterialThatIsNotMetallic() throws Exception {
+        final var fixture = new Fixture();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(TRIANGLE);
+
+        fixture.writer.writeChunk(chunk);
         fixture.writer.writeChunk(chunk);
         final var json = fixture.json();
 
-        assertTrue(json.contains("\"min\":[0.0,0.0,0.0],\"max\":[4.0,5.0,5.0]"), json);
-        assertEquals(0.0f, fixture.bin().getFloat(0), ERROR);
+        assertTrue(json.contains("\"materials\":[{\"pbrMetallicRoughness\":{\"metallicFactor\":0.0,"
+                + "\"roughnessFactor\":1.0}}]"), json);
+        assertEquals(2, json.split("\"material\":0}", -1).length - 1, json);
+    }
+
+    /**
+     * Verifies that the matrix keeps the precision of a translation of a georeferenced mesh.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenLargeTranslation_keepsDoublePrecision() throws Exception {
+        final var json = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+                1, 0, 0, EASTING,
+                0, 1, 0, NORTHING,
+                0, 0, 1, 0,
+                0, 0, 0, 1}));
+
+        assertTrue(json.contains(EASTING + "," + NORTHING + ",0.0,1.0]"), json);
     }
 
     /**
@@ -702,16 +783,25 @@ class GLTFChunkWriterTest {
     }
 
     /**
-     * Verifies that a transformation with a zero last element is applied.
+     * Verifies that a transformation with a zero last element is applied, and fails if it sends a vertex to infinity.
      *
      * @throws Exception never happens.
      */
     @Test
     void writeChunk_whenTransformWithZeroLastElement_appliesTransform() throws Exception {
-        final var json = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
-                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0}));
+        final var transformation = new double[]{
+                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0};
+        final var fixture = new Fixture();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{2.0f, 4.0f, 2.0f});
+        chunk.setTransform(ChunkTransformerTest.transformation(transformation));
 
-        assertFalse(json.contains("\"matrix\""), json);
+        fixture.writer.writeChunk(chunk);
+
+        assertFalse(fixture.json().contains("\"matrix\""));
+        assertArrayEquals(new float[]{1.0f, 2.0f, 1.0f}, floats(fixture.bin(), 0, VERTEX_FLOATS), ERROR);
+        assertThrows(LoaderException.class,
+                () -> writeWithTransform(ChunkTransformerTest.transformation(transformation)));
     }
 
     /**

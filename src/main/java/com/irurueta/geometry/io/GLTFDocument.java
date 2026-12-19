@@ -1240,25 +1240,54 @@ final class GLTFDocument {
         String name = null;
         var mesh = -1;
         var children = new int[0];
-        float[] matrix = null;
-        var translation = new float[]{0, 0, 0};
-        var rotation = new float[]{0, 0, 0, 1};
-        var scale = new float[]{1, 1, 1};
+        double[] matrix = null;
+        var translation = new double[]{0, 0, 0};
+        var rotation = new double[]{0, 0, 0, 1};
+        var scale = new double[]{1, 1, 1};
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
                 case KEY_NAME -> name = parser.nextString();
                 case KEY_MESH -> mesh = parser.nextInt();
                 case KEY_CHILDREN -> children = parser.nextInts(-1);
-                case KEY_MATRIX -> matrix = parser.nextFloats(MAT4);
-                case KEY_TRANSLATION -> translation = parser.nextFloats(VEC3);
-                case KEY_ROTATION -> rotation = parser.nextFloats(VEC4);
-                case KEY_SCALE -> scale = parser.nextFloats(VEC3);
+                case KEY_MATRIX -> matrix = parseDoubles(parser, MAT4);
+                case KEY_TRANSLATION -> translation = parseDoubles(parser, VEC3);
+                case KEY_ROTATION -> rotation = parseDoubles(parser, VEC4);
+                case KEY_SCALE -> scale = parseDoubles(parser, VEC3);
                 default -> parser.skipValue();
             }
         }
         parser.endObject();
         return new Node(name, mesh, children, matrix, translation, rotation, scale);
+    }
+
+    /**
+     * Parses an array of numbers with the precision of {@code double}, which the transforms of nodes need (for instance
+     * in georeferenced meshes).
+     *
+     * @param parser parser of the JSON.
+     * @param length number of values that the array must have.
+     * @return values of the array.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the array is not valid or has another length.
+     */
+    private static double[] parseDoubles(final JsonParser parser, final int length)
+            throws IOException, LoaderException {
+        final var result = new double[length];
+        var count = 0;
+        parser.beginArray();
+        while (parser.hasNext()) {
+            final var value = parser.nextDouble();
+            if (count < length) {
+                result[count] = value;
+            }
+            count++;
+        }
+        parser.endArray();
+        if (count != length) {
+            throw new LoaderException("An array of a node has " + count + " values instead of " + length);
+        }
+        return result;
     }
 
     /**
@@ -1812,8 +1841,8 @@ final class GLTFDocument {
      * @param rotation    rotation quaternion x, y, z, w (default 0, 0, 0, 1).
      * @param scale       scale (default 1, 1, 1).
      */
-    record Node(String name, int mesh, int[] children, float[] matrix, float[] translation, float[] rotation,
-                float[] scale) {
+    record Node(String name, int mesh, int[] children, double[] matrix, double[] translation, double[] rotation,
+                double[] scale) {
     }
 
     /**

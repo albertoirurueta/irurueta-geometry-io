@@ -679,7 +679,8 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a glTF loader has found an image used by a material.
+         * Called when a glTF loader has found an image used by a material. Without a listener, an image that is an
+         * external file is processed where it is, as the images of the other formats that refer to files.
          *
          * @param sourceLoader       reference to loader.
          * @param textureId          id assigned to the texture that has been found.
@@ -690,6 +691,20 @@ public abstract class GeometryWriter {
         @Override
         public File onTextureReceived(final GLTFLoader sourceLoader, final int textureId,
                                       final int textureImageWidth, final int textureImageHeight) {
+            final var fileName = sourceLoader.getTextureFileName();
+            if (listener == null && fileName != null) {
+                final var texture = createTexture(textureId, fileName, textureImageWidth, textureImageHeight);
+                final var textureFile = defaultTextureFile(texture);
+                if (textureFile != null) {
+                    try {
+                        processTextureFile(texture, textureFile);
+                    } catch (final IOException ex) {
+                        // this callback cannot throw: the failure is thrown after loading
+                        pendingFailure = ex;
+                    }
+                    return null;
+                }
+            }
             return textureReceived(textureImageWidth, textureImageHeight);
         }
 
@@ -708,7 +723,7 @@ public abstract class GeometryWriter {
         public boolean onTextureDataAvailable(final BinaryLoader sourceLoader, final File textureFile,
                                               final int textureId, final int textureImageWidth,
                                               final int textureImageHeight) {
-            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+            return textureDataAvailable(textureFile, textureId, null, textureImageWidth, textureImageHeight);
         }
 
         /**
@@ -729,7 +744,7 @@ public abstract class GeometryWriter {
             sourceRemoteUrl = sourceLoader.getTextureRemoteUrl();
             sourceRemoteId = sourceLoader.getTextureRemoteId();
             try {
-                return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+                return textureDataAvailable(textureFile, textureId, null, textureImageWidth, textureImageHeight);
             } finally {
                 sourceRemoteUrl = null;
                 sourceRemoteId = null;
@@ -751,7 +766,8 @@ public abstract class GeometryWriter {
         public boolean onTextureDataAvailable(final GLTFLoader sourceLoader, final File textureFile,
                                               final int textureId, final int textureImageWidth,
                                               final int textureImageHeight) {
-            return textureDataAvailable(textureFile, textureId, textureImageWidth, textureImageHeight);
+            return textureDataAvailable(textureFile, textureId, sourceLoader.getTextureFileName(), textureImageWidth,
+                    textureImageHeight);
         }
 
         /**
@@ -778,10 +794,7 @@ public abstract class GeometryWriter {
                 return;
             }
 
-            final var tex = new Texture(textureId);
-            tex.setWidth(textureImageWidth);
-            tex.setHeight(textureImageHeight);
-            tex.setValid(true);
+            final var tex = createTexture(textureId, null, textureImageWidth, textureImageHeight);
 
             try {
                 if (!processRemoteTexture(tex, remoteUrl, remoteId)) {
@@ -798,6 +811,24 @@ public abstract class GeometryWriter {
          */
         void resetTextures() {
             lastEmbeddedTextureId = null;
+        }
+
+        /**
+         * Creates the texture of an image that has been found by a loader.
+         *
+         * @param textureId          id assigned to the texture.
+         * @param fileName           file name of the texture, or null if it has none.
+         * @param textureImageWidth  width of texture image.
+         * @param textureImageHeight height of texture image.
+         * @return a new valid texture.
+         */
+        private static Texture createTexture(final int textureId, final String fileName, final int textureImageWidth,
+                                             final int textureImageHeight) {
+            final var result = fileName == null ? new Texture(textureId) : new Texture(fileName, textureId);
+            result.setWidth(textureImageWidth);
+            result.setHeight(textureImageHeight);
+            result.setValid(true);
+            return result;
         }
 
         /**
@@ -820,11 +851,12 @@ public abstract class GeometryWriter {
          *
          * @param textureFile        file where texture data has been temporarily copied.
          * @param textureId          id assigned to the texture.
+         * @param fileName           file name of the textures that use the image, or null if they have none.
          * @param textureImageWidth  width of texture image.
          * @param textureImageHeight height of texture image.
          * @return false if the texture cannot be processed.
          */
-        private boolean textureDataAvailable(final File textureFile, final int textureId,
+        private boolean textureDataAvailable(final File textureFile, final int textureId, final String fileName,
                                              final int textureImageWidth, final int textureImageHeight) {
             var valid = true;
             var convertedFile = textureFile;
@@ -838,10 +870,7 @@ public abstract class GeometryWriter {
                 }
 
                 if (convertedFile != null) {
-                    final var tex = new Texture(textureId);
-                    tex.setWidth(textureImageWidth);
-                    tex.setHeight(textureImageHeight);
-                    tex.setValid(true);
+                    final var tex = createTexture(textureId, fileName, textureImageWidth, textureImageHeight);
 
                     try {
                         processTextureFile(tex, convertedFile);

@@ -82,6 +82,12 @@ class GLTFMaterialWriter {
     private static final int UNICODE_DIGITS = 4;
 
     /**
+     * Material of the chunks that have none.
+     */
+    private static final String DEFAULT_MATERIAL =
+            "{\"pbrMetallicRoughness\":{\"metallicFactor\":0.0,\"roughnessFactor\":1.0}}";
+
+    /**
      * Index of the image of each key.
      */
     private final Map<String, Integer> imageIndices = new HashMap<>();
@@ -148,6 +154,16 @@ class GLTFMaterialWriter {
         images.add(json.toString());
         imageIndices.put(key, index);
         return index;
+    }
+
+    /**
+     * Registers the material of the chunks that have none: white, not metallic and rough. It has to be written because
+     * the default material of glTF is fully metallic, which viewers without an environment map draw almost black.
+     *
+     * @return index of the material.
+     */
+    int registerDefault() {
+        return indexOf(materials, DEFAULT_MATERIAL);
     }
 
     /**
