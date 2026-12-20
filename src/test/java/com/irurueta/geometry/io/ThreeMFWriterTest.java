@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.stubbing.Answer;
 
 import javax.imageio.ImageIO;
 import javax.xml.stream.XMLStreamConstants;
@@ -32,12 +33,15 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -57,6 +61,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * Unit tests for {@link ThreeMFWriter}.
@@ -132,6 +137,31 @@ class ThreeMFWriterTest {
      * Name of the object element.
      */
     private static final String OBJECT = "object";
+
+    /**
+     * Name of the image used by the second object of the package with two textures.
+     */
+    private static final String IMAGE_A = "a.png";
+
+    /**
+     * Name of the image used by the first object of the package with two textures.
+     */
+    private static final String IMAGE_B = "b.png";
+
+    /**
+     * Side in pixels of {@link #IMAGE_A}.
+     */
+    private static final int SMALL_IMAGE = 2;
+
+    /**
+     * Side in pixels of {@link #IMAGE_B}.
+     */
+    private static final int LARGE_IMAGE = 8;
+
+    /**
+     * Side in pixels of an image that is not in the package.
+     */
+    private static final int OTHER_IMAGE = 16;
 
     /**
      * Name of the first image of a package.
@@ -396,6 +426,107 @@ class ThreeMFWriterTest {
         assertArrayEquals(image, Files.readAllBytes(texture.toPath()));
         assertTrue(Files.readString(folder.resolve("t.mtl")).contains("map_Kd"));
         assertTrue(Files.readAllBytes(gltf.toPath()).length > image.length);
+    }
+
+    /**
+     * Checks that the images of a 3MF source are copied next to an OBJ or PLY file without a listener, and that nothing
+     * is reported as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenThreeMFToObjOrPlyWithoutListener_copiesImages() throws Exception {
+        final var source = twoTexturesPackage();
+        final var folder = Files.createDirectories(tempDir.resolve("copied"));
+        final var obj = folder.resolve("t.obj").toFile();
+        final var ply = folder.resolve("t.ply").toFile();
+
+        try (var loader = new ThreeMFLoader(source)) {
+            final var writer = new OBJWriter(loader, obj);
+            writer.write();
+            assertTrue(writer.getLostFeatures().isEmpty(), writer.getLostFeatures()::toString);
+        }
+        final var library = Files.readString(folder.resolve("t.mtl"));
+        assertTrue(library.contains("map_Kd a.png"), library);
+        assertTrue(library.contains("map_Kd b.png"), library);
+        assertArrayEquals(png(SMALL_IMAGE), Files.readAllBytes(folder.resolve(IMAGE_A)));
+        assertArrayEquals(png(LARGE_IMAGE), Files.readAllBytes(folder.resolve(IMAGE_B)));
+        Files.delete(folder.resolve(IMAGE_A));
+
+        try (var loader = new ThreeMFLoader(source)) {
+            final var writer = new PLYWriter(loader, ply);
+            writer.write();
+            assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+        assertArrayEquals(png(SMALL_IMAGE), Files.readAllBytes(folder.resolve(IMAGE_A)));
+    }
+
+    /**
+     * Checks that the images of a 3MF source that cannot be stored are reported as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenThreeMFImagesHaveNowhereToGo_reportsTextures() throws Exception {
+        final var source = twoTexturesPackage();
+
+        for (final var copy : new boolean[]{true, false}) {
+            try (var loader = new ThreeMFLoader(source)) {
+                final var writer = copy ? new OBJWriter(loader, new ByteArrayOutputStream())
+                        : new OBJWriter(loader, tempDir.resolve("nocopy.obj").toFile());
+                writer.setTextureCopyEnabled(copy);
+                writer.write();
+                assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+            }
+        }
+        try (var loader = new ThreeMFLoader(source)) {
+            final var writer = new BinaryWriter(loader, tempDir.resolve("t.bin3").toFile());
+            writer.write();
+            assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+    }
+
+    /**
+     * Checks that the image inside a 3MF package is used, even if there is a file with the name of its part.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenFileOnDiskHasNameOfPart_usesImageOfPackage() throws Exception {
+        final var source = twoTexturesPackage();
+        final var folder = Files.createDirectories(tempDir.resolve("3D/Textures"));
+        Files.write(folder.resolve(IMAGE_A), png(OTHER_IMAGE));
+        final var out = new ByteArrayOutputStream();
+
+        try (var loader = new ThreeMFLoader(source)) {
+            new ThreeMFWriter(loader, out).write();
+        }
+
+        assertArrayEquals(png(SMALL_IMAGE), unzip(out.toByteArray()).get(FIRST_PNG));
+    }
+
+    /**
+     * Checks that each object keeps its own image when a 3MF source is written to the formats that match images by
+     * identifier, although the objects use the images in reverse order of name.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenThreeMFToBinaryOrJson_keepsImageOfEachObject() throws Exception {
+        final var source = twoTexturesPackage();
+        final var binary = tempDir.resolve("ids.bin3").toFile();
+        final var json = tempDir.resolve("ids.json").toFile();
+        try (var loader = new ThreeMFLoader(source)) {
+            new BinaryWriter(loader, binary, storingListener()).write();
+        }
+        try (var loader = new ThreeMFLoader(source); OutputStream out = Files.newOutputStream(json.toPath())) {
+            new JsonWriter(loader, out, storingListener()).write();
+        }
+
+        final var expected = Map.of("usesB", LARGE_IMAGE, "usesA", SMALL_IMAGE);
+        assertEquals(expected, imageWidths(source));
+        assertEquals(expected, imageWidths(binary));
+        assertEquals(expected, imageWidths(json));
     }
 
     /**
@@ -892,6 +1023,131 @@ class ThreeMFWriterTest {
             new GLTFWriter(loader, target).write();
         }
         return target;
+    }
+
+    /**
+     * Creates a 3MF package with two objects: the first one uses {@link #IMAGE_B} and the second one {@link #IMAGE_A}.
+     *
+     * @return file.
+     * @throws IOException if the file cannot be written.
+     */
+    private File twoTexturesPackage() throws IOException {
+        final var file = tempDir.resolve("two.3mf").toFile();
+        final var model = "<model xmlns=\"" + ThreeMFFormat.NS_CORE + "\" xmlns:m=\"" + ThreeMFFormat.NS_MATERIALS
+                + "\"><resources>" + texture(1, IMAGE_B) + texture(3, IMAGE_A) + texturedObject(5, "usesB", 2)
+                + texturedObject(6, "usesA", 4) + "</resources><build><item objectid=\"5\"/><item objectid=\"6\"/>"
+                + "</build></model>";
+        final var rels = "<Relationships xmlns=\"" + ThreeMFFormat.NS_RELATIONSHIPS + "\"><Relationship Target=\"/"
+                + MODEL + "\" Id=\"rel0\" Type=\"" + ThreeMFFormat.REL_TYPE_MODEL + "\"/></Relationships>";
+        try (var zip = new ZipOutputStream(Files.newOutputStream(file.toPath()))) {
+            putEntry(zip, ROOT_RELS, rels.getBytes(StandardCharsets.UTF_8));
+            putEntry(zip, MODEL, model.getBytes(StandardCharsets.UTF_8));
+            putEntry(zip, ThreeMFFormat.TEXTURES_FOLDER + IMAGE_A, png(SMALL_IMAGE));
+            putEntry(zip, ThreeMFFormat.TEXTURES_FOLDER + IMAGE_B, png(LARGE_IMAGE));
+        }
+        return file;
+    }
+
+    /**
+     * Gets a texture and its group of coordinates, whose identifier is the next one.
+     *
+     * @param id   identifier of the texture.
+     * @param name name of the image.
+     * @return XML of the resources.
+     */
+    private static String texture(final int id, final String name) {
+        return "<m:texture2d id=\"" + id + "\" path=\"/3D/Textures/" + name + "\" contenttype=\"image/png\"/>"
+                + "<m:texture2dgroup id=\"" + (id + 1) + "\" texid=\"" + id + "\"><m:tex2coord u=\"0\" v=\"0\"/>"
+                + "<m:tex2coord u=\"1\" v=\"0\"/><m:tex2coord u=\"0\" v=\"1\"/></m:texture2dgroup>";
+    }
+
+    /**
+     * Gets an object with a textured triangle.
+     *
+     * @param id   identifier.
+     * @param name name.
+     * @param pid  identifier of the group of texture coordinates.
+     * @return XML of the object.
+     */
+    private static String texturedObject(final int id, final String name, final int pid) {
+        return "<object id=\"" + id + "\" name=\"" + name + "\" pid=\"" + pid + "\" pindex=\"0\"><mesh><vertices>"
+                + "<vertex x=\"0\" y=\"0\" z=\"0\"/><vertex x=\"1\" y=\"0\" z=\"0\"/><vertex x=\"0\" y=\"1\" z=\"0\"/>"
+                + "</vertices><triangles><triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"" + pid
+                + "\" p1=\"0\" p2=\"1\" p3=\"2\"/></triangles></mesh></object>";
+    }
+
+    /**
+     * Writes an entry of a package.
+     *
+     * @param zip  package.
+     * @param name name of the entry.
+     * @param data bytes of the entry.
+     * @throws IOException if the entry cannot be written.
+     */
+    private static void putEntry(final ZipOutputStream zip, final String name, final byte[] data) throws IOException {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(data);
+        zip.closeEntry();
+    }
+
+    /**
+     * Encodes a black PNG image.
+     *
+     * @param side side in pixels.
+     * @return bytes of the image.
+     * @throws IOException if the image cannot be encoded.
+     */
+    private static byte[] png(final int side) throws IOException {
+        final var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(side, side, BufferedImage.TYPE_INT_RGB), "png", out);
+        return out.toByteArray();
+    }
+
+    /**
+     * Creates a listener that stores each embedded image in a new file.
+     *
+     * @return listener.
+     */
+    private GeometryWriterListener storingListener() {
+        final var listener = mock(GeometryWriterListener.class);
+        doAnswer(invocation -> Files.createTempFile(tempDir, "image", ".png").toFile()).when(listener)
+                .onTextureReceived(any(), anyInt(), anyInt());
+        doAnswer(invocation -> invocation.getArgument(1)).when(listener)
+                .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        return listener;
+    }
+
+    /**
+     * Loads a file and matches the images that it delivers with the textures of its chunks by identifier.
+     *
+     * @param file 3MF, binary or JSON file.
+     * @return width in pixels of the image of each chunk, by the name of the chunk.
+     * @throws Exception if the file cannot be loaded.
+     */
+    private static Map<String, Integer> imageWidths(final File file) throws Exception {
+        final var widths = new HashMap<Integer, Integer>();
+        final var listener = mock(GeometryLoaderListener.class, withSettings().extraInterfaces(
+                ThreeMFLoaderListener.class, BinaryLoaderListener.class, JsonLoaderListener.class));
+        final Answer<File> store = invocation -> {
+            widths.put(invocation.getArgument(1), invocation.getArgument(2));
+            return null;
+        };
+        doAnswer(store).when((ThreeMFLoaderListener) listener).onTextureReceived(any(ThreeMFLoader.class), anyInt(),
+                anyInt(), anyInt());
+        doAnswer(store).when((BinaryLoaderListener) listener).onTextureReceived(any(BinaryLoader.class), anyInt(),
+                anyInt(), anyInt());
+        doAnswer(store).when((JsonLoaderListener) listener).onTextureReceived(any(JsonLoader.class), anyInt(),
+                anyInt(), anyInt());
+
+        final var result = new HashMap<String, Integer>();
+        try (var loader = GeometryLoader.create(file, listener)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                result.put(chunk.getName(), widths.get(chunk.getMaterial().getDiffuseTextureMap().getId()));
+            }
+        }
+        return result;
     }
 
     /**

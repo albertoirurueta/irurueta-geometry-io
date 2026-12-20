@@ -21,7 +21,6 @@ import java.nio.file.Files;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.Set;
-import java.util.TreeMap;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
@@ -287,21 +286,13 @@ public class ThreeMFLoader extends GeometryLoader {
         if (!(listener instanceof final ThreeMFLoaderListener threeMFListener)) {
             return;
         }
-        final var images = new TreeMap<String, ThreeMFModel.TextureResource>();
-        for (final var property : model.getProperties().values()) {
-            if (property instanceof ThreeMFStagedModel.TextureGroup group
-                    && model.getProperties().get(group.texture()) instanceof ThreeMFStagedModel.Texture texture) {
-                images.putIfAbsent(texture.resource().path(), texture.resource());
-            }
-        }
         try {
-            var textureId = 0;
-            for (final var path : images.keySet()) {
+            for (final var image : model.getImageIds().entrySet()) {
+                final var path = image.getKey();
                 if (threeMFPackage.hasPart(path)) {
                     textureFileName = path;
-                    deliverImage(threeMFListener, path, textureId);
+                    deliverImage(threeMFListener, path, image.getValue());
                 }
-                textureId++;
             }
         } finally {
             textureFileName = null;

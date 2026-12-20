@@ -696,8 +696,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a 3MF loader has found an image used by a material. The name of the part of the image is kept
-         * as the name of the texture. Without a listener, an image that is an external file is processed where it is.
+         * Called when a 3MF loader has found an image used by a material. Images are always inside the 3MF package, so
+         * files on disk with the same name as their part are never used. Without a listener, an image that the writer
+         * has nowhere to store is recorded as lost.
          *
          * @param sourceLoader       reference to loader.
          * @param textureId          id assigned to the texture that has been found.
@@ -708,8 +709,11 @@ public abstract class GeometryWriter {
         @Override
         public File onTextureReceived(final ThreeMFLoader sourceLoader, final int textureId,
                                       final int textureImageWidth, final int textureImageHeight) {
-            return namedTextureReceived(sourceLoader.getTextureFileName(), textureId, textureImageWidth,
-                    textureImageHeight);
+            final var result = textureReceived(textureImageWidth, textureImageHeight);
+            if (result == null && listener == null) {
+                recordLost(GeometryFeature.TEXTURES);
+            }
+            return result;
         }
 
         /**

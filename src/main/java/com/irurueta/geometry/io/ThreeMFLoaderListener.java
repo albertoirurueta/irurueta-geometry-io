@@ -23,7 +23,7 @@ import java.io.File;
  * <p>
  * Every image used by a texture is delivered once, even when several textures refer to it. An image that is not in the
  * package is not delivered. The name of the {@code Texture} of the chunks is the name of the part of its image
- * (for example {@code 3D/Textures/a.png}).
+ * (for example {@code 3D/Textures/a.png}), and its identifier is the one of the image.
  */
 public interface ThreeMFLoaderListener extends GeometryLoaderListener {
 

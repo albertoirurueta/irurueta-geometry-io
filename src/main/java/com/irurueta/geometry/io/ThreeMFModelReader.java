@@ -496,7 +496,10 @@ final class ThreeMFModelReader {
     private void addTriangle(final ThreeMFXml xml, final int[] triangle, final int pid, final int pindex)
             throws IOException, LoaderException {
         final var ownPid = xml.optionalInt(ThreeMFFormat.ATTR_PID, ThreeMFModel.NO_PROPERTY);
-        final var usedPid = ownPid != ThreeMFModel.NO_PROPERTY ? ownPid : pid;
+        // a triangle without p1 has the default property of the object, even if it has a pid
+        final var hasP1 = xml.attribute(ThreeMFFormat.ATTR_P1) != null;
+        final var usesObject = ownPid == ThreeMFModel.NO_PROPERTY || !hasP1 && pid != ThreeMFModel.NO_PROPERTY;
+        final var usedPid = usesObject ? pid : ownPid;
         if (usedPid == ThreeMFModel.NO_PROPERTY) {
             triangle[P1] = ThreeMFModel.NO_PROPERTY;
             triangle[P2] = ThreeMFModel.NO_PROPERTY;
@@ -505,11 +508,14 @@ final class ThreeMFModelReader {
             return;
         }
 
-        final var defaultIndex = ownPid == ThreeMFModel.NO_PROPERTY && pindex != ThreeMFModel.NO_PROPERTY ? pindex : 0;
+        final var defaultIndex = usesObject && pindex != ThreeMFModel.NO_PROPERTY ? pindex : 0;
         final var p1 = xml.optionalInt(ThreeMFFormat.ATTR_P1, defaultIndex);
+        // p1 is used for the whole triangle unless the three corners have their own property
+        final var hasAll = hasP1 && xml.attribute(ThreeMFFormat.ATTR_P2) != null
+                && xml.attribute(ThreeMFFormat.ATTR_P3) != null;
         triangle[P1] = p1;
-        triangle[P2] = xml.optionalInt(ThreeMFFormat.ATTR_P2, p1);
-        triangle[P3] = xml.optionalInt(ThreeMFFormat.ATTR_P3, p1);
+        triangle[P2] = hasAll ? xml.optionalInt(ThreeMFFormat.ATTR_P2, p1) : p1;
+        triangle[P3] = hasAll ? xml.optionalInt(ThreeMFFormat.ATTR_P3, p1) : p1;
 
         final var key = new ObjectKey(xml.getPartKey(), usedPid);
         final var property = propertyReader.getProperties().get(key);

@@ -126,6 +126,10 @@ present. The others depend on what is written:
 * `TEXTURES` for any other map, and for an image that is missing or is neither PNG nor JPEG.
 * `TRANSFORMS`, `NAMES` and the `TEXTURE_SAMPLING` of the written map are never lost.
 
+When the source is a 3MF file, its images are always taken from the package. `OBJWriter` and `PLYWriter` copy them next to the
+file that they write. When a writer without a listener has nowhere to store them (a stream, `BinaryWriter`, `JsonWriter`, or
+`setTextureCopyEnabled(false)`), `TEXTURES` is reported as lost.
+
 See xref:conversion.adoc[] for the lost features of every conversion, and `setStrict(true)` to make them an error.
 
 === Joined vertices
@@ -156,8 +160,8 @@ if (loader.isValidFile()) {
 of the 3D model type, checked before STL) and by the `.3mf` extension, and return a `ThreeMFLoader` (`GeometryFormat.THREE_MF`).
 `ThreeMFLoader` has the four constructors of `GLTFLoader`, and `ThreeMFLoaderListener` (which extends
 `GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived` and `onTextureDataAvailable`,
-once for each image. An image that is not in the package is not delivered, and the name of the `Texture` of a chunk is the name of
-the part of its image.
+once for each image. An image that is not in the package is not delivered, and the `Texture` of a chunk has the name of the part of
+its image and the identifier that the listener received with it.
 
 `load()` reads the structure of the model and stages the data, and each `next()` returns a chunk with its transform applied,
 so chunks have no transform. The ZIP and the temporary files are released at the end, after a failure, in `close()` and in
@@ -169,14 +173,16 @@ so chunks have no transform. The ZIP and the temporary files are released at the
   describe an exponential number of instances, so they are never put in a list. A cycle or a reference to a missing object is a
   `LoaderException`.
 * *Other model parts.* References to other parts of the package (`p:path`, production extension) are followed, also when the
-  extension is required. Part names are absolute or relative, ignoring case, and percent-decoded.
-* *Properties.* The `pid` of the triangle, or of the object, selects a base material, colour group or texture group; `p2` and
-  `p3` default to `p1`, and a base material uses `p1`. The loader returns a chunk for each material, texture, set of colours
+  extension is required. Part names are absolute or relative, ignoring case, and are searched as they are written
+  and, if there is no such part, percent-decoded.
+* *Properties.* The `pid` of the triangle, or of the object, selects a base material, colour group or texture group; a triangle
+  without `p1` has the default property of the object, `p1` is used for the whole triangle if `p2` or `p3` is missing, and a base
+  material uses `p1`. The loader returns a chunk for each material, texture, set of colours
   and for the triangles without property, each with at most `maxVerticesInChunk` vertices (65535 by default, not unlimited as in
   `GLTFLoader`, because files of other programs usually have a single huge object). A vertex of a chunk is a pair of position
   and property, so a corner with a different colour is a different vertex. Colours have 4 components only if any is not opaque.
 * *Multiproperties* are accepted: they give the base material, the first texture and the first set of colours, and the other layers
-  are ignored. Composite materials use the first of their base materials.
+  are ignored. Missing `pindices` are zero and extra ones are ignored. Composite materials use the first of their base materials.
 * *Names of materials* are not read, because `Material` has no name.
 * *Wrap modes* `wrap`, `mirror` and `clamp` of the texture groups are read.
 

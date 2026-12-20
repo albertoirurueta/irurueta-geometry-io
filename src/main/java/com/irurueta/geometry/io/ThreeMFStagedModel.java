@@ -20,11 +20,14 @@ import com.irurueta.geometry.io.ThreeMFModel.ObjectKey;
 import com.irurueta.geometry.io.ThreeMFModel.TextureResource;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * What {@link ThreeMFModelReader} found in a 3MF file: its structure ({@link #getScene()}), its property resources and,
@@ -116,6 +119,11 @@ final class ThreeMFStagedModel implements AutoCloseable {
     private final EnumSet<GeometryFeature> repairedFeatures = EnumSet.noneOf(GeometryFeature.class);
 
     /**
+     * Identifier of each image used by a group of texture coordinates, by the name of its part.
+     */
+    private final SortedMap<String, Integer> imageIds;
+
+    /**
      * Constructor.
      *
      * @param scene              structure of the file.
@@ -135,6 +143,7 @@ final class ThreeMFStagedModel implements AutoCloseable {
         this.triangleGroups = Map.copyOf(triangleGroups);
         this.stagings = Objects.requireNonNull(stagings, "stagings is required");
         this.repairedFeatures.addAll(repairedFeatures);
+        imageIds = Collections.unmodifiableSortedMap(imageIdsOf(this.properties));
     }
 
     /**
@@ -178,6 +187,17 @@ final class ThreeMFStagedModel implements AutoCloseable {
             }
         }
         return result;
+    }
+
+    /**
+     * Gets the images used by the groups of texture coordinates. The identifier of an image is its position among the
+     * names of the parts in order. It is both the one given to the listener that receives the image and the one of the
+     * textures of the chunks, so that they can be matched.
+     *
+     * @return identifier of each image by the name of its part, sorted by name. It cannot be modified.
+     */
+    SortedMap<String, Integer> getImageIds() {
+        return imageIds;
     }
 
     /**
@@ -247,6 +267,26 @@ final class ThreeMFStagedModel implements AutoCloseable {
                 multi.staging().close();
             }
         }
+    }
+
+    /**
+     * Numbers the images used by the groups of texture coordinates, sorted by the name of their part.
+     *
+     * @param properties property resources.
+     * @return identifier of each image by the name of its part.
+     */
+    private static SortedMap<String, Integer> imageIdsOf(final Map<ObjectKey, Property> properties) {
+        final var result = new TreeMap<String, Integer>();
+        for (final var property : properties.values()) {
+            if (property instanceof TextureGroup group && properties.get(group.texture()) instanceof Texture texture) {
+                result.put(texture.resource().path(), 0);
+            }
+        }
+        var id = 0;
+        for (final var entry : result.entrySet()) {
+            entry.setValue(id++);
+        }
+        return result;
     }
 
     /**

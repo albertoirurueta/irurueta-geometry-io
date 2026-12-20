@@ -880,7 +880,7 @@ final class ThreeMFChunkBuilder {
      * Gets the texture of a group of texture coordinates, shared by all the materials that use it.
      *
      * @param textures group of texture coordinates.
-     * @return texture, named as the part of its image.
+     * @return texture, named as the part of its image and with the identifier given to the listener with the image.
      * @throws LoaderException if the texture resource is missing.
      */
     private Texture textureOf(final TextureGroup textures) throws LoaderException {
@@ -890,7 +890,8 @@ final class ThreeMFChunkBuilder {
             if (!(model.getProperties().get(textures.texture()) instanceof ThreeMFStagedModel.Texture resource)) {
                 throw new LoaderException("Missing texture resource " + textures.texture().id());
             }
-            texture = new Texture(resource.resource().path(), resources.textures.size());
+            final var path = resource.resource().path();
+            texture = new Texture(path, model.getImageIds().get(path));
             texture.setWrapModeU(wrapModeOf(resource.resource().tileStyleU()));
             texture.setWrapModeV(wrapModeOf(resource.resource().tileStyleV()));
             resources.textures.put(key, texture);

@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 
 /**
@@ -68,5 +69,21 @@ final class WriterHooks {
         } catch (final IOException ex) {
             return null;
         }
+    }
+
+    /**
+     * Deletes the temporary files of embedded images. A file that cannot be deleted stays as a leftover.
+     *
+     * @param registry files to be deleted, which is left empty.
+     */
+    static void deleteTemporaryTextures(final List<File> registry) {
+        for (final var temporary : registry) {
+            try {
+                Files.deleteIfExists(temporary.toPath());
+            } catch (final IOException ignored) {
+                // best effort: the output does not depend on it
+            }
+        }
+        registry.clear();
     }
 }

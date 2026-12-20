@@ -250,6 +250,23 @@ class ThreeMFPackageTest {
     }
 
     /**
+     * Checks that a name with percent escapes or a hash is found as it is stored, which is how packages store it.
+     *
+     * @throws IOException     if the package cannot be written or read.
+     * @throws LoaderException if the package is rejected.
+     */
+    @Test
+    void resolve_whenEntryIsStoredAsWritten_returnsEntryWithoutDecoding() throws IOException, LoaderException {
+        final var file = write(Map.of("3D/Textures/a%20b.png", MODEL_CONTENT, "3D/Textures/a#b.png", MODEL_CONTENT));
+
+        try (var pkg = new ThreeMFPackage(file)) {
+            assertEquals("3D/Textures/a%20b.png", pkg.resolve("3D/3dmodel.model", "/3D/Textures/a%20b.png"));
+            assertEquals("3D/Textures/a%20b.png", pkg.resolve("3D/3dmodel.model", "Textures/a%20b.png"));
+            assertEquals("3D/Textures/a#b.png", pkg.resolve(null, "/3D/Textures/a#b.png"));
+        }
+    }
+
+    /**
      * Checks that a truncated file is a loader error.
      *
      * @throws IOException if the package cannot be written.

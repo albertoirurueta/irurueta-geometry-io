@@ -27,6 +27,7 @@ import com.irurueta.geometry.io.ThreeMFStagedModel.Texture;
 import com.irurueta.geometry.io.ThreeMFStagedModel.TextureGroup;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -624,10 +625,8 @@ final class ThreeMFPropertyReader {
          * @throws LoaderException if the entry is invalid.
          */
         void stage(final ThreeMFXml xml, final ChunkStaging staging) throws IOException, LoaderException {
-            final var indices = xml.intList(ThreeMFFormat.ATTR_PINDICES);
-            if (indices.length != size) {
-                throw xml.fail("An entry has " + indices.length + " indices but there are " + size + " layers");
-            }
+            // as the specification requires, missing indices are zero and extra ones are ignored
+            final var indices = Arrays.copyOf(xml.intList(ThreeMFFormat.ATTR_PINDICES), size);
             final var checkedBase = baseLayer < 0 ? ThreeMFModel.NO_PROPERTY
                     : check(xml, indices[baseLayer], baseSize);
             final var base = fixedBase >= 0 ? fixedBase : checkedBase;

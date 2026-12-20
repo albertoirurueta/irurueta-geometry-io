@@ -347,14 +347,12 @@ class ThreeMFModelReaderTest {
             assertEquals(FULL, base.materials().get(2).alpha());
 
             final var groups = staged.getTriangleGroups(key);
-            assertEquals(BASE_COUNT, groups.size());
+            assertEquals(2, groups.size());
             assertEquals(new ObjectKey(ROOT_PART, 2), groups.get(0).getProperty());
             assertEquals(2, groups.get(0).getBaseIndex());
-            assertArrayEquals(new int[]{0, 1, 2, 2, 2, 2}, triangles(staged, groups.get(0)));
+            assertArrayEquals(new int[]{0, 1, 2, 2, 2, 2, 1, 2, 3, 2, 2, 2}, triangles(staged, groups.get(0)));
             assertEquals(1, groups.get(1).getBaseIndex());
             assertArrayEquals(new int[]{0, 1, 3, 1, 1, 1}, triangles(staged, groups.get(1)));
-            assertEquals(0, groups.get(2).getBaseIndex());
-            assertArrayEquals(new int[]{1, 2, 3, 0, 0, 0}, triangles(staged, groups.get(2)));
         }
     }
 
@@ -506,6 +504,51 @@ class ThreeMFModelReaderTest {
             final var multi = assertInstanceOf(MultiProperties.class,
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
             assertEquals(2, multi.count());
+        }
+    }
+
+    /**
+     * Checks that the missing indices of a multiproperties entry are zero and that the extra ones are ignored.
+     *
+     * @throws IOException     if the package cannot be written or the data cannot be staged.
+     * @throws LoaderException if the model is rejected.
+     */
+    @Test
+    void read_whenMultiEntriesHaveFewerOrMoreIndices_usesZeroAndIgnoresTheRest() throws IOException, LoaderException {
+        final var xml = model("", "<resources>" + basesAndTextures()
+                + "<m:multiproperties id=\"5\" pids=\"1 2\"><m:multi pindices=\"1\"/>"
+                + "<m:multi pindices=\"0 1 9\"/></m:multiproperties>" + object(6, "", "") + "</resources>");
+
+        try (var staged = read(xml, Map.of(IMAGE_PART, IMAGE_CONTENT))) {
+            final var multi = assertInstanceOf(MultiProperties.class,
+                    staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
+            assertEquals(2, multi.count());
+            multi.staging().openReader();
+            assertArrayEquals(new int[]{1, NONE, 0, 0, NONE, 1},
+                    multi.staging().readInts(0, Integer.BYTES, 2 * ThreeMFStagedModel.MULTI_INTS));
+        }
+    }
+
+    /**
+     * Checks that a triangle without p1 has the default property of its object, whatever its pid, and that p1 is used
+     * for the whole triangle when p2 or p3 are missing.
+     *
+     * @throws IOException     if the package cannot be written or the data cannot be staged.
+     * @throws LoaderException if the model is rejected.
+     */
+    @Test
+    void read_whenTriangleLacksIndices_usesDefaultsOfTheSpecification() throws IOException, LoaderException {
+        final var xml = model("", "<resources>" + basesAndTextures()
+                + object(6, "pid=\"2\" pindex=\"1\"", "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"2\"/>"
+                + "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"1\"/>"
+                + "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"2\" p1=\"0\" p2=\"1\"/>") + "</resources>");
+
+        try (var staged = read(xml, Map.of(IMAGE_PART, IMAGE_CONTENT))) {
+            final var groups = staged.getTriangleGroups(new ObjectKey(ROOT_PART, 6));
+            assertEquals(1, groups.size());
+            assertEquals(new ObjectKey(ROOT_PART, 2), groups.getFirst().getProperty());
+            assertArrayEquals(new int[]{0, 1, 2, 1, 1, 1, 0, 1, 2, 1, 1, 1, 0, 1, 2, 0, 0, 0},
+                    triangles(staged, groups.getFirst()));
         }
     }
 
@@ -928,9 +971,6 @@ class ThreeMFModelReaderTest {
                 Arguments.of("<resources><m:multiproperties id=\"2\" pids=\"7\"/></resources>", "does not exist"),
                 Arguments.of("<resources><m:texture2d id=\"2\" path=\"/3D/Textures/a.png\" contenttype=\"image/png\"/>"
                         + "<m:multiproperties id=\"3\" pids=\"2\"/></resources>", "not a property group"),
-                Arguments.of("<resources><m:colorgroup id=\"2\"><m:color color=\"#000000\"/></m:colorgroup>"
-                        + "<m:multiproperties id=\"3\" pids=\"2\"><m:multi pindices=\"0 0\"/></m:multiproperties>"
-                        + "</resources>", "layers"),
                 Arguments.of("<resources><m:colorgroup id=\"2\"><m:color color=\"#000000\"/></m:colorgroup>"
                         + "<m:multiproperties id=\"3\" pids=\"2\"><m:multi pindices=\"4\"/></m:multiproperties>"
                         + "</resources>", "out of range"),

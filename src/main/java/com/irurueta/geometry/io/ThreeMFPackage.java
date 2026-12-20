@@ -24,7 +24,9 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import javax.xml.stream.XMLInputFactory;
@@ -102,6 +104,12 @@ final class ThreeMFPackage implements Closeable {
     private String modelEntryName;
 
     /**
+     * Entries by their name in lower case, or null until a name is not found as it is written. It avoids going through
+     * all the entries for each reference to a part.
+     */
+    private Map<String, ZipEntry> entriesIgnoringCase;
+
+    /**
      * Constructor.
      *
      * @param file file of the package.
@@ -141,8 +149,9 @@ final class ThreeMFPackage implements Closeable {
 
     /**
      * Resolves the name of the ZIP entry of a part referred to by another one.
-     * Percent escapes are decoded, a target starting with "/" is absolute and any other one is relative to the
-     * folder of the referring part. Segments "." and ".." are normalised.
+     * A target starting with "/" is absolute and any other one is relative to the folder of the referring part.
+     * Segments "." and ".." are normalised. Packages store the names of the entries with their percent escapes, so the
+     * name is first searched as it is written, and only decoded if there is no such entry.
      *
      * @param referringEntryName name of the ZIP entry of the part that refers to the target, or null if the
      *                           target is absolute.
@@ -150,29 +159,8 @@ final class ThreeMFPackage implements Closeable {
      * @return name of the ZIP entry, without leading "/".
      */
     String resolve(final String referringEntryName, final String target) {
-        final var decoded = decode(target);
-        final String joined;
-        if (decoded.startsWith(SEPARATOR_TEXT) || referringEntryName == null) {
-            joined = decoded;
-        } else {
-            final var slash = referringEntryName.lastIndexOf(SEPARATOR);
-            joined = referringEntryName.substring(0, slash + 1) + decoded;
-        }
-
-        final var segments = new ArrayDeque<String>();
-        for (final var segment : joined.split(SEPARATOR_TEXT)) {
-            if (segment.isEmpty() || CURRENT.equals(segment)) {
-                continue;
-            }
-            if (PARENT.equals(segment)) {
-                if (!segments.isEmpty()) {
-                    segments.removeLast();
-                }
-            } else {
-                segments.addLast(segment);
-            }
-        }
-        return String.join(SEPARATOR_TEXT, segments);
+        final var written = normalize(referringEntryName, target);
+        return hasPart(written) ? written : normalize(referringEntryName, decode(target));
     }
 
     /**
@@ -311,15 +299,48 @@ final class ThreeMFPackage implements Closeable {
         if (exact != null) {
             return exact;
         }
-        final var lower = entryName.toLowerCase(Locale.ROOT);
-        final var entries = zip.entries();
-        while (entries.hasMoreElements()) {
-            final var entry = entries.nextElement();
-            if (entry.getName().toLowerCase(Locale.ROOT).equals(lower)) {
-                return entry;
+        if (entriesIgnoringCase == null) {
+            entriesIgnoringCase = new HashMap<>();
+            final var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                final var entry = entries.nextElement();
+                entriesIgnoringCase.putIfAbsent(entry.getName().toLowerCase(Locale.ROOT), entry);
             }
         }
-        return null;
+        return entriesIgnoringCase.get(entryName.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Joins a target with the folder of the part that refers to it, and normalises its segments.
+     *
+     * @param referringEntryName name of the ZIP entry of the part that refers to the target, or null if the
+     *                           target is absolute.
+     * @param target             target, already decoded if needed.
+     * @return name of the ZIP entry, without leading "/".
+     */
+    private static String normalize(final String referringEntryName, final String target) {
+        final String joined;
+        if (target.startsWith(SEPARATOR_TEXT) || referringEntryName == null) {
+            joined = target;
+        } else {
+            final var slash = referringEntryName.lastIndexOf(SEPARATOR);
+            joined = referringEntryName.substring(0, slash + 1) + target;
+        }
+
+        final var segments = new ArrayDeque<String>();
+        for (final var segment : joined.split(SEPARATOR_TEXT)) {
+            if (segment.isEmpty() || CURRENT.equals(segment)) {
+                continue;
+            }
+            if (PARENT.equals(segment)) {
+                if (!segments.isEmpty()) {
+                    segments.removeLast();
+                }
+            } else {
+                segments.addLast(segment);
+            }
+        }
+        return String.join(SEPARATOR_TEXT, segments);
     }
 
     /**
