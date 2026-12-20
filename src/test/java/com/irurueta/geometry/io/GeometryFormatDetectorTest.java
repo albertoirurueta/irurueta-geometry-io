@@ -534,6 +534,73 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that a USD layer in text is detected by its first bytes, whatever its extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.dat", "mesh.obj", "mesh.stl", "mesh"})
+    void detect_whenUsdaContent_returnsUSDZ(final String name) throws IOException {
+        final var f = write(name, "#usda 1.0\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.USDZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a USD layer in binary is detected by its magic, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenUsdcContent_returnsUSDZ() throws IOException {
+        final var f = write("mesh.dat", "PXR-USDC\u0000\u0000".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.USDZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a package whose first entry is a USD layer is detected by content, and that other ZIP files are not.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenZipWithLayerFirst_returnsUSDZ() throws IOException {
+        final var f = tempDir.resolve("mesh.dat");
+        try (var zip = new ZipOutputStream(Files.newOutputStream(f))) {
+            zip.putNextEntry(new ZipEntry("scene.usdc"));
+            zip.write("PXR-USDC".getBytes(StandardCharsets.US_ASCII));
+            zip.closeEntry();
+        }
+        final var notFirst = tempDir.resolve("other.dat");
+        try (var zip = new ZipOutputStream(Files.newOutputStream(notFirst))) {
+            zip.putNextEntry(new ZipEntry("a.txt"));
+            zip.write(1);
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("scene.usda"));
+            zip.write(1);
+            zip.closeEntry();
+        }
+
+        assertEquals(GeometryFormat.USDZ, GeometryFormatDetector.detect(f.toFile()));
+        assertNull(GeometryFormatDetector.detect(notFirst.toFile()));
+    }
+
+    /**
+     * Checks that the extensions of USD are used, ignoring case, when the content is not recognised.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.usdz", "a.USDA", "a.usdc", "a.UsD"})
+    void detect_whenUnknownContentWithUsdExtension_usesExtension(final String name) throws IOException {
+        final var f = write(name, "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.USDZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that the extensions of glTF are used, ignoring case, when the content is not recognised.
      *
      * @param name file name.

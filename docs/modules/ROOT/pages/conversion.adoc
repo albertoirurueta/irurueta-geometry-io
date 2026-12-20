@@ -1,6 +1,6 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF and 3MF keeps and loses, how writers report lost data, and the strict option.
-:keywords: format conversion, 3MF, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF and USD (USDZ, USDA, USDC) keeps and loses, how writers report lost data, and the strict option.
+:keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -10,7 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter` and `ThreeMFWriter`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter` and `USDZWriter`. The report does not change what is written.
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -72,11 +72,12 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 
 == What each format holds
 
-[cols="2,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="2,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF | USD
 
 | Positions and triangles
+| yes
 | yes
 | yes
 | yes
@@ -97,6 +98,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | no (3MF has none)
+| yes
 
 | Texture coordinates (first set)
 | yes
@@ -108,6 +110,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (V is flipped)
 | yes (`m:texture2dgroup`)
+| yes (`primvars:st`)
 
 | Second texture coordinates
 | no
@@ -119,6 +122,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (`TEXCOORD_1`)
 | yes, only if it is the written set
+| yes (`primvars:st1`)
 
 | Colours (0 to 255)
 | extension, off by default
@@ -130,6 +134,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (`COLOR_0`, stored linear)
 | yes (`m:colorgroup`, with alpha)
+| yes (`displayColor`, linear, with `displayOpacity`)
 
 | Float colours
 | no
@@ -141,6 +146,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (`COLOR_0`, `FLOAT`)
 | no (written as 8-bit sRGB)
+| yes (`displayColor`, clamped to 0 to 1)
 
 | Points
 | yes (`p`)
@@ -152,6 +158,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (mode 0)
 | no
+| yes (`Points` prim)
 
 | Lines
 | yes (`l`)
@@ -163,6 +170,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (mode 1)
 | no
+| yes (linear `BasisCurves` prim)
 
 | Names of chunks
 | yes (`g`)
@@ -174,6 +182,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (node and mesh)
 | yes (`name` of the object)
+| yes (prim name and `displayName`)
 
 | Extra vertex attributes
 | no
@@ -185,6 +194,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (`_NAME`, up to 4 components)
 | no
+| yes (`primvars:<name>`, up to 4 components)
 
 | Transforms
 | baked into the coordinates
@@ -196,6 +206,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes (`matrix` of the node, or baked into the coordinates)
 | yes (`transform` of the component or item, or baked into the coordinates)
+| yes (`xformOp:transform`, or baked into the coordinates)
 
 | Phong materials
 | yes (`.mtl`)
@@ -207,6 +218,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | approximated as PBR
 | base colour and transparency (`basematerials`)
+| approximated as PBR
 
 | Names of materials
 | yes
@@ -218,6 +230,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | no
 | yes (`name` of the material)
 | yes (`name` of the `base`)
+| yes (name of the `Material` prim)
 
 | PBR materials
 | only metallic, roughness, emissive and the normal map
@@ -229,6 +242,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | no
+| yes (`UsdPreviewSurface`)
 
 | Textures
 | files next to the OBJ, in the `.mtl`
@@ -240,6 +254,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | image embedded only when the listener provides it; remote URL and id
 | PNG and JPEG images, in the file or next to it
 | PNG and JPEG images, inside the package
+| PNG and JPEG images, in the package or next to the layer
 |===
 
 
@@ -249,7 +264,7 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFLoader` applies the transforms of the nodes to
 the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
-`ThreeMFLoader` applies all of them, so its chunks have none.
+`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none.
 
 == Conversion matrix
 
@@ -259,12 +274,12 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
 The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
 (`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFLoader` reads, written from the binary v3 source too,
-with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
-[cols="1,1,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF | USD (USDC) | USD (USDA package)
 
 | OBJ
 | Lossy: `VERTEX_COLORS`
@@ -277,6 +292,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `MATERIAL_NAMES`
 | Lossy: `MATERIALS`, `TEXTURES`
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`
+| Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
 
 | PLY
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
@@ -289,6 +306,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `MATERIALS`
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`, `MATERIALS`
+| Lossy: `NORMALS`, `MATERIALS`
 
 | STL (ASCII)
 | Full
@@ -301,6 +320,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `NORMALS`
+| Full
+| Full
 
 | STL (binary)
 | Lossy: `VERTEX_COLORS`
@@ -313,6 +334,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `NORMALS`
+| Full
+| Full
 
 | Binary v3
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -325,6 +348,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 
 | Binary v2
 | Lossy: `VERTEX_COLORS`, `TEXTURES`
@@ -337,6 +362,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `MATERIALS`, `TEXTURES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
 
 | JSON v2
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -349,6 +376,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 
 | JSON v1
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -361,6 +390,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 
 | glTF
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -373,6 +404,8 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Full
+| Full
 
 | 3MF
 | Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`
@@ -383,6 +416,22 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NAMES`
 | Full
 | Full
+| Full
+| Full
+| Full
+| Full
+
+| USD (read from a USDA package)
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `PBR_MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Full
+| Unsupported
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
 | Full
 | Full
 |===
@@ -436,6 +485,15 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   neither PNG nor JPEG. `TRANSFORMS`, `NAMES` and the `TEXTURE_SAMPLING` of the written map are never lost. Equal positions
   are joined inside each chunk and triangles that repeat a vertex are dropped, which is not reported. A coordinate that is not
   finite is an error. Chunks without triangles are skipped (`POINTS` and `LINES` are reported).
+* USD (`USDZWriter`, for both encodings) holds everything but the Phong data and the maps that `UsdPreviewSurface` has no input for. It
+  loses `MATERIALS` when a material has Phong colours, a specular coefficient, transparency or an illumination (approximated as PBR
+  with `MaterialConverter.fillPbr` on a copy, as glTF does), `TEXTURES` that are the ambient, specular or bump maps, an alpha map
+  that is not the image of the base colour, a map without an image or an image that is neither PNG nor JPEG, the `NORMALS` of
+  chunks of lines, `VERTEX_COLORS` when a chunk has both 8-bit and float colours (only the float ones are written), and the
+  attributes that are not finite or have more than 4 components (`FLOAT_COLORS`, `EXTRA_ATTRIBUTES`). Points and lines are written
+  as `Points` and `BasisCurves` prims, so `POINTS` and `LINES` are not lost, and neither are `TRANSFORMS`, `NAMES`,
+  `MATERIAL_NAMES`, `TEXTURE_SAMPLING` and the second set of texture coordinates. A coordinate that is not finite is an error.
+  Chunks without vertices or primitives are skipped. A USD package cannot exceed 4 GiB (see xref:format-usdz.adoc[]).
 * Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
@@ -457,4 +515,5 @@ The report only covers what reaches the writer. A conversion also loses data tha
 * xref:format-obj.adoc#_writing_an_obj_file[OBJ], xref:format-ply.adoc#_writing_a_ply_file[PLY] and
   xref:format-stl.adoc#_writing_an_stl_file[STL].
 * xref:format-binary.adoc#_writing_a_binary_file[Binary], xref:format-json.adoc#_writing_a_json_file[JSON] and
-  xref:format-gltf.adoc#_writing_a_gltf_file[glTF] and xref:format-3mf.adoc#_writing_a_3mf_file[3MF].
+  xref:format-gltf.adoc#_writing_a_gltf_file[glTF], xref:format-3mf.adoc#_writing_a_3mf_file[3MF] and
+  xref:format-usdz.adoc#_writing_a_usd_file[USD (USDZ, USDA and USDC)]; the writing guide of USD also says when to write a plain `.usdc` instead of a package.

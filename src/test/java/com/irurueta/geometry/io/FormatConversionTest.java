@@ -247,8 +247,8 @@ class FormatConversionTest {
      * Features that the writers must report as lost, by source and target. The columns follow the order of
      * {@link Target}, and are those of the table of {@code conversion.adoc}.
      */
-    private static final Map<Source, List<Set<GeometryFeature>>> EXPECTED_LOST = new EnumMap<>(Map.of(
-            Source.OBJ, List.of(
+    private static final Map<Source, List<Set<GeometryFeature>>> EXPECTED_LOST = new EnumMap<>(Map.ofEntries(
+            Map.entry(Source.OBJ, List.of(
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(GeometryFeature.POINTS, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
                             GeometryFeature.MATERIAL_NAMES, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
@@ -267,8 +267,10 @@ class FormatConversionTest {
                             GeometryFeature.TEXTURES),
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
                             GeometryFeature.LINES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
-                            GeometryFeature.PBR_MATERIALS)),
-            Source.PLY, List.of(
+                            GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES))),
+            Map.entry(Source.PLY, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
                             GeometryFeature.EXTRA_ATTRIBUTES),
                     lost(),
@@ -284,8 +286,10 @@ class FormatConversionTest {
                     lost(),
                     lost(GeometryFeature.MATERIALS),
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
-                            GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES)),
-            Source.STL_ASCII, List.of(
+                            GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.MATERIALS))),
+            Map.entry(Source.STL_ASCII, List.of(
                     lost(),
                     lost(GeometryFeature.NAMES),
                     lost(),
@@ -295,8 +299,10 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
-                    lost(GeometryFeature.NORMALS)),
-            Source.STL_BINARY, List.of(
+                    lost(GeometryFeature.NORMALS),
+                    lost(),
+                    lost())),
+            Map.entry(Source.STL_BINARY, List.of(
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
                     lost(GeometryFeature.VERTEX_COLORS),
@@ -306,8 +312,10 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
-                    lost(GeometryFeature.NORMALS)),
-            Source.BINARY_V3, List.of(
+                    lost(GeometryFeature.NORMALS),
+                    lost(),
+                    lost())),
+            Map.entry(Source.BINARY_V3, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
                             GeometryFeature.TEXTURES),
@@ -335,8 +343,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                             GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
-                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
-            Source.BINARY_V2, List.of(
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES))),
+            Map.entry(Source.BINARY_V2, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.TEXTURES),
                     lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
@@ -350,8 +360,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.MATERIALS,
                             GeometryFeature.TEXTURES),
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS,
-                            GeometryFeature.TEXTURES)),
-            Source.JSON_V2, List.of(
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES))),
+            Map.entry(Source.JSON_V2, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
                             GeometryFeature.TEXTURES),
@@ -379,8 +391,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                             GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
-                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
-            Source.JSON_V1, List.of(
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES))),
+            Map.entry(Source.JSON_V1, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
                             GeometryFeature.TEXTURES),
@@ -408,8 +422,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                             GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
-                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
-            Source.GLTF, List.of(
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES))),
+            Map.entry(Source.GLTF, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
@@ -428,8 +444,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                             GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
-                            GeometryFeature.PBR_MATERIALS)),
-            Source.THREE_MF, List.of(
+                            GeometryFeature.PBR_MATERIALS),
+                    lost(),
+                    lost())),
+            Map.entry(Source.THREE_MF, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
                     lost(GeometryFeature.NAMES),
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
@@ -439,7 +457,31 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
-                    lost())));
+                    lost(),
+                    lost(),
+                    lost())),
+            Map.entry(Source.USDZ, List.of(
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS),
+                    lost(),
+                    lost()))));
 
     /**
      * Features lost when converting to binary version 2 a source without lines, which the pairs of
@@ -512,7 +554,12 @@ class FormatConversionTest {
         /**
          * 3MF written from the binary version 3 source, with every kind of data that 3MF holds.
          */
-        THREE_MF
+        THREE_MF,
+
+        /**
+         * USDZ package with a USDA layer, written from the binary version 3 source and read by {@link USDZLoader}.
+         */
+        USDZ
     }
 
     /**
@@ -567,7 +614,17 @@ class FormatConversionTest {
         /**
          * 3MF.
          */
-        THREE_MF
+        THREE_MF,
+
+        /**
+         * USDZ package with a USDC layer.
+         */
+        USDZ_USDC,
+
+        /**
+         * USDZ package with a USDA layer.
+         */
+        USDZ_USDA
     }
 
     /**
@@ -643,6 +700,21 @@ class FormatConversionTest {
         } else {
             assertEquals(expected, convert(file, target, true).lost());
         }
+    }
+
+    /**
+     * Checks that every row of the matrix has one cell for each target, and that the USDC and the USDA package lose
+     * the same features, because both are written through the same description of the scene.
+     *
+     * @param source format that is read.
+     */
+    @ParameterizedTest
+    @EnumSource(Source.class)
+    void expectedLost_whenSource_hasSameCellsForUsdcAndUsdaTargets(final Source source) {
+        final var row = EXPECTED_LOST.get(source);
+
+        assertEquals(Target.values().length, row.size());
+        assertEquals(row.get(Target.USDZ_USDC.ordinal()), row.get(Target.USDZ_USDA.ordinal()));
     }
 
     /**
@@ -884,6 +956,56 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a binary version 3 file converted to USDA and back to binary version 3 keeps its data, except what
+     * the mapping of USD changes: the transform is applied to the coordinates by the loader, the source has no normals
+     * in chunks of lines, and Phong materials are converted to physically based ones and reported as lost.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenBinaryToUsdaToBinary_keepsDataExceptWhatTheMappingChanges() throws Exception {
+        final var source = createRichV3(folder, false);
+        final var usdz = folder.resolve("round.usdz").toFile();
+        final var back = folder.resolve("back.bin").toFile();
+        final var listener = listener(folder.toFile());
+
+        try (var loader = openSource(source, true)) {
+            final var writer = new USDZWriter(loader, usdz, listener);
+            writer.setLayerEncoding(USDLayerEncoding.USDA);
+            writer.write();
+            assertEquals(lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.VERTEX_COLORS),
+                    writer.getLostFeatures());
+        }
+        writeBinary(usdz, back, listener);
+
+        final var expected = loadChunks(source);
+        final var actual = loadChunks(back);
+        final var wideExpected = expected.stream().filter(chunk -> "wide".equals(nameOf(chunk))).toList();
+        final var wideActual = actual.stream().filter(chunk -> "wide".equals(nameOf(chunk))).toList();
+        final var otherExpected = expected.stream().filter(chunk -> !"wide".equals(nameOf(chunk))).toList();
+        final var otherActual = actual.stream().filter(chunk -> !"wide".equals(nameOf(chunk))).toList();
+        assertEquals(otherExpected.size(), otherActual.size());
+        for (var i = 0; i < otherExpected.size(); i++) {
+            assertChunkKeptThroughUsda(otherExpected.get(i), otherActual.get(i));
+        }
+        // the chunk with more vertices than the loader keeps in one chunk is read back in several ones
+        assertEquals(1, wideExpected.size());
+        assertTrue(wideActual.size() > 1);
+        assertEquals(wideExpected.get(0).getVerticesCoordinatesData().length,
+                wideActual.stream().mapToInt(chunk -> chunk.getVerticesCoordinatesData().length).sum());
+    }
+
+    /**
+     * Gets the name of a chunk.
+     *
+     * @param chunk chunk to be read.
+     * @return name, or null when it has none.
+     */
+    private static String nameOf(final DataChunk chunk) {
+        return chunk.isNameAvailable() ? chunk.getName() : null;
+    }
+
+    /**
      * Gets the names of the chunks.
      *
      * @param chunks chunks to be read.
@@ -990,6 +1112,57 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a chunk read back after a conversion to USDA has the data of the original one, once the transform
+     * has been applied to both. The names that the source lacks are given by the writer. The 8-bit colours of the source are lost, because the same chunk has float colours,
+     * which the mapping writes instead.
+     *
+     * @param original chunk of the source.
+     * @param actual   chunk read back.
+     */
+    private static void assertChunkKeptThroughUsda(final DataChunk original, final DataChunk actual) {
+        final var expected = original.isTransformAvailable() ? original.withTransformApplied() : original;
+        final var read = actual.isTransformAvailable() ? actual.withTransformApplied() : actual;
+        assertEquals(expected.getPrimitiveType(), read.getPrimitiveType());
+        // chunks without a name get the one that the writer gives to its prim
+        assertTrue(expected.isNameAvailable() ? expected.getName().equals(read.getName()) : read.isNameAvailable());
+        assertArrayEquals(expected.getVerticesCoordinatesData(), read.getVerticesCoordinatesData(), ABSOLUTE_ERROR);
+        // the indices of points and lines are resolved when writing them, as the mapping gathers the points
+        if (expected.getPrimitiveType() == PrimitiveType.TRIANGLES) {
+            assertEquals(expected.isIndicesDataAvailable(), read.isIndicesDataAvailable());
+            if (expected.isIndicesDataAvailable()) {
+                assertArrayEquals(expected.getIndicesData(), read.getIndicesData());
+            }
+        }
+        assertEquals(expected.isNormalsDataAvailable(), read.isNormalsDataAvailable());
+        if (expected.isNormalsDataAvailable()) {
+            assertArrayEquals(expected.getNormalsData(), read.getNormalsData(), ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isTextureCoordinatesDataAvailable(), read.isTextureCoordinatesDataAvailable());
+        if (expected.isTextureCoordinatesDataAvailable()) {
+            assertArrayEquals(expected.getTextureCoordinatesData(), read.getTextureCoordinatesData(),
+                    ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isSecondTextureCoordinatesDataAvailable(),
+                read.isSecondTextureCoordinatesDataAvailable());
+        if (expected.isSecondTextureCoordinatesDataAvailable()) {
+            assertArrayEquals(expected.getSecondTextureCoordinatesData(), read.getSecondTextureCoordinatesData(),
+                    ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.isFloatColorDataAvailable() || expected.isColorDataAvailable(),
+                read.isFloatColorDataAvailable() || read.isColorDataAvailable());
+        if (expected.isFloatColorDataAvailable()) {
+            assertArrayEquals(expected.getFloatColorData(), read.getFloatColorData(), ABSOLUTE_ERROR);
+        }
+        assertEquals(expected.getVertexAttributes().size(), read.getVertexAttributes().size());
+        for (final var attribute : expected.getVertexAttributes()) {
+            final var attributeRead = read.getVertexAttribute(attribute.getName());
+            assertNotNull(attributeRead);
+            assertEquals(attribute.getComponents(), attributeRead.getComponents());
+            assertArrayEquals(attribute.getValues(), attributeRead.getValues(), ABSOLUTE_ERROR);
+        }
+    }
+
+    /**
      * Writes a file in binary version 3.
      *
      * @param file     file to be read.
@@ -1064,7 +1237,8 @@ class FormatConversionTest {
     }
 
     /**
-     * Provides every source and target that can be converted and loaded back.
+     * Provides every source and target that can be converted and loaded back. The USDC package is not loadable, as
+     * {@link USDZLoader} reads only USDA.
      *
      * @return pairs of source and target.
      */
@@ -1072,7 +1246,7 @@ class FormatConversionTest {
         return pairs().filter(arguments -> {
             final var source = (Source) arguments.get()[0];
             final var target = (Target) arguments.get()[1];
-            return EXPECTED_LOST.get(source).get(target.ordinal()) != UNSUPPORTED;
+            return EXPECTED_LOST.get(source).get(target.ordinal()) != UNSUPPORTED && target != Target.USDZ_USDC;
         });
     }
 
@@ -1083,7 +1257,8 @@ class FormatConversionTest {
      */
     private static Stream<Arguments> fixtureConversions() {
         return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY,
-                Target.STL_BINARY, Target.JSON, Target.JSON_V1, Target.GLTF, Target.THREE_MF)
+                Target.STL_BINARY, Target.JSON, Target.JSON_V1, Target.GLTF, Target.THREE_MF,
+                Target.USDZ_USDA)
                 .map(target -> Arguments.of(fixture, target)));
     }
 
@@ -1137,6 +1312,7 @@ class FormatConversionTest {
             case JSON, JSON_V1 -> "json";
             case GLTF -> "glb";
             case THREE_MF -> "3mf";
+            case USDZ_USDC, USDZ_USDA -> "usdz";
         }).toFile();
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
@@ -1160,6 +1336,12 @@ class FormatConversionTest {
                 case JSON -> writer = new JsonWriter(loader, stream, listener);
                 case GLTF -> writer = new GLTFWriter(loader, out, listener);
                 case THREE_MF -> writer = new ThreeMFWriter(loader, out, listener);
+                case USDZ_USDC, USDZ_USDA -> {
+                    final var usdz = new USDZWriter(loader, out, listener);
+                    usdz.setPackaged(true);
+                    usdz.setLayerEncoding(target == Target.USDZ_USDA ? USDLayerEncoding.USDA : USDLayerEncoding.USDC);
+                    writer = usdz;
+                }
                 default -> {
                     final var json = new JsonWriter(loader, stream, listener);
                     json.setVersion(JsonWriter.VERSION_1);
@@ -1292,6 +1474,7 @@ class FormatConversionTest {
             case JSON_V1 -> createJson(dir, JsonWriter.VERSION_1);
             case GLTF -> createGltf(dir);
             case THREE_MF -> createThreeMf(dir);
+            case USDZ -> createUsdz(dir);
         };
     }
 
@@ -1492,6 +1675,25 @@ class FormatConversionTest {
         final var file = dir.resolve("source.3mf").toFile();
         try (var loader = openSource(binary, true)) {
             new ThreeMFWriter(loader, file, listener(dir.toFile())).write();
+        }
+        return file;
+    }
+
+    /**
+     * Creates a USDZ package with a USDA layer from the binary version 3 source.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createUsdz(final Path dir) throws Exception {
+        final var binary = createV3(dir, true);
+        final var file = dir.resolve("source.usdz").toFile();
+        try (var loader = openSource(binary, true)) {
+            final var writer = new USDZWriter(loader, file, listener(dir.toFile()));
+            writer.setPackaged(true);
+            writer.setLayerEncoding(USDLayerEncoding.USDA);
+            writer.write();
         }
         return file;
     }

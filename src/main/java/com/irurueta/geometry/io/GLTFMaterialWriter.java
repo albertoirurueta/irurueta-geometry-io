@@ -479,7 +479,7 @@ class GLTFMaterialWriter {
      * @param material material.
      * @return true if it has any.
      */
-    private static boolean hasPhongProperty(final Material material) {
+    static boolean hasPhongProperty(final Material material) {
         return material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()
                 || material.isAmbientBlueColorAvailable() || material.isDiffuseRedColorAvailable()
                 || material.isDiffuseGreenColorAvailable() || material.isDiffuseBlueColorAvailable()
@@ -497,7 +497,7 @@ class GLTFMaterialWriter {
      * @param material source material, which is not modified.
      * @return temporary material.
      */
-    private static Material withPbr(final Material material) {
+    static Material withPbr(final Material material) {
         final var copy = new Material();
         copy.setId(material.getId());
         copy.setDiffuseRedColor(material.getDiffuseRedColor());
@@ -540,7 +540,7 @@ class GLTFMaterialWriter {
      * @param material material.
      * @return its name, or null if it has none.
      */
-    private static String nameOf(final Material material) {
+    static String nameOf(final Material material) {
         if (material instanceof OBJMaterial obj && obj.isMaterialNameAvailable()) {
             return obj.getMaterialName();
         }

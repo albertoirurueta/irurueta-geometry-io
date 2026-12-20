@@ -83,6 +83,26 @@ final class GeometryFormatDetector {
     private static final String THREE_MF_EXTENSION = ".3mf";
 
     /**
+     * Extension of USDZ packages, in lower case and including the dot.
+     */
+    private static final String USDZ_EXTENSION = ".usdz";
+
+    /**
+     * Extension of USD layers in text, in lower case and including the dot.
+     */
+    private static final String USDA_EXTENSION = ".usda";
+
+    /**
+     * Extension of USD layers in binary, in lower case and including the dot.
+     */
+    private static final String USDC_EXTENSION = ".usdc";
+
+    /**
+     * Extension of USD layers of any encoding, in lower case and including the dot.
+     */
+    private static final String USD_EXTENSION = ".usd";
+
+    /**
      * Constructor. Prevents instantiation of this utility class.
      */
     private GeometryFormatDetector() {
@@ -93,7 +113,8 @@ final class GeometryFormatDetector {
      * Content is checked first, in this order: PLY (first line is {@code ply}),
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
-     * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
+     * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), USD ({@code #usda} or
+     * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
      * {@link GLTFLoader#isGltfHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
      * ignoring case.
      *
@@ -115,6 +136,9 @@ final class GeometryFormatDetector {
         }
         if (ThreeMFPackage.isThreeMF(file)) {
             return GeometryFormat.THREE_MF;
+        }
+        if (startsWithUsdMagic(head) || USDZPackage.isPackage(file)) {
+            return GeometryFormat.USDZ;
         }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return GeometryFormat.BINARY2;
@@ -145,6 +169,29 @@ final class GeometryFormatDetector {
         return head.length >= BinaryV3Format.MAGIC_LENGTH
                 && Arrays.equals(head, 0, BinaryV3Format.MAGIC_LENGTH, BinaryV3Format.MAGIC, 0,
                 BinaryV3Format.MAGIC_LENGTH);
+    }
+
+    /**
+     * Indicates whether provided leading bytes start with the magic of a USD layer in text ({@code #usda}) or in
+     * binary ({@code PXR-USDC}) encoding.
+     *
+     * @param head leading bytes of a file.
+     * @return true if one of the magic words is found, false otherwise.
+     */
+    private static boolean startsWithUsdMagic(final byte[] head) {
+        return startsWith(head, USDFormat.USDA_MAGIC) || startsWith(head, USDFormat.USDC_MAGIC);
+    }
+
+    /**
+     * Indicates whether provided leading bytes start with an ASCII word.
+     *
+     * @param head leading bytes of a file.
+     * @param word word to be found.
+     * @return true if the bytes start with the word.
+     */
+    private static boolean startsWith(final byte[] head, final String word) {
+        final var bytes = word.getBytes(StandardCharsets.US_ASCII);
+        return head.length >= bytes.length && Arrays.equals(head, 0, bytes.length, bytes, 0, bytes.length);
     }
 
     /**
@@ -264,6 +311,10 @@ final class GeometryFormatDetector {
         }
         if (lower.endsWith(THREE_MF_EXTENSION)) {
             return GeometryFormat.THREE_MF;
+        }
+        if (lower.endsWith(USDZ_EXTENSION) || lower.endsWith(USDA_EXTENSION) || lower.endsWith(USDC_EXTENSION)
+                || lower.endsWith(USD_EXTENSION)) {
+            return GeometryFormat.USDZ;
         }
         return null;
     }

@@ -167,6 +167,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case JSON -> new JsonLoader(file, listener);
             case GLTF -> new GLTFLoader(file, listener);
             case THREE_MF -> new ThreeMFLoader(file, listener);
+            case USDZ -> new USDZLoader(file, listener);
         };
     }
 

@@ -85,6 +85,11 @@ All of them are checked with `long` arithmetic before allocating memory.
 Counts and sizes are checked with `long` arithmetic, and the data of a mesh is staged in temporary files, so declared counts never drive large allocations.
 | `LoaderException`
 
+| USD (`.usda` and the USDA layer of a `.usdz`)
+| A layer that is not text USDA (a USDC layer says that the crate encoding cannot be read), a ZIP package without a USD layer as its first file or with a missing part, malformed text with the line, a `faceVarying`, `uniform` or indexed primvar, faces that are not triangles, references, payloads, variants, time samples, non-linear curves, transform operations other than `xformOp:transform`, an index out of range, an attribute whose length does not fit, and a value that is not finite.
+Declared counts never drive large allocations, because the data is staged in temporary files.
+| `LoaderException` / `IOException`
+
 | MTL
 | A file without `newmtl` yields an empty material set.
 A second load does not keep materials from the previous one.
@@ -279,3 +284,33 @@ With a limit of 200000 vertices in a chunk the times are 76.5 s (binary v3), 87.
 * *Many materials.* One object with a mesh of 4 million triangles and interleaved materials loads in 2.5 s with 1 material, 2.7 s with 10, 5.3 s with 100, 5.0 s with 1000 and 6.9 s with 4000 (heap peak 116 to 170 MB). The doubling over one material is the output (each material has its own vertices: 12 million instead of 4 million), and the time does not grow with the number of materials.
 * The public API only grows (`ThreeMFLoader`, `ThreeMFLoaderListener`, `ThreeMFUnit`, `ThreeMFWriter` and `GeometryFormat.THREE_MF`), and the other writers write the same bytes as before (91 files from 9 fixtures in OBJ, PLY, STL, binary, JSON, GLB and glTF are byte-equal with the previous version).
 * Not measured: 3MF with `-Xmx64m`.
+
+=== USD: memory and speed
+
+`USDZWriter` and `USDZLoader` use bounded memory whatever the size of the mesh. Measured with JDK 21 and `-Xmx200m` on an Apple silicon Mac with a local SSD, from the same PLY mesh as the glTF and 3MF measures (8000 x 8000 vertices: 64 million vertices, 127 968 002 triangles, 2.43 GB) and the default limit of 65535 vertices in a chunk. The memory is the peak memory footprint of the process (`time -l`); the resident size (2.1 to 2.7 GB) is the mapped source file. `random` has the faces permuted. The rows of other formats are from the same runs.
+
+[cols="1,2,1,1,1,1", options="header"]
+|===
+| Order | Target | Write time (s) | Output | Peak memory footprint (MB) | Chunks
+
+| default | USDC layer, `faceVertexIndices` raw | 31.8 | 2.44 GB | 235 to 279 | 1113
+| default | USDC layer, `faceVertexIndices` compressed (default) | 43 | 1.42 GB | 235 to 279 | 1113
+| default | USDZ package with USDC (compressed) | 40 | 1.42 GB | 235 to 279 | 1113
+| default | USDA layer | 50.2 | 5.21 GB | 235 to 279 | 1113
+| default | binary v3 | 50.3 | 1.64 GB | 235 to 279 | 1113
+| default | glTF `GLB` | 43.4 | 1.64 GB | 235 to 279 | 1113
+| default | USDZ package with USDA | fails after 65 s: `A USDZ package cannot be larger than 4294967295 bytes (ZIP64 is not supported by USD). Write a plain USDC or USDA layer instead.` | - | - | -
+| random | USDC layer (raw indices) | 125 | 6.18 GB | 235 to 279 | 5858
+| random | USDA layer | 158 | 14.5 GB | 235 to 279 | 5858
+| random | binary v3 | 83 | 5.38 GB | 235 to 279 | 5858
+| random | glTF `GLB` | fails: `A GLB file cannot exceed 4 GiB` | - | - | -
+|===
+
+* *Compression of `faceVertexIndices`.* Measured in the same process: in order, 36.1 to 38.1 s and 2 442 700 909 bytes raw against 33.9 to 41.9 s and 1 424 598 549 bytes compressed (-42%); random order, 85.6 s and 6.18 GB raw against 86.6 s and 4.74 GB (-23%); `pilarLittleEndian.ply`, 320 ms and 26.1 MB against 372 ms and 19.0 MB (-27%). `USDZWriter` writes them compressed (arrays up to 4M elements; bigger ones raw to bound memory) for 0 to 15% more time. `USDCLayerWriter` keeps them raw by default. The rows with the time of the compressed layer are from a second run of the same mesh.
+* *CRC of the package.* The CRC32 pass over the staged layer takes 0.2 to 0.4 s for 1.4 to 2.4 GB (1 s for 6 GB, with the file cached), under 2% of the time of writing, so it was not replaced.
+* *Packages over 4 GiB* fail clearly and leave nothing behind, but only after the layer was staged (65 s in the example). Stopping when the staged layer passes the limit is a possible improvement.
+* *Loading USDA.* A layer of 5.2 GB (200 MB heap, 1113 chunks, 127 968 002 triangles) loads in 20 s, and one of 14.5 GB in 45 s. Time is linear in the size of the layer.
+* *Plain layers over 4 GB.* A USDA layer of 5.2 GB passed `usdcat -l` (39 s), as did the USDC layers of 2.4 GB and 1.42 GB, and the 2.4 GB package passed `usdchecker --arkit`.
+* *Many prims.* 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).
+* The public API only grows (`USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and `GeometryFormat.USDZ`; the only other difference with `develop` is that the nested class `GeometryWriter.Listeners` also implements `USDZLoaderListener`), `pom.xml` is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with `develop`).
+* Not measured: USD with `-Xmx64m`.

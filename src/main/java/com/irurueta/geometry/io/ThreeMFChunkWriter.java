@@ -124,17 +124,6 @@ class ThreeMFChunkWriter {
     private static final int INT_DIGITS = 11;
 
     /**
-     * Tolerance of the last row of an affine matrix, and of the elements of the identity.
-     */
-    private static final double TOLERANCE = 1e-9;
-
-    /**
-     * Smallest determinant, relative to the product of the lengths of the columns of the 3x3 block of a matrix, that is
-     * not considered degenerate.
-     */
-    private static final double MIN_RELATIVE_DETERMINANT = 1e-12;
-
-    /**
      * Replacement of the characters that XML 1.0 forbids.
      */
     private static final int REPLACEMENT = 0xFFFD;
@@ -143,51 +132,6 @@ class ThreeMFChunkWriter {
      * Lowest code point that needs two surrogates.
      */
     private static final int SUPPLEMENTARY = 0x10000;
-
-    /**
-     * Highest code point of a two-byte UTF-8 sequence.
-     */
-    private static final int TWO_BYTES_LIMIT = 0x800;
-
-    /**
-     * Highest code point of a one-byte UTF-8 sequence.
-     */
-    private static final int ONE_BYTE_LIMIT = 0x80;
-
-    /**
-     * Highest code point of a three-byte UTF-8 sequence.
-     */
-    private static final int THREE_BYTES_LIMIT = 0x10000;
-
-    /**
-     * Number of bits that a continuation byte of UTF-8 holds.
-     */
-    private static final int CONTINUATION_BITS = 6;
-
-    /**
-     * Mask of the bits that a continuation byte of UTF-8 holds.
-     */
-    private static final int CONTINUATION_MASK = 0x3F;
-
-    /**
-     * Mark of a continuation byte of UTF-8.
-     */
-    private static final int CONTINUATION_MARK = 0x80;
-
-    /**
-     * Mark of the first byte of a two-byte UTF-8 sequence.
-     */
-    private static final int TWO_BYTES_MARK = 0xC0;
-
-    /**
-     * Mark of the first byte of a three-byte UTF-8 sequence.
-     */
-    private static final int THREE_BYTES_MARK = 0xE0;
-
-    /**
-     * Mark of the first byte of a four-byte UTF-8 sequence.
-     */
-    private static final int FOUR_BYTES_MARK = 0xF0;
 
     /**
      * Last code point of the characters that XML 1.0 allows below the surrogates.
@@ -223,11 +167,6 @@ class ThreeMFChunkWriter {
      * Number of bits that a colour component is shifted for each of the components that follow it.
      */
     private static final int THREE_BYTES_BITS = 3 * BYTE_BITS;
-
-    /**
-     * Number of bits of the shift of a component of a four-byte UTF-8 sequence.
-     */
-    private static final int THREE_CONTINUATIONS_BITS = 3 * CONTINUATION_BITS;
 
     /**
      * Base of the decimal system.
@@ -310,6 +249,11 @@ class ThreeMFChunkWriter {
      * Buffer of bytes.
      */
     private final byte[] buffer = new byte[BUFFER_SIZE];
+
+    /**
+     * Bytes of the UTF-8 encoding of the last code point.
+     */
+    private final byte[] utf8Bytes = new byte[UTF8Encoder.MAX_BYTES];
 
     /**
      * Chunks written so far.
@@ -504,33 +448,8 @@ class ThreeMFChunkWriter {
      * transformation is not affine, has a value that is not finite, or its determinant is not positive.
      */
     private static double[] keptTransform(final ProjectiveTransformation3D transformation) {
-        final var matrix = transformation.asMatrix();
-        final var scale = matrix.getElementAt(LAST, LAST);
-        if (scale == 0.0 || !Double.isFinite(scale)) {
-            return null;
-        }
-        final var m = new double[MATRIX_SIZE][MATRIX_SIZE];
-        for (var r = 0; r < MATRIX_SIZE; r++) {
-            for (var c = 0; c < MATRIX_SIZE; c++) {
-                m[r][c] = matrix.getElementAt(r, c) / scale;
-                if (!Double.isFinite(m[r][c])) {
-                    return null;
-                }
-            }
-        }
-        for (var c = 0; c < XYZ; c++) {
-            if (Math.abs(m[LAST][c]) > TOLERANCE) {
-                return null;
-            }
-        }
-        final var determinant = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-                - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-        var lengths = 1.0;
-        for (var c = 0; c < XYZ; c++) {
-            lengths *= Math.sqrt(m[0][c] * m[0][c] + m[1][c] * m[1][c] + m[2][c] * m[2][c]);
-        }
-        if (!(determinant > MIN_RELATIVE_DETERMINANT * lengths)) {
+        final var m = ChunkTransforms.keptMatrix(transformation);
+        if (m == null) {
             return null;
         }
         final var values = new double[ThreeMFFormat.TRANSFORM_VALUES];
@@ -550,7 +469,7 @@ class ThreeMFChunkWriter {
      */
     private static boolean isIdentity(final double[] values) {
         for (var i = 0; i < values.length; i++) {
-            if (Math.abs(values[i] - IDENTITY_VALUES[i]) > TOLERANCE) {
+            if (Math.abs(values[i] - IDENTITY_VALUES[i]) > ChunkTransforms.TOLERANCE) {
                 return false;
             }
         }
@@ -1322,20 +1241,9 @@ class ThreeMFChunkWriter {
      * @throws IOException if the data cannot be written.
      */
     private void utf8(final int codePoint) throws IOException {
-        if (codePoint < ONE_BYTE_LIMIT) {
-            put(codePoint);
-        } else if (codePoint < TWO_BYTES_LIMIT) {
-            put(TWO_BYTES_MARK | codePoint >> CONTINUATION_BITS);
-            put(CONTINUATION_MARK | codePoint & CONTINUATION_MASK);
-        } else if (codePoint < THREE_BYTES_LIMIT) {
-            put(THREE_BYTES_MARK | codePoint >> (2 * CONTINUATION_BITS));
-            put(CONTINUATION_MARK | codePoint >> CONTINUATION_BITS & CONTINUATION_MASK);
-            put(CONTINUATION_MARK | codePoint & CONTINUATION_MASK);
-        } else {
-            put(FOUR_BYTES_MARK | codePoint >> THREE_CONTINUATIONS_BITS);
-            put(CONTINUATION_MARK | codePoint >> (2 * CONTINUATION_BITS) & CONTINUATION_MASK);
-            put(CONTINUATION_MARK | codePoint >> CONTINUATION_BITS & CONTINUATION_MASK);
-            put(CONTINUATION_MARK | codePoint & CONTINUATION_MASK);
+        final var encoded = UTF8Encoder.encode(codePoint, utf8Bytes);
+        for (var i = 0; i < encoded; i++) {
+            put(utf8Bytes[i]);
         }
     }
 

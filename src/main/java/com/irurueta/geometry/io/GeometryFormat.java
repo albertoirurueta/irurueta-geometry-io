@@ -57,5 +57,10 @@ public enum GeometryFormat {
     /**
      * 3MF format, a ZIP package with an XML model.
      */
-    THREE_MF
+    THREE_MF,
+
+    /**
+     * USD format: a layer in text (USDA) or binary (USDC) encoding, plain or inside a USDZ package.
+     */
+    USDZ
 }
