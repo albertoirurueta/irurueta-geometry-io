@@ -218,9 +218,9 @@ that is truncated or not a 3MF package, and a missing part. The loader is left u
 
 The files were checked outside the unit tests, with files kept out of the repository:
 
-* 30 sample files of the 3MF Consortium (core, materials, production and slices) were loaded and compared with `lib3mf`
+* 29 sample files of the 3MF Consortium (core, materials, production, slices and beam lattice) were loaded and compared with `lib3mf`
   2.5.0: the triangles, the bounding boxes, the units and the colours are equal for the core, production and slices files and the
-  five materials files that load. The beam lattice samples fail with the clear error above. Of the multiproperties samples,
+  seven materials files that load (24 files). The beam lattice samples fail with the clear error above. Of the multiproperties samples,
   `multiprop-opaque` loads, and `multiprop-metallic` and `multiprop-translucent` are malformed XML (the `ms:` prefix is not bound),
   which `lib3mf` also rejects.
 * The `MustPass` files of the 3MF validation tests (`3mf-Verify`) of the same extensions: 9 of 11 load. The other two (`3.4.2` and
@@ -230,7 +230,7 @@ The files were checked outside the unit tests, with files kept out of the reposi
 * 32 files written from every source of `FormatConversionTest` and its fixtures (PLY, OBJ, STL, binary, JSON, GLB and glTF, with
   transforms and a mirror, and 3MF round trips) pass `lib3mf` in strict mode with 0 errors and 0 warnings and equal counts,
   bounding boxes, colours, textures and unit. The only difference is that 24 triangles that repeat a vertex are dropped from one
-  of them, as documented.
+  of them, as documented. The `transform` attributes were checked with JSON sources (a shear, a mirror and a translation).
 * Opening the written files in PrusaSlicer or Windows 3D Builder is a manual check.
 
 == Examples
