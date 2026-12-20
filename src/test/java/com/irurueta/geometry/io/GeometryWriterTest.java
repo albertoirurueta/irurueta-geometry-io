@@ -625,6 +625,73 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that a file is provided for an image of a package of a USDZ source, and for an image next to a plain
+     * layer when the name of the image is not known.
+     */
+    @Test
+    void onTextureReceived_whenUSDZSourceAndListener_returnsListenerFile() {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+        final var packaged = mock(USDZLoader.class);
+        when(packaged.isPackaged()).thenReturn(true);
+
+        assertSame(file, usdzListener(writer).onTextureReceived(packaged, TEXTURE_ID, TEXTURE_WIDTH,
+                TEXTURE_HEIGHT));
+        assertSame(file, usdzListener(writer).onTextureReceived(mock(USDZLoader.class), TEXTURE_ID, TEXTURE_WIDTH,
+                TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that no file is provided for an image of a USDZ source without a listener.
+     */
+    @Test
+    void onTextureReceived_whenUSDZSourceAndNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+        final var packaged = mock(USDZLoader.class);
+        when(packaged.isPackaged()).thenReturn(true);
+
+        assertNull(usdzListener(other).onTextureReceived(packaged, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
+        assertNull(usdzListener(other).onTextureReceived(mock(USDZLoader.class), TEXTURE_ID, TEXTURE_WIDTH,
+                TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that the data of an image of a USDZ source is converted by the listener and processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenUSDZSourceAndListenerConverts_processesConvertedFile() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var converted = new File(tempDir, CONVERTED_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+        final var source = mock(USDZLoader.class);
+        when(source.getTextureFileName()).thenReturn(TEXTURE_FILE_NAME);
+
+        assertTrue(usdzListener(writer).onTextureDataAvailable(source, file, TEXTURE_ID, TEXTURE_WIDTH,
+                TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(captor.capture(), eq(converted));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that a failure processing the data of an image of a USDZ source is reported.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenUSDZSourceAndProcessingFails_returnsFalse() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        doThrow(IOException.class).when(other).processTextureFile(any(), any());
+
+        assertFalse(usdzListener(other).onTextureDataAvailable(mock(USDZLoader.class),
+                new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
      * Checks that the default hook does not keep remote textures.
      *
      * @throws IOException never happens.
@@ -1520,6 +1587,16 @@ class GeometryWriterTest {
      */
     private static ThreeMFLoaderListener threeMFListener(final GeometryWriter target) {
         return assertInstanceOf(ThreeMFLoaderListener.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the USDZ loader listener of a writer.
+     *
+     * @param target writer.
+     * @return USDZ loader listener.
+     */
+    private static USDZLoaderListener usdzListener(final GeometryWriter target) {
+        return assertInstanceOf(USDZLoaderListener.class, target.getInternalListeners());
     }
 
     /**

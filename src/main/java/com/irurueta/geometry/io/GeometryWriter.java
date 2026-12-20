@@ -533,7 +533,8 @@ public abstract class GeometryWriter {
      * Internal class implementing listeners for different specific loaders.
      */
     private class Listeners implements GeometryLoaderListener, OBJLoaderListener, BinaryLoaderListener,
-            JsonLoaderListener, GLTFLoaderListener, ThreeMFLoaderListener, MaterialLoaderListener {
+            JsonLoaderListener, GLTFLoaderListener, ThreeMFLoaderListener, USDZLoaderListener,
+            MaterialLoaderListener {
 
         /**
          * Reference to mesh writer.
@@ -709,11 +710,28 @@ public abstract class GeometryWriter {
         @Override
         public File onTextureReceived(final ThreeMFLoader sourceLoader, final int textureId,
                                       final int textureImageWidth, final int textureImageHeight) {
-            final var result = textureReceived(textureImageWidth, textureImageHeight);
-            if (result == null && listener == null) {
-                recordLost(GeometryFeature.TEXTURES);
+            return packagedTextureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Called when a USDZ loader has found an image used by a material. Images of a package are always inside it,
+         * so files on disk with the same name are never used, as in 3MF. Images of a plain layer are files next to it
+         * and are processed where they are when there is no listener, as in glTF.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final USDZLoader sourceLoader, final int textureId,
+                                      final int textureImageWidth, final int textureImageHeight) {
+            if (sourceLoader.isPackaged()) {
+                return packagedTextureReceived(textureImageWidth, textureImageHeight);
             }
-            return result;
+            return namedTextureReceived(sourceLoader.getTextureFileName(), textureId, textureImageWidth,
+                    textureImageHeight);
         }
 
         /**
@@ -791,6 +809,25 @@ public abstract class GeometryWriter {
          */
         @Override
         public boolean onTextureDataAvailable(final ThreeMFLoader sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, sourceLoader.getTextureFileName(), textureImageWidth,
+                    textureImageHeight);
+        }
+
+        /**
+         * Called when the data of an image of a USDZ loader is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final USDZLoader sourceLoader, final File textureFile,
                                               final int textureId, final int textureImageWidth,
                                               final int textureImageHeight) {
             return textureDataAvailable(textureFile, textureId, sourceLoader.getTextureFileName(), textureImageWidth,
@@ -884,6 +921,22 @@ public abstract class GeometryWriter {
                 }
             }
             return textureReceived(textureImageWidth, textureImageHeight);
+        }
+
+        /**
+         * Requests the file where an image inside a package is stored. Without a listener, an image that the writer
+         * has nowhere to store is recorded as lost.
+         *
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        private File packagedTextureReceived(final int textureImageWidth, final int textureImageHeight) {
+            final var result = textureReceived(textureImageWidth, textureImageHeight);
+            if (result == null && listener == null) {
+                recordLost(GeometryFeature.TEXTURES);
+            }
+            return result;
         }
 
         /**

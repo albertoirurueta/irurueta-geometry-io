@@ -1,0 +1,305 @@
+= USD, USDA, USDC and USDZ Format
+:description: USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZLoader reads the USDA subset that the writer produces, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.
+:keywords: USD, USDZ, USDA, USDC, OpenUSD, AR Quick Look, USDZWriter, USDZLoader, USDZLoaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
+uncompressed ZIP package whose first file is a USD layer. `USDZWriter` re-encodes a mesh as a USD layer, in the text encoding
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. `USDZLoader` reads back the USDA subset
+that the writer produces. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
+encoding was written from the OpenUSD sources and checked with the tools listed in <<_checks_with_external_tools>>.
+
+Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<<_sizes_and_limits>>).
+
+== Encodings and packaging
+
+Two independent options select what is written:
+
+* The *encoding* of the layer (`USDLayerEncoding`): `USDA` is text and `USDC` is the binary crate format (version 0.8.0, what
+  OpenUSD writes by default). Both encodings hold exactly the same prims, because they are written through the same code: `usdcat`
+  prints the same text for the two.
+* Whether the layer is *packaged* (`isPackaged()`): a USDZ package is an uncompressed ZIP with its files aligned to 64
+  bytes, the layer as the first file and the images in `textures/`. Otherwise only the layer is written and its images go next
+  to it.
+
+The defaults come from the name of the file:
+
+[cols="1,2,1", options="header"]
+|===
+| Output | Default | Layer
+
+| `.usdz`, any other name, and any stream
+| Package
+| USDC
+
+| `.usda`
+| Plain text layer
+| USDA
+
+| `.usdc` and `.usd`
+| Plain crate layer
+| USDC
+|===
+
+`setLayerEncoding(null)` returns to the default of the name. The USDA package is a valid USDZ for the USD tools, but see
+<<_checks_with_external_tools>> for what could be verified in AR Quick Look.
+
+IMPORTANT: A USDZ package is limited to 4 GiB and 65535 files, because the ZIP of USD has no ZIP64 extension (the OpenUSD
+reader does not support it). When the package would exceed them, `write()` fails with an `IOException` that says so and
+leaves nothing behind. Write a plain `.usdc` (or `.usda`) layer instead: a plain layer has no limit of this kind (plain layers of 5.2 GB (USDA) and 6.2 GB (USDC) were written, and
+`usdcat -l` read the USDA one).
+
+== Writing a USD file
+
+`USDZWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any supported format) and drives it
+internally -- you do not call `loader.load()` yourself.
+
+[source,java]
+----
+// a USDZ package with a USDC layer (the default of .usdz)
+final var writer = new USDZWriter(GeometryLoader.create(new File("model.ply")), new File("model.usdz"));
+writer.write();
+
+// a package whose root layer is text, with Z as the up axis
+final var text = new USDZWriter(new OBJLoader(new File("model.obj")), new File("model.usdz"));
+text.setLayerEncoding(USDLayerEncoding.USDA);
+text.setUpAxis(USDUpAxis.Z);
+text.write();
+
+// a plain crate layer to a stream
+try (final var out = new FileOutputStream("model.usdc")) {
+    final var toStream = new USDZWriter(new STLLoader(new File("model.stl")), out);
+    toStream.setPackaged(false);
+    toStream.write();
+}
+----
+
+`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. The setters
+(`setLayerEncoding`, `setPackaged`, `setMetersPerUnit`, `setUpAxis`, `setWidth` and `setTemporaryFolder`) throw `LockedException`
+while writing. `getFile()` is the output file (`null` for a stream) and `isReady()` is `true` when there is a loader and an
+output. The output is never written over the file of the loader. After a failure the output file and the temporary files are
+deleted, and a stream of the caller is never closed. The writer has the four constructors of `GLTFWriter` (loader and file or
+stream, with an optional listener).
+
+The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of the package
+and its CRC must be known before its data), and a USDC layer is staged because its header is completed at the end. They need
+about the size of the output and are deleted when writing ends, also after a failure (`setTemporaryFolder` chooses the folder).
+A plain USDA layer is streamed to the output.
+
+=== Units and up axis
+
+Units and the up axis are only *declared*, as `ThreeMFWriter.setUnit` does: coordinates are never scaled or rotated.
+`metersPerUnit` is 1 by default (`USDZWriter.DEFAULT_METERS_PER_UNIT`, what AR Quick Look expects, `setMetersPerUnit` takes any
+positive finite value) and `upAxis` is `Y` by default (`USDUpAxis` has `Y` and `Z`). If your coordinates are in millimetres or
+have Z up, declare it, or scale and rotate the mesh before.
+
+=== What is written
+
+[cols="2,3", options="header"]
+|===
+| Library | USD
+
+| Chunk of triangles
+| A `Mesh` with `points`, `faceVertexCounts` (all 3), `faceVertexIndices` and `subdivisionScheme = "none"`.
+
+| Chunk of points
+| A `Points` prim with `points` and a constant `widths`.
+
+| Chunk of lines
+| A linear `BasisCurves` prim with two points for each segment, `curveVertexCounts` (all 2) and a constant `widths`.
+
+| Bounds
+| An `extent` computed from the points of every prim.
+
+| Name
+| A valid and unique prim name; the original goes to `displayName` when it differs.
+
+| Transform
+| `xformOp:transform` (row vectors) and `xformOpOrder`, when it is affine, finite and has a positive determinant; the identity
+is omitted. Otherwise it is applied to the coordinates.
+
+| Normals
+| `normals`, a `vertex` primvar.
+
+| Texture coordinates
+| `primvars:st` and `primvars:st1`. V is not flipped: USD and the library have the origin at the bottom.
+
+| Colours
+| `primvars:displayColor` (linear) and `primvars:displayOpacity` (alpha). 8-bit colours are converted from sRGB to linear.
+
+| Extra attributes of 1 to 4 components
+| `primvars:<name>`.
+
+| Material
+| A `Material` with a `UsdPreviewSurface` shader, a child of the root prim, written before the first chunk that uses it.
+|===
+
+Chunks of points and lines are written as such, and not skipped, because a `Mesh` holds only faces. Points and lines whose
+indices are not `0..n-1` are gathered through them. All the primvars are `vertex` primvars. A coordinate that is not finite is a
+`LoaderException`; in the other attributes it is written as zero and the attribute is reported as lost. Chunks without
+vertices or without primitives are skipped. `setWidth(float)` sets the width of points and lines, in units of the scene
+(`USDZWriter.DEFAULT_WIDTH`, 0.01).
+
+=== Materials and textures
+
+Materials are written as `UsdPreviewSurface` networks (Phong materials are converted to PBR with `MaterialConverter.fillPbr`
+on a copy, so the source is never modified): base colour, opacity, metallic, roughness, emissive colour, occlusion and
+normal map, each texture with its coordinates reader, the transform of the scale and offset of the texture and its wrap modes.
+Each shader declares its outputs, because Blender and `UsdShade` do not find the surface of a material otherwise. Metallic and
+roughness maps can be different images; roughness is read from the green channel, metallic from the blue one and occlusion from
+the red one, following the convention of `Material`.
+
+A chunk with vertex colours and no base colour texture gets a material whose `diffuseColor` reads `displayColor`.
+`UsdPreviewSurface` cannot multiply two colours, so the base colour of the material multiplies the values of `displayColor` when
+they are written, and nothing is lost (a black Phong `Kd` is not applied). When the colours are translucent and the alpha mode is `BLEND`
+or `MASK`, or the chunk has no material, `opacity` reads `displayOpacity`, which is multiplied by the alpha of the base colour; an
+opaque material ignores it, as in glTF. With a base colour texture, the surface only reads the texture.
+
+A metallic or roughness factor that a physically based material lacks is written as 1, which is what it means in glTF and in
+this library, because the fallbacks of USD are different (0 and 0.5).
+
+A black base colour next to a base colour texture (Phong `Kd 0 0 0` with `map_Kd`) is not applied as a factor, because it
+would hide the texture.
+
+Images must be PNG or JPEG (they are recognised by their signature, not by their name); others are reported as lost. The USD
+tools choose how to read an image by its extension, so a name gets the one of its contents when it has another (`wood` and
+`wood.PNG` are written as `wood.png` in a package). In a package they go in `textures/`, each image once. When a plain layer is written to a stream, the listener must be a
+`USDZWriterListener`, whose additional method gives the stream of each image (its name is the asset path of the layer);
+otherwise the images are lost. Without a listener, the material library and the images of an OBJ source are found next to
+it, as `OBJWriter` does.
+
+=== Features that are lost
+
+`USDZWriter` reports the following through `getLostFeatures()`, the same for both encodings:
+
+* `MATERIALS` when the material has Phong data (it is approximated as PBR), as `GLTFWriter` does.
+* `TEXTURES` for the ambient, specular and bump maps, an alpha map that is not the image of the base colour, a map without
+  an image, and an image that is neither PNG nor JPEG.
+* `NORMALS` of chunks of lines.
+* `VERTEX_COLORS` when a chunk has both 8-bit and float colours (only the float ones are written, as in glTF).
+* `FLOAT_COLORS` when a component is not finite, `EXTRA_ATTRIBUTES` with more than 4 components, or not finite.
+* `TRANSFORMS`, `NAMES`, `POINTS`, `LINES`, `TEXTURE_SAMPLING` and the second set of texture coordinates are not lost.
+
+See xref:conversion.adoc[] for the lost features of every conversion, and `setStrict(true)` to make them an error.
+
+== Reading a USD file
+
+`USDZLoader` reads the subset that `USDZWriter` produces, as a plain `.usda` file or as the root layer of a `.usdz` package.
+
+[source,java]
+----
+final var loader = new USDZLoader(new File("model.usdz"));
+if (loader.isValidFile()) {
+    final var iterator = loader.load();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
+    }
+    final var metersPerUnit = loader.getMetersPerUnit();
+    final var upAxis = loader.getUpAxis();
+    loader.close();
+}
+----
+
+`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise USD by its content (the `#usda` header, the `PXR-USDC`
+magic and a ZIP whose first entry is a USD layer, checked before STL) and by the extensions `.usdz`, `.usda`, `.usdc` and `.usd`,
+and return a `USDZLoader` (`GeometryFormat.USDZ`). `USDZLoader` has the four constructors of `GLTFLoader`, and
+`USDZLoaderListener` (which extends `GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived`
+and `onTextureDataAvailable`, once for each image. Images are found in the package, or next to the file without leaving its
+folder. `getMetersPerUnit()` and `getUpAxis()` give the declaration of the layer (`null` before loading). Coordinates are
+returned as stored, whatever the unit.
+
+`load()` parses the layer and stages the data that grows with the geometry in a temporary file (it can be written in any
+order and faces can refer to any vertex, with no quadratic time), and each `next()` returns a chunk of a prim, in the order of
+the layer, with the transforms of its ancestors applied, so chunks have no transform. Chunks have at most
+`maxVerticesInChunk` vertices. Colours are linear float colours, with 4 components when the prim has `displayOpacity`.
+The temporary files and the ZIP are released at the end, after a failure, in `close()` and in `abandonLoading()`, and `load()`
+works again afterwards.
+
+=== Limits of the reader
+
+The reader is not a general USD reader. It accepts `Mesh`, `Points` and linear `BasisCurves` prims, inside `Xform` and `Scope`
+prims, with `UsdPreviewSurface` materials. It fails with a `LoaderException` that names what is not supported, on:
+
+* USDC layers (a file with the crate magic is detected, `isValidFile()` is false and `load()` says that USDC cannot be read);
+* `faceVarying` and `uniform` primvars, and indexed primvars;
+* faces that are not triangles;
+* references, payloads, variants, time samples, animation and skinning;
+* curves that are not linear, and transform operations other than `xformOp:transform`;
+* prims of other types, which are skipped.
+
+Reading these, and USDC, is a follow-up. Names of materials are not read, because `Material` has no name.
+
+== Sizes and limits
+
+* *Bounded memory.* Memory is the arrays of one chunk plus the staging structures; it does not depend on the size of the
+  mesh. Measured with `-Xmx200m` on a mesh of 64 million vertices and 128 million triangles (2.43 GB as PLY), the peak
+  memory footprint was 235 to 279 MB for every writer and order, also with the faces in random order. See
+  xref:reference.adoc#_usd_memory_and_speed[USD: memory and speed].
+* *Package limit.* 4 GiB and 65535 files (see above). The mesh of 2.43 GB gives a 1.42 GB package.
+* *Compressed indices.* `faceVertexCounts` and `curveVertexCounts` are always written compressed (they are constant) and, in a
+  USDC layer written by `USDZWriter`, `faceVertexIndices` is compressed (integer coding and LZ4 blocks of literals, written
+  in Java) when the array has up to 4M elements, and raw above that to bound memory. Compression makes the layer 42% smaller
+  (27% for a real scan, 23% with random faces) for 0 to 15% more time. Arrays of floats are written raw.
+* *Many prims.* Time and memory grow linearly with the number of prims: 5000 chunks with 1000 materials are written in 127 ms
+  (USDC, 933 KB) and 90 ms (USDA, 2.4 MB), and 40000 chunks with 8000 materials write without failure.
+* The temporary files need free disk space of about the size of the output.
+
+== What is not supported
+
+* *Writing*: animation, skinning, cameras, lights, subdivision surfaces, `GeomSubset`, variants, composition arcs (references,
+  payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.
+* *Reading*: see <<_limits_of_the_reader>>.
+
+== Checks with external tools
+
+The files were checked outside the unit tests, with files kept out of the repository (CI checks USDC without external tools: a
+test decodes what the writer wrote, and three golden files, written once with `USDZWriter` and verified with the tools below,
+are compared byte by byte):
+
+* *`usdchecker --arkit --strict`* of Apple USD Tools 0.25.11: 68 files (17 sources, the 11 synthetic ones of
+  `FormatConversionTest` and six real files, in USDA and USDC, packaged and plain) passed with exit code 0, "Success!" and no
+  warnings. `usdcat` of the USDA and the USDC file of the same source printed the same text in the 34 pairs.
+* *`usd-core`* 26.8 (PyPI, Python 3.9): the 68 files open, with the same number of faces, points, line segments and point prims
+  as the source, bounding boxes equal within 1e-3, `metersPerUnit` 1, `upAxis` Y, `displayColor` where there are colours and a
+  surface source in every material. `UsdUtils.ComplianceChecker` is not in the `usd-core` wheel, so `usdchecker` was used.
+* *Blender* 5.3.1 (headless, `wm.usd_import`): the 68 files import without errors, with the same number of vertices and faces.
+  Lines are `CURVES` objects, points are `POINTCLOUD` objects, and materials have their PBR networks and images.
+* *Renders* with `usdrecord` (Hydra Storm) and Blender Workbench of a mesh (binary STL), a mesh of 5 chunks and 5 materials with
+  JPEG textures, and a textured OBJ, each as a USDC and as a USDA package: the images are identical between the encodings.
+* *Defects found by the tools and fixed:* shaders did not declare their outputs (`usdchecker` accepted it, but Blender found no
+  surface and built empty materials); the USDA encoding wrote negative zero as `0` while USDC kept it; and a black base colour
+  with a texture was written as a factor that hid the texture.
+
+*AR Quick Look.* `qlmanage -t` does not produce a thumbnail in a headless session for any USDZ, not even for one made by
+Apple's `usdzip` from a text layer (it hangs until it times out), so Quick Look *could not be checked* here, and that includes
+the USDA package. Whether AR Quick Look and RealityKit open a package whose root layer is USDA is therefore *unverified*: it
+is a manual check, which is open. The package passes `usdchecker --arkit`, which is what Apple publishes for its requirements,
+but that is not the same as opening it. If a USDA package does not open on your devices, write the default (USDC) package. To
+check, open the `.usdz` files in AR Quick Look on an iPhone or iPad (for example from Files or Messages). No screenshot of an
+online viewer was possible either: the Needle viewer did not load an uploaded file in the automated browser.
+
+== Examples
+
+[source,java]
+----
+// Convert any source to USDZ and look at what was lost
+final var writer = new USDZWriter(GeometryLoader.create(new File("scan.ply")), new File("scan.usdz"));
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the USDZ file: " + feature);
+}
+
+// Convert a USDA layer (or a USDA package) to another format
+final var obj = new OBJWriter(new USDZLoader(new File("scan.usda")), new File("scan.obj"));
+obj.write();
+
+// Points and lines of a source that holds them are written as Points and BasisCurves prims
+final var plain = new USDZWriter(new OBJLoader(new File("cloud.obj")), new File("cloud.usdc"));
+plain.setWidth(0.002f);
+plain.write();
+----
+
+See xref:conversion.adoc[] for what every conversion keeps and loses.

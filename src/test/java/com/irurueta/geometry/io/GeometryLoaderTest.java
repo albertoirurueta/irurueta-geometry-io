@@ -460,6 +460,24 @@ class GeometryLoaderTest {
     }
 
     /**
+     * Checks that a USDA layer is read by a USDZ loader, and that the listener is kept.
+     *
+     * @throws Exception if the format cannot be determined.
+     */
+    @Test
+    void create_whenUsdaContent_returnsUSDZLoader() throws Exception {
+        final var f = tempDir.resolve("mesh.dat").toFile();
+        Files.writeString(f.toPath(), "#usda 1.0\n");
+        final var listener = mock(GeometryLoaderListener.class);
+
+        try (final var loader = GeometryLoader.create(f, listener)) {
+            assertInstanceOf(USDZLoader.class, loader);
+            assertEquals(GeometryFormat.USDZ, loader.getGeometryFormat());
+            assertSame(listener, loader.getListener());
+        }
+    }
+
+    /**
      * Checks that the extension is used, ignoring case, when content is not recognised.
      *
      * @throws IOException if an I/O error occurs.

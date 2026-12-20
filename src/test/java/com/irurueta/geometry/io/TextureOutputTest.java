@@ -119,6 +119,47 @@ class TextureOutputTest {
     }
 
     /**
+     * Verifies that names given to a supplier get the extension of the contents, in lower case, when it is requested.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void register_whenImageExtensionsAndSupplier_usesExtensionOfContents(@TempDir final File dir) throws IOException {
+        final var png = write(dir, "a.bin", PNG);
+        final var jpeg = write(dir, "b.bin", JPEG);
+        final var unknown = write(dir, "c.bin", CONTENT);
+        final var output = new TextureOutput(name -> new ByteArrayOutputStream());
+        output.useImageExtensions();
+
+        var id = 0;
+        assertEquals("a.png", output.register(new Texture("a.PNG", id++), png));
+        assertEquals("a_1.png", output.register(new Texture("a", id++), png));
+        assertEquals("photo.tga.png", output.register(new Texture("photo.tga", id++), png));
+        assertEquals("b.jpg", output.register(new Texture("b.png", id++), jpeg));
+        assertEquals("c.jpeg", output.register(new Texture("c.JPEG", id++), jpeg));
+        assertEquals("d.jpg", output.register(new Texture("d.jpg", id++), jpeg));
+        assertEquals("e.dat", output.register(new Texture("e.dat", id++), unknown));
+        assertEquals("texture_7.png", output.register(new Texture(id), png));
+    }
+
+    /**
+     * Verifies that an image that is already in the folder is not renamed when only the case of its extension differs.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void register_whenImageExtensionsAndFolder_keepsCaseOfExtension(@TempDir final File dir) throws IOException {
+        final var image = write(dir, "a.PNG", PNG);
+        final var output = new TextureOutput(dir);
+        output.useImageExtensions();
+
+        assertEquals("a.PNG", output.register(new Texture("a.PNG", 1), image));
+        assertEquals("b.png", output.register(new Texture("b", 2), image));
+    }
+
+    /**
      * Verifies that control characters are replaced.
      *
      * @param dir temporary folder.

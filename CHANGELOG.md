@@ -9,6 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and
+  `GeometryFormat.USDZ`: write USD as a USDZ package or a plain layer, in the text (USDA) or the binary crate (USDC)
+  encoding, and read back the USDA subset that the writer produces. `USDZWriter` writes to a `File` or an `OutputStream` with
+  bounded memory: a `Mesh` for each chunk of triangles, a `Points` prim for each chunk of points, a linear `BasisCurves`
+  prim for each chunk of lines, and `UsdPreviewSurface` materials with PNG and JPEG textures. The encoding and the package
+  are selected with `setLayerEncoding` and `setPackaged` (a `.usdz` is a package with a USDC layer by default), the
+  `metersPerUnit` and the up axis are only declared (`setMetersPerUnit`, `setUpAxis`; coordinates are never scaled or
+  rotated), and `setWidth` sets the width of points and lines. `faceVertexIndices` is written compressed in USDC layers (up
+  to 4M elements). A package over 4 GiB or 65535 files fails with a clear error (USD has no ZIP64); a plain layer has no
+  limit. `USDZLoader` rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.
+  `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise USD by content and by the `.usdz`, `.usda`, `.usdc` and
+  `.usd` extensions. The files pass `usdchecker --arkit --strict` and import in `usd-core` and Blender; AR Quick Look was not
+  checked (manual check pending). No new dependency.
+- USDA is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the USD row and the USDC
+  and USDA columns. New page `format-usdz.adoc`.
+
 - `ThreeMFWriter`, `ThreeMFLoader`, `ThreeMFLoaderListener`, `ThreeMFUnit` and `GeometryFormat.THREE_MF`: write and read 3MF
   (core specification plus the Materials and Properties extension: colours, base materials and textures). `ThreeMFWriter`
   writes to a `File` or an `OutputStream` with bounded memory, one object for each chunk joined as the components of a single

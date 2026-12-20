@@ -54,6 +54,11 @@ final class ChunkSplitter {
     private static final int XYZ_COMPONENTS = 3;
 
     /**
+     * Number of components of a color with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
      * Value of an empty slot of the map of vertices.
      */
     private static final int EMPTY = -1;
@@ -151,6 +156,11 @@ final class ChunkSplitter {
     private long nextPosition;
 
     /**
+     * Opacities of the vertices, which are returned as the fourth component of the float colors, or null.
+     */
+    private StoredArray opacities;
+
+    /**
      * Stored index of each vertex of the chunk being built.
      */
     private long[] sortedVertices;
@@ -241,6 +251,16 @@ final class ChunkSplitter {
         sortedVertices = new long[capacity];
         newIndices = new int[capacity];
         resetMap(capacity);
+    }
+
+    /**
+     * Sets the opacities of the vertices, stored apart from the colors (as USD does). The chunks have float colors
+     * with 4 components: the stored colors (white if there are none) and the opacity.
+     *
+     * @param newOpacities array of floats with one component.
+     */
+    void setOpacities(final StoredArray newOpacities) {
+        opacities = newOpacities;
     }
 
     /**
@@ -530,11 +550,12 @@ final class ChunkSplitter {
      */
     private int locate(final StoredArray array, final int k) throws IOException, LoaderException {
         final var elementSize = array.components() * array.componentSize();
-        final var start = array.offset() + (sortedVertices[k] >>> Integer.SIZE) * elementSize;
+        final var start = array.constant() ? array.offset()
+                : array.offset() + (sortedVertices[k] >>> Integer.SIZE) * elementSize;
         if (start + elementSize > windowEnd) {
             // extend the window while the next vertices are close and fit in the buffer
             var end = start + elementSize;
-            for (var next = k + 1; next < vertexCount; next++) {
+            for (var next = k + 1; next < vertexCount && !array.constant(); next++) {
                 final var nextStart = array.offset() + (sortedVertices[next] >>> Integer.SIZE) * elementSize;
                 final var nextEnd = nextStart + elementSize;
                 if (nextStart - end > MAX_WINDOW_GAP || nextEnd - start > buffer.length) {
@@ -611,7 +632,10 @@ final class ChunkSplitter {
         if (stored.secondTexCoords() != null) {
             chunk.setSecondTextureCoordinatesData(readFloats(stored.secondTexCoords()));
         }
-        if (stored.floatColors() != null) {
+        if (opacities != null) {
+            chunk.setFloatColorData(readColorsWithOpacities());
+            chunk.setColorComponents(RGBA_COMPONENTS);
+        } else if (stored.floatColors() != null) {
             chunk.setFloatColorData(readFloats(stored.floatColors()));
             chunk.setColorComponents(stored.floatColors().components());
         }
@@ -619,6 +643,42 @@ final class ChunkSplitter {
             final var array = extra.array();
             chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));
         }
+    }
+
+    /**
+     * Reads the colors of the chunk being built, with the opacities as the fourth component. Vertices of a chunk
+     * without colors are white.
+     *
+     * @return colors with 4 components for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private float[] readColorsWithOpacities() throws IOException, LoaderException {
+        final var result = new float[vertexCount * RGBA_COMPONENTS];
+        final var colors = stored.floatColors();
+        if (colors != null) {
+            resetWindow();
+            for (var k = 0; k < vertexCount; k++) {
+                final var position = locate(colors, k);
+                final var target = (int) (sortedVertices[k] & LOW_MASK) * RGBA_COMPONENTS;
+                for (var c = 0; c < XYZ_COMPONENTS; c++) {
+                    result[target + c] = byteBuffer.getFloat(position + c * Float.BYTES);
+                }
+            }
+        } else {
+            for (var i = 0; i < vertexCount; i++) {
+                for (var c = 0; c < XYZ_COMPONENTS; c++) {
+                    result[i * RGBA_COMPONENTS + c] = 1.0f;
+                }
+            }
+        }
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var position = locate(opacities, k);
+            result[(int) (sortedVertices[k] & LOW_MASK) * RGBA_COMPONENTS + XYZ_COMPONENTS] =
+                    byteBuffer.getFloat(position);
+        }
+        return result;
     }
 
     /**
@@ -718,8 +778,21 @@ final class ChunkSplitter {
      * @param componentSize size in bytes of each component.
      * @param components    number of components of each element.
      * @param length        total number of values of the array.
+     * @param constant      true if the array has a single element that all the vertices share (it is never advanced).
      */
-    record StoredArray(long offset, int componentSize, int components, int length) {
+    record StoredArray(long offset, int componentSize, int components, int length, boolean constant) {
+
+        /**
+         * Constructor of an array that has an element for each vertex.
+         *
+         * @param offset        position of the first byte of the array in the file.
+         * @param componentSize size in bytes of each component.
+         * @param components    number of components of each element.
+         * @param length        total number of values of the array.
+         */
+        StoredArray(final long offset, final int componentSize, final int components, final int length) {
+            this(offset, componentSize, components, length, false);
+        }
     }
 
     /**

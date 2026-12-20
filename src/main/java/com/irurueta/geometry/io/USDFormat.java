@@ -1,0 +1,649 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Constants of the USD formats (USDA, USDC and USDZ) shared by the writers and the reader: magic values, extensions,
+ * names of prim types, attributes, shader identifiers, tokens and names of the root prim and of the textures folder.
+ */
+final class USDFormat {
+
+    /**
+     * Text of the first line of a USDA layer, without the version.
+     */
+    static final String USDA_MAGIC = "#usda";
+
+    /**
+     * Version of the USDA text format written and read.
+     */
+    static final String USDA_VERSION = "1.0";
+
+    /**
+     * Header of a USDA layer written here.
+     */
+    static final String USDA_HEADER = USDA_MAGIC + " " + USDA_VERSION;
+
+    /**
+     * Magic at the start of a USDC (crate) file.
+     */
+    static final String USDC_MAGIC = "PXR-USDC";
+
+    /**
+     * Major version of the crate file written.
+     */
+    static final int USDC_VERSION_MAJOR = 0;
+
+    /**
+     * Minor version of the crate file written.
+     */
+    static final int USDC_VERSION_MINOR = 8;
+
+    /**
+     * Patch version of the crate file written.
+     */
+    static final int USDC_VERSION_PATCH = 0;
+
+    /**
+     * Size in bytes of the header of a crate file (magic, version, table of contents offset and reserved bytes).
+     */
+    static final int USDC_HEADER_SIZE = 88;
+
+    /**
+     * Alignment in bytes of the data of every file of a USDZ package.
+     */
+    static final int USDZ_ALIGNMENT = 64;
+
+    /**
+     * Extension of a USDZ package, with the dot.
+     */
+    static final String EXTENSION_USDZ = ".usdz";
+
+    /**
+     * Extension of a text layer, with the dot.
+     */
+    static final String EXTENSION_USDA = ".usda";
+
+    /**
+     * Extension of a binary layer, with the dot.
+     */
+    static final String EXTENSION_USDC = ".usdc";
+
+    /**
+     * Extension of a layer whose encoding is given by its contents, with the dot.
+     */
+    static final String EXTENSION_USD = ".usd";
+
+    /**
+     * Name of the root prim, which is the default prim of the layer.
+     */
+    static final String ROOT_PRIM = "Root";
+
+    /**
+     * Path of the root prim.
+     */
+    static final String ROOT_PATH = "/" + ROOT_PRIM;
+
+    /**
+     * Name of the folder of the textures, inside a package and next to a plain layer.
+     */
+    static final String TEXTURES_FOLDER = "textures";
+
+    /**
+     * Name of the folder of the materials, a child of the root prim.
+     */
+    static final String MATERIALS_PRIM = "Materials";
+
+    /**
+     * Prim type {@code Xform}.
+     */
+    static final String TYPE_XFORM = "Xform";
+
+    /**
+     * Prim type {@code Scope}.
+     */
+    static final String TYPE_SCOPE = "Scope";
+
+    /**
+     * Prim type {@code Mesh}.
+     */
+    static final String TYPE_MESH = "Mesh";
+
+    /**
+     * Prim type {@code Points}.
+     */
+    static final String TYPE_POINTS = "Points";
+
+    /**
+     * Prim type {@code BasisCurves}.
+     */
+    static final String TYPE_BASIS_CURVES = "BasisCurves";
+
+    /**
+     * Prim type {@code Material}.
+     */
+    static final String TYPE_MATERIAL = "Material";
+
+    /**
+     * Prim type {@code Shader}.
+     */
+    static final String TYPE_SHADER = "Shader";
+
+    /**
+     * Specifier {@code def}.
+     */
+    static final String SPECIFIER_DEF = "def";
+
+    /**
+     * Specifier {@code over}.
+     */
+    static final String SPECIFIER_OVER = "over";
+
+    /**
+     * Specifier {@code class}.
+     */
+    static final String SPECIFIER_CLASS = "class";
+
+    /**
+     * Layer metadata {@code defaultPrim}.
+     */
+    static final String META_DEFAULT_PRIM = "defaultPrim";
+
+    /**
+     * Layer metadata {@code metersPerUnit}.
+     */
+    static final String META_METERS_PER_UNIT = "metersPerUnit";
+
+    /**
+     * Layer metadata {@code upAxis}.
+     */
+    static final String META_UP_AXIS = "upAxis";
+
+    /**
+     * Prim metadata {@code kind}.
+     */
+    static final String META_KIND = "kind";
+
+    /**
+     * Prim metadata {@code displayName}.
+     */
+    static final String META_DISPLAY_NAME = "displayName";
+
+    /**
+     * Prim metadata {@code apiSchemas}.
+     */
+    static final String META_API_SCHEMAS = "apiSchemas";
+
+    /**
+     * Value of {@code kind} of the root prim.
+     */
+    static final String KIND_COMPONENT = "component";
+
+    /**
+     * Name of the API schema of material bindings.
+     */
+    static final String API_MATERIAL_BINDING = "MaterialBindingAPI";
+
+    /**
+     * Attribute type {@code token}.
+     */
+    static final String TYPE_TOKEN = "token";
+
+    /**
+     * Attribute type {@code bool}.
+     */
+    static final String TYPE_BOOL = "bool";
+
+    /**
+     * Attribute type {@code int}.
+     */
+    static final String TYPE_INT = "int";
+
+    /**
+     * Attribute type {@code int[]}.
+     */
+    static final String TYPE_INT_ARRAY = "int[]";
+
+    /**
+     * Attribute type {@code float}.
+     */
+    static final String TYPE_FLOAT = "float";
+
+    /**
+     * Attribute type {@code float[]}.
+     */
+    static final String TYPE_FLOAT_ARRAY = "float[]";
+
+    /**
+     * Attribute type {@code float2}.
+     */
+    static final String TYPE_FLOAT2 = "float2";
+
+    /**
+     * Attribute type {@code float2[]}.
+     */
+    static final String TYPE_FLOAT2_ARRAY = "float2[]";
+
+    /**
+     * Attribute type {@code float3}.
+     */
+    static final String TYPE_FLOAT3 = "float3";
+
+    /**
+     * Attribute type {@code float3[]}.
+     */
+    static final String TYPE_FLOAT3_ARRAY = "float3[]";
+
+    /**
+     * Attribute type {@code float4[]}.
+     */
+    static final String TYPE_FLOAT4_ARRAY = "float4[]";
+
+    /**
+     * Attribute type {@code point3f[]}.
+     */
+    static final String TYPE_POINT3F_ARRAY = "point3f[]";
+
+    /**
+     * Attribute type {@code normal3f[]}.
+     */
+    static final String TYPE_NORMAL3F_ARRAY = "normal3f[]";
+
+    /**
+     * Attribute type {@code color3f}.
+     */
+    static final String TYPE_COLOR3F = "color3f";
+
+    /**
+     * Attribute type {@code color3f[]}.
+     */
+    static final String TYPE_COLOR3F_ARRAY = "color3f[]";
+
+    /**
+     * Attribute type {@code texCoord2f[]}.
+     */
+    static final String TYPE_TEXCOORD2F_ARRAY = "texCoord2f[]";
+
+    /**
+     * Attribute type {@code matrix4d}.
+     */
+    static final String TYPE_MATRIX4D = "matrix4d";
+
+    /**
+     * Attribute type {@code asset}.
+     */
+    static final String TYPE_ASSET = "asset";
+
+    /**
+     * Attribute type {@code token[]}.
+     */
+    static final String TYPE_TOKEN_ARRAY = "token[]";
+
+    /**
+     * Attribute {@code points}.
+     */
+    static final String ATTR_POINTS = "points";
+
+    /**
+     * Attribute {@code normals}.
+     */
+    static final String ATTR_NORMALS = "normals";
+
+    /**
+     * Attribute {@code extent}.
+     */
+    static final String ATTR_EXTENT = "extent";
+
+    /**
+     * Attribute {@code faceVertexCounts}.
+     */
+    static final String ATTR_FACE_VERTEX_COUNTS = "faceVertexCounts";
+
+    /**
+     * Attribute {@code faceVertexIndices}.
+     */
+    static final String ATTR_FACE_VERTEX_INDICES = "faceVertexIndices";
+
+    /**
+     * Attribute {@code curveVertexCounts}.
+     */
+    static final String ATTR_CURVE_VERTEX_COUNTS = "curveVertexCounts";
+
+    /**
+     * Attribute {@code subdivisionScheme}.
+     */
+    static final String ATTR_SUBDIVISION_SCHEME = "subdivisionScheme";
+
+    /**
+     * Attribute {@code doubleSided}.
+     */
+    static final String ATTR_DOUBLE_SIDED = "doubleSided";
+
+    /**
+     * Attribute {@code widths}.
+     */
+    static final String ATTR_WIDTHS = "widths";
+
+    /**
+     * Attribute {@code type} of curves.
+     */
+    static final String ATTR_CURVE_TYPE = "type";
+
+    /**
+     * Attribute {@code xformOp:transform}.
+     */
+    static final String ATTR_XFORM_OP_TRANSFORM = "xformOp:transform";
+
+    /**
+     * Attribute {@code xformOpOrder}.
+     */
+    static final String ATTR_XFORM_OP_ORDER = "xformOpOrder";
+
+    /**
+     * Prefix of the primvars.
+     */
+    static final String PRIMVAR_PREFIX = "primvars:";
+
+    /**
+     * Primvar {@code st}, first set of texture coordinates.
+     */
+    static final String PRIMVAR_ST = "primvars:st";
+
+    /**
+     * Primvar {@code st1}, second set of texture coordinates.
+     */
+    static final String PRIMVAR_ST1 = "primvars:st1";
+
+    /**
+     * Primvar {@code displayColor}.
+     */
+    static final String PRIMVAR_DISPLAY_COLOR = "primvars:displayColor";
+
+    /**
+     * Primvar {@code displayOpacity}.
+     */
+    static final String PRIMVAR_DISPLAY_OPACITY = "primvars:displayOpacity";
+
+    /**
+     * Name of the set of texture coordinates read by a shader, first set.
+     */
+    static final String ST = "st";
+
+    /**
+     * Name of the set of texture coordinates read by a shader, second set.
+     */
+    static final String ST1 = "st1";
+
+    /**
+     * Name of the colours as read by a shader.
+     */
+    static final String DISPLAY_COLOR = "displayColor";
+
+    /**
+     * Name of the primvar of the opacity of the vertices, without namespace.
+     */
+    static final String DISPLAY_OPACITY = "displayOpacity";
+
+    /**
+     * Suffix of the metadata {@code interpolation} of a primvar.
+     */
+    static final String META_INTERPOLATION = "interpolation";
+
+    /**
+     * Interpolation {@code vertex}.
+     */
+    static final String INTERPOLATION_VERTEX = "vertex";
+
+    /**
+     * Interpolation {@code constant}.
+     */
+    static final String INTERPOLATION_CONSTANT = "constant";
+
+    /**
+     * Interpolation {@code faceVarying}.
+     */
+    static final String INTERPOLATION_FACE_VARYING = "faceVarying";
+
+    /**
+     * Interpolation {@code uniform}.
+     */
+    static final String INTERPOLATION_UNIFORM = "uniform";
+
+    /**
+     * Value {@code none} of the subdivision scheme.
+     */
+    static final String SUBDIVISION_NONE = "none";
+
+    /**
+     * Value {@code linear} of the type of curves.
+     */
+    static final String CURVE_LINEAR = "linear";
+
+    /**
+     * Relationship {@code material:binding}.
+     */
+    static final String REL_MATERIAL_BINDING = "material:binding";
+
+    /**
+     * Output {@code outputs:surface} of a material.
+     */
+    static final String OUT_SURFACE = "outputs:surface";
+
+    /**
+     * Output {@code outputs:rgb} of a texture.
+     */
+    static final String OUT_RGB = "outputs:rgb";
+
+    /**
+     * Output {@code outputs:r} of a texture.
+     */
+    static final String OUT_R = "outputs:r";
+
+    /**
+     * Output {@code outputs:g} of a texture.
+     */
+    static final String OUT_G = "outputs:g";
+
+    /**
+     * Output {@code outputs:b} of a texture.
+     */
+    static final String OUT_B = "outputs:b";
+
+    /**
+     * Output {@code outputs:a} of a texture.
+     */
+    static final String OUT_A = "outputs:a";
+
+    /**
+     * Output {@code outputs:result} of a primvar reader or a 2D transform.
+     */
+    static final String OUT_RESULT = "outputs:result";
+
+    /**
+     * Prefix of the inputs of a shader.
+     */
+    static final String INPUTS_PREFIX = "inputs:";
+
+    /**
+     * Attribute {@code info:id} of a shader.
+     */
+    static final String INFO_ID = "info:id";
+
+    /**
+     * Shader identifier {@code UsdPreviewSurface}.
+     */
+    static final String SHADER_PREVIEW_SURFACE = "UsdPreviewSurface";
+
+    /**
+     * Shader identifier {@code UsdUVTexture}.
+     */
+    static final String SHADER_UV_TEXTURE = "UsdUVTexture";
+
+    /**
+     * Shader identifier {@code UsdTransform2d}.
+     */
+    static final String SHADER_TRANSFORM_2D = "UsdTransform2d";
+
+    /**
+     * Identifier of the shader that reads a primvar with one float.
+     */
+    static final String SHADER_PRIMVAR_READER_FLOAT = "UsdPrimvarReader_float";
+
+    /**
+     * Shader identifier {@code UsdPrimvarReader_float2}.
+     */
+    static final String SHADER_PRIMVAR_READER_FLOAT2 = "UsdPrimvarReader_float2";
+
+    /**
+     * Shader identifier {@code UsdPrimvarReader_float3}.
+     */
+    static final String SHADER_PRIMVAR_READER_FLOAT3 = "UsdPrimvarReader_float3";
+
+    /**
+     * Input {@code diffuseColor}.
+     */
+    static final String INPUT_DIFFUSE_COLOR = "diffuseColor";
+
+    /**
+     * Input {@code opacity}.
+     */
+    static final String INPUT_OPACITY = "opacity";
+
+    /**
+     * Input {@code opacityThreshold}.
+     */
+    static final String INPUT_OPACITY_THRESHOLD = "opacityThreshold";
+
+    /**
+     * Input {@code metallic}.
+     */
+    static final String INPUT_METALLIC = "metallic";
+
+    /**
+     * Input {@code roughness}.
+     */
+    static final String INPUT_ROUGHNESS = "roughness";
+
+    /**
+     * Input {@code emissiveColor}.
+     */
+    static final String INPUT_EMISSIVE_COLOR = "emissiveColor";
+
+    /**
+     * Input {@code normal}.
+     */
+    static final String INPUT_NORMAL = "normal";
+
+    /**
+     * Input {@code occlusion}.
+     */
+    static final String INPUT_OCCLUSION = "occlusion";
+
+    /**
+     * Input {@code useSpecularWorkflow}.
+     */
+    static final String INPUT_USE_SPECULAR_WORKFLOW = "useSpecularWorkflow";
+
+    /**
+     * Input {@code file} of a texture.
+     */
+    static final String INPUT_FILE = "file";
+
+    /**
+     * Input {@code st} of a texture.
+     */
+    static final String INPUT_ST = ST;
+
+    /**
+     * Input {@code wrapS} of a texture.
+     */
+    static final String INPUT_WRAP_S = "wrapS";
+
+    /**
+     * Input {@code wrapT} of a texture.
+     */
+    static final String INPUT_WRAP_T = "wrapT";
+
+    /**
+     * Input {@code scale} of a texture or of a 2D transform.
+     */
+    static final String INPUT_SCALE = "scale";
+
+    /**
+     * Input {@code bias} of a texture.
+     */
+    static final String INPUT_BIAS = "bias";
+
+    /**
+     * Input {@code sourceColorSpace} of a texture.
+     */
+    static final String INPUT_SOURCE_COLOR_SPACE = "sourceColorSpace";
+
+    /**
+     * Input {@code rotation} of a 2D transform.
+     */
+    static final String INPUT_ROTATION = "rotation";
+
+    /**
+     * Input {@code translation} of a 2D transform.
+     */
+    static final String INPUT_TRANSLATION = "translation";
+
+    /**
+     * Input {@code in} of a 2D transform.
+     */
+    static final String INPUT_IN = "in";
+
+    /**
+     * Input {@code varname} of a primvar reader.
+     */
+    static final String INPUT_VARNAME = "varname";
+
+    /**
+     * Wrap mode {@code repeat}.
+     */
+    static final String WRAP_REPEAT = "repeat";
+
+    /**
+     * Wrap mode {@code clamp}.
+     */
+    static final String WRAP_CLAMP = "clamp";
+
+    /**
+     * Wrap mode {@code mirror}.
+     */
+    static final String WRAP_MIRROR = "mirror";
+
+    /**
+     * Colour space {@code sRGB}.
+     */
+    static final String COLOR_SPACE_SRGB = "sRGB";
+
+    /**
+     * Colour space {@code raw}.
+     */
+    static final String COLOR_SPACE_RAW = "raw";
+
+    /**
+     * Default value of {@code metersPerUnit}.
+     */
+    static final double DEFAULT_METERS_PER_UNIT = 1.0;
+
+    /**
+     * Prevents instantiation.
+     */
+    private USDFormat() {
+    }
+}
