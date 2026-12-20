@@ -371,6 +371,11 @@ public class E57Loader extends PointCloudLoader {
         private final double[] colorFactor = new double[AXES];
 
         /**
+         * True while the range of float colours without limits has not been decided from the data.
+         */
+        private boolean colorRangeUndecided;
+
+        /**
          * Indicates whether the coordinates are spherical.
          */
         private boolean spherical;
@@ -478,8 +483,10 @@ public class E57Loader extends PointCloudLoader {
                             max = field.maximum() * field.scale() + field.offset();
                         }
                         default -> {
+                            // a float field without limits: 0 to 1 until the data shows larger values
                             min = 0.0;
                             max = 1.0;
+                            colorRangeUndecided = true;
                         }
                     }
                 }
@@ -823,12 +830,38 @@ public class E57Loader extends PointCloudLoader {
         }
 
         /**
+         * Decides the range of float colours that have no limits from the records of the batch: 0 to 255 when
+         * a value is above 1, and 0 to 1 otherwise. A batch with no colour above 0 decides nothing.
+         *
+         * @param layout layout of the fields.
+         * @param read   number of records of the batch.
+         */
+        private void decideColorRange(final E57ScanLayout layout, final int read) {
+            var largest = 0.0;
+            for (var c = 0; c < AXES; c++) {
+                final var channel = batch[layout.color[c]];
+                for (var r = 0; r < read; r++) {
+                    largest = Math.max(largest, channel[r]);
+                }
+            }
+            if (largest > 0.0) {
+                layout.colorRangeUndecided = false;
+                if (largest > 1.0) {
+                    Arrays.fill(layout.colorFactor, 1.0);
+                }
+            }
+        }
+
+        /**
          * Converts the decoded records of the batch and appends the valid ones to the chunk being built.
          *
          * @param layout layout of the fields.
          * @param read   number of records of the batch.
          */
         private void appendPoints(final E57ScanLayout layout, final int read) {
+            if (layout.colorRangeUndecided) {
+                decideColorRange(layout, read);
+            }
             final var p = layout.position;
             for (var r = 0; r < read; r++) {
                 if (layout.invalid >= 0 && batch[layout.invalid][r] != 0.0) {

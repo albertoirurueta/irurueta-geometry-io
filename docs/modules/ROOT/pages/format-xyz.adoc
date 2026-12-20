@@ -68,7 +68,7 @@ means that the three values are whole numbers from 0 to 255 in all those lines.
 | `x y z`, and each other column is the attribute `scalar_<n>` (n from 0)
 |===
 
-A first line of names (`X,Y,Z,R,G,B`, also after `//`) sets the columns instead: `x y z`, `r`/`red`, `g`/`green`,
+A first line of names (`X,Y,Z,R,G,B`, also after `//` or `#`) sets the columns instead: `x y z`, `r`/`red`, `g`/`green`,
 `b`/`blue`, `nx`/`normal_x` (and `y`, `z`), `i`/`intensity`, ignoring case. Any other name is an attribute with that name.
 
 To set them by hand, give the `XYZColumn` of each column of the file (`X`, `Y`, `Z`, `NORMAL_X`, `NORMAL_Y`, `NORMAL_Z`,
@@ -196,7 +196,10 @@ of the point cloud* and is deleted when the writing ends, also after a failure.
 
 `XYZWriter` holds the attribute `intensity` and reports the other attributes as lost (`EXTRA_ATTRIBUTES`), together with
 the alpha of the colours, names, materials and textures. A chunk of triangles or lines is written as its vertices and
-`TRIANGLES` (or `LINES`) is reported as lost; in strict mode `write()` throws `LostDataException` instead. See
+`TRIANGLES` (or `LINES`) is reported as lost; in strict mode `write()` throws `LostDataException` instead. When
+`setColumns` leaves out colours, normals or `intensity` that the points have, they are reported as lost too
+(`VERTEX_COLORS`, `NORMALS` and `EXTRA_ATTRIBUTES`). A coordinate that is not finite is written as `Infinity`, `-Infinity`
+or `NaN`, also with `setDecimals`. See
 xref:conversion.adoc[].
 
 == Sizes and limits

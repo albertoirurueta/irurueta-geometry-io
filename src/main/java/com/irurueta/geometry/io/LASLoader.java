@@ -63,7 +63,8 @@ public class LASLoader extends PointCloudLoader {
     public static final String LAZ_NOT_SUPPORTED = "LAZ (compressed LAS) is not supported";
 
     /**
-     * Number of points whose colours are inspected by {@link LASColorDepth#AUTO}.
+     * Number of points with a colour that are inspected by {@link LASColorDepth#AUTO}. Points whose colour is
+     * (0, 0, 0) say nothing about the depth, so they are not counted.
      */
     public static final int AUTO_COLOR_SAMPLE_POINTS = 65536;
 
@@ -621,7 +622,9 @@ public class LASLoader extends PointCloudLoader {
         }
 
         /**
-         * Decides whether colours are 8-bit values.
+         * Decides whether colours are 8-bit values. Points without colour (0, 0, 0) are read and skipped until
+         * {@link #AUTO_COLOR_SAMPLE_POINTS} points with a colour have been inspected, so a file that starts with
+         * uncoloured points is not taken as 8-bit by mistake.
          *
          * @param depth requested depth.
          * @return true for 8-bit colours.
@@ -632,18 +635,24 @@ public class LASLoader extends PointCloudLoader {
             if (depth != LASColorDepth.AUTO) {
                 return depth == LASColorDepth.BITS_8;
             }
-            var left = (int) Math.min(AUTO_COLOR_SAMPLE_POINTS, remaining);
+            var left = remaining;
+            var colored = 0;
             reader.seek(header.getOffsetToPoints());
             final var colorOffset = header.getColorOffset();
-            while (left > 0) {
-                final var count = Math.min(left, blockRecords);
+            while (left > 0 && colored < AUTO_COLOR_SAMPLE_POINTS) {
+                final var count = (int) Math.min(left, blockRecords);
                 readBlock(count);
                 for (var i = 0; i < count; i++) {
                     final var at = i * recordLength + colorOffset;
+                    var largest = 0;
                     for (var c = 0; c < AXES; c++) {
-                        if ((buffer.getShort(at + c * COLOR_COMPONENT_BYTES) & SHORT_MASK) > MAX_8_BITS) {
-                            return false;
-                        }
+                        largest = Math.max(largest, buffer.getShort(at + c * COLOR_COMPONENT_BYTES) & SHORT_MASK);
+                    }
+                    if (largest > MAX_8_BITS) {
+                        return false;
+                    }
+                    if (largest > 0) {
+                        colored++;
                     }
                 }
                 left -= count;

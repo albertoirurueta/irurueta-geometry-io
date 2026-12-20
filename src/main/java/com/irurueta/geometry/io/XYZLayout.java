@@ -455,14 +455,17 @@ final class XYZLayout {
     }
 
     /**
-     * Removes the optional {@code //} that precedes a line of names.
+     * Removes the optional {@code //} or {@code #} that precedes a line of names.
      *
      * @param line line.
      * @return the line without the prefix.
      */
     private static String stripNamesPrefix(final String line) {
         final var trimmed = line.stripLeading();
-        return trimmed.startsWith(COMMENT_SLASHES) ? trimmed.substring(COMMENT_SLASHES.length()) : trimmed;
+        if (trimmed.startsWith(COMMENT_SLASHES)) {
+            return trimmed.substring(COMMENT_SLASHES.length());
+        }
+        return trimmed.startsWith(COMMENT_HASH) ? trimmed.substring(COMMENT_HASH.length()) : trimmed;
     }
 
     /**

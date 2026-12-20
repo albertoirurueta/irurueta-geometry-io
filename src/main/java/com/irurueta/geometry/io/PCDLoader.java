@@ -68,6 +68,17 @@ public class PCDLoader extends PointCloudLoader {
     private static final int BLOCK_POINTS = 4096;
 
     /**
+     * Maximum number of bytes of a block of binary data, unless a single record is larger.
+     */
+    private static final int BLOCK_BYTES = 4 * 1024 * 1024;
+
+    /**
+     * Maximum number of values (coordinates, colours, normals and attributes) that a chunk holds, unless a single
+     * point has more. It bounds the memory of a chunk when the records are very wide.
+     */
+    private static final int MAX_CHUNK_VALUES = 16 * 1024 * 1024;
+
+    /**
      * Number of bytes of the first bytes of a file that are checked to be text by {@link #isValidFile()}.
      */
     private static final int PROBE_SIZE = 32;
@@ -966,7 +977,7 @@ public class PCDLoader extends PointCloudLoader {
                     if (expectedBytes() > fileLength - dataPosition) {
                         throw new LoaderException(TRUNCATED_MESSAGE);
                     }
-                    recordBytes = new byte[BLOCK_POINTS * recordSize];
+                    recordBytes = new byte[blockPoints() * recordSize];
                     final var buffer = ByteBuffer.wrap(recordBytes).order(ByteOrder.LITTLE_ENDIAN);
                     for (var i = 0; i < fieldBuffers.length; i++) {
                         fieldBuffers[i] = buffer;
@@ -1029,7 +1040,7 @@ public class PCDLoader extends PointCloudLoader {
             final var fields = header.getFields();
             for (var i = 0; i < fields.size(); i++) {
                 if (isFieldUsed(i)) {
-                    fieldBytes[i] = new byte[BLOCK_POINTS * fields.get(i).bytes()];
+                    fieldBytes[i] = new byte[blockPoints() * fields.get(i).bytes()];
                     fieldBuffers[i] = ByteBuffer.wrap(fieldBytes[i]).order(ByteOrder.LITTLE_ENDIAN);
                     fieldStride[i] = fields.get(i).bytes();
                 }
@@ -1052,6 +1063,15 @@ public class PCDLoader extends PointCloudLoader {
         }
 
         /**
+         * Gets the number of points decoded from a block of binary data, which is smaller when the records are wide.
+         *
+         * @return number of points of a block, at least 1.
+         */
+        private int blockPoints() {
+            return Math.max(1, Math.min(BLOCK_POINTS, BLOCK_BYTES / header.getRecordSize()));
+        }
+
+        /**
          * Reads next chunk of data.
          *
          * @return next chunk of data.
@@ -1059,14 +1079,16 @@ public class PCDLoader extends PointCloudLoader {
          * @throws IOException     if an I/O error occurs.
          */
         private DataChunk readNextChunk() throws LoaderException, IOException {
-            final var capacity = (int) Math.min(getEffectiveMaxVerticesInChunk(), points - pointsRead);
+            final var widest = Math.max(1, MAX_CHUNK_VALUES / totalValues);
+            final var capacity = (int) Math.min(Math.min(getEffectiveMaxVerticesInChunk(), widest),
+                    points - pointsRead);
             allocate(capacity);
 
             while (count < capacity && pointsRead < points) {
                 if (header.getData() == PCDDataKind.ASCII) {
                     readAsciiPoint();
                 } else {
-                    readBlock((int) Math.min(Math.min(BLOCK_POINTS, capacity - count), points - pointsRead));
+                    readBlock((int) Math.min(Math.min(blockPoints(), capacity - count), points - pointsRead));
                 }
             }
 

@@ -660,6 +660,69 @@ class XYZWriterTest {
     }
 
     /**
+     * Checks that the data left out by the columns set by the user is reported as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenColumnsOmitData_reportsLostFeatures() throws Exception {
+        final var writer = createWriter(createLoader(chunk(true, true, true)));
+        writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
+
+        final var text = run(writer);
+
+        assertEquals("0.0 1.0 2.0\n3.0 4.0 5.0\n-1.0 -2.0 -3.0\n", text);
+        assertEquals(EnumSet.of(GeometryFeature.VERTEX_COLORS, GeometryFeature.NORMALS,
+                GeometryFeature.EXTRA_ATTRIBUTES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that the columns set by the user that hold all the data report nothing as lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenColumnsHoldAllData_reportsNothing() throws Exception {
+        final var writer = createWriter(createLoader(chunk(true, true, true)));
+        writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY, XYZColumn.RED,
+                XYZColumn.GREEN, XYZColumn.BLUE, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z);
+
+        run(writer);
+
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer fails when the columns set by the user leave data out.
+     *
+     * @throws Exception if the writer cannot be set up.
+     */
+    @Test
+    void write_whenColumnsOmitDataAndStrict_throwsLostDataException() throws Exception {
+        final var writer = createWriter(createLoader(chunk(false, true, false)));
+        writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
+        writer.setStrict(true);
+
+        assertThrows(LostDataException.class, writer::write);
+    }
+
+    /**
+     * Checks that a coordinate that is not finite is written as text when the decimals are set.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenCoordinateIsNotFiniteAndDecimals_writesItsName() throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setPrimitiveType(PrimitiveType.POINTS);
+        chunk.setVerticesCoordinatesData(new float[]{Float.POSITIVE_INFINITY, Float.NaN, 1.0f});
+        final var writer = createWriter(createLoader(chunk));
+        writer.setDecimals(TWO_DECIMALS);
+
+        assertEquals("Infinity NaN 1.00\n", run(writer));
+    }
+
+    /**
      * Checks that a mesh throws in strict mode.
      *
      * @throws Exception if something fails.

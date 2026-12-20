@@ -587,6 +587,10 @@ final class LASHeader {
      * @throws LoaderException if the points would end after the file.
      */
     private void checkPointsFitInFile(final long fileLength) throws LoaderException {
+        if (offsetToPoints >= headerSize && numberOfPoints == 0) {
+            // a file without points has no point data that could end after the file
+            return;
+        }
         if (offsetToPoints < headerSize || offsetToPoints > fileLength
                 || numberOfPoints > (fileLength - offsetToPoints) / recordLength) {
             throw new LoaderException("LAS points end after the end of the file");

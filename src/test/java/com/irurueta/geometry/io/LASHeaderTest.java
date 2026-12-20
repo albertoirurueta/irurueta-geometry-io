@@ -494,10 +494,23 @@ class LASHeaderTest {
      */
     @Test
     void read_whenOffsetToPointsIsAfterTheFile_throwsLoaderException() {
-        final var data = bytes(2, 0, RECORD_LENGTHS[0], 0, 0L, 0);
+        final var data = bytes(2, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(POINTS_FIELD, data.length + 1);
 
         assertThrows(LoaderException.class, () -> read(data));
+    }
+
+    /**
+     * Checks that a file without points is accepted when its offset to the points is after the file.
+     *
+     * @throws Exception if the header cannot be read.
+     */
+    @Test
+    void read_whenNoPointsAndOffsetToPointsIsAfterTheFile_isAccepted() throws Exception {
+        final var data = bytes(2, 0, RECORD_LENGTHS[0], 0, 0L, 0);
+        ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(POINTS_FIELD, data.length + 1);
+
+        assertEquals(0L, read(data).getNumberOfPoints());
     }
 
     /**

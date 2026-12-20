@@ -116,8 +116,9 @@ returns (the constant in lower case). Only the attributes that are requested and
 |===
 
 *Colours.* The colour fields are 16 bit, and many files store 0 to 255 values in them. `setColorDepth(LASColorDepth)` chooses
-how they are converted to 8 bit: `AUTO` (default) looks at the first 65 536 points before the first chunk and takes the
-values as 8-bit when none exceeds 255 (otherwise it converts them from 16 to 8 bits), `BITS_8` takes them as they are and
+how they are converted to 8 bit: `AUTO` (default) looks at the first 65 536 points that have a colour before the first chunk and takes the
+values as 8-bit when none exceeds 255 (otherwise it converts them from 16 to 8 bits). Points whose colour is 0, 0, 0 are
+skipped, because they fit both depths, so a file that starts with uncoloured points is not taken as 8-bit. `BITS_8` takes them as they are and
 `BITS_16` always converts them from 16 to 8 bits.
 
 == Origin and precision

@@ -47,6 +47,7 @@ points (PCL does not apply it either). A file with fewer points than `POINTS` de
 | `VERSION`, `FIELDS` (or `COLUMNS`), `SIZE`, `TYPE`, `COUNT`, `WIDTH`, `HEIGHT`, `POINTS`
 | Read
 | `COUNT` is 1 when missing, and `POINTS` is `WIDTH * HEIGHT` when missing. `TYPE` is `I`, `U` or `F` with 1, 2, 4 or 8 bytes.
+`COUNT` is at least 1 and a record holds up to 1 MiB (1 048 576 bytes); other headers fail with a `LoaderException`.
 
 | `VIEWPOINT`
 | Ignored

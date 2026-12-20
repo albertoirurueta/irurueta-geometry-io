@@ -92,12 +92,12 @@ Declared counts never drive large allocations, because the data is staged in tem
 
 | XYZ (`.xyz`, `.pts`, `.asc`, `.txt`)
 | A line with fewer columns than the layout and a value that is not a number (with the line number), a layout without `x`, `y` and `z`, with a repeated column or with only part of the normals or of the colours, and separators that are not ASCII.
-Lines are read one at a time, so declared counts (the point count of PTS) never drive allocations.
+Lines are read one at a time, so declared counts (the point count of PTS) never drive allocations. Detection reads at most 64 KiB first and rejects control characters and lines over 4096 characters, so a binary file or a text without line breaks is never read into memory.
 | `LoaderException`
 
 | PCD
 | A malformed header, a missing `x`, `y` or `z` (or one with a count above 1), an unsupported type or size, a corrupt LZF block, and a file that ends before the declared points (`PCD data is truncated`).
-Sizes are checked with `long` arithmetic before allocating, and the `binary_compressed` data is decoded to a temporary file.
+A `COUNT` below 1 and a record over 1 MiB are rejected, sizes are checked before allocating, wide records are read in smaller blocks and chunks, and the `binary_compressed` data is decoded to a temporary file.
 | `LoaderException`
 
 | LAS

@@ -527,6 +527,23 @@ class LASLoaderTest {
     }
 
     /**
+     * Checks that AUTO does not take a file as 8-bit because its first points have no colour.
+     *
+     * @throws Exception if loading fails.
+     */
+    @Test
+    void load_whenColorDepthIsAutoAndFirstPointHasNoColor_convertsFrom16Bit() throws Exception {
+        final var records = new ArrayList<Rec>();
+        records.add(colorRecord(0, 0, 0));
+        records.addAll(colored());
+        final var loader = new LASLoader(writeFile("c.las", 2, 2, records, 0));
+
+        final var colors = loadAll(loader).getFirst().getColorData();
+
+        assertArrayEquals(new short[]{0, 0, 0, 1, 2, 3, 255, 0, 128}, colors);
+    }
+
+    /**
      * Checks that AUTO takes the values as 8-bit ones when none exceeds 255.
      *
      * @throws Exception if loading fails.

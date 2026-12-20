@@ -44,6 +44,11 @@ class PCDHeaderTest {
     private static final int FIELD_COUNT = 4;
 
     /**
+     * Count of a field that would overflow the size of a record.
+     */
+    private static final int HUGE_FIELD_COUNT = 1_073_741_824;
+
+    /**
      * Number of fields of a header with x, y and z.
      */
     private static final int FIELD_COUNT_XYZ = 3;
@@ -257,6 +262,33 @@ class PCDHeaderTest {
 
             assertEquals(bytes.length, header.getDataPosition());
         }
+    }
+
+    /**
+     * Checks that a field with a count of 0 is rejected.
+     */
+    @Test
+    void read_whenCountIsZero_throwsLoaderException() {
+        assertThrows(LoaderException.class,
+                () -> read("FIELDS x y z e\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 0\nWIDTH 1\nDATA ascii\n"));
+    }
+
+    /**
+     * Checks that a field with a count larger than the largest record is rejected.
+     */
+    @Test
+    void read_whenCountIsTooLarge_throwsLoaderException() {
+        assertThrows(LoaderException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 "
+                + HUGE_FIELD_COUNT + "\nWIDTH 1\nDATA ascii\n"));
+    }
+
+    /**
+     * Checks that a record larger than the largest one allowed is rejected.
+     */
+    @Test
+    void read_whenRecordIsTooLarge_throwsLoaderException() {
+        assertThrows(LoaderException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 8\nTYPE F F F F\nCOUNT 1 1 1 "
+                + PCDHeader.MAX_RECORD_SIZE + "\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**

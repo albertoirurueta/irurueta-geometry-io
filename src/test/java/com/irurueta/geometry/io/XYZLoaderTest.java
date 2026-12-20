@@ -64,6 +64,11 @@ class XYZLoaderTest {
     private static final int PROGRESS_POINTS = 5000;
 
     /**
+     * Number of triplets of a line that is longer than the lines accepted when a file is probed.
+     */
+    private static final int LONG_LINE_TRIPLETS = 1000;
+
+    /**
      * Number of coordinates of a point.
      */
     private static final int COORDS = 3;
@@ -496,6 +501,38 @@ class XYZLoaderTest {
         assertArrayEquals(new float[]{1, 2, 3, 4, 5, 6}, chunk.getVerticesCoordinatesData());
         assertArrayEquals(new float[]{20.5f, 21.5f}, chunk.getVertexAttribute("Temperature").getValues());
         assertArrayEquals(new short[]{10, 20, 30, 1, 2, 3}, chunk.getColorData());
+    }
+
+    /**
+     * Checks that a line of names that starts with a hash is read as names and its points are loaded.
+     *
+     * @throws Exception if loading fails.
+     */
+    @Test
+    void load_whenNamesLineStartsWithHash_loadsPoints() throws Exception {
+        final var chunk = load(new XYZLoader(), write("hash.xyz", "# z y x\n1 2 3\n"), true).getFirst();
+
+        assertArrayEquals(new float[]{3, 2, 1}, chunk.getVerticesCoordinatesData());
+    }
+
+    /**
+     * Checks that a file with control characters is not a valid file, without reading its lines.
+     *
+     * @throws Exception if the check fails.
+     */
+    @Test
+    void isValidFile_whenBinaryContent_returnsFalse() throws Exception {
+        assertFalse(valid("1 2 3\u0000\n4 5 6\n"));
+    }
+
+    /**
+     * Checks that a file whose first line is very long is not a valid file.
+     *
+     * @throws Exception if the check fails.
+     */
+    @Test
+    void isValidFile_whenLineIsTooLong_returnsFalse() throws Exception {
+        assertFalse(valid("1 2 3 ".repeat(LONG_LINE_TRIPLETS) + "\n1 2 3\n"));
     }
 
     /**

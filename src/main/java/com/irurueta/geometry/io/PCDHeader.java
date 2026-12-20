@@ -30,6 +30,12 @@ import java.util.Locale;
 final class PCDHeader {
 
     /**
+     * Maximum size in bytes of a record. It bounds the memory used for a point, so that a malformed header cannot
+     * drive huge allocations.
+     */
+    static final int MAX_RECORD_SIZE = 1_048_576;
+
+    /**
      * Prefix of the messages about a line of the header.
      */
     private static final String PCD_PREFIX = "PCD ";
@@ -126,6 +132,9 @@ final class PCDHeader {
             final var placed = new PCDField(field.name(), field.size(), field.type(), field.count(), offset);
             list.add(placed);
             offset += placed.bytes();
+            if (offset > MAX_RECORD_SIZE) {
+                throw new LoaderException("PCD record is larger than " + MAX_RECORD_SIZE + " bytes");
+            }
         }
         this.version = version;
         this.fields = List.copyOf(list);
@@ -382,14 +391,17 @@ final class PCDHeader {
      *
      * @param field field to check.
      * @throws LoaderException if the name is empty, the type is unknown, the size is not allowed by the type or
-     *                         the count is negative.
+     *                         the count is below 1 or too large.
      */
     private static void checkField(final PCDField field) throws LoaderException {
         if (field.name() == null || field.name().isEmpty()) {
             throw new LoaderException("PCD field has no name");
         }
-        if (field.count() < 0) {
-            throw new LoaderException(FIELD_PREFIX + field.name() + " has a negative COUNT");
+        if (field.count() < 1) {
+            throw new LoaderException(FIELD_PREFIX + field.name() + " has a COUNT below 1");
+        }
+        if (field.count() > MAX_RECORD_SIZE) {
+            throw new LoaderException(FIELD_PREFIX + field.name() + " has a COUNT that is too large");
         }
         final var size = field.size();
         final var valid = switch (field.type()) {

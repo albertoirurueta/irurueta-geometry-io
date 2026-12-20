@@ -62,6 +62,16 @@ public class XYZLoader extends PointCloudLoader {
     private static final int MAX_SCANNED_LINES = 4096;
 
     /**
+     * Number of bytes read from the start of a file to check that it is text.
+     */
+    private static final int PROBE_SIZE = 65536;
+
+    /**
+     * Maximum length of a line within the bytes that are probed.
+     */
+    private static final int MAX_PROBED_LINE_LENGTH = 4096;
+
+    /**
      * Number of lines read between two checks of the progress.
      */
     private static final int PROGRESS_LINES = 1024;
@@ -364,6 +374,10 @@ public class XYZLoader extends PointCloudLoader {
      * @throws IOException if an I/O error occurs.
      */
     private boolean hasNumericTable() throws IOException {
+        if (!startsWithShortTextLines()) {
+            return false;
+        }
+        reader.seek(0);
         var dataLines = 0;
         var columnCount = 0;
         var scanned = 0;
@@ -385,6 +399,30 @@ public class XYZLoader extends PointCloudLoader {
             dataLines++;
         }
         return dataLines > 0;
+    }
+
+    /**
+     * Checks that the start of the file is text made of short lines, reading a bounded number of bytes. A binary
+     * file, or a text without line breaks, is rejected here, so that {@link #hasNumericTable()} never reads a line
+     * whose length grows with the file.
+     *
+     * @return true if the first bytes have no control characters and no line longer than
+     * {@link #MAX_PROBED_LINE_LENGTH}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithShortTextLines() throws IOException {
+        final var probe = new byte[(int) Math.min(PROBE_SIZE, file.length())];
+        final var read = reader.read(probe);
+        var lineLength = 0;
+        for (var i = 0; i < read; i++) {
+            final var b = probe[i];
+            if (b == '\n' || b == '\r') {
+                lineLength = 0;
+            } else if (b >= 0 && b < ' ' && b != '\t' || ++lineLength > MAX_PROBED_LINE_LENGTH) {
+                return false;
+            }
+        }
+        return read > 0;
     }
 
     /**

@@ -228,6 +228,16 @@ class XYZLayoutTest {
     }
 
     /**
+     * Verifies that a line of names that starts with a hash sets the columns, without the hash as a column.
+     */
+    @Test
+    void detect_whenNamesLineStartsWithHash_usesNames() {
+        final var layout = XYZLayout.detect(List.of("# x y z", "1 2 3"), null);
+
+        assertColumns(layout, XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
+    }
+
+    /**
      * Verifies that a line of names sets the columns.
      */
     @Test

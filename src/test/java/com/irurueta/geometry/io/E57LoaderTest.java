@@ -483,6 +483,26 @@ class E57LoaderTest {
     }
 
     /**
+     * Checks that float colours without limits are taken as 0 to 255 when a value is above 1, and that points
+     * without colour decide nothing.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void load_whenFloatColorsWithoutLimitsAreAboveOne_takesThemAs0To255() throws Exception {
+        final var zeros = new double[]{0, 0};
+        final var wide = write("w.e57", PAGE_SIZE, new ScanData("A", fields(dbl("cartesianX"), dbl("cartesianY"),
+                dbl("cartesianZ"), sgl("colorRed"), sgl("colorGreen"), sgl("colorBlue")),
+                cols(zeros, zeros, zeros, new double[]{0, 128}, new double[]{255, 0}, new double[]{0, 64})));
+        final var black = write("k.e57", PAGE_SIZE, new ScanData("A", fields(dbl("cartesianX"), dbl("cartesianY"),
+                dbl("cartesianZ"), sgl("colorRed"), sgl("colorGreen"), sgl("colorBlue")),
+                cols(zeros, zeros, zeros, zeros, zeros, zeros)));
+
+        assertArrayEquals(new short[]{0, 255, 0, 128, 0, 64}, loadAll(new E57Loader(wide)).getFirst().getColorData());
+        assertArrayEquals(new short[]{0, 0, 0, 0, 0, 0}, loadAll(new E57Loader(black)).getFirst().getColorData());
+    }
+
+    /**
      * Checks that a scan with only some colour fields has no colours.
      *
      * @throws Exception if the test fails.

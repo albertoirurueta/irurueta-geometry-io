@@ -21,6 +21,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
@@ -352,14 +353,17 @@ public class XYZWriter extends PointCloudWriter {
     }
 
     /**
-     * Writes the number of points when it has been requested.
+     * Writes the number of points when it has been requested, and reports the data that the columns set with
+     * {@link #setColumns(XYZColumn...)} leave out.
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws IOException if an I/O error occurs.
+     * @throws LoaderException if data is left out and this writer is strict.
+     * @throws IOException     if an I/O error occurs.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+        reportOmittedColumns(summary);
         if (pointCountHeader) {
             out.write((summary.getPointCount() + lineSeparator).getBytes(StandardCharsets.US_ASCII));
         }
@@ -504,6 +508,30 @@ public class XYZWriter extends PointCloudWriter {
     }
 
     /**
+     * Reports as lost the colours, normals and intensity that the points have and the columns set by the user do
+     * not hold.
+     *
+     * @param summary totals found while staging the points.
+     * @throws LostDataException if data is left out and this writer is strict.
+     */
+    private void reportOmittedColumns(final Summary summary) throws LostDataException {
+        if (columns == null) {
+            return;
+        }
+        final var set = Arrays.asList(columns);
+        if (summary.hasColors() && !set.contains(XYZColumn.RED)) {
+            reportLost(GeometryFeature.VERTEX_COLORS);
+        }
+        if (summary.hasNormals() && !set.contains(XYZColumn.NORMAL_X)) {
+            reportLost(GeometryFeature.NORMALS);
+        }
+        if (summary.getAttributes().containsKey(PointCloudLoader.ATTRIBUTE_INTENSITY)
+                && !set.contains(XYZColumn.INTENSITY)) {
+            reportLost(GeometryFeature.EXTRA_ATTRIBUTES);
+        }
+    }
+
+    /**
      * Appends a number with the number of decimals set, or the shortest text that reads back to the same value.
      *
      * @param text     text to append to.
@@ -514,6 +542,12 @@ public class XYZWriter extends PointCloudWriter {
         if (decimals < 0) {
             final var repr = Double.toString(value);
             text.append(repr.indexOf(EXPONENT) >= 0 ? plain(repr) : repr);
+            return;
+        }
+
+        if (!Double.isFinite(value)) {
+            // fixed decimals do not apply: the same text as the shortest form
+            text.append(value);
             return;
         }
 
