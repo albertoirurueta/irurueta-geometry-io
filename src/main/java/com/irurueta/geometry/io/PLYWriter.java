@@ -90,6 +90,11 @@ public class PLYWriter extends GeometryWriter {
     private static final String TEMPORARY_SUFFIX = ".tmp";
 
     /**
+     * Prefix of the temporary files of the images of a 3MF package.
+     */
+    private static final String TEXTURE_PREFIX = "ply-texture-";
+
+    /**
      * Prefix added to the name of attributes that a loader would interpret as something else.
      */
     private static final String ATTRIBUTE_PREFIX = "attribute_";
@@ -253,6 +258,11 @@ public class PLYWriter extends GeometryWriter {
      * Folder of the temporary file, or null to use the default one.
      */
     private File temporaryFolder;
+
+    /**
+     * Temporary files of the images of a 3MF package.
+     */
+    private final List<File> temporaryTextures = new ArrayList<>();
 
     /**
      * Decides the names of textures during a writing.
@@ -450,6 +460,7 @@ public class PLYWriter extends GeometryWriter {
         } finally {
             textureOutput = null;
             copyingTextures = false;
+            WriterHooks.deleteTemporaryTextures(temporaryTextures);
         }
     }
 
@@ -476,6 +487,18 @@ public class PLYWriter extends GeometryWriter {
     @Override
     File defaultTextureFile(final Texture texture) {
         return file != null && textureCopyEnabled ? TextureOutput.findImage(loader, texture) : null;
+    }
+
+    /**
+     * Gets a temporary file for an image of a 3MF package when there is no listener, so that it is copied next to the
+     * mesh. It is deleted once the mesh has been written. The images embedded in other formats are not kept.
+     *
+     * @return temporary file, or null if images are not copied.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+                ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
     /**

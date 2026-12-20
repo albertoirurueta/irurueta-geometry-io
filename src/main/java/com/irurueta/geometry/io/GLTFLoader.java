@@ -475,7 +475,10 @@ public class GLTFLoader extends GeometryLoader {
      */
     private void deliverImage(final GLTFLoaderListener gltfListener, final int imageIndex,
                               final GLTFBuffers.Source source) throws IOException, LoaderException {
-        final var size = GLTFImageSize.read(source);
+        final int[] size;
+        try (var input = new GLTFBuffers.RangeInputStream(source)) {
+            size = ImageSize.read(input);
+        }
         final var textureFile = gltfListener.onTextureReceived(this, imageIndex, size[0], size[1]);
         if (textureFile == null) {
             return;
@@ -599,13 +602,13 @@ public class GLTFLoader extends GeometryLoader {
     }
 
     /**
-     * Creates the transformation of a global matrix.
+     * Creates the transformation of a global matrix. It is shared with {@link ThreeMFLoader}.
      *
      * @param matrix 16 values in column-major order.
      * @return transformation, or null if the matrix is the identity.
      * @throws LoaderException if the matrix cannot be a transformation.
      */
-    private static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
+    static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
         var identity = true;
         for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
             identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
@@ -618,7 +621,7 @@ public class GLTFLoader extends GeometryLoader {
             result.fromArray(matrix, true);
             return new ProjectiveTransformation3D(result);
         } catch (final WrongSizeException | IllegalArgumentException e) {
-            throw new LoaderException("A node has a matrix that is not a transformation", e);
+            throw new LoaderException("The matrix is not a transformation", e);
         }
     }
 

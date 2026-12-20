@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -31,9 +32,9 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 /**
- * Unit tests for {@link GLTFImageSize}.
+ * Unit tests for {@link ImageSize}.
  */
-class GLTFImageSizeTest {
+class ImageSizeTest {
 
     /**
      * Width of the images used by tests.
@@ -49,6 +50,16 @@ class GLTFImageSizeTest {
      * Number of bytes that precede the image in the file of tests.
      */
     private static final int OFFSET = 5;
+
+    /**
+     * Length of a range that is cut in the middle of the image.
+     */
+    private static final int CUT_LENGTH = 20;
+
+    /**
+     * Length of a range that is too short to contain an image header.
+     */
+    private static final int SHORT_LENGTH = 12;
 
     /**
      * Folder for the files that tests create.
@@ -73,7 +84,7 @@ class GLTFImageSizeTest {
 
         try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
             assertArrayEquals(new int[]{WIDTH, HEIGHT},
-                    GLTFImageSize.read(new GLTFBuffers.Source(reader, OFFSET, bytes.length - OFFSET)));
+                    readRange(reader, OFFSET, bytes.length - OFFSET));
         }
     }
 
@@ -89,11 +100,56 @@ class GLTFImageSizeTest {
         final var file = Files.write(tempDir.resolve("image.dat"), out.toByteArray()).toFile();
 
         try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var unknown = new int[]{GLTFImageSize.UNKNOWN, GLTFImageSize.UNKNOWN};
+            final var unknown = new int[]{ImageSize.UNKNOWN, ImageSize.UNKNOWN};
 
-            assertArrayEquals(unknown, GLTFImageSize.read(new GLTFBuffers.Source(reader, 1, 20)));
-            assertArrayEquals(unknown, GLTFImageSize.read(new GLTFBuffers.Source(reader, 0, 0)));
-            assertArrayEquals(unknown, GLTFImageSize.read(new GLTFBuffers.Source(reader, 0, 12)));
+            assertArrayEquals(unknown, readRange(reader, 1, CUT_LENGTH));
+            assertArrayEquals(unknown, readRange(reader, 0, 0));
+            assertArrayEquals(unknown, readRange(reader, 0, SHORT_LENGTH));
+        }
+    }
+
+    /**
+     * Checks the size of images read from a plain input stream.
+     *
+     * @param format name of the format of the image.
+     * @throws IOException never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"png", "jpg"})
+    void read_whenPlainInputStream_returnsSize(final String format) throws IOException {
+        final var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB), format, out);
+
+        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(out.toByteArray()))) {
+            assertArrayEquals(new int[]{WIDTH, HEIGHT}, ImageSize.read(input));
+        }
+    }
+
+    /**
+     * Checks that the size is not known when a plain input stream is not an image.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void read_whenPlainInputStreamIsNotAnImage_returnsUnknown() throws IOException {
+        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(new byte[]{1, 2, 3}))) {
+            assertArrayEquals(new int[]{ImageSize.UNKNOWN, ImageSize.UNKNOWN}, ImageSize.read(input));
+        }
+    }
+
+    /**
+     * Reads the size of an image stored in a range of a reader.
+     *
+     * @param reader reader that holds the bytes.
+     * @param start  position of the first byte.
+     * @param length number of bytes.
+     * @return width and height.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static int[] readRange(final MappedFileReaderAndWriter reader, final long start, final long length)
+            throws IOException {
+        try (var input = new GLTFBuffers.RangeInputStream(new GLTFBuffers.Source(reader, start, length))) {
+            return ImageSize.read(input);
         }
     }
 }

@@ -78,6 +78,11 @@ final class GeometryFormatDetector {
     private static final String GLB_EXTENSION = ".glb";
 
     /**
+     * Extension of 3MF files, in lower case and including the dot.
+     */
+    private static final String THREE_MF_EXTENSION = ".3mf";
+
+    /**
      * Constructor. Prevents instantiation of this utility class.
      */
     private GeometryFormatDetector() {
@@ -88,7 +93,7 @@ final class GeometryFormatDetector {
      * Content is checked first, in this order: PLY (first line is {@code ply}),
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
-     * GLB (the magic bytes), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
+     * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
      * {@link GLTFLoader#isGltfHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
      * ignoring case.
      *
@@ -107,6 +112,9 @@ final class GeometryFormatDetector {
         }
         if (GLTFLoader.isGlbHead(head, head.length)) {
             return GeometryFormat.GLTF;
+        }
+        if (ThreeMFPackage.isThreeMF(file)) {
+            return GeometryFormat.THREE_MF;
         }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return GeometryFormat.BINARY2;
@@ -253,6 +261,9 @@ final class GeometryFormatDetector {
         }
         if (lower.endsWith(GLTF_EXTENSION) || lower.endsWith(GLB_EXTENSION)) {
             return GeometryFormat.GLTF;
+        }
+        if (lower.endsWith(THREE_MF_EXTENSION)) {
+            return GeometryFormat.THREE_MF;
         }
         return null;
     }

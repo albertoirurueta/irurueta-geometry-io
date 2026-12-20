@@ -391,12 +391,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        try {
-            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),
-                    (MaterialLoaderListener) getInternalListeners());
-        } catch (final IOException ex) {
-            return null;
-        }
+        return WriterHooks.materialLoader(sourceLoader, path, (MaterialLoaderListener) getInternalListeners());
     }
 
     /**
@@ -417,13 +412,8 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     File defaultReceivedTextureFile() {
-        try {
-            final var result = File.createTempFile(TEXTURE_PREFIX, TEMPORARY_SUFFIX, temporaryFolderOrDefault());
-            temporaryTextures.add(result);
-            return result;
-        } catch (final IOException ex) {
-            return null;
-        }
+        return WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, temporaryFolderOrDefault(),
+                temporaryTextures);
     }
 
     /**

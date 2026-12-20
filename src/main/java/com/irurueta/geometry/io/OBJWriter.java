@@ -81,6 +81,16 @@ public class OBJWriter extends GeometryWriter {
     private static final String LIBRARY_EXTENSION = ".mtl";
 
     /**
+     * Prefix of the temporary files of the images of a 3MF package.
+     */
+    private static final String TEXTURE_PREFIX = "obj-texture-";
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = ".tmp";
+
+    /**
      * Features that OBJ never holds.
      */
     private static final EnumSet<GeometryFeature> ALWAYS_LOST = EnumSet.of(GeometryFeature.SECOND_TEXTURE_COORDINATES,
@@ -156,6 +166,11 @@ public class OBJWriter extends GeometryWriter {
      * Material libraries of the source mesh, found while writing.
      */
     private final List<File> sourceLibraries = new ArrayList<>();
+
+    /**
+     * Temporary files of the images of a 3MF package.
+     */
+    private final List<File> temporaryTextures = new ArrayList<>();
 
     /**
      * Writes images of textures, only while writing.
@@ -362,6 +377,7 @@ public class OBJWriter extends GeometryWriter {
             textureStream = null;
             libraryStream = null;
             sourceLibraries.clear();
+            WriterHooks.deleteTemporaryTextures(temporaryTextures);
         }
     }
 
@@ -417,6 +433,18 @@ public class OBJWriter extends GeometryWriter {
     @Override
     File defaultTextureFile(final Texture texture) {
         return textureCopyEnabled ? TextureOutput.findImage(loader, texture) : null;
+    }
+
+    /**
+     * Gets a temporary file for an image of a 3MF package when there is no listener, so that it is copied next to the
+     * mesh. It is deleted once the mesh has been written. The images embedded in other formats are not kept.
+     *
+     * @return temporary file, or null if images are not copied.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+                ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
     /**

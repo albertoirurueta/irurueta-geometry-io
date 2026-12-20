@@ -30,10 +30,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.stream.IntStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 
 /**
  * Tests {@link GeometryFormatDetector}.
@@ -484,6 +488,52 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that a 3MF package is detected by content, whatever its extension, and that another ZIP file is not.
+     *
+     * @param name file name.
+     * @throws Exception if the package cannot be written.
+     */
+    @ParameterizedTest
+    @CsvSource({"mesh.dat", "mesh.3mf", "mesh.stl", "mesh"})
+    void detect_whenThreeMFContent_returnsThreeMF(final String name) throws Exception {
+        final var f = tempDir.resolve(name).toFile();
+        writeThreeMF(f);
+
+        assertEquals(GeometryFormat.THREE_MF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a ZIP file that is not a 3MF package is not detected by content.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenPlainZip_isNotThreeMF() throws IOException {
+        final var f = tempDir.resolve("plain.dat");
+        try (var zip = new ZipOutputStream(Files.newOutputStream(f))) {
+            zip.putNextEntry(new ZipEntry("a.txt"));
+            zip.write(1);
+            zip.closeEntry();
+        }
+
+        assertNull(GeometryFormatDetector.detect(f.toFile()));
+    }
+
+    /**
+     * Checks that the extension of 3MF is used, ignoring case, when the content is not recognised.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.3mf", "a.3MF", "a.3Mf"})
+    void detect_whenUnknownContentWithThreeMFExtension_usesExtension(final String name) throws IOException {
+        final var f = write(name, "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.THREE_MF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that the extensions of glTF are used, ignoring case, when the content is not recognised.
      *
      * @param name file name.
@@ -519,5 +569,25 @@ class GeometryFormatDetectorTest {
         final var f = write("scene.json", MESHROOM.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(GeometryFormat.JSON, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Writes a 3MF package with one triangle.
+     *
+     * @param target file to be written.
+     * @throws Exception if writing fails.
+     */
+    private static void writeThreeMF(final File target) throws Exception {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        final var source = mock(GeometryLoader.class);
+        final var iterator = mock(GeometryLoaderIterator.class);
+        doReturn(true, false).when(iterator).hasNext();
+        doReturn(chunk).when(iterator).next();
+        doReturn(iterator).when(source).load();
+
+        new ThreeMFWriter(source, target).write();
     }
 }

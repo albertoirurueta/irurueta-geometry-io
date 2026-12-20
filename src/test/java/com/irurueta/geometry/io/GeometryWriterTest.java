@@ -566,6 +566,65 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that a file is provided for an embedded image of a 3MF source.
+     */
+    @Test
+    void onTextureReceived_whenThreeMFSourceAndListener_returnsListenerFile() {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
+
+        assertSame(file, threeMFListener(writer).onTextureReceived(mock(ThreeMFLoader.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that no file is provided for an embedded image of a 3MF source without a listener.
+     */
+    @Test
+    void onTextureReceived_whenThreeMFSourceAndNoListener_returnsNull() {
+        final var other = createWriter(loader, stream, null);
+
+        assertNull(threeMFListener(other).onTextureReceived(mock(ThreeMFLoader.class), TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
+     * Checks that the data of an image of a 3MF source is converted by the listener and processed.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenThreeMFSourceAndListenerConverts_processesConvertedFile() throws IOException {
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        final var converted = new File(tempDir, CONVERTED_FILE_NAME);
+        when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
+        final var captor = ArgumentCaptor.forClass(Texture.class);
+        final var source = mock(ThreeMFLoader.class);
+        when(source.getTextureFileName()).thenReturn(TEXTURE_FILE_NAME);
+
+        assertTrue(threeMFListener(writer).onTextureDataAvailable(source, file, TEXTURE_ID,
+                TEXTURE_WIDTH, TEXTURE_HEIGHT));
+
+        verify(writer).processTextureFile(captor.capture(), eq(converted));
+        assertEquals(TEXTURE_ID, captor.getValue().getId());
+        verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+    }
+
+    /**
+     * Checks that a failure processing the data of an image of a 3MF source is reported.
+     *
+     * @throws IOException never happens.
+     */
+    @Test
+    void onTextureDataAvailable_whenThreeMFSourceAndProcessingFails_returnsFalse() throws IOException {
+        final var other = createWriter(loader, stream, null);
+        doThrow(IOException.class).when(other).processTextureFile(any(), any());
+
+        assertFalse(threeMFListener(other).onTextureDataAvailable(mock(ThreeMFLoader.class),
+                new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
+    }
+
+    /**
      * Checks that the default hook does not keep remote textures.
      *
      * @throws IOException never happens.
@@ -1451,6 +1510,16 @@ class GeometryWriterTest {
      */
     private static GLTFLoaderListener gltfListener(final GeometryWriter target) {
         return assertInstanceOf(GLTFLoaderListener.class, target.getInternalListeners());
+    }
+
+    /**
+     * Gets the 3MF loader listener of a writer.
+     *
+     * @param target writer.
+     * @return 3MF loader listener.
+     */
+    private static ThreeMFLoaderListener threeMFListener(final GeometryWriter target) {
+        return assertInstanceOf(ThreeMFLoaderListener.class, target.getInternalListeners());
     }
 
     /**
