@@ -60,6 +60,11 @@ class USDMaterialWriter {
     private static final String COLOR_READER = "DisplayColorReader";
 
     /**
+     * Name of the shader that reads the opacity of the vertices.
+     */
+    private static final String OPACITY_READER = "DisplayOpacityReader";
+
+    /**
      * Suffix of the name of the shader that transforms the texture coordinates of a texture.
      */
     private static final String TRANSFORM_SUFFIX = "Transform";
@@ -145,9 +150,9 @@ class USDMaterialWriter {
     private static final int SETS = 2;
 
     /**
-     * Number of combinations of the flags of a chunk (two sets of texture coordinates and colors).
+     * Number of combinations of the flags of a chunk (two sets of texture coordinates, colors and opacity).
      */
-    private static final int COMBINATIONS = 8;
+    private static final int COMBINATIONS = 16;
 
     /**
      * Bit of the flag of the first set of texture coordinates.
@@ -163,6 +168,11 @@ class USDMaterialWriter {
      * Bit of the flag of vertex colors.
      */
     private static final int COLORS_BIT = 4;
+
+    /**
+     * Bit of the combination for vertex colors that are not opaque.
+     */
+    private static final int OPACITY_BIT = 8;
 
     /**
      * Position of the blue component.
@@ -210,9 +220,14 @@ class USDMaterialWriter {
     private final Map<Material, Binding[]> written = new IdentityHashMap<>();
 
     /**
-     * Material of the chunks with colors and no material, or null if it has not been written.
+     * Material of the chunks with opaque colors and no material, or null if it has not been written.
      */
     private Binding colorsOnly;
+
+    /**
+     * Material of the chunks with translucent colors and no material, or null if it has not been written.
+     */
+    private Binding translucentColorsOnly;
 
     /**
      * Constructor.
@@ -243,31 +258,44 @@ class USDMaterialWriter {
      * already been written for the same combination of flags is not written again.
      * <p>
      * The material is written in the prim that is open in the layer, which must have no open child.
+     * <p>
+     * {@code UsdPreviewSurface} cannot multiply the vertex colors by the base color, so the binding has the factor by
+     * which the colors of the chunk must be multiplied when they are written.
      *
-     * @param material  material to be written. It is never modified. It can be null for the chunks that have none.
-     * @param hasSt     true if the chunk using the material has the first set of texture coordinates.
-     * @param hasSt1    true if the chunk using the material has the second set of texture coordinates.
-     * @param hasColors true if the chunk using the material has vertex colors.
+     * @param material   material to be written. It is never modified. It can be null for the chunks that have none.
+     * @param hasSt      true if the chunk using the material has the first set of texture coordinates.
+     * @param hasSt1     true if the chunk using the material has the second set of texture coordinates.
+     * @param hasColors  true if the chunk using the material has vertex colors.
+     * @param hasOpacity true if the vertex colors of the chunk using the material are not all opaque.
      * @return the path and the lost features, or null if there is no material and the chunk has no colors (it needs
      * no binding).
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value of the material is not valid.
      */
-    Binding write(final Material material, final boolean hasSt, final boolean hasSt1, final boolean hasColors)
-            throws IOException, LoaderException {
+    Binding write(final Material material, final boolean hasSt, final boolean hasSt1, final boolean hasColors,
+                  final boolean hasOpacity) throws IOException, LoaderException {
         if (material == null) {
             if (!hasColors) {
                 return null;
             }
+            if (hasOpacity) {
+                if (translucentColorsOnly == null) {
+                    final var translucent = new Material();
+                    translucent.setAlphaMode(AlphaMode.BLEND);
+                    translucentColorsOnly = writeMaterial(translucent, new Flags(false, false, true, true, true));
+                }
+                return translucentColorsOnly;
+            }
             if (colorsOnly == null) {
-                colorsOnly = writeMaterial(new Material(), false, false, true);
+                colorsOnly = writeMaterial(new Material(), new Flags(false, false, true, false, true));
             }
             return colorsOnly;
         }
-        final var slot = (hasSt ? FIRST_SET_BIT : 0) | (hasSt1 ? SECOND_SET_BIT : 0) | (hasColors ? COLORS_BIT : 0);
+        final var slot = (hasSt ? FIRST_SET_BIT : 0) | (hasSt1 ? SECOND_SET_BIT : 0) | (hasColors ? COLORS_BIT : 0)
+                | (hasOpacity ? OPACITY_BIT : 0);
         final var bindings = written.computeIfAbsent(material, k -> new Binding[COMBINATIONS]);
         if (bindings[slot] == null) {
-            bindings[slot] = writeMaterial(material, hasSt, hasSt1, hasColors);
+            bindings[slot] = writeMaterial(material, new Flags(hasSt, hasSt1, hasColors, hasOpacity, false));
         }
         return bindings[slot];
     }
@@ -275,16 +303,13 @@ class USDMaterialWriter {
     /**
      * Writes the prim of a material.
      *
-     * @param material  material.
-     * @param hasSt     availability of the first set of texture coordinates.
-     * @param hasSt1    availability of the second set of texture coordinates.
-     * @param hasColors availability of vertex colors.
+     * @param material material.
+     * @param flags    data of the chunk using the material.
      * @return the path and the lost features.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value is not valid.
      */
-    private Binding writeMaterial(final Material material, final boolean hasSt, final boolean hasSt1,
-                                  final boolean hasColors) throws IOException, LoaderException {
+    private Binding writeMaterial(final Material material, final Flags flags) throws IOException, LoaderException {
         final var lost = EnumSet.noneOf(GeometryFeature.class);
         final var phong = GLTFMaterialWriter.hasPhongProperty(material);
         if (phong) {
@@ -301,10 +326,10 @@ class USDMaterialWriter {
         final var path = layer.getCurrentPath();
         layer.connection(USDFormat.TYPE_TOKEN, USDFormat.OUT_SURFACE,
                 path + PATH_SEPARATOR + SURFACE + ATTRIBUTE_SEPARATOR + USDFormat.OUT_SURFACE);
-        final var scope = new Scope(new boolean[]{hasSt, hasSt1}, lost);
+        final var scope = new Scope(new boolean[]{flags.hasSt(), flags.hasSt1()}, lost);
         final var inputs = new ArrayList<Input>();
-        addBaseColor(source, scope, hasColors, inputs);
-        addMetallicRoughness(source, scope, inputs);
+        final var colorFactor = addBaseColor(source, scope, flags, phong, inputs);
+        addMetallicRoughness(source, scope, !flags.generated() && source.isPbrAvailable(), inputs);
         addNormal(source, scope, inputs);
         addOcclusion(source, scope, inputs);
         addEmissive(source, scope, inputs);
@@ -322,27 +347,31 @@ class USDMaterialWriter {
         }
         layer.endPrim();
         layer.endPrim();
-        return new Binding(path, lost);
+        return new Binding(path, lost, colorFactor);
     }
 
     /**
-     * Adds the inputs of the base color and the opacity.
+     * Adds the inputs of the base color and the opacity. The surface reads either the texture, the vertex colors or the
+     * constant base color.
      *
-     * @param source    material with PBR fields.
-     * @param scope     scope of the material.
-     * @param hasColors true if the chunk using the material has vertex colors.
-     * @param inputs    list where the inputs are added.
+     * @param source material with PBR fields.
+     * @param scope  scope of the material.
+     * @param flags  data of the chunk using the material.
+     * @param phong  true if the base color comes from a Phong material.
+     * @param inputs list where the inputs are added.
+     * @return red, green, blue and alpha factors to be applied to the vertex colors, or null if there are none.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value is not valid.
      */
-    private void addBaseColor(final Material source, final Scope scope, final boolean hasColors,
-                              final List<Input> inputs) throws IOException, LoaderException {
+    private float[] addBaseColor(final Material source, final Scope scope, final Flags flags, final boolean phong,
+                                 final List<Input> inputs) throws IOException, LoaderException {
         final var color = source.getBaseColorToWrite();
         final var map = source.getBaseColorTextureMap();
+        final var visible = color != null && (color[0] > 0.0f || color[1] > 0.0f || color[2] > 0.0f);
         String shader = null;
+        float[] colorFactor = null;
         if (map != null) {
             // a black factor would hide the texture (an OBJ with "Kd 0 0 0" and "map_Kd" is common): the map wins
-            final var visible = color != null && (color[0] > 0.0f || color[1] > 0.0f || color[2] > 0.0f);
             final var scale = visible
                     ? new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2]), clamp(color[ALPHA])}
                     : new float[]{1.0f, 1.0f, 1.0f, color != null ? clamp(color[ALPHA]) : 1.0f};
@@ -350,9 +379,14 @@ class USDMaterialWriter {
         }
         if (shader != null) {
             inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR, shader, USDFormat.OUT_RGB));
-        } else if (hasColors) {
-            inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR, writeColorReader(),
-                    USDFormat.OUT_RESULT));
+        } else if (flags.hasColors()) {
+            inputs.add(connect(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR,
+                    writePrimvarReader(COLOR_READER, USDFormat.SHADER_PRIMVAR_READER_FLOAT3, USDFormat.TYPE_FLOAT3,
+                            USDFormat.DISPLAY_COLOR), USDFormat.OUT_RESULT));
+            if (visible || color != null && !phong) {
+                // a black Phong diffuse color next to vertex colors means that it is not used, as with a texture
+                colorFactor = new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2]), 1.0f};
+            }
         } else if (color != null) {
             inputs.add(value(USDFormat.TYPE_COLOR3F, USDFormat.INPUT_DIFFUSE_COLOR,
                     new float[]{clamp(color[0]), clamp(color[1]), clamp(color[2])}));
@@ -362,6 +396,14 @@ class USDMaterialWriter {
         if (mode != AlphaMode.OPAQUE) {
             if (shader != null) {
                 inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY, shader, USDFormat.OUT_A));
+            } else if (flags.hasColors() && flags.hasOpacity()) {
+                inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY,
+                        writePrimvarReader(OPACITY_READER, USDFormat.SHADER_PRIMVAR_READER_FLOAT, USDFormat.TYPE_FLOAT,
+                                USDFormat.DISPLAY_OPACITY), USDFormat.OUT_RESULT));
+                if (color != null) {
+                    colorFactor = colorFactor != null ? colorFactor : new float[]{1.0f, 1.0f, 1.0f, 1.0f};
+                    colorFactor[ALPHA] = clamp(color[ALPHA]);
+                }
             } else if (color != null) {
                 inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_OPACITY, clamp(color[ALPHA])));
             }
@@ -371,6 +413,7 @@ class USDMaterialWriter {
             }
         }
         checkAlphaMap(source, scope.lost);
+        return colorFactor;
     }
 
     /**
@@ -393,14 +436,16 @@ class USDMaterialWriter {
     /**
      * Adds the inputs of metallic and roughness, as values and as channels of textures.
      *
-     * @param source material with PBR fields.
-     * @param scope  scope of the material.
-     * @param inputs list where the inputs are added.
+     * @param source        material with PBR fields.
+     * @param scope         scope of the material.
+     * @param writesMissing true to write 1 for a factor that the material lacks, which is what it means in this
+     *                      library and in glTF, as the fallbacks of USD are different (0 and 0.5).
+     * @param inputs        list where the inputs are added.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value is not valid.
      */
-    private void addMetallicRoughness(final Material source, final Scope scope, final List<Input> inputs)
-            throws IOException, LoaderException {
+    private void addMetallicRoughness(final Material source, final Scope scope, final boolean writesMissing,
+                                      final List<Input> inputs) throws IOException, LoaderException {
         final var metallicFactor = source.isMetallicFactorAvailable() ? clamp(source.getMetallicFactor()) : 1.0f;
         final var roughnessFactor = source.isRoughnessFactorAvailable() ? clamp(source.getRoughnessFactor()) : 1.0f;
         final var metallicMap = source.getMetallicTextureMap();
@@ -423,12 +468,12 @@ class USDMaterialWriter {
         }
         if (metallicShader != null) {
             inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_METALLIC, metallicShader, USDFormat.OUT_B));
-        } else if (source.isMetallicFactorAvailable()) {
+        } else if (writesMissing || source.isMetallicFactorAvailable()) {
             inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_METALLIC, metallicFactor));
         }
         if (roughnessShader != null) {
             inputs.add(connect(USDFormat.TYPE_FLOAT, USDFormat.INPUT_ROUGHNESS, roughnessShader, USDFormat.OUT_G));
-        } else if (source.isRoughnessFactorAvailable()) {
+        } else if (writesMissing || source.isRoughnessFactorAvailable()) {
             inputs.add(value(USDFormat.TYPE_FLOAT, USDFormat.INPUT_ROUGHNESS, roughnessFactor));
         }
     }
@@ -596,19 +641,23 @@ class USDMaterialWriter {
     }
 
     /**
-     * Writes the shader that reads the vertex colors.
+     * Writes a shader that reads the color or the opacity of the vertices.
      *
+     * @param name    name of the shader.
+     * @param id      identifier of the shader.
+     * @param type    USD type of its output.
+     * @param primvar primvar that it reads, without namespace.
      * @return path of the shader.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value is not valid.
      */
-    private String writeColorReader() throws IOException, LoaderException {
-        layer.beginPrim(USDFormat.TYPE_SHADER, COLOR_READER, USDLayerWriter.PrimOptions.NONE);
+    private String writePrimvarReader(final String name, final String id, final String type, final String primvar)
+            throws IOException, LoaderException {
+        layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);
         final var path = layer.getCurrentPath();
-        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_PRIMVAR_READER_FLOAT3);
-        layer.declaration(USDFormat.TYPE_FLOAT3, USDFormat.OUT_RESULT);
-        layer.attribute(TYPE_STRING, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_VARNAME, false,
-                USDFormat.DISPLAY_COLOR);
+        layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, id);
+        layer.declaration(type, USDFormat.OUT_RESULT);
+        layer.attribute(TYPE_STRING, USDFormat.INPUTS_PREFIX + USDFormat.INPUT_VARNAME, false, primvar);
         layer.endPrim();
         return path;
     }
@@ -731,8 +780,10 @@ class USDMaterialWriter {
      *
      * @param path         path of the prim of the material, to be used as target of {@code material:binding}.
      * @param lostFeatures features of the material that the layer cannot hold.
+     * @param colorFactor  red, green, blue and alpha factors to be applied to the vertex colors of the chunk, or null if
+     *                     they are written as they are.
      */
-    record Binding(String path, Set<GeometryFeature> lostFeatures) {
+    record Binding(String path, Set<GeometryFeature> lostFeatures, float[] colorFactor) {
 
         /**
          * Constructor that copies the set of lost features.
@@ -740,6 +791,18 @@ class USDMaterialWriter {
         Binding {
             lostFeatures = Set.copyOf(lostFeatures);
         }
+    }
+
+    /**
+     * Data of the chunk that uses a material.
+     *
+     * @param hasSt      availability of the first set of texture coordinates.
+     * @param hasSt1     availability of the second set of texture coordinates.
+     * @param hasColors  availability of vertex colors.
+     * @param hasOpacity true if the vertex colors are not all opaque.
+     * @param generated  true if the chunk has no material, and the one written only shows its colors.
+     */
+    private record Flags(boolean hasSt, boolean hasSt1, boolean hasColors, boolean hasOpacity, boolean generated) {
     }
 
     /**

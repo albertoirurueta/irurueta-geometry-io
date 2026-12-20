@@ -392,6 +392,11 @@ final class USDFormat {
     static final String DISPLAY_COLOR = "displayColor";
 
     /**
+     * Name of the primvar of the opacity of the vertices, without namespace.
+     */
+    static final String DISPLAY_OPACITY = "displayOpacity";
+
+    /**
      * Suffix of the metadata {@code interpolation} of a primvar.
      */
     static final String META_INTERPOLATION = "interpolation";
@@ -490,6 +495,11 @@ final class USDFormat {
      * Shader identifier {@code UsdTransform2d}.
      */
     static final String SHADER_TRANSFORM_2D = "UsdTransform2d";
+
+    /**
+     * Identifier of the shader that reads a primvar with one float.
+     */
+    static final String SHADER_PRIMVAR_READER_FLOAT = "UsdPrimvarReader_float";
 
     /**
      * Shader identifier {@code UsdPrimvarReader_float2}.

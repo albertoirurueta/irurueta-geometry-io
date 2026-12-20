@@ -114,7 +114,13 @@ final class USDAMaterialBuilder {
         readTextureOnly(surface, USDFormat.INPUT_NORMAL, scope, material::setNormalTextureMap);
         readTextureOnly(surface, USDFormat.INPUT_OCCLUSION, scope, material::setOcclusionTextureMap);
         readEmissive(surface, scope, material);
-        return scope.readsColors && !material.isPbrAvailable() ? null : material;
+        if (scope.readsColors && !material.isPbrAvailable()) {
+            return null;
+        }
+        if (scope.readsOpacity && !material.isAlphaModeAvailable()) {
+            material.setAlphaMode(AlphaMode.BLEND);
+        }
+        return material;
     }
 
     /**
@@ -163,6 +169,9 @@ final class USDAMaterialBuilder {
             }
         }
 
+        final var opacitySource = scope.shaderRead(surface, USDFormat.INPUT_OPACITY);
+        scope.readsOpacity = opacitySource != null
+                && USDFormat.SHADER_PRIMVAR_READER_FLOAT.equals(opacitySource.id());
         final var opacity = floats(surface.values().get(USDFormat.INPUT_OPACITY), 1);
         if (opacity != null) {
             target.setBaseColorAlpha(opacity[0]);
@@ -171,7 +180,8 @@ final class USDAMaterialBuilder {
         if (threshold != null) {
             target.setAlphaMode(AlphaMode.MASK);
             target.setAlphaCutoff(threshold[0]);
-        } else if (opacity != null || surface.connections().containsKey(USDFormat.INPUT_OPACITY)) {
+        } else if (opacity != null
+                || !scope.readsOpacity && surface.connections().containsKey(USDFormat.INPUT_OPACITY)) {
             target.setAlphaMode(AlphaMode.BLEND);
         }
     }
@@ -415,6 +425,11 @@ final class USDAMaterialBuilder {
          * True if the base color reads the vertex colors.
          */
         private boolean readsColors;
+
+        /**
+         * True if the opacity of the surface is the one of the vertices.
+         */
+        private boolean readsOpacity;
 
         /**
          * Constructor.

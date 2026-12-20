@@ -17,6 +17,8 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -179,6 +181,11 @@ class USDZWriterTest {
      */
     private static final String PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mM4"
             + "k2YMAANnAWb2f/FSAAAAAElFTkSuQmCC";
+
+    /**
+     * Alpha of the material and of the translucent colors.
+     */
+    private static final float HALF = 0.5f;
 
     /**
      * Temporary folder of the test, where the output files are written.
@@ -1240,6 +1247,62 @@ class USDZWriterTest {
         }
 
         assertEquals(Arrays.asList("png.usdc", "textures/image.png"), new ArrayList<>(unzip(file).keySet()));
+    }
+
+    /**
+     * Checks that an image of a package gets the extension that the USD tools need, whatever its original name.
+     *
+     * @param name     name of the image in the source.
+     * @param expected name of the image in the package.
+     * @throws Exception if writing fails.
+     */
+    @ParameterizedTest
+    @CsvSource({"wood.PNG,wood.png", "wood,wood.png", "photo.tga,photo.tga.png", "photo.jpg,photo.png"})
+    void write_whenImageNameHasOtherExtension_usesTheOneOfItsContents(final String name, final String expected)
+            throws Exception {
+        final var obj = writeObj("names", name);
+        Files.write(obj.toPath().resolveSibling(name), png());
+        final var file = output("names.usdz");
+
+        try (var loader = GeometryLoader.create(obj)) {
+            final var writer = new USDZWriter(loader, file);
+            writer.setLayerEncoding(USDLayerEncoding.USDA);
+            writer.write();
+            assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+
+        final var entries = unzip(file);
+        assertEquals(Arrays.asList("names.usda", "textures/" + expected), new ArrayList<>(entries.keySet()));
+        assertTrue(new String(entries.get("names.usda"), StandardCharsets.UTF_8)
+                .contains("@textures/" + expected + "@"));
+    }
+
+    /**
+     * Checks that the base color of the material multiplies the translucent colors of a chunk, and that nothing is lost.
+     *
+     * @throws Exception if writing fails.
+     */
+    @Test
+    void write_whenColorsAndBaseColor_multipliesThem() throws Exception {
+        final var material = new Material();
+        material.setBaseColor(1.0f, 0.0f, 0.0f, HALF);
+        material.setAlphaMode(AlphaMode.BLEND);
+        final var chunk = triangle(0);
+        chunk.setMaterial(material);
+        chunk.setColorComponents(RGBA_COMPONENTS);
+        chunk.setFloatColorData(new float[]{1, 1, 1, 0.5f, 1, 1, 1, 0.5f, 1, 1, 1, 0.5f});
+        final var stream = new ByteArrayOutputStream();
+        final var writer = new USDZWriter(createLoader(chunk), stream);
+        writer.setPackaged(false);
+        writer.setLayerEncoding(USDLayerEncoding.USDA);
+        writer.setStrict(true);
+
+        writer.write();
+
+        final var text = stream.toString(StandardCharsets.UTF_8);
+        assertTrue(text.contains("primvars:displayColor = [(1, 0, 0), (1, 0, 0), (1, 0, 0)]"), text);
+        assertTrue(text.contains("primvars:displayOpacity = [0.25, 0.25, 0.25]"), text);
+        assertTrue(writer.getLostFeatures().isEmpty());
     }
 
     /**

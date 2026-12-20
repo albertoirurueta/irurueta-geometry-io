@@ -1114,7 +1114,7 @@ class FormatConversionTest {
     /**
      * Checks that a chunk read back after a conversion to USDA has the data of the original one, once the transform
      * has been applied to both. The names that the source lacks are given by the writer. The 8-bit colours of the source are lost, because the same chunk has float colours,
-     * which the mapping writes instead.
+     * which the mapping writes instead, multiplied by the base colour.
      *
      * @param original chunk of the source.
      * @param actual   chunk read back.
@@ -1151,7 +1151,7 @@ class FormatConversionTest {
         assertEquals(expected.isFloatColorDataAvailable() || expected.isColorDataAvailable(),
                 read.isFloatColorDataAvailable() || read.isColorDataAvailable());
         if (expected.isFloatColorDataAvailable()) {
-            assertArrayEquals(expected.getFloatColorData(), read.getFloatColorData(), ABSOLUTE_ERROR);
+            assertArrayEquals(colorsTimesDiffuse(expected), read.getFloatColorData(), ABSOLUTE_ERROR);
         }
         assertEquals(expected.getVertexAttributes().size(), read.getVertexAttributes().size());
         for (final var attribute : expected.getVertexAttributes()) {
@@ -1160,6 +1160,32 @@ class FormatConversionTest {
             assertEquals(attribute.getComponents(), attributeRead.getComponents());
             assertArrayEquals(attribute.getValues(), attributeRead.getValues(), ABSOLUTE_ERROR);
         }
+    }
+
+    /**
+     * Gets the float colours of a chunk multiplied by the linear diffuse colour of its material, if it has one.
+     *
+     * @param chunk chunk with float colours.
+     * @return expected colours.
+     */
+    private static float[] colorsTimesDiffuse(final DataChunk chunk) {
+        final var result = chunk.getFloatColorData().clone();
+        final var material = chunk.getMaterial();
+        if (material == null || !material.isDiffuseColorAvailable()) {
+            return result;
+        }
+        final var factor = new float[]{
+                MaterialConverter.toLinear(material.getDiffuseRedColor()),
+                MaterialConverter.toLinear(material.getDiffuseGreenColor()),
+                MaterialConverter.toLinear(material.getDiffuseBlueColor())
+        };
+        final var components = chunk.getColorComponents();
+        for (var i = 0; i < result.length; i++) {
+            if (i % components < factor.length) {
+                result[i] *= factor[i % components];
+            }
+        }
+        return result;
     }
 
     /**

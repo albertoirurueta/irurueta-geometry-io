@@ -26,6 +26,7 @@ import java.util.EnumSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -234,6 +235,67 @@ class USDChunkWriterTest {
     }
 
     /**
+     * The factors of the material multiply the colours and the opacities.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenColorFactor_multipliesColorsAndOpacities() throws Exception {
+        final var chunk = triangle();
+        chunk.setColorComponents(WITH_ALPHA);
+        chunk.setFloatColorData(new float[]{1, 1, 1, 0.5f, 0, 1, 1, 1, 1, 0.5f, 0, 0});
+
+        final var text = body(w -> w.writeChunk(chunk, null, false, new float[]{1.0f, 0.5f, 0.25f, 0.5f}));
+
+        assertTrue(text.contains("primvars:displayColor = [(1, 0.5, 0.25), (0, 0.5, 0.25), (1, 0.25, 0)]"), text);
+        assertTrue(text.contains("primvars:displayOpacity = [0.25, 0.5, 0]"), text);
+    }
+
+    /**
+     * The factors of the material multiply colours without alpha.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void writeChunk_whenColorFactorAndNoAlpha_multipliesColors() throws Exception {
+        final var chunk = triangle();
+        chunk.setColorComponents(RGB_COMPONENTS);
+        chunk.setColorData(new short[]{255, 255, 255, 255, 255, 255, 255, 255, 255});
+
+        final var text = body(w -> w.writeChunk(chunk, null, false, new float[]{1.0f, 0.0f, 0.0f, 1.0f}));
+
+        assertTrue(text.contains("primvars:displayColor = [(1, 0, 0), (1, 0, 0), (1, 0, 0)]"), text);
+        assertFalse(text.contains("displayOpacity"), text);
+    }
+
+    /**
+     * Only colours with an alpha that is not opaque are translucent, for both types of colours.
+     */
+    @Test
+    void hasTranslucentColors_whenAlphaVaries_returnsExpected() {
+        final var chunk = triangle();
+        assertFalse(USDChunkWriter.hasTranslucentColors(chunk));
+
+        chunk.setColorComponents(RGB_COMPONENTS);
+        chunk.setColorData(new short[]{0, 0, 0, 0, 0, 0, 0, 0, 0});
+        assertFalse(USDChunkWriter.hasTranslucentColors(chunk));
+
+        chunk.setColorComponents(WITH_ALPHA);
+        chunk.setColorData(new short[]{0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255});
+        assertFalse(USDChunkWriter.hasTranslucentColors(chunk));
+        chunk.setColorData(new short[]{0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 254});
+        assertTrue(USDChunkWriter.hasTranslucentColors(chunk));
+
+        // the float colours are the ones that are written
+        chunk.setFloatColorData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1});
+        assertFalse(USDChunkWriter.hasTranslucentColors(chunk));
+
+        chunk.setColorComponents(GREY_ALPHA);
+        chunk.setFloatColorData(new float[]{0, 1, 0, 0.5f, 0, 1});
+        assertTrue(USDChunkWriter.hasTranslucentColors(chunk));
+    }
+
+    /**
      * A chunk of points whose indices are not the sequence is gathered, with its attributes.
      *
      * @throws Exception never happens.
@@ -248,7 +310,7 @@ class USDChunkWriterTest {
 
         final var text = body(w -> {
             w.setWidth(WIDTH);
-            w.writeChunk(chunk, null, false);
+            w.writeChunk(chunk, null, false, null);
         });
 
         assertEquals("""
@@ -655,12 +717,12 @@ class USDChunkWriterTest {
                 final var chunk = triangle();
                 chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
                 chunk.setName("part");
-                w.writeChunk(chunk, null, false);
+                w.writeChunk(chunk, null, false, null);
             }
             for (var i = 0; i < GREY_ALPHA; i++) {
                 final var chunk = triangle();
                 chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
-                w.writeChunk(chunk, null, false);
+                w.writeChunk(chunk, null, false, null);
             }
         });
 
@@ -696,8 +758,8 @@ class USDChunkWriterTest {
         final var lost = EnumSet.noneOf(GeometryFeature.class);
 
         final var text = body(w -> {
-            lost.addAll(w.writeChunk(withoutVertices, null, false));
-            lost.addAll(w.writeChunk(withoutIndices, null, false));
+            lost.addAll(w.writeChunk(withoutVertices, null, false, null));
+            lost.addAll(w.writeChunk(withoutIndices, null, false, null));
         });
 
         assertEquals("", text);
@@ -720,9 +782,9 @@ class USDChunkWriterTest {
         lines.setIndicesData(new int[]{0, 2});
 
         final var text = body(w -> {
-            w.writeChunk(mesh, null, false);
-            w.writeChunk(points, null, false);
-            w.writeChunk(lines, null, false);
+            w.writeChunk(mesh, null, false, null);
+            w.writeChunk(points, null, false, null);
+            w.writeChunk(lines, null, false, null);
         });
 
         final var meshAt = text.indexOf("def Mesh \"Mesh\"");
@@ -783,7 +845,7 @@ class USDChunkWriterTest {
      */
     private static String write(final DataChunk chunk, final String materialPath, final boolean doubleSided,
                                 final Set<GeometryFeature> lost) throws Exception {
-        return body(w -> lost.addAll(w.writeChunk(chunk, materialPath, doubleSided)));
+        return body(w -> lost.addAll(w.writeChunk(chunk, materialPath, doubleSided, null)));
     }
 
     /**

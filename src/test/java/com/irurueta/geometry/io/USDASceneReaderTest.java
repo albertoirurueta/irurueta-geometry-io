@@ -49,6 +49,11 @@ import static org.mockito.Mockito.when;
 class USDASceneReaderTest {
 
     /**
+     * Number of components of colors with alpha.
+     */
+    private static final int WITH_ALPHA = 4;
+
+    /**
      * Start of a layer with a root prim.
      */
     private static final String START = """
@@ -262,8 +267,8 @@ class USDASceneReaderTest {
         chunk.setName("tri");
 
         model = read(write((layer, chunks, materials) -> {
-            final var binding = materials.write(new Material(), false, false, true);
-            chunks.writeChunk(chunk, binding.path(), true);
+            final var binding = materials.write(new Material(), false, false, true, false);
+            chunks.writeChunk(chunk, binding.path(), true, null);
         }));
 
         assertEquals(1.0, model.getMetersPerUnit());
@@ -308,8 +313,8 @@ class USDASceneReaderTest {
         lines.setIndicesData(new int[]{0, 1, 1, 2});
 
         model = read(write((layer, chunks, materials) -> {
-            chunks.writeChunk(points, null, false);
-            chunks.writeChunk(lines, null, false);
+            chunks.writeChunk(points, null, false, null);
+            chunks.writeChunk(lines, null, false, null);
         }));
 
         assertEquals(2, model.getPrimitives().size());
@@ -339,7 +344,7 @@ class USDASceneReaderTest {
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
 
-        model = read(write((layer, chunks, materials) -> chunks.writeChunk(chunk, null, false)));
+        model = read(write((layer, chunks, materials) -> chunks.writeChunk(chunk, null, false, null)));
 
         final var transform = model.getPrimitives().getFirst().transform();
         assertNotNull(transform);
@@ -682,13 +687,53 @@ class USDASceneReaderTest {
         chunk.setFloatColorData(new float[]{1, 0, 0, 0, 1, 0, 0, 0, 1});
 
         model = read(write((layer, chunks, materials) -> {
-            final var binding = materials.write(null, false, false, true);
-            chunks.writeChunk(chunk, binding.path(), false);
+            final var binding = materials.write(null, false, false, true, false);
+            chunks.writeChunk(chunk, binding.path(), false, null);
         }));
 
         assertTrue(model.getMaterials().isEmpty());
         assertEquals(1, model.getNetworks().size());
         assertNull(model.getPrimitives().getFirst().materialPath());
+    }
+
+    /**
+     * The material of the chunks with translucent colours and no material is not a material of the chunk either, and
+     * the opacities are read.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenTranslucentVertexColorsMaterial_hasNoMaterial() throws Exception {
+        final var chunk = translucentChunk();
+
+        model = read(write((layer, chunks, materials) -> {
+            final var binding = materials.write(null, false, false, true, true);
+            chunks.writeChunk(chunk, binding.path(), false, binding.colorFactor());
+        }));
+
+        assertTrue(model.getMaterials().isEmpty());
+        assertNotNull(model.getPrimitives().getFirst().opacities());
+    }
+
+    /**
+     * A material whose opacity is the one of the vertices is read as a material that blends.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void read_whenMaterialReadsVertexOpacity_hasBlendMode() throws Exception {
+        final var source = new Material();
+        source.setAlphaMode(AlphaMode.BLEND);
+        final var chunk = translucentChunk();
+
+        model = read(write((layer, chunks, materials) -> {
+            final var binding = materials.write(source, false, false, true, true);
+            chunks.writeChunk(chunk, binding.path(), false, binding.colorFactor());
+        }));
+
+        final var material = model.getMaterials().get(model.getPrimitives().getFirst().materialPath());
+        assertEquals(AlphaMode.BLEND, material.getAlphaMode());
+        assertFalse(material.isBaseColorAlphaAvailable());
     }
 
     /**
@@ -704,9 +749,9 @@ class USDASceneReaderTest {
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
 
         model = read(write((layer, chunks, materials) -> {
-            final var binding = materials.write(source, false, false, false);
-            chunks.writeChunk(chunk, binding.path(), false);
-            chunks.writeChunk(chunk, binding.path(), true);
+            final var binding = materials.write(source, false, false, false, false);
+            chunks.writeChunk(chunk, binding.path(), false, null);
+            chunks.writeChunk(chunk, binding.path(), true, null);
         }));
 
         assertEquals(2, model.getPrimitives().size());
@@ -1217,6 +1262,19 @@ class USDASceneReaderTest {
     }
 
     /**
+     * Creates a triangle with translucent colours.
+     *
+     * @return chunk.
+     */
+    private static DataChunk translucentChunk() {
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        chunk.setColorComponents(WITH_ALPHA);
+        chunk.setFloatColorData(new float[]{1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f});
+        return chunk;
+    }
+
+    /**
      * Writes a layer with the writers of the library.
      *
      * @param scene writes what the layer holds.
@@ -1257,10 +1315,10 @@ class USDASceneReaderTest {
             for (final var texture : textures(material)) {
                 materials.registerImage(texture, FOLDER + texture.getFileName());
             }
-            final var binding = materials.write(material, hasSt, hasSt1, false);
+            final var binding = materials.write(material, hasSt, hasSt1, false, false);
             assertTrue(binding.lostFeatures().isEmpty(), binding.lostFeatures().toString());
             assertEquals(MATERIAL_PATH, binding.path());
-            chunks.writeChunk(chunk, binding.path(), false);
+            chunks.writeChunk(chunk, binding.path(), false, null);
         });
     }
 

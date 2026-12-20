@@ -639,6 +639,10 @@ public class USDZWriter extends GeometryWriter {
         } else if (listener instanceof USDZWriterListener) {
             textureOutput = new TextureOutput(this::openListenerTexture);
         }
+        if (textureOutput != null) {
+            // USD tools choose how to read an image by its extension
+            textureOutput.useImageExtensions();
+        }
 
         if (!packagedOutput && encoding == USDLayerEncoding.USDA) {
             output = openTarget();
@@ -699,7 +703,8 @@ public class USDZWriter extends GeometryWriter {
             final var material = chunk.isMaterialAvailable() ? chunk.getMaterial() : null;
             final var hasColors = chunk.isColorDataAvailable() || chunk.isFloatColorDataAvailable();
             final var binding = materials.write(material, chunk.isTextureCoordinatesDataAvailable(),
-                    chunk.isSecondTextureCoordinatesDataAvailable(), hasColors);
+                    chunk.isSecondTextureCoordinatesDataAvailable(), hasColors,
+                    USDChunkWriter.hasTranslucentColors(chunk));
             if (binding != null) {
                 for (final var feature : binding.lostFeatures()) {
                     reportLost(feature);
@@ -707,7 +712,8 @@ public class USDZWriter extends GeometryWriter {
             }
             final var path = binding != null ? binding.path() : null;
             final var doubleSided = material != null && material.isDoubleSided();
-            for (final var feature : chunkWriter.writeChunk(chunk, path, doubleSided)) {
+            final var colorFactor = binding != null ? binding.colorFactor() : null;
+            for (final var feature : chunkWriter.writeChunk(chunk, path, doubleSided, colorFactor)) {
                 reportLost(feature);
             }
         }

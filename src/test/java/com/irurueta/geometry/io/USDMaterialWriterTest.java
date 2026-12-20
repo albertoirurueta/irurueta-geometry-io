@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -86,6 +87,12 @@ class USDMaterialWriterTest {
      */
     private static final String DIFFUSE_CONNECTION =
             "color3f inputs:diffuseColor.connect = </Root/Material/BaseColorTexture.outputs:rgb>";
+
+    /**
+     * Property of the surface shader that connects the opacity to the one of the vertices.
+     */
+    private static final String OPACITY_CONNECTION =
+            "float inputs:opacity.connect = </Root/Material/DisplayOpacityReader.outputs:result>";
 
     /**
      * Red component of the base color.
@@ -190,7 +197,7 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenNoMaterialAndNoColors_returnsNullAndWritesNothing() throws IOException, LoaderException {
-        assertNull(writer.write(null, true, true, false));
+        assertNull(writer.write(null, true, true, false, false));
 
         assertFalse(text().contains("Material"));
     }
@@ -203,8 +210,8 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenNoMaterialAndColors_writesOneColorMaterial() throws IOException, LoaderException {
-        final var first = writer.write(null, false, false, true);
-        final var second = writer.write(null, true, false, true);
+        final var first = writer.write(null, false, false, true, false);
+        final var second = writer.write(null, true, false, true, false);
 
         assertSame(first, second);
         assertEquals(MATERIAL_PATH, first.path());
@@ -243,24 +250,141 @@ class USDMaterialWriterTest {
     }
 
     /**
-     * Checks that the colors win over a constant base color, and that its alpha is still used.
+     * Checks that the material reads the colors, and that the constant base color is given as their factor.
      *
      * @throws IOException     never.
      * @throws LoaderException never.
      */
     @Test
-    void write_whenColorsAndConstantBaseColor_colorsWin() throws IOException, LoaderException {
+    void write_whenColorsAndConstantBaseColor_returnsColorFactor() throws IOException, LoaderException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
 
-        writer.write(material, false, false, true);
+        final var binding = writer.write(material, false, false, true, false);
 
         final var text = text();
         assertTrue(text.contains("color3f inputs:diffuseColor.connect = "
                 + "</Root/Material/DisplayColorReader.outputs:result>"));
         assertFalse(text.contains("inputs:diffuseColor = "));
         assertTrue(text.contains("float inputs:opacity = 0.5"));
+        assertArrayEquals(new float[]{RED, GREEN, BLUE, 1.0f}, binding.colorFactor());
+        assertTrue(binding.lostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that the opacity reads the one of the vertices when they are translucent, and that the alpha of the base
+     * color is part of the factor.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenTranslucentColorsAndBlend_readsDisplayOpacity() throws IOException, LoaderException {
+        final var material = new Material();
+        material.setBaseColor(RED, GREEN, BLUE, ALPHA);
+        material.setAlphaMode(AlphaMode.BLEND);
+
+        final var binding = writer.write(material, false, false, true, true);
+
+        final var text = text();
+        assertTrue(text.contains("uniform token info:id = \"UsdPrimvarReader_float\""));
+        assertTrue(text.contains("string inputs:varname = \"displayOpacity\""));
+        assertTrue(text.contains(OPACITY_CONNECTION));
+        assertFalse(text.contains("inputs:opacity = "));
+        assertArrayEquals(new float[]{RED, GREEN, BLUE, ALPHA}, binding.colorFactor());
+    }
+
+    /**
+     * Checks that a mask also reads the opacity of the vertices, without factors when there is no base color.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenTranslucentColorsAndMask_readsDisplayOpacityWithThreshold() throws IOException, LoaderException {
+        final var material = new Material();
+        material.setAlphaMode(AlphaMode.MASK);
+        material.setAlphaCutoff(CUTOFF);
+
+        final var binding = writer.write(material, false, false, true, true);
+
+        assertTrue(text().contains(OPACITY_CONNECTION));
+        assertTrue(text().contains("float inputs:opacityThreshold = 0.4"));
+        assertNull(binding.colorFactor());
+    }
+
+    /**
+     * Checks that the opacity of the vertices is not used by an opaque material, as in glTF.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenTranslucentColorsAndOpaque_hasNoOpacity() throws IOException, LoaderException {
+        final var material = new Material();
+        material.setAlphaMode(AlphaMode.OPAQUE);
+
+        writer.write(material, false, false, true, true);
+
+        assertFalse(text().contains("inputs:opacity"));
+    }
+
+    /**
+     * Checks that translucent chunks without a material share one that reads their opacity, different from the one of
+     * the opaque chunks.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenNoMaterialAndTranslucentColors_writesOneMaterialWithOpacity() throws IOException, LoaderException {
+        final var first = writer.write(null, false, false, true, true);
+        final var second = writer.write(null, false, false, true, true);
+        final var opaque = writer.write(null, false, false, true, false);
+
+        assertSame(first, second);
+        assertEquals(SECOND_MATERIAL_PATH, opaque.path());
+        assertNull(first.colorFactor());
+        assertTrue(text().contains(OPACITY_CONNECTION));
+        assertFalse(text().contains("inputs:metallic"));
+    }
+
+    /**
+     * Checks that a black base color is a factor of the colors when it is physically based, but not when it comes
+     * from a Phong material.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenColorsAndBlackColor_onlyPhongIsIgnored() throws IOException, LoaderException {
+        final var pbr = new Material();
+        pbr.setBaseColor(0.0f, 0.0f, 0.0f, 1.0f);
+        final var phong = new Material();
+        phong.setDiffuseColor((short) 0, (short) 0, (short) 0);
+
+        assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f},
+                writer.write(pbr, false, false, true, false).colorFactor());
+        assertNull(writer.write(phong, false, false, true, false).colorFactor());
+    }
+
+    /**
+     * Checks that the factors that a physically based material lacks are written as 1, because the fallbacks of USD
+     * are different.
+     *
+     * @throws IOException     never.
+     * @throws LoaderException never.
+     */
+    @Test
+    void write_whenMetallicAndRoughnessAreMissing_writesOnes() throws IOException, LoaderException {
+        final var material = new Material();
+        material.setBaseColor(RED, GREEN, BLUE, 1.0f);
+
+        writer.write(material, false, false, false, false);
+
+        assertTrue(text().contains("float inputs:metallic = 1\n"));
+        assertTrue(text().contains("float inputs:roughness = 1\n"));
     }
 
     /**
@@ -274,7 +398,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        writer.write(material, true, false, true);
+        writer.write(material, true, false, true, false);
 
         final var text = text();
         assertTrue(text.contains(DIFFUSE_CONNECTION));
@@ -293,7 +417,7 @@ class USDMaterialWriterTest {
         material.setBaseColor(0.0f, 0.0f, 0.0f, ALPHA);
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertTrue(text().contains("float4 inputs:scale = (1, 1, 1, 0.5)"));
     }
@@ -309,7 +433,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(new Texture(IMAGE_A, ID_A));
 
-        final var binding = writer.write(material, true, false, true);
+        final var binding = writer.write(material, true, false, true, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES), binding.lostFeatures());
         assertTrue(text().contains("DisplayColorReader.outputs:result>"));
@@ -329,7 +453,7 @@ class USDMaterialWriterTest {
         material.setRoughnessFactor(ROUGHNESS);
         material.setEmissiveColor(EMISSIVE_RED, 0.0f, GREEN);
 
-        final var binding = writer.write(material, false, false, false);
+        final var binding = writer.write(material, false, false, false, false);
 
         assertEquals(MATERIAL_PATH, binding.path());
         assertTrue(binding.lostFeatures().isEmpty());
@@ -359,7 +483,7 @@ class USDMaterialWriterTest {
         material.setRoughnessFactor(0.0f);
         material.setBaseColor(0.0f, TOO_BIG, GREEN, 1.0f);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         final var text = text();
         assertTrue(text.contains("float inputs:metallic = 1"));
@@ -375,7 +499,7 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenMaterialIsEmpty_writesSurfaceWithoutInputs() throws IOException, LoaderException {
-        writer.write(new Material(), false, false, false);
+        writer.write(new Material(), false, false, false, false);
 
         assertTrue(text().contains("""
                         def Shader "Surface"
@@ -397,9 +521,9 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setMetallicFactor(METALLIC);
 
-        final var first = writer.write(material, false, false, false);
+        final var first = writer.write(material, false, false, false, false);
         for (var i = 0; i < REPEATS; i++) {
-            assertSame(first, writer.write(material, false, false, false));
+            assertSame(first, writer.write(material, false, false, false, false));
         }
 
         assertEquals(1, count(text(), "def Material "));
@@ -414,8 +538,8 @@ class USDMaterialWriterTest {
     @Test
     void write_whenEqualMaterialsAreDifferentInstances_writesEachWithUniqueName()
             throws IOException, LoaderException {
-        final var first = writer.write(new Material(), false, false, false);
-        final var second = writer.write(new Material(), false, false, false);
+        final var first = writer.write(new Material(), false, false, false, false);
+        final var second = writer.write(new Material(), false, false, false, false);
 
         assertEquals(MATERIAL_PATH, first.path());
         assertEquals(SECOND_MATERIAL_PATH, second.path());
@@ -433,8 +557,8 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        final var withSet = writer.write(material, true, false, false);
-        final var withoutSet = writer.write(material, false, false, false);
+        final var withSet = writer.write(material, true, false, false, false);
+        final var withoutSet = writer.write(material, false, false, false, false);
 
         assertNotSame(withSet, withoutSet);
         assertTrue(withSet.lostFeatures().isEmpty());
@@ -449,7 +573,7 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenObjMaterialHasName_usesIdentifierAndDisplayName() throws IOException, LoaderException {
-        final var binding = writer.write(new OBJMaterial("wood floor"), false, false, false);
+        final var binding = writer.write(new OBJMaterial("wood floor"), false, false, false, false);
 
         assertEquals("/Root/wood_floor", binding.path());
         assertTrue(text().contains("def Material \"wood_floor\" (\n        displayName = \"wood floor\"\n    )"));
@@ -463,7 +587,7 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenThreeDSMaterialNameIsIdentifier_hasNoDisplayName() throws IOException, LoaderException {
-        final var binding = writer.write(new ThreeDSMaterial("steel"), false, false, false);
+        final var binding = writer.write(new ThreeDSMaterial("steel"), false, false, false, false);
 
         assertEquals("/Root/steel", binding.path());
         assertFalse(text().contains("displayName"));
@@ -477,8 +601,8 @@ class USDMaterialWriterTest {
      */
     @Test
     void write_whenNamesRepeat_givesUniqueNames() throws IOException, LoaderException {
-        final var first = writer.write(new OBJMaterial("m"), false, false, false);
-        final var second = writer.write(new OBJMaterial("m"), false, false, false);
+        final var first = writer.write(new OBJMaterial("m"), false, false, false, false);
+        final var second = writer.write(new OBJMaterial("m"), false, false, false, false);
 
         assertEquals("/Root/m", first.path());
         assertEquals("/Root/m_1", second.path());
@@ -506,7 +630,7 @@ class USDMaterialWriterTest {
         material.setOcclusionTextureMap(register(new Texture(IMAGE_A, ID_A)));
         material.setEmissiveTextureMap(register(new Texture(IMAGE_B, ID_B)));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertTrue(binding.lostFeatures().isEmpty());
         assertEquals("""
@@ -633,7 +757,7 @@ class USDMaterialWriterTest {
         material.setMetallicTextureMap(register(new Texture(IMAGE_A, ID_A)));
         material.setRoughnessTextureMap(register(new Texture(IMAGE_B, ID_B)));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         final var text = text();
         assertTrue(binding.lostFeatures().isEmpty());
@@ -660,14 +784,14 @@ class USDMaterialWriterTest {
         material.setMetallicTextureMap(metallic);
         material.setRoughnessTextureMap(roughness);
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertEquals(2, count(text(), "UsdUVTexture"));
         assertTrue(text().contains("token inputs:wrapS = \"mirror\""));
     }
 
     /**
-     * Checks that only a metallic map is written when there is no roughness map.
+     * Checks that only a metallic map is written when there is no roughness map, whose factor is 1.
      *
      * @throws IOException     never.
      * @throws LoaderException never.
@@ -677,10 +801,11 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setMetallicTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertTrue(text().contains("float inputs:metallic.connect = "));
-        assertFalse(text().contains("inputs:roughness"));
+        assertFalse(text().contains("inputs:roughness.connect"));
+        assertTrue(text().contains("float inputs:roughness = 1\n"));
     }
 
     /**
@@ -698,7 +823,7 @@ class USDMaterialWriterTest {
         material.setMetallicTextureMap(new Texture(IMAGE_A, ID_A));
         material.setRoughnessTextureMap(new Texture(IMAGE_B, ID_B));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES), binding.lostFeatures());
         assertTrue(text().contains("float inputs:metallic = 0.75"));
@@ -720,7 +845,7 @@ class USDMaterialWriterTest {
         material.setOcclusionTextureMap(new Texture(ID_C));
         material.setEmissiveTextureMap(new Texture(IMAGE_C, ID_C));
 
-        final var binding = writer.write(material, true, true, false);
+        final var binding = writer.write(material, true, true, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES), binding.lostFeatures());
         final var text = text();
@@ -741,7 +866,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(new Texture(ID_A));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertTrue(binding.lostFeatures().isEmpty());
         assertTrue(text().contains("asset inputs:file = @textures/image_1.png@"));
@@ -761,7 +886,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(texture);
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertTrue(text().contains("@textures/a.png@"));
         assertFalse(text().contains("@textures/b.png@"));
@@ -782,7 +907,7 @@ class USDMaterialWriterTest {
         material.setBaseColorTextureMap(texture);
         material.setOcclusionTextureMap(other);
 
-        final var binding = writer.write(material, true, true, false);
+        final var binding = writer.write(material, true, true, false, false);
 
         final var text = text();
         assertTrue(binding.lostFeatures().isEmpty());
@@ -806,7 +931,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(texture);
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES), binding.lostFeatures());
         assertFalse(text().contains("UsdUVTexture"));
@@ -826,7 +951,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(texture);
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertTrue(text().contains("token inputs:wrapS = \"clamp\"\n"));
         assertTrue(text().contains("token inputs:wrapT = \"mirror\"\n"));
@@ -848,7 +973,7 @@ class USDMaterialWriterTest {
         material.setBaseColorTextureMap(texture);
         material.setNormalTextureMap(plain);
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         final var text = text();
         assertTrue(text.contains("""
@@ -881,7 +1006,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColorTextureMap(texture);
 
-        writer.write(material, true, false, false);
+        writer.write(material, true, false, false, false);
 
         assertTrue(text().contains("float2 inputs:scale = (0, 1)"));
         assertTrue(text().contains("float2 inputs:translation = (0, 0)"));
@@ -899,7 +1024,7 @@ class USDMaterialWriterTest {
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.OPAQUE);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertFalse(text().contains("opacity"));
     }
@@ -915,7 +1040,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertFalse(text().contains("opacity"));
     }
@@ -932,7 +1057,7 @@ class USDMaterialWriterTest {
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertTrue(text().contains("float inputs:opacity = 0.5"));
         assertFalse(text().contains("opacityThreshold"));
@@ -951,7 +1076,7 @@ class USDMaterialWriterTest {
         material.setAlphaMode(AlphaMode.MASK);
         material.setAlphaCutoff(CUTOFF);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertTrue(text().contains("float inputs:opacity = 0.5"));
         assertTrue(text().contains("float inputs:opacityThreshold = 0.4"));
@@ -968,7 +1093,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setAlphaMode(AlphaMode.MASK);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertTrue(text().contains("float inputs:opacityThreshold = 0.5"));
         assertFalse(text().contains("float inputs:opacity ="));
@@ -988,7 +1113,7 @@ class USDMaterialWriterTest {
         material.setBaseColorTextureMap(texture);
         material.setAlphaTextureMap(texture);
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.MATERIALS), binding.lostFeatures());
         assertTrue(text().contains("float inputs:opacity.connect = </Root/Material/BaseColorTexture.outputs:a>"));
@@ -1006,7 +1131,7 @@ class USDMaterialWriterTest {
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
         material.setAlphaTextureMap(register(new Texture(IMAGE_B, ID_B)));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES, GeometryFeature.MATERIALS), binding.lostFeatures());
     }
@@ -1022,7 +1147,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setAlphaTextureMap(register(new Texture(IMAGE_B, ID_B)));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES, GeometryFeature.MATERIALS), binding.lostFeatures());
     }
@@ -1039,7 +1164,7 @@ class USDMaterialWriterTest {
         material.setBaseColorTextureMap(new Texture(IMAGE_A, ID_A));
         material.setAlphaTextureMap(new Texture(IMAGE_A, ID_A));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.TEXTURES, GeometryFeature.MATERIALS), binding.lostFeatures());
     }
@@ -1059,9 +1184,9 @@ class USDMaterialWriterTest {
         final var bump = new Material();
         bump.setBumpTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        assertTrue(writer.write(ambient, true, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
-        assertTrue(writer.write(specular, true, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
-        assertTrue(writer.write(bump, true, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
+        assertTrue(writer.write(ambient, true, false, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
+        assertTrue(writer.write(specular, true, false, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
+        assertTrue(writer.write(bump, true, false, false, false).lostFeatures().contains(GeometryFeature.TEXTURES));
     }
 
     /**
@@ -1079,7 +1204,7 @@ class USDMaterialWriterTest {
         material.setDiffuseBlueColor((short) 0);
         material.setDiffuseTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
-        final var binding = writer.write(material, true, false, false);
+        final var binding = writer.write(material, true, false, false, false);
 
         assertEquals(Set.of(GeometryFeature.MATERIALS), binding.lostFeatures());
         assertTrue(text().contains(DIFFUSE_CONNECTION));
@@ -1098,7 +1223,7 @@ class USDMaterialWriterTest {
         final var material = new Material();
         material.setDiffuseRedColor(DIFFUSE);
 
-        writer.write(material, false, false, false);
+        writer.write(material, false, false, false, false);
 
         assertFalse(material.isBaseColorRedAvailable());
         assertFalse(material.isMetallicFactorAvailable());
@@ -1111,7 +1236,7 @@ class USDMaterialWriterTest {
     void constructor_whenBindingIsCreated_copiesLostFeatures() {
         final var lost = new HashSet<>(Set.of(GeometryFeature.TEXTURES));
 
-        final var binding = new USDMaterialWriter.Binding(MATERIAL_PATH, lost);
+        final var binding = new USDMaterialWriter.Binding(MATERIAL_PATH, lost, null);
         lost.clear();
 
         assertEquals(Set.of(GeometryFeature.TEXTURES), binding.lostFeatures());

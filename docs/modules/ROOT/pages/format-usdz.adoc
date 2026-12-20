@@ -151,12 +151,21 @@ Each shader declares its outputs, because Blender and `UsdShade` do not find the
 roughness maps can be different images; roughness is read from the green channel, metallic from the blue one and occlusion from
 the red one, following the convention of `Material`.
 
-A chunk with vertex colours and no base colour texture gets a material whose `diffuseColor` reads `displayColor`. A black base
-colour next to a base colour texture (Phong `Kd 0 0 0` with `map_Kd`) is not applied as a factor, because it would hide the
-texture.
+A chunk with vertex colours and no base colour texture gets a material whose `diffuseColor` reads `displayColor`.
+`UsdPreviewSurface` cannot multiply two colours, so the base colour of the material multiplies the values of `displayColor` when
+they are written, and nothing is lost (a black Phong `Kd` is not applied). When the colours are translucent and the alpha mode is `BLEND`
+or `MASK`, or the chunk has no material, `opacity` reads `displayOpacity`, which is multiplied by the alpha of the base colour; an
+opaque material ignores it, as in glTF. With a base colour texture, the surface only reads the texture.
 
-Images must be PNG or JPEG (they are recognised by their signature, not by their name); others are reported as lost. In a
-package they go in `textures/`, each image once. When a plain layer is written to a stream, the listener must be a
+A metallic or roughness factor that a physically based material lacks is written as 1, which is what it means in glTF and in
+this library, because the fallbacks of USD are different (0 and 0.5).
+
+A black base colour next to a base colour texture (Phong `Kd 0 0 0` with `map_Kd`) is not applied as a factor, because it
+would hide the texture.
+
+Images must be PNG or JPEG (they are recognised by their signature, not by their name); others are reported as lost. The USD
+tools choose how to read an image by its extension, so a name gets the one of its contents when it has another (`wood` and
+`wood.PNG` are written as `wood.png` in a package). In a package they go in `textures/`, each image once. When a plain layer is written to a stream, the listener must be a
 `USDZWriterListener`, whose additional method gives the stream of each image (its name is the asset path of the layer);
 otherwise the images are lost. Without a listener, the material library and the images of an OBJ source are found next to
 it, as `OBJWriter` does.

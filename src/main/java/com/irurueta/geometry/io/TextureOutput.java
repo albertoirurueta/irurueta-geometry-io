@@ -98,6 +98,21 @@ final class TextureOutput {
     private static final byte[] BMP_SIGNATURE = {'B', 'M'};
 
     /**
+     * Extension of PNG images.
+     */
+    private static final String PNG_EXTENSION = ".png";
+
+    /**
+     * Extension of JPEG images.
+     */
+    private static final String JPEG_EXTENSION = ".jpg";
+
+    /**
+     * Other usual extension of JPEG images.
+     */
+    private static final String JPEG_LONG_EXTENSION = ".jpeg";
+
+    /**
      * Folder where images are written, or null in stream mode.
      */
     private final File folder;
@@ -123,6 +138,11 @@ final class TextureOutput {
     private final Map<String, File> createdFiles = new HashMap<>();
 
     /**
+     * True if the names of the images must have the extension of their contents.
+     */
+    private boolean imageExtensions;
+
+    /**
      * Creates an output that writes images into a folder.
      *
      * @param folder folder where images are written.
@@ -140,6 +160,15 @@ final class TextureOutput {
     TextureOutput(final StreamSupplier supplier) {
         this.folder = null;
         this.supplier = supplier;
+    }
+
+    /**
+     * Makes the names of the images registered from now on have the extension of their contents, for formats whose tools
+     * choose how to read an image by its extension. An extension that only differs in case is kept when images
+     * are written into a folder, as the same file can already be there, and is written in lower case otherwise.
+     */
+    void useImageExtensions() {
+        imageExtensions = true;
     }
 
     /**
@@ -257,10 +286,10 @@ final class TextureOutput {
             return "";
         }
         if (startsWith(header, length, PNG_SIGNATURE)) {
-            return ".png";
+            return PNG_EXTENSION;
         }
         if (startsWith(header, length, JPEG_SIGNATURE)) {
-            return ".jpg";
+            return JPEG_EXTENSION;
         }
         if (startsWith(header, length, GIF_SIGNATURE)) {
             return ".gif";
@@ -328,9 +357,34 @@ final class TextureOutput {
      * @param image   image of the texture.
      * @return wanted name.
      */
-    private static String baseNameOf(final Texture texture, final File image) {
+    private String baseNameOf(final Texture texture, final File image) {
         final var named = texture.isFileNameAvailable() ? lastPart(texture.getFileName()) : null;
-        return named != null ? named : UNNAMED_PREFIX + texture.getId() + extensionOf(image);
+        if (named == null) {
+            return UNNAMED_PREFIX + texture.getId() + extensionOf(image);
+        }
+        return imageExtensions ? withImageExtension(named, extensionOf(image)) : named;
+    }
+
+    /**
+     * Gives a name the extension of an image.
+     *
+     * @param name      original name.
+     * @param extension extension of the contents of the image, or empty if they are not known.
+     * @return the name, if it has the right extension. Otherwise, a PNG or JPEG extension that does not match the
+     * contents is replaced, and the right one is added after any other.
+     */
+    private String withImageExtension(final String name, final String extension) {
+        final var dot = name.lastIndexOf('.');
+        final var current = dot > 0 ? name.substring(dot).toLowerCase(Locale.ROOT) : "";
+        if (extension.isEmpty()) {
+            return name;
+        }
+        if (current.equals(extension) || JPEG_LONG_EXTENSION.equals(current) && JPEG_EXTENSION.equals(extension)) {
+            return folder != null ? name : name.substring(0, dot) + current;
+        }
+        final var isImage = PNG_EXTENSION.equals(current) || JPEG_EXTENSION.equals(current)
+                || JPEG_LONG_EXTENSION.equals(current);
+        return (isImage ? name.substring(0, dot) : name) + extension;
     }
 
     /**

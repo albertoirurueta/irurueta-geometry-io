@@ -23,7 +23,7 @@ import java.util.Set;
 /**
  * Writes the chunks of a mesh as prims of a USD layer, through a {@link USDLayerWriter}, so that the text and the
  * crate encodings hold the same scene. Each chunk becomes one prim, a child of the prim that is open when
- * {@link #writeChunk(DataChunk, String, boolean)} is called (the root of the layer).
+ * {@link #writeChunk(DataChunk, String, boolean, float[])} is called (the root of the layer).
  * <p>
  * The mapping is:
  * <ul>
@@ -108,7 +108,7 @@ class USDChunkWriter {
      * Name of the primvars that the chunk writer gives to its own arrays, so extra attributes do not use them.
      */
     private static final List<String> RESERVED = List.of(USDFormat.ST, USDFormat.ST1, USDFormat.DISPLAY_COLOR,
-            USDFormat.PRIMVAR_DISPLAY_OPACITY.substring(USDFormat.PRIMVAR_PREFIX.length()));
+            USDFormat.DISPLAY_OPACITY);
 
     /**
      * Base name of the prims of triangles.
@@ -202,17 +202,47 @@ class USDChunkWriter {
     }
 
     /**
+     * Indicates if the colours that are written for a chunk have an alpha that is not opaque.
+     *
+     * @param chunk chunk to check.
+     * @return true if any vertex is not opaque, false if all of them are or the colours have no alpha.
+     */
+    static boolean hasTranslucentColors(final DataChunk chunk) {
+        final var components = chunk.getColorComponents();
+        if (!hasAlpha(components)) {
+            return false;
+        }
+        if (chunk.isFloatColorDataAvailable()) {
+            final var floats = chunk.getFloatColorData();
+            for (var i = alphaIndexOf(components); i < floats.length; i += components) {
+                if (!(floats[i] >= 1.0f)) {
+                    return true;
+                }
+            }
+        } else if (chunk.isColorDataAvailable()) {
+            final var shorts = chunk.getColorData();
+            for (var i = alphaIndexOf(components); i < shorts.length; i += components) {
+                if (shorts[i] < MAX_LEVEL) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Writes a chunk as a prim.
      *
      * @param chunk        chunk to write.
      * @param materialPath path of the material that the prim is bound to, or {@code null} for none.
      * @param doubleSided  true to mark the prim as double sided.
+     * @param colorFactor  red, green, blue and alpha factors applied to the colours, or {@code null} for none.
      * @return features of the chunk that cannot be written, which is empty if nothing is lost or the chunk is skipped.
      * @throws LoaderException if the arrays of the chunk are not consistent or a coordinate is not finite.
      * @throws IOException     if the data cannot be written.
      */
-    Set<GeometryFeature> writeChunk(final DataChunk chunk, final String materialPath, final boolean doubleSided)
-            throws LoaderException, IOException {
+    Set<GeometryFeature> writeChunk(final DataChunk chunk, final String materialPath, final boolean doubleSided,
+                                    final float[] colorFactor) throws LoaderException, IOException {
         final var vertexCount = ChunkChecks.check(chunk);
         final var lost = EnumSet.noneOf(GeometryFeature.class);
         final var originalIndices = chunk.getIndicesData();
@@ -250,7 +280,7 @@ class USDChunkWriter {
             layer.floatArray(USDFormat.TYPE_FLOAT_ARRAY, USDFormat.ATTR_WIDTHS, 1, new float[]{width}, 1,
                     USDFormat.INTERPOLATION_CONSTANT);
         }
-        writeAttributes(source, type, order, count, lost);
+        writeAttributes(source, type, new Gathering(order, count, colorFactor), lost);
         if (doubleSided) {
             layer.attribute(USDFormat.TYPE_BOOL, USDFormat.ATTR_DOUBLE_SIDED, true, Boolean.TRUE);
         }
@@ -298,16 +328,17 @@ class USDChunkWriter {
     /**
      * Writes normals, texture coordinates, colours and extra attributes.
      *
-     * @param chunk chunk with the data, without a transform that has to be applied.
-     * @param type  type of the primitives.
-     * @param order indices through which the arrays are gathered, or null.
-     * @param count number of vertices written.
-     * @param lost  receives the features that cannot be written.
+     * @param chunk     chunk with the data, without a transform that has to be applied.
+     * @param type      type of the primitives.
+     * @param gathering vertices that are written, and factors applied to their colours.
+     * @param lost      receives the features that cannot be written.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value cannot be written.
      */
-    private void writeAttributes(final DataChunk chunk, final PrimitiveType type, final int[] order, final int count,
+    private void writeAttributes(final DataChunk chunk, final PrimitiveType type, final Gathering gathering,
                                  final Set<GeometryFeature> lost) throws IOException, LoaderException {
+        final var order = gathering.order();
+        final var count = gathering.count();
         if (chunk.isNormalsDataAvailable() && type != PrimitiveType.LINES) {
             writeVertexArray(new ArrayTarget(USDFormat.TYPE_NORMAL3F_ARRAY, USDFormat.ATTR_NORMALS), XYZ,
                     chunk.getNormalsData(), order, count, GeometryFeature.NORMALS, lost);
@@ -322,12 +353,12 @@ class USDChunkWriter {
                     GeometryFeature.SECOND_TEXTURE_COORDINATES, lost);
         }
         if (chunk.isFloatColorDataAvailable()) {
-            writeColors(chunk.getFloatColorData(), null, chunk.getColorComponents(), order, count, lost);
+            writeColors(chunk.getFloatColorData(), null, chunk.getColorComponents(), gathering, lost);
             if (chunk.isColorDataAvailable()) {
                 lost.add(GeometryFeature.VERTEX_COLORS);
             }
         } else if (chunk.isColorDataAvailable()) {
-            writeColors(null, chunk.getColorData(), chunk.getColorComponents(), order, count, lost);
+            writeColors(null, chunk.getColorData(), chunk.getColorComponents(), gathering, lost);
         }
         final var primvars = new USDNames.Unique();
         for (final var reserved : RESERVED) {
@@ -372,21 +403,23 @@ class USDChunkWriter {
      * @param floats     floating point colours, or null.
      * @param shorts     8-bit sRGB colours, or null.
      * @param components number of components of each colour: 1 (grey), 2 (grey and alpha), 3 or 4.
-     * @param order      indices through which the colours are gathered, or null.
-     * @param count      number of vertices written.
+     * @param gathering  vertices that are written, and factors applied to their colours.
      * @param lost       receives the features that cannot be written.
      * @throws IOException     if the data cannot be written.
      * @throws LoaderException if a value cannot be written.
      */
-    private void writeColors(final float[] floats, final short[] shorts, final int components, final int[] order,
-                             final int count, final Set<GeometryFeature> lost) throws IOException, LoaderException {
+    private void writeColors(final float[] floats, final short[] shorts, final int components,
+                             final Gathering gathering, final Set<GeometryFeature> lost)
+            throws IOException, LoaderException {
         if (components < 1) {
             return;
         }
-        final var alpha = components == UV || components >= MAX_COMPONENTS;
+        final var order = gathering.order();
+        final var count = gathering.count();
+        final var alpha = hasAlpha(components);
         final var green = components >= XYZ ? 1 : 0;
         final var blue = components >= XYZ ? 2 : 0;
-        final var alphaIndex = components == UV ? 1 : XYZ;
+        final var alphaIndex = alphaIndexOf(components);
         final var rgb = new float[count * XYZ];
         final var opacity = alpha ? new float[count] : null;
         for (var i = 0; i < count; i++) {
@@ -407,12 +440,54 @@ class USDChunkWriter {
                 }
             }
         }
+        applyFactor(gathering.colorFactor(), rgb, opacity);
         layer.floatArray(USDFormat.TYPE_COLOR3F_ARRAY, USDFormat.PRIMVAR_DISPLAY_COLOR, XYZ, rgb, count * XYZ,
                 USDFormat.INTERPOLATION_VERTEX);
         if (alpha) {
             layer.floatArray(USDFormat.TYPE_FLOAT_ARRAY, USDFormat.PRIMVAR_DISPLAY_OPACITY, 1, opacity, count,
                     USDFormat.INTERPOLATION_VERTEX);
         }
+    }
+
+    /**
+     * Multiplies colours and opacities by the factors of their material.
+     *
+     * @param factor  red, green, blue and alpha factors, or null to keep the colours as they are.
+     * @param rgb     colours, which are modified.
+     * @param opacity opacities, which are modified, or null if there are none.
+     */
+    private static void applyFactor(final float[] factor, final float[] rgb, final float[] opacity) {
+        if (factor == null) {
+            return;
+        }
+        for (var i = 0; i < rgb.length; i++) {
+            rgb[i] *= factor[i % XYZ];
+        }
+        if (opacity != null) {
+            for (var i = 0; i < opacity.length; i++) {
+                opacity[i] *= factor[XYZ];
+            }
+        }
+    }
+
+    /**
+     * Indicates if colours have alpha.
+     *
+     * @param components number of components of each colour.
+     * @return true for 2 components (grey and alpha), and for 4 or more.
+     */
+    private static boolean hasAlpha(final int components) {
+        return components == UV || components >= MAX_COMPONENTS;
+    }
+
+    /**
+     * Gets the position of the alpha of a colour.
+     *
+     * @param components number of components of each colour, which has alpha.
+     * @return position of the alpha among the components.
+     */
+    private static int alphaIndexOf(final int components) {
+        return components == UV ? 1 : XYZ;
     }
 
     /**
@@ -633,5 +708,15 @@ class USDChunkWriter {
      * @param name name of the attribute.
      */
     private record ArrayTarget(String type, String name) {
+    }
+
+    /**
+     * Vertices of a chunk that are written.
+     *
+     * @param order       indices through which the arrays are gathered, or null.
+     * @param count       number of vertices written.
+     * @param colorFactor red, green, blue and alpha factors applied to the colours, or null.
+     */
+    private record Gathering(int[] order, int count, float[] colorFactor) {
     }
 }
