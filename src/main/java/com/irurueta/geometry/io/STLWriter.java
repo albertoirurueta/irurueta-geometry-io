@@ -164,7 +164,7 @@ public class STLWriter extends GeometryWriter {
      */
     private static final EnumSet<GeometryFeature> ALWAYS_LOST = EnumSet.complementOf(EnumSet.of(GeometryFeature.NORMALS,
             GeometryFeature.NAMES, GeometryFeature.VERTEX_COLORS, GeometryFeature.TRANSFORMS, GeometryFeature.POINTS,
-            GeometryFeature.LINES));
+            GeometryFeature.LINES, GeometryFeature.TRIANGLES));
 
     /**
      * File where trans-coded data will be written to, or null when writing to a stream.

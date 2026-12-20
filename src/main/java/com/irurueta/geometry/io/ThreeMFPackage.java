@@ -29,11 +29,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
-import javax.xml.stream.XMLStreamReader;
-import javax.xml.stream.util.StreamReaderDelegate;
 
 /**
  * Open 3MF package (an OPC container, which is a ZIP file).
@@ -77,16 +74,6 @@ final class ThreeMFPackage implements Closeable {
      * Segment that refers to the parent folder.
      */
     private static final String PARENT = "..";
-
-    /**
-     * Name of the XML stream property that disables external entities in the JDK.
-     */
-    private static final String ACCESS_EXTERNAL_DTD = "javax.xml.accessExternalDTD";
-
-    /**
-     * Name of the XML stream property that disables external schemas in the JDK.
-     */
-    private static final String ACCESS_EXTERNAL_SCHEMA = "javax.xml.accessExternalSchema";
 
     /**
      * Underlying ZIP file.
@@ -201,23 +188,6 @@ final class ThreeMFPackage implements Closeable {
     }
 
     /**
-     * Creates an XML reader that rejects DTDs and never resolves external entities.
-     *
-     * @param in stream with the XML data.
-     * @return XML reader, positioned before the first event.
-     * @throws XMLStreamException if the reader cannot be created. Reading a DTD later throws it too.
-     */
-    static XMLStreamReader newXmlReader(final InputStream in) throws XMLStreamException {
-        final var factory = XMLInputFactory.newFactory();
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, true);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
-        setIfSupported(factory, ACCESS_EXTERNAL_DTD);
-        setIfSupported(factory, ACCESS_EXTERNAL_SCHEMA);
-        return new NoDtdReader(factory.createXMLStreamReader(in));
-    }
-
-    /**
      * Indicates whether a file is a 3MF package: a ZIP file whose root relationships have a 3D model.
      * It never throws: any other kind of file just returns false.
      *
@@ -245,7 +215,7 @@ final class ThreeMFPackage implements Closeable {
     private String findModelEntryName() throws LoaderException {
         final var rels = require(ThreeMFFormat.ENTRY_ROOT_RELS);
         try (var in = zip.getInputStream(rels)) {
-            final var reader = newXmlReader(in);
+            final var reader = XmlReaders.newReader(in);
             try {
                 while (reader.hasNext()) {
                     if (reader.next() == XMLStreamConstants.START_ELEMENT
@@ -370,69 +340,6 @@ final class ThreeMFPackage implements Closeable {
             return Arrays.equals(header, SIGNATURE_LOCAL) || Arrays.equals(header, SIGNATURE_EMPTY);
         } catch (final IOException e) {
             return false;
-        }
-    }
-
-    /**
-     * Sets a property of the factory when the implementation supports it.
-     *
-     * @param factory factory to configure.
-     * @param name    name of the property, set to an empty string (no access).
-     */
-    private static void setIfSupported(final XMLInputFactory factory, final String name) {
-        if (factory.isPropertySupported(name)) {
-            factory.setProperty(name, "");
-        }
-    }
-
-    /**
-     * XML reader that fails when it finds a DTD.
-     */
-    private static final class NoDtdReader extends StreamReaderDelegate {
-
-        /**
-         * Constructor.
-         *
-         * @param reader reader to wrap.
-         */
-        NoDtdReader(final XMLStreamReader reader) {
-            super(reader);
-        }
-
-        /**
-         * Gets the next event.
-         *
-         * @return next event.
-         * @throws XMLStreamException if there is a DTD or the data is malformed.
-         */
-        @Override
-        public int next() throws XMLStreamException {
-            return check(super.next());
-        }
-
-        /**
-         * Gets the next start or end element, skipping whitespace, comments and instructions.
-         *
-         * @return next event.
-         * @throws XMLStreamException if there is a DTD or the data is malformed.
-         */
-        @Override
-        public int nextTag() throws XMLStreamException {
-            return check(super.nextTag());
-        }
-
-        /**
-         * Fails if the event is a DTD.
-         *
-         * @param event event.
-         * @return the event.
-         * @throws XMLStreamException if the event is a DTD.
-         */
-        private static int check(final int event) throws XMLStreamException {
-            if (event == DTD) {
-                throw new XMLStreamException("DTDs are not allowed in 3MF files");
-            }
-            return event;
         }
     }
 }

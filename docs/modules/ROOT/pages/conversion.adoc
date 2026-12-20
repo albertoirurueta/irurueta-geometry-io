@@ -1,6 +1,6 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF and USD (USDZ, USDA, USDC) keeps and loses, how writers report lost data, and the strict option.
-:keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 keeps and loses, how writers report lost data, and the strict option.
+:keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, XYZ, PCD, LAS, E57, point cloud, TRIANGLES, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -10,7 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter` and `USDZWriter`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter`, `USDZWriter`, `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer`. The report does not change what is written.
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -45,8 +45,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | `COLOR_ALPHA`
 | The colours have 4 components and any alpha is not 255.
 
-| `POINTS`, `LINES`
-| `getPrimitiveType()` of a chunk that has vertices.
+| `POINTS`, `LINES`, `TRIANGLES`
+| `getPrimitiveType()` of a chunk that has vertices. Only the writers of point cloud formats (XYZ, PCD, LAS and E57) report
+`TRIANGLES`, because every other format holds triangles. They write the vertices of a mesh and report `TRIANGLES` (and `LINES`)
+as lost.
 
 | `NAMES`
 | The chunk has a name.
@@ -72,9 +74,9 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 
 == What each format holds
 
-[cols="2,1,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="2,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF | USD
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF | USD | XYZ | PCD | LAS | E57
 
 | Positions and triangles
 | yes
@@ -87,6 +89,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes
+| points only (`TRIANGLES` is lost)
+| points only (`TRIANGLES` is lost)
+| points only (`TRIANGLES` is lost)
+| points only (`TRIANGLES` is lost)
 
 | Normals
 | yes
@@ -99,6 +105,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no (3MF has none)
 | yes
+| yes
+| yes
+| no
+| yes (`nor:` extension)
 
 | Texture coordinates (first set)
 | yes
@@ -111,6 +121,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (V is flipped)
 | yes (`m:texture2dgroup`)
 | yes (`primvars:st`)
+| no
+| no
+| no
+| no
 
 | Second texture coordinates
 | no
@@ -123,6 +137,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`TEXCOORD_1`)
 | yes, only if it is the written set
 | yes (`primvars:st1`)
+| no
+| no
+| no
+| no
 
 | Colours (0 to 255)
 | extension, off by default
@@ -135,6 +153,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`COLOR_0`, stored linear)
 | yes (`m:colorgroup`, with alpha)
 | yes (`displayColor`, linear, with `displayOpacity`)
+| yes (no alpha)
+| yes (`rgb`, and `rgba` with alpha)
+| yes (record formats 2, 3, 5, 7, 8 and 10; no alpha)
+| yes (no alpha)
 
 | Float colours
 | no
@@ -147,6 +169,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`COLOR_0`, `FLOAT`)
 | no (written as 8-bit sRGB)
 | yes (`displayColor`, clamped to 0 to 1)
+| no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
 
 | Points
 | yes (`p`)
@@ -159,6 +185,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (mode 0)
 | no
 | yes (`Points` prim)
+| yes
+| yes
+| yes
+| yes
 
 | Lines
 | yes (`l`)
@@ -171,6 +201,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (mode 1)
 | no
 | yes (linear `BasisCurves` prim)
+| no (written as vertices)
+| no (written as vertices)
+| no (written as vertices)
+| no (written as vertices)
 
 | Names of chunks
 | yes (`g`)
@@ -183,6 +217,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (node and mesh)
 | yes (`name` of the object)
 | yes (prim name and `displayName`)
+| no
+| no
+| no
+| read (name of the scan); not written
 
 | Extra vertex attributes
 | no
@@ -195,6 +233,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`_NAME`, up to 4 components)
 | no
 | yes (`primvars:<name>`, up to 4 components)
+| `intensity` written; any column read
+| yes
+| yes (`LASAttribute` values)
+| `intensity` written; any numeric field read
 
 | Transforms
 | baked into the coordinates
@@ -207,6 +249,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`matrix` of the node, or baked into the coordinates)
 | yes (`transform` of the component or item, or baked into the coordinates)
 | yes (`xformOp:transform`, or baked into the coordinates)
+| applied to the coordinates
+| applied to the coordinates
+| applied to the coordinates
+| applied to the coordinates
 
 | Phong materials
 | yes (`.mtl`)
@@ -219,6 +265,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | approximated as PBR
 | base colour and transparency (`basematerials`)
 | approximated as PBR
+| no
+| no
+| no
+| no
 
 | Names of materials
 | yes
@@ -231,6 +281,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes (`name` of the material)
 | yes (`name` of the `base`)
 | yes (name of the `Material` prim)
+| no
+| no
+| no
+| no
 
 | PBR materials
 | only metallic, roughness, emissive and the normal map
@@ -243,6 +297,10 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | no
 | yes (`UsdPreviewSurface`)
+| no
+| no
+| no
+| no
 
 | Textures
 | files next to the OBJ, in the `.mtl`
@@ -255,8 +313,11 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | PNG and JPEG images, in the file or next to it
 | PNG and JPEG images, inside the package
 | PNG and JPEG images, in the package or next to the layer
+| no
+| no
+| no
+| no
 |===
-
 
 Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
 `TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`. JSON v2 and v1 hold them. glTF holds them as the
@@ -264,7 +325,7 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFLoader` applies the transforms of the nodes to
 the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
-`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none.
+`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none. The loaders of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source loader back to the coordinates.
 
 == Conversion matrix
 
@@ -274,12 +335,12 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
 The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
 (`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFLoader` reads, written from the binary v3 source too,
-with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their loader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
-[cols="1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF | USD (USDC) | USD (USDA package)
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF | USD (USDC) | USD (USDA package) | XYZ | PCD (ASCII) | PCD (binary) | LAS | E57
 
 | OBJ
 | Lossy: `VERTEX_COLORS`
@@ -294,6 +355,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`
 | Lossy: `MATERIALS`, `TEXTURES`
 | Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
 
 | PLY
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
@@ -308,6 +374,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`
 | Lossy: `NORMALS`, `MATERIALS`
 | Lossy: `NORMALS`, `MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
 
 | STL (ASCII)
 | Full
@@ -322,6 +393,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`
 | Full
 | Full
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NORMALS`, `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
 
 | STL (binary)
 | Lossy: `VERTEX_COLORS`
@@ -336,6 +412,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`
 | Full
 | Full
+| Lossy: `TRIANGLES`
+| Lossy: `TRIANGLES`
+| Lossy: `TRIANGLES`
+| Lossy: `NORMALS`, `TRIANGLES`
+| Lossy: `TRIANGLES`
 
 | Binary v3
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -350,6 +431,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | Binary v2
 | Lossy: `VERTEX_COLORS`, `TEXTURES`
@@ -364,6 +450,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`
 | Lossy: `MATERIALS`, `TEXTURES`
 | Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
 
 | JSON v2
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -378,6 +469,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | JSON v1
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -392,6 +488,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | glTF
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -406,6 +507,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
 | Full
 | Full
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
 
 | 3MF
 | Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`
@@ -420,6 +526,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Full
+| Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
+| Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
 
 | USD (read from a USDA package)
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -434,6 +545,88 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
 | Full
 | Full
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+
+| XYZ
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`
+| Full
+
+| PCD
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `COLOR_ALPHA`, `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `COLOR_ALPHA`, `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+| Lossy: `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+
+| LAS
+| Lossy: `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+
+| E57
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+| Lossy: `NAMES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `NAMES`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NORMALS`, `NAMES`
+| Lossy: `NAMES`
+
 |===
 
 
@@ -494,6 +687,18 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   as `Points` and `BasisCurves` prims, so `POINTS` and `LINES` are not lost, and neither are `TRANSFORMS`, `NAMES`,
   `MATERIAL_NAMES`, `TEXTURE_SAMPLING` and the second set of texture coordinates. A coordinate that is not finite is an error.
   Chunks without vertices or primitives are skipped. A USD package cannot exceed 4 GiB (see xref:format-usdz.adoc[]).
+* The writers of the point cloud formats (`XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer`) write the vertices of a chunk and
+  nothing else, so a mesh loses its faces: they report `TRIANGLES` (and `LINES` for a chunk of lines) as lost, and `write()` throws
+  `LostDataException` in strict mode. This is why `GeometryFeature.TRIANGLES` exists: the other formats hold triangles. They
+  also always lose `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`,
+  `TEXTURES`, `TEXTURE_SAMPLING` and `NAMES` when the chunk has them. `FLOAT_COLORS` are written as 8-bit sRGB colours when there
+  are no other colours, as in 3MF, and still reported. `TRANSFORMS` and `POINTS` are never lost: transforms are applied to the
+  coordinates and normals.
+* XYZ holds normals, colours and `intensity`, and loses `COLOR_ALPHA` and every other attribute (`EXTRA_ATTRIBUTES`). PCD holds normals, colours with alpha (`rgba`) and every attribute. LAS loses `NORMALS`,
+  `COLOR_ALPHA` and the attributes that are not a `LASAttribute`. E57 holds normals, colours and `intensity`, and loses `NAMES`
+  (it writes a single scan), `COLOR_ALPHA` and the other attributes. The loaders of these formats have no `LINES`, `NAMES`
+  (except the name of an E57 scan) or materials, so most of their cells are `Full` or lose only the data the target does not hold.
+  A PCD intensity from 0 to 1 is stored as a whole number in LAS, which is a rule of the format and is not reported.
 * Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
@@ -517,3 +722,4 @@ The report only covers what reaches the writer. A conversion also loses data tha
 * xref:format-binary.adoc#_writing_a_binary_file[Binary], xref:format-json.adoc#_writing_a_json_file[JSON] and
   xref:format-gltf.adoc#_writing_a_gltf_file[glTF], xref:format-3mf.adoc#_writing_a_3mf_file[3MF] and
   xref:format-usdz.adoc#_writing_a_usd_file[USD (USDZ, USDA and USDC)]; the writing guide of USD also says when to write a plain `.usdc` instead of a package.
+* xref:format-xyz.adoc#_writing_an_xyz_file[XYZ], xref:format-pcd.adoc#_writing_a_pcd_file[PCD], xref:format-las.adoc#_writing_a_las_file[LAS] and xref:format-e57.adoc#_writing_an_e57_file[E57]: the origin of a point cloud source is added back to the coordinates.

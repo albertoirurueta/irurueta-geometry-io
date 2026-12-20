@@ -964,7 +964,7 @@ class ThreeMFWriterTest {
      * @throws Exception if the document is malformed.
      */
     private static int count(final String xml, final String name) throws Exception {
-        final var reader = ThreeMFPackage.newXmlReader(new ByteArrayInputStream(
+        final var reader = XmlReaders.newReader(new ByteArrayInputStream(
                 xml.getBytes(StandardCharsets.UTF_8)));
         var result = 0;
         try {

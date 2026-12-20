@@ -98,5 +98,10 @@ public enum GeometryFeature {
     /**
      * Sampling parameters of textures (scale, offset, wrap modes and texture coordinates set).
      */
-    TEXTURE_SAMPLING
+    TEXTURE_SAMPLING,
+
+    /**
+     * Faces of triangles, which point-cloud formats cannot hold.
+     */
+    TRIANGLES
 }

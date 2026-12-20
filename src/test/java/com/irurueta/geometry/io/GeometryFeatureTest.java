@@ -27,7 +27,7 @@ class GeometryFeatureTest {
     /**
      * Number of features that writers can report.
      */
-    private static final int FEATURE_COUNT = 16;
+    private static final int FEATURE_COUNT = 17;
 
     /**
      * Verifies the number of values.

@@ -179,12 +179,22 @@ class GeometryFeaturesTest {
     }
 
     /**
-     * Checks that triangles are not a feature.
+     * Checks triangles.
      */
     @Test
-    void of_whenTriangles_returnsEmptySet() {
+    void of_whenTriangles_returnsTriangles() {
+        assertOnly(GeometryFeature.TRIANGLES, chunk -> {
+            chunk.setVerticesCoordinatesData(new float[THREE_VERTICES]);
+            chunk.setIndicesData(new int[]{0, 1, 2});
+        });
+    }
+
+    /**
+     * Checks that triangles without vertices are not a feature.
+     */
+    @Test
+    void of_whenTrianglesWithoutVertices_returnsEmptySet() {
         final var chunk = new DataChunk();
-        chunk.setVerticesCoordinatesData(new float[THREE_VERTICES]);
         chunk.setIndicesData(new int[]{0, 1, 2});
 
         assertTrue(GeometryFeatures.of(chunk).isEmpty());
@@ -236,6 +246,43 @@ class GeometryFeaturesTest {
             material.setTransparency((short) 1);
             chunk.setMaterial(material);
         });
+    }
+
+    /**
+     * Checks that each individual Phong property is reported as a material.
+     */
+    @Test
+    void of_whenEachPhongProperty_returnsMaterials() {
+        final var setups = java.util.List.<Consumer<Material>>of(
+                m -> m.setAmbientRedColor(COLOR),
+                m -> m.setAmbientGreenColor(COLOR),
+                m -> m.setAmbientBlueColor(COLOR),
+                m -> m.setDiffuseRedColor(COLOR),
+                m -> m.setDiffuseGreenColor(COLOR),
+                m -> m.setDiffuseBlueColor(COLOR),
+                m -> m.setSpecularRedColor(COLOR),
+                m -> m.setSpecularGreenColor(COLOR),
+                m -> m.setSpecularBlueColor(COLOR),
+                m -> m.setSpecularCoefficient(1.0f),
+                m -> m.setIllumination(Illumination.forValue(0)));
+        for (final var setup : setups) {
+            assertOnly(GeometryFeature.MATERIALS, chunk -> {
+                final var material = new Material();
+                setup.accept(material);
+                chunk.setMaterial(material);
+            });
+        }
+    }
+
+    /**
+     * Checks that an OBJ material without name has no features.
+     */
+    @Test
+    void of_whenOBJMaterialWithoutName_returnsEmptySet() {
+        final var chunk = new DataChunk();
+        chunk.setMaterial(new OBJMaterial(null));
+
+        assertTrue(GeometryFeatures.of(chunk).isEmpty());
     }
 
     /**

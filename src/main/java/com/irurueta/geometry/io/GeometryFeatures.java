@@ -54,13 +54,12 @@ final class GeometryFeatures {
         addIf(result, GeometryFeature.COLOR_ALPHA, hasAlpha(chunk));
 
         if (chunk.isVerticesCoordinatesDataAvailable()) {
-            switch (chunk.getPrimitiveType()) {
-                case POINTS -> result.add(GeometryFeature.POINTS);
-                case LINES -> result.add(GeometryFeature.LINES);
-                default -> {
-                    // triangles are held by every format
-                }
-            }
+            final var primitive = switch (chunk.getPrimitiveType()) {
+                case POINTS -> GeometryFeature.POINTS;
+                case LINES -> GeometryFeature.LINES;
+                case TRIANGLES -> GeometryFeature.TRIANGLES;
+            };
+            result.add(primitive);
         }
 
         addIf(result, GeometryFeature.NAMES, chunk.isNameAvailable());

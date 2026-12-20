@@ -103,6 +103,56 @@ final class GeometryFormatDetector {
     private static final String USD_EXTENSION = ".usd";
 
     /**
+     * Magic word that starts every E57 file.
+     */
+    private static final String E57_MAGIC = "ASTM-E57";
+
+    /**
+     * Magic word that starts every LAS and LAZ file.
+     */
+    private static final String LAS_MAGIC = "LASF";
+
+    /**
+     * Prefix of the first line of PCD files.
+     */
+    private static final String PCD_MAGIC = "# .PCD";
+
+    /**
+     * Keywords that start the first line that is not a comment of a PCD header.
+     */
+    private static final String[] PCD_KEYWORDS = {"VERSION", "FIELDS", "COLUMNS"};
+
+    /**
+     * Number of leading bytes inspected to detect a PCD header.
+     */
+    private static final int PCD_PROBE_SIZE = 4096;
+
+    /**
+     * Extension of PCD files, in lower case and including the dot.
+     */
+    private static final String PCD_EXTENSION = ".pcd";
+
+    /**
+     * Extension of E57 files, in lower case and including the dot.
+     */
+    private static final String E57_EXTENSION = ".e57";
+
+    /**
+     * Extension of LAS files, in lower case and including the dot.
+     */
+    private static final String LAS_EXTENSION = ".las";
+
+    /**
+     * Extension of LAZ files, in lower case and including the dot.
+     */
+    private static final String LAZ_EXTENSION = ".laz";
+
+    /**
+     * Extensions of text point cloud files, in lower case and including the dot.
+     */
+    private static final String[] XYZ_EXTENSIONS = {".xyz", ".pts", ".xyzrgb", ".xyzn"};
+
+    /**
      * Constructor. Prevents instantiation of this utility class.
      */
     private GeometryFormatDetector() {
@@ -110,12 +160,14 @@ final class GeometryFormatDetector {
 
     /**
      * Detects the format of provided file.
-     * Content is checked first, in this order: PLY (first line is {@code ply}),
+     * Content is checked first, in this order: PLY (first line is {@code ply}), PCD (see
+     * {@link #startsWithPcdHeader(File)}), E57 ({@code ASTM-E57}), LAS ({@code LASF}, also used by LAZ),
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
      * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), USD ({@code #usda} or
      * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
-     * {@link GLTFLoader#isGltfHead(byte[], int)}), STL and OBJ. If the content is not recognised, the file extension is used,
+     * {@link GLTFLoader#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
+     * {@link XYZLoader#isValidFile()}). If the content is not recognised, the file extension is used,
      * ignoring case.
      *
      * @param file file to be inspected.
@@ -127,6 +179,15 @@ final class GeometryFormatDetector {
 
         if (startsWithPlyMagic(head)) {
             return GeometryFormat.PLY;
+        }
+        if (startsWithPcdHeader(file)) {
+            return GeometryFormat.PCD;
+        }
+        if (startsWith(head, E57_MAGIC)) {
+            return GeometryFormat.E57;
+        }
+        if (startsWith(head, LAS_MAGIC)) {
+            return GeometryFormat.LAS;
         }
         if (startsWithBinaryV3Magic(head)) {
             return GeometryFormat.BINARY3;
@@ -155,6 +216,9 @@ final class GeometryFormatDetector {
         }
         if (isValidObj(file)) {
             return GeometryFormat.OBJ;
+        }
+        if (isValidXyz(file)) {
+            return GeometryFormat.XYZ;
         }
         return detectByExtension(file.getName());
     }
@@ -287,6 +351,63 @@ final class GeometryFormatDetector {
     }
 
     /**
+     * Indicates whether file content is a valid text point cloud file.
+     *
+     * @param file file to be checked.
+     * @return true if content is valid, false otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean isValidXyz(final File file) throws IOException {
+        try (var loader = new XYZLoader(file)) {
+            return loader.isValidFile();
+        } catch (final LockedException e) {
+            // never happens because the loader has just been created
+            return false;
+        }
+    }
+
+    /**
+     * Indicates whether a file starts with a PCD header: its first line starts with {@code # .PCD}, or the first line
+     * that is not a comment starts with {@code VERSION}, {@code FIELDS} or {@code COLUMNS}.
+     *
+     * @param file file to be inspected.
+     * @return true if a PCD header is found, false otherwise.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean startsWithPcdHeader(final File file) throws IOException {
+        final byte[] bytes;
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            bytes = in.readNBytes(PCD_PROBE_SIZE);
+        }
+        final var lines = new String(bytes, StandardCharsets.ISO_8859_1).split("\\r\\n|\\r|\\n");
+        if (lines.length > 0 && lines[0].startsWith(PCD_MAGIC)) {
+            return true;
+        }
+        for (final var line : lines) {
+            final var trimmed = line.strip();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                return startsWithPcdKeyword(trimmed);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Indicates whether a line starts with a PCD header keyword.
+     *
+     * @param line stripped line.
+     * @return true if it starts with a keyword, false otherwise.
+     */
+    private static boolean startsWithPcdKeyword(final String line) {
+        for (final var keyword : PCD_KEYWORDS) {
+            if (line.startsWith(keyword)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Detects a format from a file name extension, ignoring case.
      *
      * @param name file name.
@@ -315,6 +436,20 @@ final class GeometryFormatDetector {
         if (lower.endsWith(USDZ_EXTENSION) || lower.endsWith(USDA_EXTENSION) || lower.endsWith(USDC_EXTENSION)
                 || lower.endsWith(USD_EXTENSION)) {
             return GeometryFormat.USDZ;
+        }
+        if (lower.endsWith(PCD_EXTENSION)) {
+            return GeometryFormat.PCD;
+        }
+        if (lower.endsWith(E57_EXTENSION)) {
+            return GeometryFormat.E57;
+        }
+        if (lower.endsWith(LAS_EXTENSION) || lower.endsWith(LAZ_EXTENSION)) {
+            return GeometryFormat.LAS;
+        }
+        for (final var extension : XYZ_EXTENSIONS) {
+            if (lower.endsWith(extension)) {
+                return GeometryFormat.XYZ;
+            }
         }
         return null;
     }

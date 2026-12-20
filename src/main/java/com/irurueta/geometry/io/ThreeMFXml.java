@@ -114,7 +114,7 @@ final class ThreeMFXml implements AutoCloseable {
             throws LoaderException {
         final var input = pkg.open(entryName);
         try {
-            return new ThreeMFXml(ThreeMFPackage.newXmlReader(input), input, entryName, partKey);
+            return new ThreeMFXml(XmlReaders.newReader(input), input, entryName, partKey);
         } catch (final XMLStreamException | RuntimeException e) {
             closeQuietly(input);
             throw new LoaderException("Malformed XML in part " + entryName + COLON + e.getMessage(), e);

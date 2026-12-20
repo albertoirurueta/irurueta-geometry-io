@@ -21,6 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -88,6 +90,71 @@ class GeometryLoaderTest {
      * A value below the minimum limit of vertices in a chunk.
      */
     private static final int BELOW_MINIMUM_LIMIT = 0;
+
+    /**
+     * Size in bytes of a LAS 1.2 header.
+     */
+    private static final int LAS_HEADER_SIZE = 227;
+
+    /**
+     * Offset of the major version in a LAS header.
+     */
+    private static final int LAS_VERSION_MAJOR_OFFSET = 24;
+
+    /**
+     * Offset of the minor version in a LAS header.
+     */
+    private static final int LAS_VERSION_MINOR_OFFSET = 25;
+
+    /**
+     * Offset of the header size in a LAS header.
+     */
+    private static final int LAS_HEADER_SIZE_OFFSET = 94;
+
+    /**
+     * Offset of the offset to point data in a LAS header.
+     */
+    private static final int LAS_POINT_DATA_OFFSET = 96;
+
+    /**
+     * Offset of the point record format in a LAS header.
+     */
+    private static final int LAS_RECORD_FORMAT_OFFSET = 104;
+
+    /**
+     * Offset of the point record length in a LAS header.
+     */
+    private static final int LAS_RECORD_LENGTH_OFFSET = 105;
+
+    /**
+     * Offset of the scale factors in a LAS header.
+     */
+    private static final int LAS_SCALE_OFFSET = 131;
+
+    /**
+     * Point record format 0 with the compression bit of LAZ set.
+     */
+    private static final int LAZ_RECORD_FORMAT = 0x80;
+
+    /**
+     * Length in bytes of the records of point format 0.
+     */
+    private static final int LAS_RECORD_LENGTH = 20;
+
+    /**
+     * Length of the LAS magic word.
+     */
+    private static final int LAS_MAGIC_LENGTH = 4;
+
+    /**
+     * Number of axes with a scale factor in a LAS header.
+     */
+    private static final int LAS_AXES = 3;
+
+    /**
+     * Scale factor written in the LAS header.
+     */
+    private static final double LAS_SCALE = 0.01;
 
     /**
      * Temporary folder where generated files are stored.
@@ -474,6 +541,100 @@ class GeometryLoaderTest {
             assertInstanceOf(USDZLoader.class, loader);
             assertEquals(GeometryFormat.USDZ, loader.getGeometryFormat());
             assertSame(listener, loader.getListener());
+        }
+    }
+
+    /**
+     * Checks that a text point cloud is loaded by an {@link XYZLoader}.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenNumericTable_returnsXyzLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("cloud.dat");
+        Files.writeString(f, "1 2 3\n4 5 6\n7 8 9\n");
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(XYZLoader.class, loader);
+        }
+    }
+
+    /**
+     * Checks that a PCD file is loaded by a {@link PCDLoader}.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenPcdContent_returnsPcdLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("cloud.dat");
+        Files.writeString(f, "# .PCD v0.7 - Point Cloud Data file format\nVERSION 0.7\n");
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(PCDLoader.class, loader);
+        }
+    }
+
+    /**
+     * Checks that an E57 file is loaded by an {@link E57Loader}.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenE57Content_returnsE57Loader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("cloud.dat");
+        Files.writeString(f, "ASTM-E57 content");
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(E57Loader.class, loader);
+        }
+    }
+
+    /**
+     * Checks that a LAS file is loaded by a {@link LASLoader}.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenLasContent_returnsLasLoader() throws IOException, LoaderException {
+        final var f = tempDir.resolve("cloud.dat");
+        Files.writeString(f, "LASF content");
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(LASLoader.class, loader);
+        }
+    }
+
+    /**
+     * Checks that a LAZ file is detected as LAS and that loading it gives a clear error.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenLazFile_loadFailsWithClearError() throws IOException, LoaderException {
+        final var header = new byte[LAS_HEADER_SIZE];
+        System.arraycopy("LASF".getBytes(StandardCharsets.US_ASCII), 0, header, 0, LAS_MAGIC_LENGTH);
+        header[LAS_VERSION_MAJOR_OFFSET] = 1;
+        header[LAS_VERSION_MINOR_OFFSET] = 2;
+        final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putShort(LAS_HEADER_SIZE_OFFSET, (short) LAS_HEADER_SIZE);
+        buffer.putInt(LAS_POINT_DATA_OFFSET, LAS_HEADER_SIZE);
+        header[LAS_RECORD_FORMAT_OFFSET] = (byte) LAZ_RECORD_FORMAT;
+        buffer.putShort(LAS_RECORD_LENGTH_OFFSET, (short) LAS_RECORD_LENGTH);
+        for (var i = 0; i < LAS_AXES; i++) {
+            buffer.putDouble(LAS_SCALE_OFFSET + i * Double.BYTES, LAS_SCALE);
+        }
+        final var f = tempDir.resolve("cloud.laz");
+        Files.write(f, header);
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(LASLoader.class, loader);
+            final var e = assertThrows(LoaderException.class, loader::load);
+            assertEquals(LASLoader.LAZ_NOT_SUPPORTED, e.getMessage());
         }
     }
 

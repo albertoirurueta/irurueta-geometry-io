@@ -18,9 +18,6 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.xml.stream.XMLStreamConstants;
-import javax.xml.stream.XMLStreamException;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -368,66 +365,6 @@ class ThreeMFPackageTest {
     }
 
     /**
-     * Checks that XML data is read.
-     *
-     * @throws XMLStreamException if the XML is not read.
-     */
-    @Test
-    void newXmlReader_whenXmlIsPlain_readsElements() throws XMLStreamException {
-        final var reader = ThreeMFPackage.newXmlReader(stream("<?xml version=\"1.0\"?><a><b/></a>"));
-
-        assertEquals(XMLStreamConstants.START_ELEMENT, reader.nextTag());
-        assertEquals("a", reader.getLocalName());
-        assertEquals(XMLStreamConstants.START_ELEMENT, reader.next());
-        assertEquals("b", reader.getLocalName());
-        reader.close();
-    }
-
-    /**
-     * Checks that a DTD is an error when reading events.
-     *
-     * @throws XMLStreamException if the reader cannot be created.
-     */
-    @Test
-    void newXmlReader_whenDtd_nextThrowsXMLStreamException() throws XMLStreamException {
-        final var reader = ThreeMFPackage.newXmlReader(stream("<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>"));
-
-        assertThrows(XMLStreamException.class, reader::next);
-    }
-
-    /**
-     * Checks that a DTD is an error when skipping to the next tag.
-     *
-     * @throws XMLStreamException if the reader cannot be created.
-     */
-    @Test
-    void newXmlReader_whenDtd_nextTagThrowsXMLStreamException() throws XMLStreamException {
-        final var reader = ThreeMFPackage.newXmlReader(stream("<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>"));
-
-        assertThrows(XMLStreamException.class, reader::nextTag);
-    }
-
-    /**
-     * Checks that an external entity is never resolved.
-     *
-     * @throws XMLStreamException if the reader cannot be created.
-     * @throws IOException        if the secret file cannot be written.
-     */
-    @Test
-    void newXmlReader_whenExternalEntity_throwsXMLStreamException() throws XMLStreamException, IOException {
-        final var secret = new File(tempDir, "secret.txt");
-        Files.writeString(secret.toPath(), "secret");
-        final var xml = "<!DOCTYPE a [<!ENTITY e SYSTEM \"" + secret.toURI() + "\">]><a>&e;</a>";
-        final var reader = ThreeMFPackage.newXmlReader(stream(xml));
-
-        assertThrows(XMLStreamException.class, () -> {
-            while (reader.hasNext()) {
-                reader.next();
-            }
-        });
-    }
-
-    /**
      * Writes a package.
      *
      * @param relsXml    content of the root relationships, or null to omit them.
@@ -497,15 +434,5 @@ class ThreeMFPackageTest {
     private static String relsOfType(final String type, final String target) {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"" + ThreeMFFormat.NS_RELATIONSHIPS
                 + "\"><Relationship Target=\"" + target + "\" Id=\"rel0\" Type=\"" + type + "\"/></Relationships>";
-    }
-
-    /**
-     * Gets a stream of a string.
-     *
-     * @param text text.
-     * @return stream.
-     */
-    private static ByteArrayInputStream stream(final String text) {
-        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
     }
 }

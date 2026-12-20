@@ -1,0 +1,223 @@
+= LAS Format
+:description: LAS 1.0 to 1.4 (ASPRS) point cloud files in Java with LASLoader and LASWriter: record formats 0 to 10, scale and offset, attributes, colours and their depth, the origin and precision, LAZ and what is not supported.
+:keywords: LAS format, ASPRS, LiDAR, point cloud, LASLoader, LASWriter, LASAttribute, LASColorDepth, LASVersion, LAZ, georeferenced coordinates, UTM, classification, Java LAS reader
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+LAS is the ASPRS binary format of LiDAR surveys: a public header with the scale, the offset and the bounds, and records of
+32-bit integer coordinates with intensity, return numbers, classification, GPS time and, in some record formats, colours.
+`LASLoader` reads LAS 1.0 to 1.4 (point data record formats 0 to 10) and `LASWriter` writes LAS 1.2 and 1.4. Both work in
+chunks, so memory does not depend on the number of points (see <<_sizes_and_limits>>). Only the JDK is used. What each
+conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading a LAS file
+
+[source,java]
+----
+final var loader = new LASLoader(new File("survey.las"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();   // the origin is already subtracted
+    final short[] colors = chunk.getColorData();                  // null for the record formats without colours
+    final var classification = chunk.getVertexAttribute("classification");
+    final var intensity = chunk.getVertexAttribute("intensity");
+}
+final double[] origin = loader.getOrigin();   // add it back to get the coordinates of the file
+----
+
+The `LASLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+and `IOException` (omitted above for brevity). `GeometryLoader.create(File)` returns a `LASLoader` for a file that starts
+with `LASF` (or has the `.las` or `.laz` extension). Every chunk has `PrimitiveType.POINTS` and no indices.
+
+*LAZ is not supported.* A compressed LAS file (bit 7 or 6 of the format byte, or the extension `.laz`) fails with
+`LoaderException("LAZ (compressed LAS) is not supported")` (`LASLoader.LAZ_NOT_SUPPORTED`), and `isValidFile()` is `false`. Decompress
+it first (for example with `laszip` or PDAL).
+
+== What is read
+
+The header has 227 (1.0 to 1.2), 235 (1.3) or 375 bytes (1.4), little endian. A record format has these lengths (formats 0
+to 10): 20, 28, 26, 34, 57, 63, 30, 36, 38, 59 and 67 bytes. A longer record has extra bytes, which are skipped. The
+number of points is the 64-bit one of 1.4 when the 32-bit one is 0.
+
+[cols="1,1,3", options="header"]
+|===
+| Data | Status | Notes
+
+| `X`, `Y`, `Z`
+| Read
+| 32-bit integers times the scale plus the offset of the header, computed in `double`.
+
+| Colours
+| Read
+| Record formats 2, 3, 5, 7, 8 and 10, as 0 to 255 (see below). There is no alpha.
+
+| Normals
+| Not available
+| LAS has none.
+
+| Attributes
+| Read
+| `LASAttribute` values, see below.
+
+| Names of chunks
+| Not available
+|
+
+| Extra bytes, waveform packets, variable length records and coordinate reference systems
+| Ignored
+| Not read: the origin is the only georeferencing information, and the coordinates are those of the file.
+
+| Compressed (LAZ)
+| Not supported
+| `LoaderException`.
+|===
+
+*Attributes.* Each one is a `VertexAttribute` of one component, with the name that `LASAttribute.getAttributeName()`
+returns (the constant in lower case). Only the attributes that are requested and that the record format has are returned.
+`setAttributes(Set<LASAttribute>)` chooses them (`LASLoader.DEFAULT_ATTRIBUTES` by default; an empty set reads none).
+
+[cols="2,1,3", options="header"]
+|===
+| `LASAttribute` | Default | Notes
+
+| `INTENSITY` (`intensity`)
+| yes
+| Raw, 0 to 65535.
+
+| `RETURN_NUMBER`, `NUMBER_OF_RETURNS`
+| yes
+| Bit fields of the record.
+
+| `CLASSIFICATION`
+| yes
+| 5 bits in the formats 0 to 5, 8 bits in 6 to 10.
+
+| `SCAN_ANGLE`
+| yes
+| In degrees: the rank in the formats 0 to 5, and the value times 0.006 in 6 to 10.
+
+| `USER_DATA`, `POINT_SOURCE_ID`
+| yes
+|
+
+| `GPS_TIME`
+| yes
+| Formats with GPS time. A `float` loses precision (see below).
+
+| `NIR`
+| yes
+| Near infrared of the formats 8 and 10.
+
+| `CLASSIFICATION_FLAGS`, `SCANNER_CHANNEL`, `SCAN_DIRECTION`, `EDGE_OF_FLIGHT_LINE`
+| no
+| Bit fields of the record, off by default.
+|===
+
+*Colours.* The colour fields are 16 bit, and many files store 0 to 255 values in them. `setColorDepth(LASColorDepth)` chooses
+how they are converted to 8 bit: `AUTO` (default) looks at the first 65 536 points before the first chunk and takes the
+values as 8-bit when none exceeds 255 (otherwise it converts them from 16 to 8 bits), `BITS_8` takes them as they are and
+`BITS_16` always converts them from 16 to 8 bits.
+
+== Origin and precision
+
+LAS coordinates are integers times a scale plus an offset, and in a georeferenced survey they are large (UTM northings of
+millions of metres), while `DataChunk` holds `float` coordinates, which resolve only about 0.5 m there. So `LASLoader`
+computes each coordinate in `double`, subtracts an origin and then converts to `float`. The origin is automatic by default, as in
+xref:format-xyz.adoc#_origin_and_precision[XYZ] (0 for an axis whose first coordinate is below 10 000 in magnitude, otherwise
+that coordinate rounded down to a whole number), and `getOrigin()`, `setOrigin(x, y, z)`, `clearOrigin()` and
+`setOriginSubtracted(false)` are those of `PointCloudLoader`. Add `getOrigin()` to the coordinates to get those of the file.
+
+Attributes are `float` values (as for every attribute of the library). The GPS time, which is a `double`, and integers above
+2^24 lose precision as a `float`: a GPS time of the order of 10^9 seconds resolves only tens of seconds, so it is a rough
+value that cannot order points acquired close in time.
+
+== Writing a LAS file
+
+[source,java]
+----
+final var writer = new LASWriter(GeometryLoader.create(new File("scan.e57")), new File("scan.las"));
+writer.setVersion(LASVersion.V1_4);   // V1_2 by default
+writer.setScale(0.01);                // 0.001 by default
+writer.write();
+----
+
+`LASWriter` writes LAS 1.2 by default (record formats 0 to 3, the most compatible) and LAS 1.4 (formats 6 to 8) on request:
+
+* The record format comes from the data. 1.2 uses 0, 1 (GPS time), 2 (colours) or 3 (both), and 1.4 uses 6, 7 (colours) or 8
+  (colours and `nir`).
+* With `V1_2`, an attribute `nir`, a classification above 31, or more points than 32 bits can count make `write()` throw
+  a `LoaderException` that says to use `V1_4`.
+* The offset of the header is the origin, and `X = round(value / scale)`. A value that does not fit 32 bits fails with a
+  `LoaderException` that says to use a larger scale. `setScale` accepts a positive finite value.
+* Colours are written as 8-bit values times 257. Attribute values are rounded and clamped to the range of their field.
+* The header has the bounds, the counts by return, "irurueta-geometry-io" and its version as the generating software, and
+  the date.
+
+The origin is that of the source when it is a `PointCloudLoader`, and `setOrigin(x, y, z)` / `clearOrigin()` override it. The
+source is read once and staged in a temporary binary v3 file (`setTemporaryFolder(File)`; *free disk space of about the size
+of the cloud is needed*).
+
+`LASWriter` holds the attributes named as `LASAttribute` (`intensity`, `classification`, `gps_time`, `nir`...) and reports as
+lost the other attributes (`EXTRA_ATTRIBUTES`), the normals, the alpha, the names, materials and textures. A chunk of
+triangles or lines is written as its vertices and `TRIANGLES` (or `LINES`) is reported as lost; in strict mode `write()` throws
+`LostDataException`. See xref:conversion.adoc[]. A PCD intensity from 0 to 1 is stored as a whole number in LAS, which is a
+format rule.
+
+== Sizes and limits
+
+* Files are read in blocks of whole records decoded from a `ByteBuffer`, without a system call for each value, so memory
+  does not depend on the size of the file, which can be over 2 GB. With `-Xmx200m`, a LAS 1.2 file (format 3) of 100 million
+  points (2.60 GB) is written in 9.1 s and loaded in 2.7 s, with a heap peak of 154 and 163 MB. See
+  xref:reference.adoc#_point_clouds_memory_and_speed[Point clouds: memory and speed].
+* A header whose point count exceeds the data of the file is rejected with a `LoaderException`.
+* Not supported: LAZ, waveform packets, extra bytes, coordinate reference systems and a compressed writer.
+
+== Related classes
+
+[cols="1,1,1", options="header"]
+|===
+| Class | Source | Javadoc
+
+| `LASLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASLoader.html[Javadoc]
+
+| `LASWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASWriter.html[Javadoc]
+
+| `LASAttribute`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASAttribute.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASAttribute.html[Javadoc]
+
+| `LASColorDepth`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASColorDepth.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASColorDepth.html[Javadoc]
+
+| `LASVersion`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LASVersion.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LASVersion.html[Javadoc]
+
+| `PointCloudLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudLoader.html[Javadoc]
+
+| `PointCloudWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html[Javadoc]
+
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+
+| `DataChunk`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
+
+| `LoaderException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+|===
+
