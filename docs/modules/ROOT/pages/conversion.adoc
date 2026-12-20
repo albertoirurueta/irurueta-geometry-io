@@ -1,6 +1,6 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1 and glTF keeps and loses, how writers report lost data, and the strict option.
-:keywords: format conversion, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF and 3MF keeps and loses, how writers report lost data, and the strict option.
+:keywords: format conversion, 3MF, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -10,7 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter` and `GLTFWriter`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter` and `ThreeMFWriter`. The report does not change what is written.
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -72,11 +72,12 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 
 == What each format holds
 
-[cols="2,1,1,1,1,1,1,1,1", options="header"]
+[cols="2,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF
 
 | Positions and triangles
+| yes
 | yes
 | yes
 | yes
@@ -95,6 +96,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes
+| no (3MF has none)
 
 | Texture coordinates (first set)
 | yes
@@ -105,6 +107,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (V is flipped)
+| yes (`m:texture2dgroup`)
 
 | Second texture coordinates
 | no
@@ -115,6 +118,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (`TEXCOORD_1`)
+| yes, only if it is the written set
 
 | Colours (0 to 255)
 | extension, off by default
@@ -125,6 +129,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (`COLOR_0`, stored linear)
+| yes (`m:colorgroup`, with alpha)
 
 | Float colours
 | no
@@ -135,6 +140,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (`COLOR_0`, `FLOAT`)
+| no (written as 8-bit sRGB)
 
 | Points
 | yes (`p`)
@@ -145,6 +151,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (mode 0)
+| no
 
 | Lines
 | yes (`l`)
@@ -155,6 +162,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (mode 1)
+| no
 
 | Names of chunks
 | yes (`g`)
@@ -165,6 +173,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (node and mesh)
+| yes (`name` of the object)
 
 | Extra vertex attributes
 | no
@@ -175,6 +184,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (`_NAME`, up to 4 components)
+| no
 
 | Transforms
 | baked into the coordinates
@@ -185,6 +195,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes (`matrix` of the node, or baked into the coordinates)
+| yes (`transform` of the component or item, or baked into the coordinates)
 
 | Phong materials
 | yes (`.mtl`)
@@ -195,6 +206,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | approximated as PBR
+| base colour and transparency (`basematerials`)
 
 | Names of materials
 | yes
@@ -205,6 +217,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | no
 | no
 | yes (`name` of the material)
+| yes (`name` of the `base`)
 
 | PBR materials
 | only metallic, roughness, emissive and the normal map
@@ -215,6 +228,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | yes
 | yes
 | yes
+| no
 
 | Textures
 | files next to the OBJ, in the `.mtl`
@@ -225,6 +239,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | image embedded only when the listener provides it; remote URL and id
 | image embedded only when the listener provides it; remote URL and id
 | PNG and JPEG images, in the file or next to it
+| PNG and JPEG images, inside the package
 |===
 
 
@@ -232,7 +247,9 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 `TRANSFORMS` is not reported. Binary v2 drops them and reports `TRANSFORMS`. JSON v2 and v1 hold them. glTF holds them as the
 `matrix` of the node when it can be decomposed into translation, rotation and scale (possibly with a reflection), and otherwise
 applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFLoader` applies the transforms of the nodes to
-the data, so its chunks have none.
+the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
+positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
+`ThreeMFLoader` applies all of them, so its chunks have none.
 
 == Conversion matrix
 
@@ -241,12 +258,13 @@ format can hold. Each cell is the exact set of features that the writer reports 
 nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (binary v2 cannot hold lines). The JSON v2 and
 JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
 The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
-(`SEPARATE` and `EMBEDDED` report the same features). The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+(`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFLoader` reads, written from the binary v3 source too,
+with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
-[cols="1,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB)
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF
 
 | OBJ
 | Lossy: `VERTEX_COLORS`
@@ -258,6 +276,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `MATERIAL_NAMES`
 | Lossy: `MATERIAL_NAMES`
 | Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`
 
 | PLY
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
@@ -269,6 +288,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `MATERIALS`
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`
 
 | STL (ASCII)
 | Full
@@ -280,6 +300,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Full
+| Lossy: `NORMALS`
 
 | STL (binary)
 | Lossy: `VERTEX_COLORS`
@@ -291,6 +312,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Full
+| Lossy: `NORMALS`
 
 | Binary v3
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -302,6 +324,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 
 | Binary v2
 | Lossy: `VERTEX_COLORS`, `TEXTURES`
@@ -313,6 +336,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`
 
 | JSON v2
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -324,6 +348,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 
 | JSON v1
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -335,6 +360,7 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Lossy: `VERTEX_COLORS`, `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`
 
 | glTF
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -343,6 +369,19 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
 | Full
 | Unsupported
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+
+| 3MF
+| Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`
+| Lossy: `NAMES`
+| Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`
+| Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`, `NAMES`
+| Full
+| Lossy: `NAMES`
+| Full
 | Full
 | Full
 | Full
@@ -387,6 +426,16 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   material, so `MATERIAL_NAMES` is not lost. A coordinate that is not finite is an error, and in
   other attributes it is written as zero and the attribute is lost. Chunks without a material get a white one that is not metallic. The rotation of `KHR_texture_transform`
   is not held by `Texture` and is ignored when reading (see xref:format-gltf.adoc[]).
+* 3MF always loses `NORMALS`, `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS` and `FLOAT_COLORS` (float colours are written as
+  8-bit sRGB when there are no others, and still reported). Properties belong to the corners of the triangles and `ThreeMFWriter`
+  never writes multiproperties, so it writes the texture if there is one, otherwise the colours, otherwise the base material:
+  `VERTEX_COLORS` (and `COLOR_ALPHA`) are lost when a texture is written, `TEXTURE_COORDINATES` and `SECOND_TEXTURE_COORDINATES`
+  unless they are the set that is written, `MATERIALS` when there is Phong data other than the diffuse colour and the
+  transparency (or the base material is not written), `MATERIAL_NAMES` when the base material is not written, and `TEXTURES`
+  that are not the diffuse map (or the base colour map when there is no diffuse one), an image that is missing and one that is
+  neither PNG nor JPEG. `TRANSFORMS`, `NAMES` and the `TEXTURE_SAMPLING` of the written map are never lost. Equal positions
+  are joined inside each chunk and triangles that repeat a vertex are dropped, which is not reported. A coordinate that is not
+  finite is an error. Chunks without triangles are skipped (`POINTS` and `LINES` are reported).
 * Binary and JSON writers ignore the materials of a source without a `GeometryWriterListener` that provides the library and the
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
@@ -408,4 +457,4 @@ The report only covers what reaches the writer. A conversion also loses data tha
 * xref:format-obj.adoc#_writing_an_obj_file[OBJ], xref:format-ply.adoc#_writing_a_ply_file[PLY] and
   xref:format-stl.adoc#_writing_an_stl_file[STL].
 * xref:format-binary.adoc#_writing_a_binary_file[Binary], xref:format-json.adoc#_writing_a_json_file[JSON] and
-  xref:format-gltf.adoc#_writing_a_gltf_file[glTF].
+  xref:format-gltf.adoc#_writing_a_gltf_file[glTF] and xref:format-3mf.adoc#_writing_a_3mf_file[3MF].

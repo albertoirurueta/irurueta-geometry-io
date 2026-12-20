@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -430,6 +431,31 @@ class GeometryLoaderTest {
         try (final var loader = GeometryLoader.create(f.toFile())) {
             assertInstanceOf(GLTFLoader.class, loader);
             assertEquals(GeometryFormat.GLTF, loader.getGeometryFormat());
+        }
+    }
+
+    /**
+     * Checks that a 3MF package is read by a 3MF loader.
+     *
+     * @throws Exception if the package cannot be written or the format cannot be determined.
+     */
+    @Test
+    void create_whenThreeMFContent_returnsThreeMFLoader() throws Exception {
+        final var f = tempDir.resolve("mesh.dat").toFile();
+        final var chunk = new DataChunk();
+        chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
+        chunk.setIndicesData(new int[]{0, 1, 2});
+        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+        final var source = mock(GeometryLoader.class);
+        final var iterator = mock(GeometryLoaderIterator.class);
+        doReturn(true, false).when(iterator).hasNext();
+        doReturn(chunk).when(iterator).next();
+        doReturn(iterator).when(source).load();
+        new ThreeMFWriter(source, f).write();
+
+        try (final var loader = GeometryLoader.create(f)) {
+            assertInstanceOf(ThreeMFLoader.class, loader);
+            assertEquals(GeometryFormat.THREE_MF, loader.getGeometryFormat());
         }
     }
 

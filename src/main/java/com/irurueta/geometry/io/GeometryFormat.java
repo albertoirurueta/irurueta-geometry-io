@@ -52,5 +52,10 @@ public enum GeometryFormat {
     /**
      * glTF 2.0 format, either a {@code .gltf} file or a binary {@code .glb} container.
      */
-    GLTF
+    GLTF,
+
+    /**
+     * 3MF format, a ZIP package with an XML model.
+     */
+    THREE_MF
 }

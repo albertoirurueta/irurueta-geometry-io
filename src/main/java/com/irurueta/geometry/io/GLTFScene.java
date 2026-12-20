@@ -306,13 +306,13 @@ final class GLTFScene {
     }
 
     /**
-     * Multiplies two 4x4 column-major matrices.
+     * Multiplies two 4x4 column-major matrices. It is shared with {@link ThreeMFScene}.
      *
      * @param a left matrix.
      * @param b right matrix.
      * @return {@code a * b} in column-major order.
      */
-    private static double[] multiply(final double[] a, final double[] b) {
+    static double[] multiply(final double[] a, final double[] b) {
         try {
             final var ma = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
             ma.fromArray(a, true);

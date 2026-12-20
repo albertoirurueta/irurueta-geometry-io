@@ -533,7 +533,7 @@ public abstract class GeometryWriter {
      * Internal class implementing listeners for different specific loaders.
      */
     private class Listeners implements GeometryLoaderListener, OBJLoaderListener, BinaryLoaderListener,
-            JsonLoaderListener, GLTFLoaderListener, MaterialLoaderListener {
+            JsonLoaderListener, GLTFLoaderListener, ThreeMFLoaderListener, MaterialLoaderListener {
 
         /**
          * Reference to mesh writer.
@@ -691,21 +691,25 @@ public abstract class GeometryWriter {
         @Override
         public File onTextureReceived(final GLTFLoader sourceLoader, final int textureId,
                                       final int textureImageWidth, final int textureImageHeight) {
-            final var fileName = sourceLoader.getTextureFileName();
-            if (listener == null && fileName != null) {
-                final var texture = createTexture(textureId, fileName, textureImageWidth, textureImageHeight);
-                final var textureFile = defaultTextureFile(texture);
-                if (textureFile != null) {
-                    try {
-                        processTextureFile(texture, textureFile);
-                    } catch (final IOException ex) {
-                        // this callback cannot throw: the failure is thrown after loading
-                        pendingFailure = ex;
-                    }
-                    return null;
-                }
-            }
-            return textureReceived(textureImageWidth, textureImageHeight);
+            return namedTextureReceived(sourceLoader.getTextureFileName(), textureId, textureImageWidth,
+                    textureImageHeight);
+        }
+
+        /**
+         * Called when a 3MF loader has found an image used by a material. The name of the part of the image is kept
+         * as the name of the texture. Without a listener, an image that is an external file is processed where it is.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        @Override
+        public File onTextureReceived(final ThreeMFLoader sourceLoader, final int textureId,
+                                      final int textureImageWidth, final int textureImageHeight) {
+            return namedTextureReceived(sourceLoader.getTextureFileName(), textureId, textureImageWidth,
+                    textureImageHeight);
         }
 
         /**
@@ -771,6 +775,25 @@ public abstract class GeometryWriter {
         }
 
         /**
+         * Called when the data of an image of a 3MF loader is available to be retrieved.
+         *
+         * @param sourceLoader       reference to loader.
+         * @param textureFile        reference to a File where texture data has been
+         *                           temporarily copied.
+         * @param textureId          id assigned to the texture.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return false if the texture cannot be processed.
+         */
+        @Override
+        public boolean onTextureDataAvailable(final ThreeMFLoader sourceLoader, final File textureFile,
+                                              final int textureId, final int textureImageWidth,
+                                              final int textureImageHeight) {
+            return textureDataAvailable(textureFile, textureId, sourceLoader.getTextureFileName(), textureImageWidth,
+                    textureImageHeight);
+        }
+
+        /**
          * Called when a JSON loader finds a texture that has a remote URL or identifier. When its image was
          * embedded too, it has already been written (with the remote reference if the output can hold it) and
          * nothing is done.
@@ -829,6 +852,34 @@ public abstract class GeometryWriter {
             result.setHeight(textureImageHeight);
             result.setValid(true);
             return result;
+        }
+
+        /**
+         * Requests the file where an image that may be an external file is stored. Without a listener, an image
+         * that is an external file is processed where it is.
+         *
+         * @param fileName           file name of the textures that use the image, or null if they have none.
+         * @param textureId          id assigned to the texture that has been found.
+         * @param textureImageWidth  width of texture image, or -1 if it is not known.
+         * @param textureImageHeight height of texture image, or -1 if it is not known.
+         * @return File where texture data will be copied to.
+         */
+        private File namedTextureReceived(final String fileName, final int textureId, final int textureImageWidth,
+                                          final int textureImageHeight) {
+            if (listener == null && fileName != null) {
+                final var texture = createTexture(textureId, fileName, textureImageWidth, textureImageHeight);
+                final var textureFile = defaultTextureFile(texture);
+                if (textureFile != null) {
+                    try {
+                        processTextureFile(texture, textureFile);
+                    } catch (final IOException ex) {
+                        // this callback cannot throw: the failure is thrown after loading
+                        pendingFailure = ex;
+                    }
+                    return null;
+                }
+            }
+            return textureReceived(textureImageWidth, textureImageHeight);
         }
 
         /**

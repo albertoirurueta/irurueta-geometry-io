@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import javax.imageio.stream.ImageInputStreamImpl;
 
 /**
  * Gives access to the bytes of the buffers and images of a glTF file, wherever they are stored, as ranges of readers:
@@ -50,6 +51,11 @@ final class GLTFBuffers implements Closeable {
      * Suffix of the temporary files.
      */
     private static final String SUFFIX = ".tmp";
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
 
     /**
      * Start of the messages about a buffer.
@@ -374,6 +380,75 @@ final class GLTFBuffers implements Closeable {
      * @param length number of bytes.
      */
     record Source(AbstractFileReaderAndWriter reader, long start, long length) {
+    }
+
+    /**
+     * Stream over a range of a reader.
+     */
+    static final class RangeInputStream extends ImageInputStreamImpl {
+
+        /**
+         * Range to be read.
+         */
+        private final Source source;
+
+        /**
+         * Constructor.
+         *
+         * @param source range to be read.
+         */
+        RangeInputStream(final Source source) {
+            this.source = source;
+        }
+
+        /**
+         * Reads a byte.
+         *
+         * @return the byte, or -1 at the end of the range.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public int read() throws IOException {
+            final var one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & BYTE_MASK;
+        }
+
+        /**
+         * Reads bytes.
+         *
+         * @param b   destination.
+         * @param off first position of the destination.
+         * @param len maximum number of bytes.
+         * @return number of bytes read, or -1 at the end of the range.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public int read(final byte[] b, final int off, final int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
+            final var remaining = source.length() - streamPos;
+            if (remaining <= 0) {
+                return -1;
+            }
+            source.reader().seek(source.start() + streamPos);
+            final var n = source.reader().read(b, off, (int) Math.min(len, remaining));
+            if (n > 0) {
+                streamPos += n;
+                bitOffset = 0;
+            }
+            return n;
+        }
+
+        /**
+         * Gets the length of the range.
+         *
+         * @return number of bytes.
+         */
+        @Override
+        public long length() {
+            return source.length();
+        }
     }
 
     /**

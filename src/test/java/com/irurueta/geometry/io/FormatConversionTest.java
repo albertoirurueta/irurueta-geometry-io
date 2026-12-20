@@ -37,6 +37,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -263,7 +264,10 @@ class FormatConversionTest {
                     lost(GeometryFeature.MATERIAL_NAMES),
                     lost(GeometryFeature.MATERIAL_NAMES),
                     lost(GeometryFeature.MATERIALS,
-                            GeometryFeature.TEXTURES)),
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS)),
             Source.PLY, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
                             GeometryFeature.EXTRA_ATTRIBUTES),
@@ -278,7 +282,9 @@ class FormatConversionTest {
                     UNSUPPORTED,
                     lost(),
                     lost(),
-                    lost(GeometryFeature.MATERIALS)),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
+                            GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES)),
             Source.STL_ASCII, List.of(
                     lost(),
                     lost(GeometryFeature.NAMES),
@@ -288,7 +294,8 @@ class FormatConversionTest {
                     lost(GeometryFeature.NAMES),
                     lost(),
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.NORMALS)),
             Source.STL_BINARY, List.of(
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
@@ -298,7 +305,8 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
-                    lost()),
+                    lost(),
+                    lost(GeometryFeature.NORMALS)),
             Source.BINARY_V3, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -323,7 +331,11 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
-                            GeometryFeature.TEXTURES)),
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
             Source.BINARY_V2, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.TEXTURES),
                     lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
@@ -336,6 +348,8 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS,
                             GeometryFeature.TEXTURES)),
             Source.JSON_V2, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
@@ -361,7 +375,11 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
-                            GeometryFeature.TEXTURES)),
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
             Source.JSON_V1, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -386,7 +404,11 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.MATERIALS,
-                            GeometryFeature.TEXTURES)),
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES)),
             Source.GLTF, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
@@ -400,6 +422,21 @@ class FormatConversionTest {
                             GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
                     lost(),
                     UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS)),
+            Source.THREE_MF, List.of(
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES),
+                    lost(),
+                    lost(GeometryFeature.NAMES),
+                    lost(),
                     lost(),
                     lost(),
                     lost())));
@@ -470,7 +507,12 @@ class FormatConversionTest {
         /**
          * glTF binary (.glb) written from the binary version 3 source, with every kind of data.
          */
-        GLTF
+        GLTF,
+
+        /**
+         * 3MF written from the binary version 3 source, with every kind of data that 3MF holds.
+         */
+        THREE_MF
     }
 
     /**
@@ -520,7 +562,12 @@ class FormatConversionTest {
         /**
          * glTF binary (.glb).
          */
-        GLTF
+        GLTF,
+
+        /**
+         * 3MF.
+         */
+        THREE_MF
     }
 
     /**
@@ -785,6 +832,95 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that a binary version 3 file converted to 3MF and back to binary version 3 keeps its triangles, names and
+     * 8-bit colours, except what the mapping of 3MF changes: the transform is applied to the coordinates (the loader
+     * applies the transforms), normals, extra attributes, lines, points and the second set of texture coordinates are
+     * not written, the textures of the source are not images that 3MF can hold, so their coordinates are lost with
+     * them, and the colours with float components are written as 8-bit ones, which are those that the source has.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenBinaryToThreeMfToBinary_keepsDataExceptWhatTheMappingChanges() throws Exception {
+        final var source = createRichV3(folder, false);
+        final var threeMf = folder.resolve("round.3mf").toFile();
+        final var back = folder.resolve("back.bin").toFile();
+        final var listener = listener(folder.toFile());
+
+        try (var loader = openSource(source, true)) {
+            final var writer = new ThreeMFWriter(loader, threeMf, listener);
+            writer.write();
+            assertEquals(lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.POINTS, GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    writer.getLostFeatures());
+        }
+        writeBinary(threeMf, back, listener);
+
+        final var expected = loadChunks(source).stream()
+                .filter(chunk -> chunk.getPrimitiveType() == PrimitiveType.TRIANGLES).toList();
+        final var actual = loadChunks(back);
+        assertFalse(actual.isEmpty());
+        for (final var chunk : actual) {
+            assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
+            assertFalse(chunk.isTransformAvailable());
+            assertFalse(chunk.isNormalsDataAvailable());
+            assertFalse(chunk.isTextureCoordinatesDataAvailable());
+            assertFalse(chunk.isSecondTextureCoordinatesDataAvailable());
+            assertFalse(chunk.isFloatColorDataAvailable());
+            assertTrue(chunk.getVertexAttributes().isEmpty());
+        }
+        assertEquals(names(expected), names(actual));
+        for (final var name : names(expected)) {
+            final var expectedCorners = cornersOf(expected, name);
+            final var actualCorners = cornersOf(actual, name);
+            assertEquals(expectedCorners.size(), actualCorners.size());
+            for (var i = 0; i < expectedCorners.size(); i++) {
+                assertCornerEquals(expectedCorners.get(i), actualCorners.get(i));
+                assertEquals(expectedCorners.get(i).color() != null, actualCorners.get(i).color() != null);
+            }
+        }
+    }
+
+    /**
+     * Gets the names of the chunks.
+     *
+     * @param chunks chunks to be read.
+     * @return names of the chunks.
+     */
+    private static Set<String> names(final List<DataChunk> chunks) {
+        final var result = new HashSet<String>();
+        for (final var chunk : chunks) {
+            result.add(chunk.isNameAvailable() ? chunk.getName() : "");
+        }
+        return result;
+    }
+
+    /**
+     * Reads, in order, the corners of the triangles of the chunks with a name, with their transforms applied.
+     *
+     * @param chunks chunks to be read.
+     * @param name   name of the chunks.
+     * @return corners of the triangles.
+     */
+    private static List<Corner> cornersOf(final List<DataChunk> chunks, final String name) {
+        final var result = new ArrayList<Corner>();
+        for (final var original : chunks) {
+            if (!name.equals(original.isNameAvailable() ? original.getName() : "")) {
+                continue;
+            }
+            final var chunk = original.isTransformAvailable() ? original.withTransformApplied() : original;
+            final var count = chunk.isIndicesDataAvailable() ? chunk.getIndicesData().length
+                    : chunk.getVerticesCoordinatesData().length / XYZ;
+            for (var i = 0; i < count; i++) {
+                result.add(cornerOf(chunk, chunk.isIndicesDataAvailable() ? chunk.getIndicesData()[i] : i));
+            }
+        }
+        return result;
+    }
+
+    /**
      * Loads every chunk of a file.
      *
      * @param file file to be read.
@@ -947,7 +1083,7 @@ class FormatConversionTest {
      */
     private static Stream<Arguments> fixtureConversions() {
         return Stream.of(Fixture.values()).flatMap(fixture -> Stream.of(Target.OBJ, Target.PLY,
-                Target.STL_BINARY, Target.JSON, Target.JSON_V1, Target.GLTF)
+                Target.STL_BINARY, Target.JSON, Target.JSON_V1, Target.GLTF, Target.THREE_MF)
                 .map(target -> Arguments.of(fixture, target)));
     }
 
@@ -1000,6 +1136,7 @@ class FormatConversionTest {
             case BINARY_V3, BINARY_V2 -> "bin";
             case JSON, JSON_V1 -> "json";
             case GLTF -> "glb";
+            case THREE_MF -> "3mf";
         }).toFile();
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
@@ -1022,6 +1159,7 @@ class FormatConversionTest {
                 }
                 case JSON -> writer = new JsonWriter(loader, stream, listener);
                 case GLTF -> writer = new GLTFWriter(loader, out, listener);
+                case THREE_MF -> writer = new ThreeMFWriter(loader, out, listener);
                 default -> {
                     final var json = new JsonWriter(loader, stream, listener);
                     json.setVersion(JsonWriter.VERSION_1);
@@ -1153,6 +1291,7 @@ class FormatConversionTest {
             case JSON_V2 -> createJson(dir, JsonWriter.VERSION_2);
             case JSON_V1 -> createJson(dir, JsonWriter.VERSION_1);
             case GLTF -> createGltf(dir);
+            case THREE_MF -> createThreeMf(dir);
         };
     }
 
@@ -1337,6 +1476,22 @@ class FormatConversionTest {
         final var file = dir.resolve("source.glb").toFile();
         try (var loader = openSource(binary, true)) {
             new GLTFWriter(loader, file, listener(dir.toFile())).write();
+        }
+        return file;
+    }
+
+    /**
+     * Creates a 3MF file from the binary version 3 source. Its lines and points are not written by 3MF.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createThreeMf(final Path dir) throws Exception {
+        final var binary = createV3(dir, true);
+        final var file = dir.resolve("source.3mf").toFile();
+        try (var loader = openSource(binary, true)) {
+            new ThreeMFWriter(loader, file, listener(dir.toFile())).write();
         }
         return file;
     }

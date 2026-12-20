@@ -9,6 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `ThreeMFWriter`, `ThreeMFLoader`, `ThreeMFLoaderListener`, `ThreeMFUnit` and `GeometryFormat.THREE_MF`: write and read 3MF
+  (core specification plus the Materials and Properties extension: colours, base materials and textures). `ThreeMFWriter`
+  writes to a `File` or an `OutputStream` with bounded memory, one object for each chunk joined as the components of a single
+  assembly, the unit declared with `setUnit` (millimetres by default; coordinates are never scaled), transforms kept in the
+  components when they are affine, finite and have a positive determinant, equal positions joined inside each chunk, and
+  the fastest ZIP level by default (`Deflater.BEST_SPEED`; ZIP64 for models over 4 GB). `ThreeMFLoader` reads the model and
+  the parts it refers to (production extension), flattens components with their transforms, accepts multiproperties,
+  rejects beam lattices and other unsupported required extensions with a clear error, and stages the data in temporary
+  files. `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise 3MF by content and by the `.3mf` extension. No
+  new dependency.
+- 3MF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the 3MF row and column. New page
+  `format-3mf.adoc`.
+
 - `GLTFWriter`, `GLTFWriterListener`, `GLTFStorageMode`, `GLTFLoader`, `GLTFLoaderListener` and `GeometryFormat.GLTF`:
   write and read glTF 2.0. `GLTFWriter` writes a `.glb` (default), a `.gltf` with `.bin` files (`SEPARATE`, a new one
   before 1 GiB) or a `.gltf` with the buffer as a base64 data URI (`EMBEDDED`), to a `File` or an `OutputStream`, with

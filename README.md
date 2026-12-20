@@ -66,18 +66,18 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) and glTF 2.0 (`.glb` and `.gltf`), and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) and 3MF (`.3mf`), and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
-  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader` and `GLTFLoader`). A loader is pointed at a `File`, and its `load()` method
+  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader` and `ThreeMFLoader`). A loader is pointed at a `File`, and its `load()` method
   returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
   loader reads into a different format (`BinaryWriter`, which writes a `File`, for the library's own binary
-  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
+  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `ThreeMFWriter` for 3MF, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
   format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
@@ -100,6 +100,15 @@ V of the texture coordinates has its origin at the bottom in the library and glT
 
 ```java
 final var writer = new GLTFWriter(GeometryLoader.create(new File("input.ply")), new File("output.glb"));
+writer.write();
+```
+
+`ThreeMFWriter` writes a `.3mf` package (core specification plus colours, base materials and textures): one object for each
+chunk, joined in a single assembly, with the unit declared by `setUnit` (millimetres by default; coordinates are never
+scaled). `ThreeMFLoader` reads it, with the production extension, and rejects beam lattices with a clear error.
+
+```java
+final var writer = new ThreeMFWriter(GeometryLoader.create(new File("input.ply")), new File("output.3mf"));
 writer.write();
 ```
 

@@ -1,0 +1,253 @@
+= 3MF Format
+:description: 3MF support of irurueta-geometry-io: how ThreeMFWriter writes 3MF packages, how ThreeMFLoader reads them, units, assemblies, colours, materials and textures, transforms, extensions, sizes and limits, and what is not supported.
+:keywords: 3MF, 3D Manufacturing Format, ThreeMFWriter, ThreeMFLoader, ThreeMFUnit, ThreeMFLoaderListener, 3D printing, Materials and Properties extension, production extension, ZIP64, lib3mf
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+3MF is the format of the 3MF Consortium for 3D printing, the modern replacement of STL: a ZIP package with an XML model
+that holds units, colours, materials, textures, several objects and indexed meshes. `ThreeMFWriter` re-encodes a mesh as a
+`.3mf` package and `ThreeMFLoader` reads one. They implement the core specification and the Materials and Properties
+extension, using only the JDK (`java.util.zip` and `javax.xml.stream`): no library was added.
+
+Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<<_sizes_and_limits>>). The files written by the library were read with `lib3mf` 2.5.0 in strict mode (0 errors and 0
+warnings, with equal counts, bounding boxes, colours, textures, unit and transforms), and the sample files of the 3MF
+Consortium that use the supported extensions were loaded and compared with it (see <<_checks_with_external_tools>>).
+
+IMPORTANT: 3MF recommends that a printable object is a closed surface (a manifold). The library does not make a mesh
+closed: an open mesh, or one divided in several chunks (each chunk is an object whose vertices are not joined with those of
+the others, see <<_joined_vertices>>), is written as it is and is not the closed surface that slicers expect for printing.
+
+== Writing a 3MF file
+
+`ThreeMFWriter` wraps *any* `GeometryLoader` (already pointed at its own source file, in any supported format, 3MF
+included) and drives it internally -- you do not call `loader.load()` yourself.
+
+[source,java]
+----
+// to a file
+final var writer = new ThreeMFWriter(GeometryLoader.create(new File("model.ply")), new File("model.3mf"));
+writer.write();
+
+// to a stream, with another unit (the coordinates are not scaled: this only declares their unit)
+try (final var out = new FileOutputStream("model.3mf")) {
+    final var toStream = new ThreeMFWriter(new OBJLoader(new File("model.obj")), out);
+    toStream.setUnit(ThreeMFUnit.CENTIMETER);
+    toStream.write();
+}
+----
+
+`write()` throws `LoaderException`, `IOException`, `NotReadyException` and `LockedException`. The setters (`setUnit`,
+`setStrict`) throw `LockedException` while writing, and `setUnit(null)` is an `IllegalArgumentException`. `getFile()` is the
+output file (`null` for a stream), `getUnit()` the declared unit and `isReady()` is `true` when there is a loader and an
+output. The output is never written over the file of the loader: `write()` fails before opening it. After a failure the
+output file and the temporary files are deleted, and a stream of the caller is never closed.
+
+The writer has the four constructors of `GLTFWriter` (loader and file or stream, with an optional listener). Without a
+`GeometryWriterListener`, the material library and the images of an OBJ source are found next to it, and the images embedded
+in a binary or JSON source are kept in temporary files that are deleted once copied.
+
+=== Units
+
+`ThreeMFUnit` has `MICRON`, `MILLIMETER`, `CENTIMETER`, `INCH`, `FOOT` and `METER`, and `getFileName()` returns the name
+written in the `unit` attribute. The default is `ThreeMFWriter.DEFAULT_UNIT` (`MILLIMETER`), the default of the specification.
+Coordinates are *never scaled*: the writer only declares the unit, and `ThreeMFLoader` returns the coordinates as they are
+stored and gives the unit in `getUnit()` (`null` before loading). A file with an unknown unit is a `LoaderException`.
+
+=== What is written
+
+[cols="2,3", options="header"]
+|===
+| Library | 3MF
+
+| Chunk of triangles
+| An `object` of type `model` with a `mesh`. Chunks of points or lines, or without triangles, are skipped (and reported as lost).
+
+| Several chunks
+| A last `object` with a `component` for each chunk, and a single `item` of the build, so that slicers keep the parts together
+(*one assembly*). A single chunk is the `item` itself.
+
+| Name
+| `name` of the object.
+
+| Transform
+| `transform` of the component or of the item: 12 values, row vectors, translation last. It is kept when it is affine, finite
+and has a positive determinant, and applied to the coordinates otherwise (a reflection, a perspective or a degenerate matrix).
+The identity is omitted.
+
+| Coordinates
+| `vertex` elements. Equal positions of a chunk are joined, and a coordinate that is not finite is a `LoaderException`.
+
+| Colours
+| A `m:colorgroup` with the distinct `#RRGGBBAA` values of the chunk, and `p1`, `p2` and `p3` in each triangle.
+
+| Diffuse or base colour, and transparency
+| A `base` of a `basematerials` (`displaycolor`, in sRGB with alpha). Its `name` is that of the `OBJMaterial` or `ThreeDSMaterial`, or a
+generated one.
+
+| Diffuse map, or base colour map
+| A `m:texture2d` (a PNG or JPEG part in `3D/Textures/`) and a `m:texture2dgroup`. V is not flipped: the library and 3MF have the
+origin at the bottom.
+
+| Wrap modes
+| `tilestyleu` and `tilestylev`: `wrap`, `mirror` and `clamp` (`none` is read as `clamp`).
+
+| Scale and offset of a texture
+| Applied to the texture coordinates.
+
+| Texture that uses the second set
+| The second set is written.
+|===
+
+An object with properties has `pid` and `pindex`, which 3MF requires, and its triangles use that `pid`. Each chunk writes
+first the resources that it needs, because 3MF forbids references to later ones, so only identifiers, names and transforms stay
+in memory between chunks.
+
+*Properties.* The writer never writes multiproperties. Properties belong to the corners of the triangles in 3MF, so it writes
+the texture if there is one, otherwise the colours, otherwise the base material, and reports the rest as lost. 8-bit colours
+are written as they are, and float colours are written as 8-bit sRGB when there are no others (`FLOAT_COLORS` is reported).
+Base materials and textures are stored once by content.
+
+*Package.* `ZipOutputStream` writes the entries in this order: the images of the textures, as they arrive (PNG or JPEG, found
+by their signature, with unique names, each image once), `3D/3dmodel.model`, its relationships,
+`_rels/.rels` and `[Content_Types].xml`. Textures arrive before the first chunk, so no temporary file is needed. Entries have a
+fixed date, so equal meshes give equal files. Names are escaped, and the characters that XML 1.0 forbids (also unpaired
+surrogates) are replaced.
+
+=== Features that are lost
+
+`NORMALS` (3MF has none), `POINTS`, `LINES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS` and `FLOAT_COLORS` are always reported when
+present. The others depend on what is written:
+
+* `TEXTURE_COORDINATES` and `SECOND_TEXTURE_COORDINATES`, unless they are the written set.
+* `VERTEX_COLORS` (and `COLOR_ALPHA`) when a texture is written instead.
+* `MATERIALS` when there is Phong data other than the diffuse colour and the transparency, or when the base material is not
+  written; `MATERIAL_NAMES` when the base material is not written.
+* `TEXTURES` for any other map, and for an image that is missing or is neither PNG nor JPEG.
+* `TRANSFORMS`, `NAMES` and the `TEXTURE_SAMPLING` of the written map are never lost.
+
+See xref:conversion.adoc[] for the lost features of every conversion, and `setStrict(true)` to make them an error.
+
+=== Joined vertices
+
+Properties belong to the corners of the triangles in 3MF, so joining the vertices that have equal positions loses nothing and
+makes the mesh closer to the closed surface that printing needs. The writer joins equal positions *inside each chunk* (with
+a map of primitive arrays, and `-0.0` equal to `0.0`) and drops the triangles that repeat a vertex, because 3MF forbids them. A
+chunk that has no triangle left is skipped. Positions are *not* joined across chunks, because memory would not be bounded. A
+mesh divided in chunks (by material, or by `maxVerticesInChunk`) is therefore several objects whose borders are not joined.
+
+== Reading a 3MF file
+
+[source,java]
+----
+final var loader = new ThreeMFLoader(new File("model.3mf"));
+if (loader.isValidFile()) {
+    final var iterator = loader.load();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
+    }
+    final var unit = loader.getUnit();
+    loader.close();
+}
+----
+
+`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise a 3MF file by its content (a ZIP package with a relationship
+of the 3D model type, checked before STL) and by the `.3mf` extension, and return a `ThreeMFLoader` (`GeometryFormat.THREE_MF`).
+`ThreeMFLoader` has the four constructors of `GLTFLoader`, and `ThreeMFLoaderListener` (which extends
+`GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived` and `onTextureDataAvailable`,
+once for each image. An image that is not in the package is not delivered, and the name of the `Texture` of a chunk is the name of
+the part of its image.
+
+`load()` reads the structure of the model and stages the data, and each `next()` returns a chunk with its transform applied,
+so chunks have no transform. The ZIP and the temporary files are released at the end, after a failure, in `close()` and in
+`abandonLoading()`, and `load()` works again afterwards.
+
+* *Objects, items and components.* The meshes of the build items are returned depth first, each with the product of the
+  transforms of its components and item, and the name of its object (or of the closest parent that has one). Without items,
+  the objects that no other object refers to are returned once. The traversal is lazy and not recursive: nested components can
+  describe an exponential number of instances, so they are never put in a list. A cycle or a reference to a missing object is a
+  `LoaderException`.
+* *Other model parts.* References to other parts of the package (`p:path`, production extension) are followed, also when the
+  extension is required. Part names are absolute or relative, ignoring case, and percent-decoded.
+* *Properties.* The `pid` of the triangle, or of the object, selects a base material, colour group or texture group; `p2` and
+  `p3` default to `p1`, and a base material uses `p1`. The loader returns a chunk for each material, texture, set of colours
+  and for the triangles without property, each with at most `maxVerticesInChunk` vertices (65535 by default, not unlimited as in
+  `GLTFLoader`, because files of other programs usually have a single huge object). A vertex of a chunk is a pair of position
+  and property, so a corner with a different colour is a different vertex. Colours have 4 components only if any is not opaque.
+* *Multiproperties* are accepted: they give the base material, the first texture and the first set of colours, and the other layers
+  are ignored. Composite materials use the first of their base materials.
+* *Names of materials* are not read, because `Material` has no name.
+* *Wrap modes* `wrap`, `mirror` and `clamp` of the texture groups are read.
+
+=== Extensions
+
+`requiredextensions` may list the Materials and Properties, production and triangle sets extensions, which are accepted. Any
+other required extension (for example `b`, the beam lattice, or slices) is a `LoaderException` that names the extension and its
+namespace. Elements of other namespaces that are not required are skipped, and other prefixes of the namespaces are accepted.
+Text in UTF-16 is read. DTDs and external entities are disabled, and a DTD is an error.
+
+=== Errors
+
+A malformed file is a `LoaderException` (or an `IOException`), with the line of the XML when it applies: an index out of range,
+a value that is not finite, a repeated identifier, a missing resource, an unknown unit, malformed XML, a missing model, a ZIP
+that is truncated or not a 3MF package, and a missing part. The loader is left unlocked so it can be reused.
+
+== Sizes and limits
+
+* *Bounded memory.* The writer streams the XML into the ZIP without a temporary file, and keeps only identifiers, names and
+  transforms plus the arrays of the chunk. The loader stages the positions, triangles, colours and texture coordinates in a
+  temporary file (ZIP entries can only be read in order and triangles refer to any vertex), distributes the triangles by material
+  while it reads, and shares a fixed memory limit among the blocks of all the materials of a mesh. There is no pass over all the
+  triangles for each material: a mesh with 1000 interleaved materials loads in a time close to that of one material. See
+  xref:reference.adoc#_3mf_memory_and_speed[3MF: memory and speed].
+* *Files over 4 GB.* Positions, lengths and counts are `long`. ZIP64 is left to the JDK: a model part of 8.6 GB and another of
+  20.9 GB (uncompressed) were written and read back with equal counts.
+* *Compression.* The writer uses the fastest level of the ZIP (`Deflater.BEST_SPEED`, level 1) by default: on a model of 8.6 GB
+  it takes 37% of the time of level 6 (56 against 150 s) for a file 13% larger.
+* The temporary files of the loader need free disk space of about the size of the data of the mesh.
+
+== What is not supported
+
+* *Writing*: multiproperties, composite materials, the production extension, display properties (metallic, specular,
+  translucent), beam lattices, slices, encrypted content, thumbnails, print tickets and names of materials.
+* *Reading*: beam lattices are rejected (`required extension b not supported`), and slices are skipped, so a slice file loads its
+  meshes. Composite materials use only their first material. Display properties, encrypted content, thumbnails and print tickets are ignored.
+
+== Checks with external tools
+
+The files were checked outside the unit tests, with files kept out of the repository:
+
+* 30 sample files of the 3MF Consortium (core, materials, production and slices) were loaded and compared with `lib3mf`
+  2.5.0: the triangles, the bounding boxes, the units and the colours are equal for the core, production and slices files and the
+  five materials files that load. The beam lattice samples fail with the clear error above. Of the multiproperties samples,
+  `multiprop-opaque` loads, and `multiprop-metallic` and `multiprop-translucent` are malformed XML (the `ms:` prefix is not bound),
+  which `lib3mf` also rejects.
+* The `MustPass` files of the 3MF validation tests (`3mf-Verify`) of the same extensions: 9 of 11 load. The other two (`3.4.2` and
+  `3.4.3a`) have a multiproperties layer that is a texture group, which is invalid for `lib3mf` too, and fail with a clear error.
+  The loader is not a validator: 15 of the 38 `MustFail` files load, without crashes or hangs, because only crashes, hangs and
+  wrong data are treated as bugs.
+* 32 files written from every source of `FormatConversionTest` and its fixtures (PLY, OBJ, STL, binary, JSON, GLB and glTF, with
+  transforms and a mirror, and 3MF round trips) pass `lib3mf` in strict mode with 0 errors and 0 warnings and equal counts,
+  bounding boxes, colours, textures and unit. The only difference is that 24 triangles that repeat a vertex are dropped from one
+  of them, as documented.
+* Opening the written files in PrusaSlicer or Windows 3D Builder is a manual check.
+
+== Examples
+
+[source,java]
+----
+// Convert any source to 3MF and look at what was lost
+final var writer = new ThreeMFWriter(GeometryLoader.create(new File("scan.ply")), new File("scan.3mf"));
+writer.setUnit(ThreeMFUnit.MILLIMETER);
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the 3MF file: " + feature);
+}
+
+// Convert a 3MF file to another format
+final var obj = new OBJWriter(new ThreeMFLoader(new File("scan.3mf")), new File("scan.obj"));
+obj.write();
+----
+
+See xref:conversion.adoc[] for what every conversion keeps and loses.
