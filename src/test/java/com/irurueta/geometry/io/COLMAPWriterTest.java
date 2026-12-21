@@ -19,7 +19,9 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -195,6 +198,27 @@ class COLMAPWriterTest {
     private static final int RAD_TAN_PARAMETERS = 16;
 
     /**
+     * Number of leading parameters (focal lengths and principal point) of a model with a single focal length.
+     */
+    private static final int SINGLE_FOCAL_PARAMETERS = 3;
+
+    /**
+     * Number of leading parameters (focal lengths and principal point) of a model with two focal lengths.
+     */
+    private static final int DOUBLE_FOCAL_PARAMETERS = 4;
+
+    /**
+     * Increment between consecutive intrinsic parameters of the generated cameras.
+     */
+    private static final double INTRINSIC_STEP = 1.25;
+
+    /**
+     * Value of the first distortion parameter of the generated cameras, which grows by the same amount for each
+     * following parameter.
+     */
+    private static final double DISTORTION_STEP = 0.001;
+
+    /**
      * Writes the model of a COLMAP, NVM, Bundler, Meshroom or E57 source and checks it by reading it back.
      *
      * @param mode      storage mode.
@@ -223,6 +247,59 @@ class COLMAPWriterTest {
                 assertEquals(FIRST_CAMERA_ID, written.getCameras().get(0).getId());
                 assertEquals(FIRST_IMAGE_ID, readImages(written).get(0).getId());
                 assertEquals(FIRST_POINT_ID, readTracks(written).get(0).getPointId());
+            }
+        }
+    }
+
+    /**
+     * Reads a COLMAP model with a camera of the given model, writes it back and checks that the model name, size and
+     * parameters are read back exactly.
+     *
+     * @param cameraModel camera model.
+     * @param mode        storage mode.
+     * @param directory   temporary directory.
+     * @throws Exception if the test fails.
+     */
+    @ParameterizedTest
+    @MethodSource("cameraModelsAndModes")
+    void write_whenSourceHasCameraOfModel_parametersAreReadBackExactly(final COLMAPCameraModel cameraModel,
+                                                                       final COLMAPStorageMode mode,
+                                                                       @TempDir final Path directory)
+            throws Exception {
+        final var parameters = new double[cameraModel.getParameterCount()];
+        final var leading = switch (cameraModel) {
+            case SIMPLE_PINHOLE, SIMPLE_RADIAL, RADIAL, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE ->
+                    SINGLE_FOCAL_PARAMETERS;
+            default -> DOUBLE_FOCAL_PARAMETERS;
+        };
+        final var text = new StringBuilder(FIRST_CAMERA_ID + " " + cameraModel.name() + " " + WIDTH + " " + HEIGHT);
+        for (var i = 0; i < parameters.length; i++) {
+            parameters[i] = i < leading ? MIN_FOCAL + i * INTRINSIC_STEP : (i + 1) * DISTORTION_STEP;
+            text.append(' ').append(parameters[i]);
+        }
+
+        final var model = directory.resolve("source");
+        Files.createDirectory(model);
+        Files.writeString(model.resolve("cameras.txt"), text + "\n");
+        Files.writeString(model.resolve("images.txt"), FIRST_IMAGE_ID + " 1 0 0 0 0 0 0 " + FIRST_CAMERA_ID
+                + " a.jpg\n" + PIXEL_X + " " + PIXEL_Y + " " + FIRST_POINT_ID + "\n");
+        Files.writeString(model.resolve("points3D.txt"), FIRST_POINT_ID + " 1 2 3 10 20 30 0.5 " + FIRST_IMAGE_ID
+                + " 0\n");
+        try (var source = new COLMAPLoader(model.toFile())) {
+            final var output = directory.resolve("output");
+            final var writer = new COLMAPWriter(source, output.toFile());
+            writer.setStorageMode(mode);
+            writer.write();
+
+            assertEquals(Set.of(), writer.getLostFeatures());
+            try (var written = new COLMAPLoader(output.toFile())) {
+                final var cameras = written.getCameras();
+                assertEquals(1, cameras.size());
+                final var camera = cameras.get(0);
+                assertEquals(cameraModel.name(), camera.getModelName());
+                assertEquals(WIDTH, camera.getWidth());
+                assertEquals(HEIGHT, camera.getHeight());
+                assertArrayEquals(parameters, camera.getRawParameters());
             }
         }
     }
@@ -812,6 +889,16 @@ class COLMAPWriterTest {
 
             assertFalse(writer.getLostFeatures().contains(GeometryFeature.CAMERAS));
         }
+    }
+
+    /**
+     * Provides every COLMAP camera model combined with every storage mode.
+     *
+     * @return arguments of the parameterised test.
+     */
+    static Stream<Arguments> cameraModelsAndModes() {
+        return Arrays.stream(COLMAPCameraModel.values()).flatMap(cameraModel ->
+                Arrays.stream(COLMAPStorageMode.values()).map(mode -> Arguments.of(cameraModel, mode)));
     }
 
     /**
