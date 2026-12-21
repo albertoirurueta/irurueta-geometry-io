@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `ThreeDSLoader` and `GeometryFormat.THREE_DS`: read the meshes and materials of 3DS files (Autodesk 3D Studio): triangles,
+  texture coordinates, material groups, smoothing groups (the normals are computed from them), colours, shininess,
+  transparency, the two-sided flag and the diffuse texture by file name. The keyframer, cameras, lights and other maps are
+  skipped and there is no 3DS writer. 3DS is a source of every writer and `GeometryLoader.create(File)` and
+  `GeometryFormatDetector` recognise it by content and by the `.3ds` extension. Each object is processed in memory
+  (at most 65535 vertices), so the heap does not grow with the size of the file. No new dependency.
 - `XYZLoader`, `XYZWriter`, `XYZColumn`, `PCDLoader`, `PCDWriter`, `PCDStorageMode`, `LASLoader`, `LASWriter`, `LASAttribute`,
   `LASColorDepth`, `LASVersion`, `E57Loader`, `E57Writer` and `GeometryFormat.XYZ`, `PCD`, `E57` and `LAS`: read and write point
   clouds. XYZ is a text table (XYZ, PTS, ASC and TXT) with `x y z` plus optional normals, colours and intensity, with columns and

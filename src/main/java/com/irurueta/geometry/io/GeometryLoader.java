@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -176,6 +177,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case NVM -> new NVMLoader(file, listener);
             case BUNDLER -> new BundlerLoader(file, listener);
             case MESHROOM -> new MeshroomLoader(file, listener);
+            case THREE_DS -> new ThreeDSLoader(file, listener);
         };
     }
 
@@ -353,6 +355,16 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      */
     final int getEffectiveMaxVerticesInChunk() {
         return Math.min(maxVerticesInChunk, MAX_VERTICES_IN_ARRAYS);
+    }
+
+    /**
+     * Gets the materials that declare a diffuse texture by file name in the source file, which no material loader
+     * announces (PLY and 3DS files). Writers request the image of each one.
+     *
+     * @return materials of the last load that have a texture, empty by default.
+     */
+    List<Material> getTextureMaterials() {
+        return List.of();
     }
 
     /**

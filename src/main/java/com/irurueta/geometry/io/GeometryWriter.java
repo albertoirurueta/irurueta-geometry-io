@@ -488,7 +488,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Writes the textures declared in the header of a PLY file. Unlike OBJ files, they are not announced by a material
+     * Writes the textures declared by the source file (the header of a PLY file or the materials of a 3DS file). Unlike OBJ files, they are not announced by a material
      * loader, so they are requested here to the listener once the file has started loading.
      * Textures that are not provided or are not valid are removed from their material, so the output never refers to a
      * texture that it does not contain, unless {@link #keepsTextureNames()} is true and the listener did not reject
@@ -496,14 +496,14 @@ public abstract class GeometryWriter {
      *
      * @throws IOException if an I/O error occurs.
      */
-    void writePlyTextures() throws IOException {
-        if (loader instanceof final PLYLoader loaderPly) {
-            for (final var material : loaderPly.getTextureMaterials()) {
-                final var result = writePlyTexture(material.getDiffuseTextureMap());
-                if (result == PlyTextureResult.WRITTEN) {
+    void writeDeclaredTextures() throws IOException {
+        if (loader != null) {
+            for (final var material : loader.getTextureMaterials()) {
+                final var result = writeDeclaredTexture(material.getDiffuseTextureMap());
+                if (result == DeclaredTextureResult.WRITTEN) {
                     continue;
                 }
-                if (result == PlyTextureResult.MISSING && keepsTextureNames()) {
+                if (result == DeclaredTextureResult.MISSING && keepsTextureNames()) {
                     continue;
                 }
                 material.setDiffuseTextureMap(null);
@@ -539,19 +539,19 @@ public abstract class GeometryWriter {
      * @return result of the operation.
      * @throws IOException if an I/O error occurs.
      */
-    private PlyTextureResult writePlyTexture(final Texture texture) throws IOException {
+    private DeclaredTextureResult writeDeclaredTexture(final Texture texture) throws IOException {
         if (ignoreTextureValidation) {
-            return PlyTextureResult.MISSING;
+            return DeclaredTextureResult.MISSING;
         }
 
         final var textureFile = listener != null ? listener.onValidateTexture(this, texture)
                 : defaultTextureFile(texture);
         if (textureFile == null) {
-            return PlyTextureResult.MISSING;
+            return DeclaredTextureResult.MISSING;
         }
         // only a listener can reject a texture: without one, the image found by default is accepted
         if (listener != null && !texture.isValid()) {
-            return PlyTextureResult.REJECTED;
+            return DeclaredTextureResult.REJECTED;
         }
 
         final var exists = textureFile.exists();
@@ -562,7 +562,7 @@ public abstract class GeometryWriter {
         if (listener != null) {
             listener.onDidValidateTexture(this, textureFile);
         }
-        return exists ? PlyTextureResult.WRITTEN : PlyTextureResult.MISSING;
+        return exists ? DeclaredTextureResult.WRITTEN : DeclaredTextureResult.MISSING;
     }
 
     /**
@@ -1092,9 +1092,9 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Result of writing the image of a texture declared in a PLY file.
+     * Result of writing the image of a texture declared by the source file.
      */
-    private enum PlyTextureResult {
+    private enum DeclaredTextureResult {
         /**
          * Image has been written.
          */

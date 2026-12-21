@@ -1,13 +1,13 @@
 = Overview
-:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2), JSON, glTF, 3MF and USD (USDZ, USDA and USDC) formats, and reads and writes point clouds in the XYZ, PCD, LAS and E57 formats, and reads structure-from-motion reconstructions (COLMAP, NVM, Bundler and Meshroom) and writes COLMAP models.
-:keywords: irurueta-geometry-io, Java 3D mesh library, point cloud XYZ PTS PCD LAS E57 loader and writer, structure from motion COLMAP NVM Bundler Meshroom loader, COLMAP writer, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, glTF GLB reader and writer, 3MF reader and writer, USDZ USDA USDC writer and USDA reader, mesh converter, GeometryLoader, GeometryWriter, 3D file format conversion
+:description: Overview of irurueta-geometry-io, a Java library that reads, writes and converts 3D mesh files between the OBJ, STL, PLY, binary (v3 and v2), JSON, glTF, 3MF and USD (USDZ, USDA and USDC) formats, reads the 3DS format, and reads and writes point clouds in the XYZ, PCD, LAS and E57 formats, and reads structure-from-motion reconstructions (COLMAP, NVM, Bundler and Meshroom) and writes COLMAP models.
+:keywords: irurueta-geometry-io, Java 3D mesh library, point cloud XYZ PTS PCD LAS E57 loader and writer, structure from motion COLMAP NVM Bundler Meshroom loader, COLMAP writer, OBJ STL PLY, binary v3 format, binary v2 format, JSON mesh export, glTF GLB reader and writer, 3MF reader and writer, 3DS loader, Autodesk 3D Studio, USDZ USDA USDC writer and USDA reader, mesh converter, GeometryLoader, GeometryWriter, 3D file format conversion
 :stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 irurueta-geometry-io is a Java library that reads, writes and converts 3D mesh files between different formats.
 It reads and writes the OBJ, STL and PLY formats and a custom binary format (binary v3, which
-also loads v2), reads and writes JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`, for 3D printing) and writes USD (`.usdz`, `.usda` and `.usdc`, for AR Quick Look; it reads back the USDA it writes), and reads and writes the point cloud formats XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads the structure-from-motion formats COLMAP (text and binary, also written), NVM, Bundler and Meshroom (see xref:format-sfm.adoc[]), and is built
+also loads v2), reads and writes JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`, for 3D printing) and writes USD (`.usdz`, `.usda` and `.usdc`, for AR Quick Look; it reads back the USDA it writes), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials, see xref:format-3ds.adoc[]), and reads and writes the point cloud formats XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads the structure-from-motion formats COLMAP (text and binary, also written), NVM, Bundler and Meshroom (see xref:format-sfm.adoc[]), and is built
 so that a large 3D file can be processed a small chunk at a time instead of being held entirely in memory.
 
 == Why it exists
@@ -22,7 +22,7 @@ Two abstractions carry the whole library:
 
 `GeometryLoader`::
 An abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`, `PLYLoader`, the
-binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds, which share the abstract class `PointCloudLoader`, and `COLMAPLoader`, `NVMLoader`, `BundlerLoader` and `MeshroomLoader` for structure from motion, which share `SfMLoader`). A loader is pointed at a `File`, validated, and then driven through a
+binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `ThreeDSLoader` (read only), `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds, which share the abstract class `PointCloudLoader`, and `COLMAPLoader`, `NVMLoader`, `BundlerLoader` and `MeshroomLoader` for structure from motion, which share `SfMLoader`). A loader is pointed at a `File`, validated, and then driven through a
 `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time — so files far
 larger than available memory can still be processed. The size of each chunk is limited by `maxVerticesInChunk` (65535 by default, see
 xref:reference.adoc#_chunk_size_limits[Chunk size limits]). `GeometryLoader` memory-maps files of any size by default
@@ -40,8 +40,8 @@ lifecycle are reported through `GeometryWriterListener` / `GeometryLoaderListene
 cancelled by the caller.
 
 Instead of choosing the loader class yourself, `GeometryLoader.create(File)` and `GeometryLoader.create(File, GeometryLoaderListener)` return
-the right one for a file. The format is taken from the file content (PLY, PCD (`# .PCD`, or a first line of the header), E57 (`ASTM-E57`), LAS (`LASF`, also for LAZ), binary v3, glTF `.glb`, 3MF, USD (`#usda`, `PXR-USDC` or a ZIP whose first file is a layer), binary v2, JSON, glTF `.gltf`, STL, OBJ, then a text table of numbers as XYZ; a directory or file of a COLMAP model, `NVM_V3`, `# Bundle file v0.3` and the Meshroom `.sfm` or JSON head are recognised before XYZ and JSON, see xref:format-sfm.adoc[]) and, when
-the content is not recognised, from the file extension (`.ply`, `.stl`, `.obj`, `.json`, `.gltf`, `.glb`, `.3mf`, `.usdz`, `.usda`, `.usdc`, `.usd`, `.pcd`, `.e57`, `.las`, `.laz`, `.xyz`, `.pts`, `.xyzrgb` or `.xyzn`, ignoring case; `.asc`, `.txt` and `.csv` only by content, because they are generic extensions). They throw
+the right one for a file. The format is taken from the file content (PLY, PCD (`# .PCD`, or a first line of the header), E57 (`ASTM-E57`), LAS (`LASF`, also for LAZ), binary v3, glTF `.glb`, 3MF, USD (`#usda`, `PXR-USDC` or a ZIP whose first file is a layer), 3DS (`M3DMAGIC`), binary v2, JSON, glTF `.gltf`, STL, OBJ, then a text table of numbers as XYZ; a directory or file of a COLMAP model, `NVM_V3`, `# Bundle file v0.3` and the Meshroom `.sfm` or JSON head are recognised before XYZ and JSON, see xref:format-sfm.adoc[]) and, when
+the content is not recognised, from the file extension (`.ply`, `.stl`, `.obj`, `.json`, `.gltf`, `.glb`, `.3mf`, `.3ds`, `.usdz`, `.usda`, `.usdc`, `.usd`, `.pcd`, `.e57`, `.las`, `.laz`, `.xyz`, `.pts`, `.xyzrgb` or `.xyzn`, ignoring case; `.asc`, `.txt` and `.csv` only by content, because they are generic extensions). They throw
 `IOException` when the file does not exist and `LoaderException` when neither the content nor the extension identify the
 format. Close the returned loader when it is no longer needed.
 
@@ -57,12 +57,12 @@ try (final var loader = GeometryLoader.create(new File("model.stl"))) {
 ----
 
 The format a `GeometryLoader` or `GeometryWriter` targets is identified by the `GeometryFormat` enum
-(`OBJ`, `STL`, `PLY`, `BINARY2`, `BINARY3`, `JSON`, `GLTF`, `THREE_MF`, `USDZ`, `XYZ`, `PCD`, `E57`, `LAS`, `COLMAP`, `NVM`, `BUNDLER`, `MESHROOM`).
+(`OBJ`, `STL`, `PLY`, `BINARY2`, `BINARY3`, `JSON`, `GLTF`, `THREE_MF`, `USDZ`, `XYZ`, `PCD`, `E57`, `LAS`, `COLMAP`, `NVM`, `BUNDLER`, `MESHROOM`, `THREE_DS`).
 
 [mermaid]
 ....
 flowchart LR
-    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON / glTF / 3MF / USDA<br/>XYZ / PCD / LAS / E57 point clouds<br/>COLMAP / NVM / Bundler / Meshroom sparse models] --> L(GeometryLoader)
+    F[3D file<br/>OBJ / STL / PLY / binary v3, v2 / JSON / glTF / 3MF / 3DS / USDA<br/>XYZ / PCD / LAS / E57 point clouds<br/>COLMAP / NVM / Bundler / Meshroom sparse models] --> L(GeometryLoader)
     L -->|GeometryLoaderIterator| C[Mesh or point cloud chunks<br/>vertices, textures, materials, attributes]
     C --> W(GeometryWriter)
     W --> O["Output file or stream<br/>OBJ / PLY / STL / binary v3, v2 / JSON / glTF / 3MF / USD (USDZ, USDA, USDC)<br/>XYZ / PCD / LAS / E57<br/>COLMAP models"]
@@ -416,6 +416,6 @@ N_s = \frac{2}{r^4} - 2
 
 * xref:installation.adoc[] — add the library as a dependency to your own project.
 * xref:format-obj.adoc[], xref:format-stl.adoc[], xref:format-ply.adoc[] and xref:format-binary.adoc[] — how to
-  load and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`); xref:format-3mf.adoc[] — how to write and read 3MF (`.3mf`); xref:format-usdz.adoc[] — how to write USDZ, USDA and USDC and read USDA; xref:format-xyz.adoc[], xref:format-pcd.adoc[], xref:format-las.adoc[] and xref:format-e57.adoc[] — how to read and write point clouds.
+  load and write each supported format; xref:format-json.adoc[] — how to write and read JSON (version 2 by default); xref:format-gltf.adoc[] — how to write and read glTF (`.glb`, `.gltf`); xref:format-3mf.adoc[] — how to write and read 3MF (`.3mf`); xref:format-3ds.adoc[] — how to read 3DS (`.3ds`); xref:format-usdz.adoc[] — how to write USDZ, USDA and USDC and read USDA; xref:format-xyz.adoc[], xref:format-pcd.adoc[], xref:format-las.adoc[] and xref:format-e57.adoc[] — how to read and write point clouds.
 * xref:conversion.adoc[] — what each conversion keeps and loses, and how writers report lost data.
 * xref:reference.adoc[] — links to the reports generated for this project's build.

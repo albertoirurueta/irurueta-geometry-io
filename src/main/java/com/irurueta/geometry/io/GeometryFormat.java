@@ -102,5 +102,10 @@ public enum GeometryFormat {
     /**
      * Meshroom / AliceVision SfM file (.sfm or .json).
      */
-    MESHROOM
+    MESHROOM,
+
+    /**
+     * 3DS format of Autodesk 3D Studio (meshes and materials, read only).
+     */
+    THREE_DS
 }

@@ -589,7 +589,7 @@ public class PLYWriter extends GeometryWriter {
         final var summary = new Summary();
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
             final var iter = loader.load();
-            writePlyTextures();
+            writeDeclaredTextures();
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();

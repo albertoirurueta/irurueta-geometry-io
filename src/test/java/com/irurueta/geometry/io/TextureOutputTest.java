@@ -23,14 +23,18 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Tests {@link TextureOutput}.
@@ -56,6 +60,11 @@ class TextureOutputTest {
      * Fourth texture id.
      */
     private static final int FOURTH_ID = 9;
+
+    /**
+     * Number of files (two images and the source) when both case variants coexist.
+     */
+    private static final int FILES_WITH_TWO_CASES = 3;
 
     /**
      * Content of a fake image.
@@ -427,6 +436,81 @@ class TextureOutputTest {
             assertNull(TextureOutput.findImage(loader, new Texture("missing.png", OTHER_ID)));
             assertNull(TextureOutput.findImage(loader, new Texture(ID)));
             assertNull(TextureOutput.findImage(null, new Texture("dir.png", THIRD_ID)));
+        }
+    }
+
+    /**
+     * Verifies that a 3DS source accepts the only file whose name differs in case.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void findImage_whenThreeDSAndOneCaseInsensitiveMatch_returnsImage(@TempDir final File dir) throws IOException {
+        final var image = write(dir, WOOD, CONTENT);
+        final var source = write(dir, "mesh.3ds", new byte[0]);
+
+        try (var loader = new ThreeDSLoader(source)) {
+            final var found = TextureOutput.findImage(loader, new Texture(WOOD.toUpperCase(Locale.ROOT), 1));
+
+            assertNotNull(found);
+            assertTrue(Files.isSameFile(image.toPath(), found.toPath()));
+        }
+    }
+
+    /**
+     * Verifies that a 3DS source finds nothing when no file matches ignoring case.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void findImage_whenThreeDSAndNoMatch_returnsNull(@TempDir final File dir) throws IOException {
+        write(dir, WOOD, CONTENT);
+        final var source = write(dir, "mesh.3ds", new byte[0]);
+
+        try (var loader = new ThreeDSLoader(source)) {
+            assertNull(TextureOutput.findImage(loader, new Texture("OTHER.PNG", 1)));
+            assertNull(TextureOutput.findImage(loader, new Texture("TEX/WOOD.PNG", 1)));
+        }
+    }
+
+    /**
+     * Verifies that a 3DS source finds nothing when two files match ignoring case.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void findImage_whenThreeDSAndTwoMatches_returnsNull(@TempDir final File dir) throws IOException {
+        write(dir, "Wood.png", CONTENT);
+        write(dir, "wOOD.png", CONTENT);
+        final var source = write(dir, "mesh.3ds", new byte[0]);
+        // case-insensitive file systems cannot hold two names that differ only in case
+        final var names = dir.list();
+        assumeTrue(names != null && names.length == FILES_WITH_TWO_CASES);
+
+        try (var loader = new ThreeDSLoader(source)) {
+            assertNull(TextureOutput.findImage(loader, new Texture("WOOD.PNG", 1)));
+        }
+    }
+
+    /**
+     * Verifies that a source that is not 3DS does not accept a name that differs in case.
+     *
+     * @param dir temporary folder.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void findImage_whenNotThreeDSAndOtherCase_returnsNullUnlessFileSystemIgnoresCase(@TempDir final File dir)
+            throws IOException {
+        write(dir, WOOD, CONTENT);
+        final var source = write(dir, "mesh.obj", "v 0 0 0\n".getBytes());
+        // on a case-insensitive file system the exact lookup itself finds the file
+        assumeFalse(new File(dir, WOOD.toUpperCase(Locale.ROOT)).exists());
+
+        try (var loader = new OBJLoader(source)) {
+            assertNull(TextureOutput.findImage(loader, new Texture(WOOD.toUpperCase(Locale.ROOT), 1)));
         }
     }
 

@@ -608,7 +608,7 @@ public class USDZWriter extends GeometryWriter {
         packagedOutput = isPackaged();
         open();
         final var iter = loader.load();
-        writePlyTextures();
+        writeDeclaredTextures();
         writeChunks(iter);
         finishLayer();
         if (packagedOutput) {

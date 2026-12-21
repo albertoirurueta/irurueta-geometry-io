@@ -417,6 +417,26 @@ class GeometryLoaderTest {
     }
 
     /**
+     * Checks that a 3DS file is loaded by a 3DS loader, whatever its extension.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @Test
+    void create_whenThreeDSContent_returnsThreeDSLoader()
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = copyFixture("assimp-RotatingCube.3DS", "mesh.dat");
+
+        try (final var loader = GeometryLoader.create(f)) {
+            assertInstanceOf(ThreeDSLoader.class, loader);
+            assertEquals(GeometryFormat.THREE_DS, loader.getGeometryFormat());
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
      * Checks that a binary STL file is loaded by an STL loader, even without extension.
      *
      * @throws IOException if an I/O error occurs.

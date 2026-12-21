@@ -1,5 +1,5 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 (and the sources of structure from motion) keeps and loses, how writers report lost data, and the strict option.
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, 3DS (source only), USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 (and the sources of structure from motion) keeps and loses, how writers report lost data, and the strict option.
 :keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, XYZ, PCD, LAS, E57, point cloud, TRIANGLES, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -335,7 +335,7 @@ nothing is reported, and `Unsupported` that `write()` throws `LoaderException` (
 JSON v1 rows are the sources that `JsonLoader` reads, written from the binary v3 source, so they equal the binary v3 row.
 The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 source too, and the glTF column is a `.glb`
 (`SEPARATE` and `EMBEDDED` report the same features). The 3MF row is the `.3mf` that `ThreeMFLoader` reads, written from the binary v3 source too,
-with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their loader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
+with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The 3DS row is a generated `.3ds` file with two named objects, smoothing groups, texture coordinates and two named materials, one with a texture map whose image is next to the file, read by `ThreeDSLoader` (see xref:format-3ds.adoc[]); there is no 3DS column, because there is no 3DS writer. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their loader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
 [cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
@@ -532,6 +532,25 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
 | Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
 
+| 3DS (read from a `.3ds` file)
+| Full
+| Lossy: `NAMES`, `MATERIALS`, `MATERIAL_NAMES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`
+| Lossy: `MATERIAL_NAMES`
+| Lossy: `NAMES`, `MATERIAL_NAMES`
+| Lossy: `MATERIAL_NAMES`
+| Lossy: `MATERIAL_NAMES`
+| Lossy: `MATERIALS`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `MATERIAL_NAMES`
+| Lossy: `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+
 | USD (read from a USDA package)
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `PBR_MATERIALS`
@@ -687,6 +706,7 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   as `Points` and `BasisCurves` prims, so `POINTS` and `LINES` are not lost, and neither are `TRANSFORMS`, `NAMES`,
   `MATERIAL_NAMES`, `TEXTURE_SAMPLING` and the second set of texture coordinates. A coordinate that is not finite is an error.
   Chunks without vertices or primitives are skipped. A USD package cannot exceed 4 GiB (see xref:format-usdz.adoc[]).
+* A 3DS source (`ThreeDSLoader`) returns triangles with computed normals, texture coordinates, named objects and `ThreeDSMaterial` instances (Phong colours, specular coefficient, transparency, two-sided flag and the diffuse texture by file name, without pixels). The writers find the images through the `GeometryWriterListener` or in the folder of the source, ignoring case when only one file fits, and drop a texture without image (`TEXTURES`). The cells follow the rules of each target: `MATERIALS` is lost where the target holds no Phong data (STL and the point cloud formats), or only the Phong data it cannot hold, `MATERIAL_NAMES` where names are not stored and `NAMES` where objects have no names. 3MF loses `NORMALS`.
 * The writers of the point cloud formats (`XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer`) write the vertices of a chunk and
   nothing else, so a mesh loses its faces: they report `TRIANGLES` (and `LINES` for a chunk of lines) as lost, and `write()` throws
   `LostDataException` in strict mode. This is why `GeometryFeature.TRIANGLES` exists: the other formats hold triangles. They
