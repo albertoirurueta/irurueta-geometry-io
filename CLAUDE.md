@@ -169,3 +169,19 @@ always UTF-8 (`JsonWriter` throws `LoaderException` for another charset); versio
 - No public API change without a deliberate decision; compare `javap -protected` against `develop`.
 - Parameters are `final` except on bodiless methods; Javadoc on every member.
 - Documentation lives in `docs/` (Antora): `cd docs && npm run build`.
+
+## Mermaid diagrams in the docs
+
+CI (`Validate Mermaid diagrams` in `develop.yml`, `master.yml` and `manual_develop.yml`) parses and renders every
+`[mermaid]` block under `docs/modules` and fails the build on an invalid one. After adding or editing a diagram, run the
+same check before committing:
+
+```bash
+cd docs && npm ci && npm i --no-save mermaid@11 jsdom@31 puppeteer@25 && npm run validate:mermaid
+git checkout -- node_modules/.package-lock.json    # tracked file that the install rewrites
+```
+
+- **Quote labels**: a node or edge label with anything other than letters, digits, spaces, `/`, `,` and `<br/>` goes in
+  double quotes: `O["USD (USDZ, USDA, USDC)"]`, never `O[USD (USDZ, USDA, USDC)]`. Parentheses, brackets, braces, quotes,
+  `#`, `;`, `:` and `|` are shape or syntax delimiters in a bare label (an unquoted `(` broke the `develop` build).
+- When a format is added to a list in a diagram, check the label again: the new text is what usually breaks it.
