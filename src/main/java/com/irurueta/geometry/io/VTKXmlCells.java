@@ -23,7 +23,8 @@ import java.util.Arrays;
  * {@code Polys}). A section has two arrays: the connectivity (the indices of the points of all the cells) and the
  * offsets (the end of each cell in the connectivity). The array that comes first is staged in a temporary file, and
  * when the second one arrives, its values are combined with the first as they are received, so memory does not
- * depend on the number of cells. Each cell is given to a {@link MeshStager}: points, segments of poly-lines,
+ * depend on the number of cells. Offsets are 64-bit, since they may exceed {@link Integer#MAX_VALUE} when there are
+ * many cells, while the indices of the points are 32-bit. Each cell is given to a {@link MeshStager}: points, segments of poly-lines,
  * polygons and triangles of strips (with alternating winding).
  */
 final class VTKXmlCells implements AutoCloseable {
@@ -221,6 +222,20 @@ final class VTKXmlCells implements AutoCloseable {
     }
 
     /**
+     * Converts a value to an offset.
+     *
+     * @param value value.
+     * @return the offset.
+     * @throws LoaderException if the value is not an integer from 0 to the maximum of a {@code long}.
+     */
+    private static long toOffset(final double value) throws LoaderException {
+        if (!(value >= 0 && value < Long.MAX_VALUE) || value != Math.rint(value)) {
+            throw new LoaderException("invalid offset of a cell: " + value);
+        }
+        return (long) value;
+    }
+
+    /**
      * Converts a value to an index.
      *
      * @param value value.
@@ -229,7 +244,7 @@ final class VTKXmlCells implements AutoCloseable {
      */
     private static int toIndex(final double value) throws LoaderException {
         if (!(value >= 0 && value <= Integer.MAX_VALUE) || value != Math.rint(value)) {
-            throw new LoaderException("invalid index or offset of a cell: " + value);
+            throw new LoaderException("invalid index of a cell: " + value);
         }
         return (int) value;
     }
@@ -378,7 +393,11 @@ final class VTKXmlCells implements AutoCloseable {
 
         @Override
         public void value(final double value) throws IOException, LoaderException {
-            held.putInt(toIndex(value));
+            if (part == Part.OFFSETS) {
+                VTKLegacyReader.putOffset(held, toOffset(value));
+            } else {
+                held.putInt(toIndex(value));
+            }
             heldCount++;
         }
 
@@ -390,7 +409,7 @@ final class VTKXmlCells implements AutoCloseable {
     }
 
     /**
-     * Reads the staged array in windows.
+     * Reads the staged connectivity in windows.
      */
     private final class Cursor {
 
@@ -403,6 +422,44 @@ final class VTKXmlCells implements AutoCloseable {
          * Current window.
          */
         private int[] window = new int[0];
+
+        /**
+         * Position in the window.
+         */
+        private int position;
+
+        /**
+         * Gets the next value.
+         *
+         * @return value.
+         * @throws IOException     if an I/O error occurs.
+         * @throws LoaderException if the file ends early.
+         */
+        int next() throws IOException, LoaderException {
+            if (position == window.length) {
+                final var n = (int) Math.min(WINDOW, heldCount - fetched);
+                window = held.readInts(fetched * INDEX_BYTES, INDEX_BYTES, n);
+                fetched += n;
+                position = 0;
+            }
+            return window[position++];
+        }
+    }
+
+    /**
+     * Reads the staged offsets in windows.
+     */
+    private final class OffsetCursor {
+
+        /**
+         * Number of values read from the file.
+         */
+        private long fetched;
+
+        /**
+         * Current window.
+         */
+        private long[] window = new long[0];
 
         /**
          * Position in the window.
@@ -425,10 +482,10 @@ final class VTKXmlCells implements AutoCloseable {
          * @throws IOException     if an I/O error occurs.
          * @throws LoaderException if the file ends early.
          */
-        int next() throws IOException, LoaderException {
+        long next() throws IOException, LoaderException {
             if (position == window.length) {
                 final var n = (int) Math.min(WINDOW, heldCount - fetched);
-                window = held.readInts(fetched * INDEX_BYTES, INDEX_BYTES, n);
+                window = VTKLegacyReader.readOffsets(held, fetched, n);
                 fetched += n;
                 position = 0;
             }
@@ -453,14 +510,14 @@ final class VTKXmlCells implements AutoCloseable {
 
         @Override
         public void value(final double value) throws IOException, LoaderException {
-            final var offset = toIndex(value);
+            final var offset = toOffset(value);
             if (offset < previous || offset > heldCount) {
                 throw new LoaderException("invalid offset " + offset + OF_THE_CELLS);
             }
-            final var n = offset - (int) previous;
-            if (n > MAX_CELL_CORNERS) {
+            if (offset - previous > MAX_CELL_CORNERS) {
                 throw tooLarge();
             }
+            final var n = (int) (offset - previous);
             if (n > cell.length) {
                 cell = new int[n];
             }
@@ -489,7 +546,7 @@ final class VTKXmlCells implements AutoCloseable {
         /**
          * Reader of the offsets.
          */
-        private final Cursor cursor = new Cursor();
+        private final OffsetCursor cursor = new OffsetCursor();
 
         /**
          * Number of indices received.

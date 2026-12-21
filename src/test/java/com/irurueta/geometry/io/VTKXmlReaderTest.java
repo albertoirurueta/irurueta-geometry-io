@@ -55,6 +55,16 @@ import static org.mockito.Mockito.mock;
 class VTKXmlReaderTest {
 
     /**
+     * Value that is not an integer.
+     */
+    private static final double NOT_INTEGER = 1.5;
+
+    /**
+     * Offset that does not fit in a signed integer.
+     */
+    private static final long LARGE_OFFSET = 3_000_000_000L;
+
+    /**
      * Folder containing the fixture files.
      */
     private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
@@ -1078,6 +1088,94 @@ class VTKXmlReaderTest {
                 piece.add("Polys", "offsets", "Int32", 1, count);
             }
             assertThrows(LoaderException.class, () -> read(vtp.build()), "offsets first " + offsetsFirst);
+        }
+    }
+
+    /**
+     * Checks that offsets beyond the range of an integer are accepted: the file is only rejected because its
+     * connectivity is shorter than what they declare.
+     *
+     * @throws IOException if the test fails.
+     */
+    @Test
+    void read_whenOffsetsExceedIntegerRange_acceptsThemAndChecksConnectivity() throws IOException {
+        for (final var offsetsFirst : new boolean[]{false, true}) {
+            final var vtp = new Vtp(Storage.APPENDED_RAW);
+            final var piece = vtp.piece();
+            piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
+            if (offsetsFirst) {
+                piece.add("Polys", "offsets", "Int64", 1, new double[]{LARGE_OFFSET});
+                piece.add("Polys", "connectivity", "Int64", 1, new double[]{0, 1, 2});
+            } else {
+                piece.add("Polys", "connectivity", "Int64", 1, new double[]{0, 1, 2});
+                piece.add("Polys", "offsets", "Int64", 1, new double[]{LARGE_OFFSET});
+            }
+
+            final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+
+            final var expected = offsetsFirst ? "beyond their connectivity" : "invalid offset " + LARGE_OFFSET;
+            assertTrue(e.getMessage().contains(expected), e.getMessage());
+        }
+    }
+
+    /**
+     * Checks that staged offsets keep their 64 bits: a truncated one would be seen as lower than zero.
+     *
+     * @throws IOException     if the test fails.
+     * @throws LoaderException if the test fails.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void offsets_whenStagedOffsetsExceedIntegerRange_keepsThem() throws IOException, LoaderException {
+        final var stager = (MeshStager<Integer>) mock(MeshStager.class);
+        try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
+            final var offsets = cells.offsets();
+            offsets.value(LARGE_OFFSET);
+            offsets.end();
+
+            final var connectivity = cells.connectivity();
+            connectivity.value(0);
+
+            final var e = assertThrows(LoaderException.class, connectivity::end);
+            assertTrue(e.getMessage().contains("beyond their connectivity"), e.getMessage());
+        }
+    }
+
+    /**
+     * Checks that an offset that is not an integer is rejected.
+     *
+     * @throws IOException     if the test fails.
+     * @throws LoaderException if the test fails.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void offsets_whenValueNotValid_throwsLoaderException() throws IOException, LoaderException {
+        final var stager = (MeshStager<Integer>) mock(MeshStager.class);
+        try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
+            final var offsets = cells.offsets();
+
+            assertThrows(LoaderException.class, () -> offsets.value(-1));
+            assertThrows(LoaderException.class, () -> offsets.value(NOT_INTEGER));
+            assertThrows(LoaderException.class, () -> offsets.value(Double.MAX_VALUE));
+        }
+    }
+
+    /**
+     * Checks that an index of a point that does not fit in an integer is rejected.
+     *
+     * @throws IOException     if the test fails.
+     * @throws LoaderException if the test fails.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void connectivity_whenIndexNotValid_throwsLoaderException() throws IOException, LoaderException {
+        final var stager = (MeshStager<Integer>) mock(MeshStager.class);
+        try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
+            final var connectivity = cells.connectivity();
+
+            assertThrows(LoaderException.class, () -> connectivity.value(-1));
+            assertThrows(LoaderException.class, () -> connectivity.value(NOT_INTEGER));
+            assertThrows(LoaderException.class, () -> connectivity.value(LARGE_OFFSET));
         }
     }
 

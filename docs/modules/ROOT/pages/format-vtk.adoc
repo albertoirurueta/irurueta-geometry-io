@@ -79,9 +79,9 @@ Data sets other than PolyData, LZ4 and LZMA compression, and cell data (skipped)
 Staging in a temporary file makes the heap independent of the size of the file, and the arrays are written one by one, so
 files over 2 GB are handled.
 
-Vertex indices are 32-bit, so a file has at most 2^31 - 1 points; a larger one is a `LoaderException`. In legacy files the
-offsets of the cells are 64-bit, so the connectivity can have more than 2^31 values (version 5.1). XML files
-(`.vtp`) are only read with offsets up to 2^31 - 1. See xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
+Vertex indices are 32-bit, so a file has at most 2^31 - 1 points; a larger one is a `LoaderException`. The offsets of the
+cells are 64-bit, so the connectivity can have more than 2^31 values (legacy version 5.1, and `Int64` or `UInt64` arrays
+in `.vtp` files). See xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes
 
