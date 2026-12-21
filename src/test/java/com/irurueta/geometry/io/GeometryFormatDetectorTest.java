@@ -34,6 +34,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
@@ -397,43 +398,6 @@ class GeometryFormatDetectorTest {
     }
 
     /**
-     * Provides the number of triangles of each flat mesh.
-     *
-     * @return numbers of triangles.
-     */
-    private static IntStream flatMeshSizes() {
-        return IntStream.rangeClosed(1, MAX_FLAT_TRIANGLES);
-    }
-
-    /**
-     * Copies a fixture file into the temporary folder.
-     *
-     * @param fixture name of the fixture.
-     * @param name    name of the copy.
-     * @return copied file.
-     * @throws IOException if an I/O error occurs.
-     */
-    private File copyFixture(final String fixture, final String name) throws IOException {
-        final var target = tempDir.resolve(name);
-        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
-        return target.toFile();
-    }
-
-    /**
-     * Writes a file into the temporary folder.
-     *
-     * @param name    file name.
-     * @param content file content.
-     * @return written file.
-     * @throws IOException if an I/O error occurs.
-     */
-    private File write(final String name, final byte[] content) throws IOException {
-        final var target = tempDir.resolve(name);
-        Files.write(target, content);
-        return target.toFile();
-    }
-
-    /**
      * Checks that a JSON v2 document is detected by content, whatever its extension.
      *
      * @param name file name.
@@ -723,19 +687,89 @@ class GeometryFormatDetectorTest {
     }
 
     /**
-     * Checks that the six file names of a COLMAP model are detected, even when the file is empty or its binary content
-     * starts with the version byte of the binary format.
+     * Checks that the binary file names of a COLMAP model are detected by their name, even when their content starts
+     * with the version byte of the binary format.
      *
      * @param name file name.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"cameras.txt", "images.txt", "points3D.txt", "cameras.bin", "images.bin", "points3D.bin",
-            "POINTS3D.TXT"})
-    void detect_whenColmapFileName_returnsColmap(final String name) throws IOException {
+    @ValueSource(strings = {"cameras.bin", "images.bin", "points3D.bin", "POINTS3D.BIN"})
+    void detect_whenColmapBinaryFileName_returnsColmap(final String name) throws IOException {
         final var f = write(name, new byte[]{BINARY_VERSION, 0, 0, 0, 0, 0, 0, 0});
 
         assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the text file names of a COLMAP model are detected when the file has no data, which is an empty
+     * model.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"cameras.txt", "images.txt", "points3D.txt", "POINTS3D.TXT"})
+    void detect_whenColmapTextFileWithoutData_returnsColmap(final String name) throws IOException {
+        final var f = write(name, "# a comment\n\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the text files of a COLMAP model are detected when their first line of data has the fields of its
+     * kind.
+     *
+     * @param name file name.
+     * @param line first line of data.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "cameras.txt, 1 PINHOLE 640 480 500 500 320 240",
+            "images.txt, 1 1 0 0 0 0 0 0 1 a.jpg",
+            "points3D.txt, 1 1.0 2.0 3.0 10 20 30 0.5"})
+    void detect_whenColmapTextFileWithItsFields_returnsColmap(final String name, final String line)
+            throws IOException {
+        final var f = write(name, ("# header\n" + line + "\n").getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a text file with the name of a COLMAP file and the content of another format is not taken as COLMAP.
+     *
+     * @param name file name.
+     * @param line first line of data.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "cameras.txt, 1 2 640 480 500",
+            "cameras.txt, 1 PINHOLE 640",
+            "images.txt, 1 1 0 0 0 0 0 0 a.jpg",
+            "images.txt, 1 1 0 0 0 0 0 0 x a.jpg",
+            "points3D.txt, 1.5 2.0 3.0 10 20 30 0.5 1",
+            "points3D.txt, 1 1.0 2.0 3.0 0.1 0.2 0.3 0.5",
+            "points3D.txt, 1 2 3 255 0 0"})
+    void detect_whenColmapFileNameWithOtherContent_doesNotReturnColmap(final String name, final String line)
+            throws IOException {
+        final var f = write(name, (line + "\n").getBytes(StandardCharsets.US_ASCII));
+
+        assertNotEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a point cloud that happens to be named as the points of a COLMAP model is detected as a point cloud.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenPoints3DTextHoldsAPointCloud_returnsXyz() throws IOException {
+        final var f = write("points3D.txt", "0.5 1.5 2.5 255 0 0\n1.5 2.5 3.5 0 255 0\n"
+                .getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.XYZ, GeometryFormatDetector.detect(f));
     }
 
     /**
@@ -926,6 +960,43 @@ class GeometryFormatDetectorTest {
         final var f = write("mesh.dat", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".getBytes(StandardCharsets.US_ASCII));
 
         assertEquals(GeometryFormat.OBJ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Provides the number of triangles of each flat mesh.
+     *
+     * @return numbers of triangles.
+     */
+    private static IntStream flatMeshSizes() {
+        return IntStream.rangeClosed(1, MAX_FLAT_TRIANGLES);
+    }
+
+    /**
+     * Copies a fixture file into the temporary folder.
+     *
+     * @param fixture name of the fixture.
+     * @param name    name of the copy.
+     * @return copied file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File copyFixture(final String fixture, final String name) throws IOException {
+        final var target = tempDir.resolve(name);
+        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
+        return target.toFile();
+    }
+
+    /**
+     * Writes a file into the temporary folder.
+     *
+     * @param name    file name.
+     * @param content file content.
+     * @return written file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private File write(final String name, final byte[] content) throws IOException {
+        final var target = tempDir.resolve(name);
+        Files.write(target, content);
+        return target.toFile();
     }
 
     /**

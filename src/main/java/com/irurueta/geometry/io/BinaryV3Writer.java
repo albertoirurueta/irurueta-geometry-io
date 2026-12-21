@@ -214,6 +214,16 @@ final class BinaryV3Writer implements Closeable {
     }
 
     /**
+     * Closes the file.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+        channel.close();
+    }
+
+    /**
      * Writes a chunk as a section.
      *
      * @param chunk chunk to write.
@@ -434,16 +444,6 @@ final class BinaryV3Writer implements Closeable {
         while (header.hasRemaining()) {
             written += channel.write(header, written);
         }
-    }
-
-    /**
-     * Closes the file.
-     *
-     * @throws IOException if the file cannot be closed.
-     */
-    @Override
-    public void close() throws IOException {
-        channel.close();
     }
 
     /**

@@ -147,6 +147,19 @@ final class ThreeMFStagedModel implements AutoCloseable {
     }
 
     /**
+     * Deletes all the temporary files. It can be called any number of times.
+     */
+    @Override
+    public void close() {
+        stagings.close();
+        for (final var property : properties.values()) {
+            if (property instanceof MultiProperties multi) {
+                multi.staging().close();
+            }
+        }
+    }
+
+    /**
      * Gets the structure of the file: its meshes, assemblies and build items.
      *
      * @return the scene.
@@ -254,19 +267,6 @@ final class ThreeMFStagedModel implements AutoCloseable {
      */
     Set<GeometryFeature> getRepairedFeatures() {
         return EnumSet.copyOf(repairedFeatures);
-    }
-
-    /**
-     * Deletes all the temporary files. It can be called any number of times.
-     */
-    @Override
-    public void close() {
-        stagings.close();
-        for (final var property : properties.values()) {
-            if (property instanceof MultiProperties multi) {
-                multi.staging().close();
-            }
-        }
     }
 
     /**

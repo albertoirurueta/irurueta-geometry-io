@@ -141,6 +141,11 @@ class COLMAPLoaderTest {
     private static final int UNKNOWN_MODEL_ID = 99;
 
     /**
+     * Identifier of a camera above the range of a signed 32 bit integer.
+     */
+    private static final long LARGE_CAMERA_ID = 3_000_000_000L;
+
+    /**
      * Bytes removed from a binary file to cut a count.
      */
     private static final int CUT_COUNT = 8;
@@ -304,438 +309,6 @@ class COLMAPLoaderTest {
      * Valid text points file with one point without track.
      */
     private static final String POINT_LINE = "1 1 2 3 10 20 30 0.5\n";
-
-    /**
-     * Generates a random model with one camera per COLMAP camera model, images with and without observations, and
-     * points with tracks of different length, one of them empty.
-     *
-     * @param pointCount number of points.
-     * @return model.
-     */
-    private static Model newModel(final int pointCount) {
-        final var randomizer = new UniformRandomizer(new Random(SEED));
-        final var model = new Model();
-        model.cameraParams = new double[CAMERA_COUNT][];
-        for (var c = 0; c < CAMERA_COUNT; c++) {
-            final var parameterCount = COLMAPCameraModel.fromId(c).getParameterCount();
-            final var params = new double[parameterCount];
-            final var cameraModel = COLMAPCameraModel.fromId(c);
-            final var single = cameraModel == COLMAPCameraModel.SIMPLE_PINHOLE
-                    || cameraModel == COLMAPCameraModel.SIMPLE_RADIAL || cameraModel == COLMAPCameraModel.RADIAL
-                    || cameraModel == COLMAPCameraModel.SIMPLE_RADIAL_FISHEYE
-                    || cameraModel == COLMAPCameraModel.RADIAL_FISHEYE;
-            final var focals = single ? SINGLE_FOCAL_PARAMETERS : TWO_FOCAL_PARAMETERS;
-            for (var i = 0; i < parameterCount; i++) {
-                params[i] = i < focals ? randomizer.nextDouble(MIN_LARGE, MAX_LARGE)
-                    : randomizer.nextDouble(MIN_SMALL, MAX_SMALL);
-            }
-            model.cameraParams[c] = params;
-        }
-        // the pinhole camera has known parameters so that reprojections can be checked
-        model.cameraParams[(int) PINHOLE_CAMERA_ID - 1] = new double[]{500.0, 510.0, 320.0, 240.0};
-
-        model.points = new double[pointCount][AXES];
-        model.colors = new int[pointCount][AXES];
-        model.errors = new double[pointCount];
-        final var trackImages = new List[pointCount];
-        final var trackIndices = new List[pointCount];
-        final var observationsX = new List[IMAGE_COUNT];
-        final var observationsY = new List[IMAGE_COUNT];
-        final var observationPoints = new List[IMAGE_COUNT];
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            observationsX[i] = new ArrayList<Double>();
-            observationsY[i] = new ArrayList<Double>();
-            observationPoints[i] = new ArrayList<Long>();
-        }
-        model.quaternions = new double[IMAGE_COUNT][];
-        model.translations = new double[IMAGE_COUNT][];
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            final var q = new double[]{randomizer.nextDouble(0.1, 1.0), randomizer.nextDouble(-1.0, 1.0),
-                    randomizer.nextDouble(-1.0, 1.0), randomizer.nextDouble(-1.0, 1.0)};
-            final var norm = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-            for (var k = 0; k < q.length; k++) {
-                q[k] /= norm;
-            }
-            model.quaternions[i] = q;
-            model.translations[i] = new double[]{randomizer.nextDouble(-0.5, 0.5), randomizer.nextDouble(-0.5, 0.5),
-                    randomizer.nextDouble(5.0, 6.0)};
-        }
-        for (var p = 0; p < pointCount; p++) {
-            for (var k = 0; k < AXES; k++) {
-                model.points[p][k] = randomizer.nextDouble(-1.0, 1.0);
-                model.colors[p][k] = randomizer.nextInt(0, MAX_COLOR);
-            }
-            model.errors[p] = randomizer.nextDouble(MIN_ERROR, MAX_ERROR);
-            trackImages[p] = new ArrayList<Long>();
-            trackIndices[p] = new ArrayList<Integer>();
-            // point 0 has no track, the other ones are seen by the images that are not empty, at least one
-            for (var i = 0; i < IMAGE_COUNT && p > 0; i++) {
-                if (i != EMPTY_IMAGE && (i == p % EMPTY_IMAGE || (p + i) % 2 == 0)) {
-                    final var pixel = project(model, i, model.points[p]);
-                    trackImages[p].add(FIRST_IMAGE_ID + i);
-                    trackIndices[p].add(observationPoints[i].size());
-                    observationsX[i].add(pixel[0]);
-                    observationsY[i].add(pixel[1]);
-                    observationPoints[i].add(FIRST_POINT_ID + p);
-                }
-            }
-        }
-        model.imageObservationX = new double[IMAGE_COUNT][];
-        model.imageObservationY = new double[IMAGE_COUNT][];
-        model.imageObservationPoints = new long[IMAGE_COUNT][];
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            if (i != EMPTY_IMAGE) {
-                // a keypoint without 3D point
-                observationsX[i].add(randomizer.nextDouble(0.0, WIDTH));
-                observationsY[i].add(randomizer.nextDouble(0.0, HEIGHT));
-                observationPoints[i].add(-1L);
-            }
-            final var n = observationPoints[i].size();
-            model.imageObservationX[i] = new double[n];
-            model.imageObservationY[i] = new double[n];
-            model.imageObservationPoints[i] = new long[n];
-            for (var k = 0; k < n; k++) {
-                model.imageObservationX[i][k] = (Double) observationsX[i].get(k);
-                model.imageObservationY[i][k] = (Double) observationsY[i].get(k);
-                model.imageObservationPoints[i][k] = (Long) observationPoints[i].get(k);
-            }
-        }
-        model.trackImageIds = new long[pointCount][];
-        model.trackIndices = new int[pointCount][];
-        for (var p = 0; p < pointCount; p++) {
-            final var n = trackImages[p].size();
-            model.trackImageIds[p] = new long[n];
-            model.trackIndices[p] = new int[n];
-            for (var k = 0; k < n; k++) {
-                model.trackImageIds[p][k] = (Long) trackImages[p].get(k);
-                model.trackIndices[p][k] = (Integer) trackIndices[p].get(k);
-            }
-        }
-        return model;
-    }
-
-    /**
-     * Projects a point with the pinhole camera and the pose of an image of the model, as COLMAP does.
-     *
-     * @param model model.
-     * @param image index of the image.
-     * @param point world point.
-     * @return pixel coordinates.
-     */
-    private static double[] project(final Model model, final int image, final double[] point) {
-        final var r = rotation(model.quaternions[image]);
-        final var t = model.translations[image];
-        final var cam = new double[AXES];
-        for (var row = 0; row < AXES; row++) {
-            cam[row] = r[row][0] * point[0] + r[row][1] * point[1] + r[row][2] * point[2] + t[row];
-        }
-        final var params = model.cameraParams[(int) PINHOLE_CAMERA_ID - 1];
-        return new double[]{params[0] * cam[0] / cam[2] + params[2], params[1] * cam[1] / cam[2] + params[3]};
-    }
-
-    /**
-     * Gets the rotation matrix of a unit quaternion (w, x, y, z).
-     *
-     * @param q quaternion.
-     * @return matrix.
-     */
-    private static double[][] rotation(final double[] q) {
-        final var w = q[0];
-        final var x = q[1];
-        final var y = q[2];
-        final var z = q[3];
-        return new double[][]{
-                {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
-                {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
-                {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}
-        };
-    }
-
-    /**
-     * Name of the image of the model.
-     *
-     * @param image index.
-     * @return name.
-     */
-    private static String nameOf(final int image) {
-        return image == 1 ? NAME_WITH_SPACES : "img" + image + ".jpg";
-    }
-
-    /**
-     * Writes a text model with comments and blank lines.
-     *
-     * @param directory directory.
-     * @param model     model.
-     * @throws IOException if the files cannot be written.
-     */
-    private static void writeText(final Path directory, final Model model) throws IOException {
-        final var cameras = new StringBuilder("# Camera list with one line of data per camera:\n\n");
-        for (var c = 0; c < CAMERA_COUNT; c++) {
-            cameras.append(c + 1).append(' ').append(COLMAPCameraModel.fromId(c).name()).append(' ').append(WIDTH)
-                    .append(' ').append(HEIGHT);
-            for (final var value : model.cameraParams[c]) {
-                cameras.append(' ').append(value);
-            }
-            cameras.append('\n');
-        }
-        Files.writeString(directory.resolve("cameras.txt"), cameras);
-
-        final var images = new StringBuilder("# Image list\n# second comment\n\n");
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            images.append(FIRST_IMAGE_ID + i);
-            for (final var value : model.quaternions[i]) {
-                images.append(' ').append(value);
-            }
-            for (final var value : model.translations[i]) {
-                images.append(' ').append(value);
-            }
-            images.append(' ').append(PINHOLE_CAMERA_ID).append(' ').append(nameOf(i)).append('\n');
-            final var x = model.imageObservationX[i];
-            for (var k = 0; k < x.length; k++) {
-                images.append(k > 0 ? " " : "").append(x[k]).append(' ').append(model.imageObservationY[i][k])
-                        .append(' ').append(model.imageObservationPoints[i][k]);
-            }
-            images.append('\n');
-            if (i == 0) {
-                images.append("\n# comment between images\n");
-            }
-        }
-        Files.writeString(directory.resolve("images.txt"), images, StandardCharsets.UTF_8);
-
-        final var points = new StringBuilder("# 3D point list\n\n");
-        for (var p = 0; p < model.points.length; p++) {
-            points.append(FIRST_POINT_ID + p);
-            for (final var value : model.points[p]) {
-                points.append(' ').append(value);
-            }
-            for (final var value : model.colors[p]) {
-                points.append(' ').append(value);
-            }
-            points.append(' ').append(model.errors[p]);
-            for (var k = 0; k < model.trackImageIds[p].length; k++) {
-                points.append(' ').append(model.trackImageIds[p][k]).append(' ').append(model.trackIndices[p][k]);
-            }
-            points.append('\n');
-        }
-        Files.writeString(directory.resolve("points3D.txt"), points);
-    }
-
-    /**
-     * Writes a binary model.
-     *
-     * @param directory directory.
-     * @param model     model.
-     * @throws IOException if the files cannot be written.
-     */
-    private static void writeBinary(final Path directory, final Model model) throws IOException {
-        var buffer = ByteBuffer.allocate(CAMERAS_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.putLong(CAMERA_COUNT);
-        for (var c = 0; c < CAMERA_COUNT; c++) {
-            buffer.putInt(c + 1).putInt(c).putLong(WIDTH).putLong(HEIGHT);
-            for (final var value : model.cameraParams[c]) {
-                buffer.putDouble(value);
-            }
-        }
-        save(directory.resolve("cameras.bin"), buffer);
-
-        buffer = ByteBuffer.allocate(IMAGES_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.putLong(IMAGE_COUNT);
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            buffer.putInt((int) (FIRST_IMAGE_ID + i));
-            for (final var value : model.quaternions[i]) {
-                buffer.putDouble(value);
-            }
-            for (final var value : model.translations[i]) {
-                buffer.putDouble(value);
-            }
-            buffer.putInt((int) PINHOLE_CAMERA_ID).put(nameOf(i).getBytes(StandardCharsets.UTF_8)).put((byte) 0);
-            final var x = model.imageObservationX[i];
-            buffer.putLong(x.length);
-            for (var k = 0; k < x.length; k++) {
-                buffer.putDouble(x[k]).putDouble(model.imageObservationY[i][k])
-                        .putLong(model.imageObservationPoints[i][k]);
-            }
-        }
-        save(directory.resolve("images.bin"), buffer);
-
-        buffer = ByteBuffer.allocate(POINTS_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.putLong(model.points.length);
-        for (var p = 0; p < model.points.length; p++) {
-            buffer.putLong(FIRST_POINT_ID + p);
-            for (final var value : model.points[p]) {
-                buffer.putDouble(value);
-            }
-            for (final var value : model.colors[p]) {
-                buffer.put((byte) value);
-            }
-            buffer.putDouble(model.errors[p]).putLong(model.trackImageIds[p].length);
-            for (var k = 0; k < model.trackImageIds[p].length; k++) {
-                buffer.putInt((int) model.trackImageIds[p][k]).putInt(model.trackIndices[p][k]);
-            }
-        }
-        save(directory.resolve("points3D.bin"), buffer);
-    }
-
-    /**
-     * Saves the content of a buffer.
-     *
-     * @param file   file.
-     * @param buffer buffer with the data written.
-     * @throws IOException if the file cannot be written.
-     */
-    private static void save(final Path file, final ByteBuffer buffer) throws IOException {
-        Files.write(file, Arrays.copyOf(buffer.array(), buffer.position()));
-    }
-
-    /**
-     * Writes the three text files of a model from literal contents.
-     *
-     * @param directory directory.
-     * @param cameras   content of cameras.txt.
-     * @param images    content of images.txt.
-     * @param points    content of points3D.txt.
-     * @throws IOException if the files cannot be written.
-     */
-    private static void writeTextFiles(final Path directory, final String cameras, final String images,
-                                       final String points) throws IOException {
-        Files.writeString(directory.resolve("cameras.txt"), cameras);
-        Files.writeString(directory.resolve("images.txt"), images);
-        Files.writeString(directory.resolve("points3D.txt"), points);
-    }
-
-    /**
-     * Reads all the chunks of a loader.
-     *
-     * @param loader loader.
-     * @return chunks.
-     * @throws Exception if loading fails.
-     */
-    private static List<DataChunk> readChunks(final COLMAPLoader loader) throws Exception {
-        final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
-        while (iterator.hasNext()) {
-            chunks.add(iterator.next());
-        }
-        return chunks;
-    }
-
-    /**
-     * Reads all the images of a loader.
-     *
-     * @param loader loader.
-     * @return images.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMImage> readImages(final COLMAPLoader loader) throws Exception {
-        final var images = new ArrayList<SfMImage>();
-        try (var iterator = loader.images()) {
-            while (iterator.hasNext()) {
-                images.add(iterator.next());
-            }
-        }
-        return images;
-    }
-
-    /**
-     * Reads all the tracks of a loader.
-     *
-     * @param loader loader.
-     * @return tracks.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMTrack> readTracks(final COLMAPLoader loader) throws Exception {
-        final var tracks = new ArrayList<SfMTrack>();
-        try (var iterator = loader.tracks()) {
-            while (iterator.hasNext()) {
-                tracks.add(iterator.next());
-            }
-        }
-        return tracks;
-    }
-
-    /**
-     * Creates a directory with a text model.
-     *
-     * @param parent parent directory.
-     * @param model  model.
-     * @return directory.
-     * @throws IOException if the files cannot be written.
-     */
-    private static Path textDirectory(final Path parent, final Model model) throws IOException {
-        final var directory = Files.createDirectories(parent.resolve("text"));
-        writeText(directory, model);
-        return directory;
-    }
-
-    /**
-     * Creates a directory with a binary model.
-     *
-     * @param parent parent directory.
-     * @param model  model.
-     * @return directory.
-     * @throws IOException if the files cannot be written.
-     */
-    private static Path binaryDirectory(final Path parent, final Model model) throws IOException {
-        final var directory = Files.createDirectories(parent.resolve("binary"));
-        writeBinary(directory, model);
-        return directory;
-    }
-
-    /**
-     * Checks the images read against the model.
-     *
-     * @param model  model.
-     * @param images images read.
-     */
-    private static void assertImages(final Model model, final List<SfMImage> images) {
-        assertEquals(IMAGE_COUNT, images.size());
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            final var image = images.get(i);
-            assertEquals(FIRST_IMAGE_ID + i, image.getId());
-            assertEquals(nameOf(i), image.getName());
-            assertEquals(PINHOLE_CAMERA_ID, image.getCameraId());
-            assertArrayEquals(model.imageObservationX[i], image.getObservationX());
-            assertArrayEquals(model.imageObservationY[i], image.getObservationY());
-            assertArrayEquals(model.imageObservationPoints[i], image.getObservationPointIds());
-
-            // R C + t = 0
-            final var r = rotation(model.quaternions[i]);
-            final var center = image.getCenter();
-            final var c = new double[]{center.getInhomX(), center.getInhomY(), center.getInhomZ()};
-            for (var row = 0; row < AXES; row++) {
-                assertEquals(-model.translations[i][row],
-                        r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2], POSE_TOLERANCE);
-            }
-        }
-    }
-
-    /**
-     * Checks that every observation of the images reprojects exactly its 3D point.
-     *
-     * @param loader loader of the model.
-     * @param model  model.
-     * @throws Exception if reading fails.
-     */
-    private static void assertReprojection(final COLMAPLoader loader, final Model model) throws Exception {
-        final var camera = loader.getCamera(PINHOLE_CAMERA_ID);
-        var checked = 0;
-        for (final var image : readImages(loader)) {
-            final var pinhole = image.toPinholeCamera(camera);
-            for (var k = 0; k < image.getObservationCount(); k++) {
-                final var pointId = image.getObservationPointIds()[k];
-                if (pointId < 0) {
-                    continue;
-                }
-                final var p = model.points[(int) (pointId - FIRST_POINT_ID)];
-                final var projected = new InhomogeneousPoint2D();
-                pinhole.project(new InhomogeneousPoint3D(p[0], p[1], p[2]), projected);
-                assertEquals(image.getObservationX()[k], projected.getInhomX(), PIXEL_TOLERANCE);
-                assertEquals(image.getObservationY()[k], projected.getInhomY(), PIXEL_TOLERANCE);
-                checked++;
-            }
-        }
-        assertTrue(checked > POINT_COUNT);
-    }
 
     /**
      * Checks that the constructor without arguments leaves the loader without file.
@@ -1174,26 +747,6 @@ class COLMAPLoaderTest {
     }
 
     /**
-     * Checks the cameras read against the model.
-     *
-     * @param model   model.
-     * @param cameras cameras read.
-     */
-    private static void assertCameras(final Model model, final List<SfMCamera> cameras) {
-        assertEquals(CAMERA_COUNT, cameras.size());
-        for (var c = 0; c < CAMERA_COUNT; c++) {
-            final var camera = cameras.get(c);
-            assertEquals(c + 1, camera.getId());
-            assertEquals(COLMAPCameraModel.fromId(c).name(), camera.getModelName());
-            assertEquals(WIDTH, camera.getWidth());
-            assertEquals(HEIGHT, camera.getHeight());
-            assertArrayEquals(model.cameraParams[c], camera.getRawParameters());
-            assertEquals(c != COLMAPCameraModel.RAD_TAN_THIN_PRISM_FISHEYE.getId(), camera.isRepresentable());
-        }
-        assertEquals(PINHOLE_FX, cameras.get(1).getIntrinsics().getHorizontalFocalLength());
-    }
-
-    /**
      * Checks that a camera can be found by identifier.
      *
      * @param directory temporary directory.
@@ -1226,6 +779,29 @@ class COLMAPLoaderTest {
             assertFalse(camera.isRepresentable());
             assertArrayEquals(new double[]{1.5, 2.5}, camera.getRawParameters());
             assertEquals(UNKNOWN_HEIGHT, camera.getHeight());
+        }
+    }
+
+    /**
+     * Checks that the identifier of a binary camera is read as an unsigned 32 bit integer, as the camera identifier
+     * of the images is.
+     *
+     * @param directory temporary directory.
+     * @throws Exception if the model cannot be written.
+     */
+    @Test
+    void getCameras_whenBinaryIdIsAboveSignedRange_readsItUnsigned(@TempDir final Path directory)
+            throws Exception {
+        writeBinary(directory, newModel(POINT_COUNT));
+        final var buffer = ByteBuffer.allocate(Long.BYTES + 2 * Integer.BYTES + 2 * Long.BYTES + 3 * Double.BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putLong(1).putInt((int) LARGE_CAMERA_ID).putInt(0).putLong(WIDTH).putLong(HEIGHT)
+                .putDouble(1.0).putDouble(1.0).putDouble(1.0);
+        save(directory.resolve("cameras.bin"), buffer);
+
+        try (var loader = new COLMAPLoader(directory.toFile())) {
+            assertEquals(LARGE_CAMERA_ID, loader.getCameras().getFirst().getId());
+            assertNotNull(loader.getCamera(LARGE_CAMERA_ID));
         }
     }
 
@@ -1292,18 +868,6 @@ class COLMAPLoaderTest {
         try (var loader = new COLMAPLoader(folder.toFile())) {
             assertThrows(LoaderException.class, loader::getCameras);
         }
-    }
-
-    /**
-     * Removes bytes from the end of a file.
-     *
-     * @param file file.
-     * @param cut  number of bytes to remove.
-     * @throws IOException if the file cannot be rewritten.
-     */
-    private static void truncate(final Path file, final int cut) throws IOException {
-        final var bytes = Files.readAllBytes(file);
-        Files.write(file, Arrays.copyOf(bytes, bytes.length - cut));
     }
 
     /**
@@ -1452,37 +1016,6 @@ class COLMAPLoaderTest {
         try (var loader = new COLMAPLoader(directory.toFile())) {
             assertPoints(model, readChunks(loader));
         }
-    }
-
-    /**
-     * Checks the points of the chunks against the model.
-     *
-     * @param model  model.
-     * @param chunks chunks loaded.
-     */
-    private static void assertPoints(final Model model, final List<DataChunk> chunks) {
-        var index = 0;
-        for (final var chunk : chunks) {
-            assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
-            final var coordinates = chunk.getVerticesCoordinatesData();
-            final var colors = chunk.getColorData();
-            final var count = coordinates.length / 3;
-            assertEquals(AXES, chunk.getColorComponents());
-            assertEquals(2, chunk.getVertexAttributes().size());
-            final var errors = chunk.getVertexAttributes().get(0);
-            final var lengths = chunk.getVertexAttributes().get(1);
-            assertEquals(SfMLoader.ERROR_ATTRIBUTE, errors.getName());
-            assertEquals(SfMLoader.TRACK_LENGTH_ATTRIBUTE, lengths.getName());
-            for (var i = 0; i < count; i++, index++) {
-                for (var k = 0; k < AXES; k++) {
-                    assertEquals(model.points[index][k], coordinates[3 * i + k], FLOAT_TOLERANCE);
-                    assertEquals(model.colors[index][k], colors[3 * i + k]);
-                }
-                assertEquals(model.errors[index], errors.getValues()[i], FLOAT_TOLERANCE);
-                assertEquals(model.trackImageIds[index].length, lengths.getValues()[i]);
-            }
-        }
-        assertEquals(model.points.length, index);
     }
 
     /**
@@ -2111,32 +1644,6 @@ class COLMAPLoaderTest {
     }
 
     /**
-     * Checks the tracks read against the model.
-     *
-     * @param model  model.
-     * @param tracks tracks read.
-     */
-    private static void assertTracks(final Model model, final List<SfMTrack> tracks) {
-        assertEquals(model.points.length, tracks.size());
-        for (var p = 0; p < tracks.size(); p++) {
-            final var track = tracks.get(p);
-            assertEquals(FIRST_POINT_ID + p, track.getPointId());
-            assertTrue(track.hasCoordinates());
-            assertEquals(model.points[p][0], track.getX(), 0.0);
-            assertEquals(model.points[p][1], track.getY(), 0.0);
-            assertEquals(model.points[p][2], track.getZ(), 0.0);
-            assertEquals(model.colors[p][0], track.getRed());
-            assertEquals(model.colors[p][1], track.getGreen());
-            assertEquals(model.colors[p][2], track.getBlue());
-            assertEquals(model.errors[p], track.getError());
-            assertEquals(model.trackImageIds[p].length, track.getLength());
-            assertArrayEquals(model.trackImageIds[p], track.getImageIds());
-            assertArrayEquals(model.trackIndices[p], track.getPoint2DIndices());
-        }
-        assertEquals(0, tracks.get(0).getLength());
-    }
-
-    /**
      * Checks that the loader is locked while the tracks are iterated and released when closed.
      *
      * @param directory temporary directory.
@@ -2210,6 +1717,527 @@ class COLMAPLoaderTest {
             assertEquals(COLMAPStorageMode.TEXT, loader.getStorageMode());
             assertEquals(POINT_COUNT, loader.getPointCount());
         }
+    }
+
+    /**
+     * Generates a random model with one camera per COLMAP camera model, images with and without observations, and
+     * points with tracks of different length, one of them empty.
+     *
+     * @param pointCount number of points.
+     * @return model.
+     */
+    private static Model newModel(final int pointCount) {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var model = new Model();
+        model.cameraParams = new double[CAMERA_COUNT][];
+        for (var c = 0; c < CAMERA_COUNT; c++) {
+            final var parameterCount = COLMAPCameraModel.fromId(c).getParameterCount();
+            final var params = new double[parameterCount];
+            final var cameraModel = COLMAPCameraModel.fromId(c);
+            final var single = cameraModel == COLMAPCameraModel.SIMPLE_PINHOLE
+                    || cameraModel == COLMAPCameraModel.SIMPLE_RADIAL || cameraModel == COLMAPCameraModel.RADIAL
+                    || cameraModel == COLMAPCameraModel.SIMPLE_RADIAL_FISHEYE
+                    || cameraModel == COLMAPCameraModel.RADIAL_FISHEYE;
+            final var focals = single ? SINGLE_FOCAL_PARAMETERS : TWO_FOCAL_PARAMETERS;
+            for (var i = 0; i < parameterCount; i++) {
+                params[i] = i < focals ? randomizer.nextDouble(MIN_LARGE, MAX_LARGE)
+                    : randomizer.nextDouble(MIN_SMALL, MAX_SMALL);
+            }
+            model.cameraParams[c] = params;
+        }
+        // the pinhole camera has known parameters so that reprojections can be checked
+        model.cameraParams[(int) PINHOLE_CAMERA_ID - 1] = new double[]{500.0, 510.0, 320.0, 240.0};
+
+        model.points = new double[pointCount][AXES];
+        model.colors = new int[pointCount][AXES];
+        model.errors = new double[pointCount];
+        final var trackImages = new List[pointCount];
+        final var trackIndices = new List[pointCount];
+        final var observationsX = new List[IMAGE_COUNT];
+        final var observationsY = new List[IMAGE_COUNT];
+        final var observationPoints = new List[IMAGE_COUNT];
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            observationsX[i] = new ArrayList<Double>();
+            observationsY[i] = new ArrayList<Double>();
+            observationPoints[i] = new ArrayList<Long>();
+        }
+        model.quaternions = new double[IMAGE_COUNT][];
+        model.translations = new double[IMAGE_COUNT][];
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            final var q = new double[]{randomizer.nextDouble(0.1, 1.0), randomizer.nextDouble(-1.0, 1.0),
+                    randomizer.nextDouble(-1.0, 1.0), randomizer.nextDouble(-1.0, 1.0)};
+            final var norm = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+            for (var k = 0; k < q.length; k++) {
+                q[k] /= norm;
+            }
+            model.quaternions[i] = q;
+            model.translations[i] = new double[]{randomizer.nextDouble(-0.5, 0.5), randomizer.nextDouble(-0.5, 0.5),
+                    randomizer.nextDouble(5.0, 6.0)};
+        }
+        for (var p = 0; p < pointCount; p++) {
+            for (var k = 0; k < AXES; k++) {
+                model.points[p][k] = randomizer.nextDouble(-1.0, 1.0);
+                model.colors[p][k] = randomizer.nextInt(0, MAX_COLOR);
+            }
+            model.errors[p] = randomizer.nextDouble(MIN_ERROR, MAX_ERROR);
+            trackImages[p] = new ArrayList<Long>();
+            trackIndices[p] = new ArrayList<Integer>();
+            // point 0 has no track, the other ones are seen by the images that are not empty, at least one
+            for (var i = 0; i < IMAGE_COUNT && p > 0; i++) {
+                if (i != EMPTY_IMAGE && (i == p % EMPTY_IMAGE || (p + i) % 2 == 0)) {
+                    final var pixel = project(model, i, model.points[p]);
+                    trackImages[p].add(FIRST_IMAGE_ID + i);
+                    trackIndices[p].add(observationPoints[i].size());
+                    observationsX[i].add(pixel[0]);
+                    observationsY[i].add(pixel[1]);
+                    observationPoints[i].add(FIRST_POINT_ID + p);
+                }
+            }
+        }
+        model.imageObservationX = new double[IMAGE_COUNT][];
+        model.imageObservationY = new double[IMAGE_COUNT][];
+        model.imageObservationPoints = new long[IMAGE_COUNT][];
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            if (i != EMPTY_IMAGE) {
+                // a keypoint without 3D point
+                observationsX[i].add(randomizer.nextDouble(0.0, WIDTH));
+                observationsY[i].add(randomizer.nextDouble(0.0, HEIGHT));
+                observationPoints[i].add(-1L);
+            }
+            final var n = observationPoints[i].size();
+            model.imageObservationX[i] = new double[n];
+            model.imageObservationY[i] = new double[n];
+            model.imageObservationPoints[i] = new long[n];
+            for (var k = 0; k < n; k++) {
+                model.imageObservationX[i][k] = (Double) observationsX[i].get(k);
+                model.imageObservationY[i][k] = (Double) observationsY[i].get(k);
+                model.imageObservationPoints[i][k] = (Long) observationPoints[i].get(k);
+            }
+        }
+        model.trackImageIds = new long[pointCount][];
+        model.trackIndices = new int[pointCount][];
+        for (var p = 0; p < pointCount; p++) {
+            final var n = trackImages[p].size();
+            model.trackImageIds[p] = new long[n];
+            model.trackIndices[p] = new int[n];
+            for (var k = 0; k < n; k++) {
+                model.trackImageIds[p][k] = (Long) trackImages[p].get(k);
+                model.trackIndices[p][k] = (Integer) trackIndices[p].get(k);
+            }
+        }
+        return model;
+    }
+
+    /**
+     * Projects a point with the pinhole camera and the pose of an image of the model, as COLMAP does.
+     *
+     * @param model model.
+     * @param image index of the image.
+     * @param point world point.
+     * @return pixel coordinates.
+     */
+    private static double[] project(final Model model, final int image, final double[] point) {
+        final var r = rotation(model.quaternions[image]);
+        final var t = model.translations[image];
+        final var cam = new double[AXES];
+        for (var row = 0; row < AXES; row++) {
+            cam[row] = r[row][0] * point[0] + r[row][1] * point[1] + r[row][2] * point[2] + t[row];
+        }
+        final var params = model.cameraParams[(int) PINHOLE_CAMERA_ID - 1];
+        return new double[]{params[0] * cam[0] / cam[2] + params[2], params[1] * cam[1] / cam[2] + params[3]};
+    }
+
+    /**
+     * Gets the rotation matrix of a unit quaternion (w, x, y, z).
+     *
+     * @param q quaternion.
+     * @return matrix.
+     */
+    private static double[][] rotation(final double[] q) {
+        final var w = q[0];
+        final var x = q[1];
+        final var y = q[2];
+        final var z = q[3];
+        return new double[][]{
+                {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}
+        };
+    }
+
+    /**
+     * Name of the image of the model.
+     *
+     * @param image index.
+     * @return name.
+     */
+    private static String nameOf(final int image) {
+        return image == 1 ? NAME_WITH_SPACES : "img" + image + ".jpg";
+    }
+
+    /**
+     * Writes a text model with comments and blank lines.
+     *
+     * @param directory directory.
+     * @param model     model.
+     * @throws IOException if the files cannot be written.
+     */
+    private static void writeText(final Path directory, final Model model) throws IOException {
+        final var cameras = new StringBuilder("# Camera list with one line of data per camera:\n\n");
+        for (var c = 0; c < CAMERA_COUNT; c++) {
+            cameras.append(c + 1).append(' ').append(COLMAPCameraModel.fromId(c).name()).append(' ').append(WIDTH)
+                    .append(' ').append(HEIGHT);
+            for (final var value : model.cameraParams[c]) {
+                cameras.append(' ').append(value);
+            }
+            cameras.append('\n');
+        }
+        Files.writeString(directory.resolve("cameras.txt"), cameras);
+
+        final var images = new StringBuilder("# Image list\n# second comment\n\n");
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            images.append(FIRST_IMAGE_ID + i);
+            for (final var value : model.quaternions[i]) {
+                images.append(' ').append(value);
+            }
+            for (final var value : model.translations[i]) {
+                images.append(' ').append(value);
+            }
+            images.append(' ').append(PINHOLE_CAMERA_ID).append(' ').append(nameOf(i)).append('\n');
+            final var x = model.imageObservationX[i];
+            for (var k = 0; k < x.length; k++) {
+                images.append(k > 0 ? " " : "").append(x[k]).append(' ').append(model.imageObservationY[i][k])
+                        .append(' ').append(model.imageObservationPoints[i][k]);
+            }
+            images.append('\n');
+            if (i == 0) {
+                images.append("\n# comment between images\n");
+            }
+        }
+        Files.writeString(directory.resolve("images.txt"), images, StandardCharsets.UTF_8);
+
+        final var points = new StringBuilder("# 3D point list\n\n");
+        for (var p = 0; p < model.points.length; p++) {
+            points.append(FIRST_POINT_ID + p);
+            for (final var value : model.points[p]) {
+                points.append(' ').append(value);
+            }
+            for (final var value : model.colors[p]) {
+                points.append(' ').append(value);
+            }
+            points.append(' ').append(model.errors[p]);
+            for (var k = 0; k < model.trackImageIds[p].length; k++) {
+                points.append(' ').append(model.trackImageIds[p][k]).append(' ').append(model.trackIndices[p][k]);
+            }
+            points.append('\n');
+        }
+        Files.writeString(directory.resolve("points3D.txt"), points);
+    }
+
+    /**
+     * Writes a binary model.
+     *
+     * @param directory directory.
+     * @param model     model.
+     * @throws IOException if the files cannot be written.
+     */
+    private static void writeBinary(final Path directory, final Model model) throws IOException {
+        var buffer = ByteBuffer.allocate(CAMERAS_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putLong(CAMERA_COUNT);
+        for (var c = 0; c < CAMERA_COUNT; c++) {
+            buffer.putInt(c + 1).putInt(c).putLong(WIDTH).putLong(HEIGHT);
+            for (final var value : model.cameraParams[c]) {
+                buffer.putDouble(value);
+            }
+        }
+        save(directory.resolve("cameras.bin"), buffer);
+
+        buffer = ByteBuffer.allocate(IMAGES_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putLong(IMAGE_COUNT);
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            buffer.putInt((int) (FIRST_IMAGE_ID + i));
+            for (final var value : model.quaternions[i]) {
+                buffer.putDouble(value);
+            }
+            for (final var value : model.translations[i]) {
+                buffer.putDouble(value);
+            }
+            buffer.putInt((int) PINHOLE_CAMERA_ID).put(nameOf(i).getBytes(StandardCharsets.UTF_8)).put((byte) 0);
+            final var x = model.imageObservationX[i];
+            buffer.putLong(x.length);
+            for (var k = 0; k < x.length; k++) {
+                buffer.putDouble(x[k]).putDouble(model.imageObservationY[i][k])
+                        .putLong(model.imageObservationPoints[i][k]);
+            }
+        }
+        save(directory.resolve("images.bin"), buffer);
+
+        buffer = ByteBuffer.allocate(POINTS_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.putLong(model.points.length);
+        for (var p = 0; p < model.points.length; p++) {
+            buffer.putLong(FIRST_POINT_ID + p);
+            for (final var value : model.points[p]) {
+                buffer.putDouble(value);
+            }
+            for (final var value : model.colors[p]) {
+                buffer.put((byte) value);
+            }
+            buffer.putDouble(model.errors[p]).putLong(model.trackImageIds[p].length);
+            for (var k = 0; k < model.trackImageIds[p].length; k++) {
+                buffer.putInt((int) model.trackImageIds[p][k]).putInt(model.trackIndices[p][k]);
+            }
+        }
+        save(directory.resolve("points3D.bin"), buffer);
+    }
+
+    /**
+     * Saves the content of a buffer.
+     *
+     * @param file   file.
+     * @param buffer buffer with the data written.
+     * @throws IOException if the file cannot be written.
+     */
+    private static void save(final Path file, final ByteBuffer buffer) throws IOException {
+        Files.write(file, Arrays.copyOf(buffer.array(), buffer.position()));
+    }
+
+    /**
+     * Writes the three text files of a model from literal contents.
+     *
+     * @param directory directory.
+     * @param cameras   content of cameras.txt.
+     * @param images    content of images.txt.
+     * @param points    content of points3D.txt.
+     * @throws IOException if the files cannot be written.
+     */
+    private static void writeTextFiles(final Path directory, final String cameras, final String images,
+                                       final String points) throws IOException {
+        Files.writeString(directory.resolve("cameras.txt"), cameras);
+        Files.writeString(directory.resolve("images.txt"), images);
+        Files.writeString(directory.resolve("points3D.txt"), points);
+    }
+
+    /**
+     * Reads all the chunks of a loader.
+     *
+     * @param loader loader.
+     * @return chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> readChunks(final COLMAPLoader loader) throws Exception {
+        final var chunks = new ArrayList<DataChunk>();
+        final var iterator = loader.load();
+        while (iterator.hasNext()) {
+            chunks.add(iterator.next());
+        }
+        return chunks;
+    }
+
+    /**
+     * Reads all the images of a loader.
+     *
+     * @param loader loader.
+     * @return images.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMImage> readImages(final COLMAPLoader loader) throws Exception {
+        final var images = new ArrayList<SfMImage>();
+        try (var iterator = loader.images()) {
+            while (iterator.hasNext()) {
+                images.add(iterator.next());
+            }
+        }
+        return images;
+    }
+
+    /**
+     * Reads all the tracks of a loader.
+     *
+     * @param loader loader.
+     * @return tracks.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMTrack> readTracks(final COLMAPLoader loader) throws Exception {
+        final var tracks = new ArrayList<SfMTrack>();
+        try (var iterator = loader.tracks()) {
+            while (iterator.hasNext()) {
+                tracks.add(iterator.next());
+            }
+        }
+        return tracks;
+    }
+
+    /**
+     * Creates a directory with a text model.
+     *
+     * @param parent parent directory.
+     * @param model  model.
+     * @return directory.
+     * @throws IOException if the files cannot be written.
+     */
+    private static Path textDirectory(final Path parent, final Model model) throws IOException {
+        final var directory = Files.createDirectories(parent.resolve("text"));
+        writeText(directory, model);
+        return directory;
+    }
+
+    /**
+     * Creates a directory with a binary model.
+     *
+     * @param parent parent directory.
+     * @param model  model.
+     * @return directory.
+     * @throws IOException if the files cannot be written.
+     */
+    private static Path binaryDirectory(final Path parent, final Model model) throws IOException {
+        final var directory = Files.createDirectories(parent.resolve("binary"));
+        writeBinary(directory, model);
+        return directory;
+    }
+
+    /**
+     * Checks the images read against the model.
+     *
+     * @param model  model.
+     * @param images images read.
+     */
+    private static void assertImages(final Model model, final List<SfMImage> images) {
+        assertEquals(IMAGE_COUNT, images.size());
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            final var image = images.get(i);
+            assertEquals(FIRST_IMAGE_ID + i, image.getId());
+            assertEquals(nameOf(i), image.getName());
+            assertEquals(PINHOLE_CAMERA_ID, image.getCameraId());
+            assertArrayEquals(model.imageObservationX[i], image.getObservationX());
+            assertArrayEquals(model.imageObservationY[i], image.getObservationY());
+            assertArrayEquals(model.imageObservationPoints[i], image.getObservationPointIds());
+
+            // R C + t = 0
+            final var r = rotation(model.quaternions[i]);
+            final var center = image.getCenter();
+            final var c = new double[]{center.getInhomX(), center.getInhomY(), center.getInhomZ()};
+            for (var row = 0; row < AXES; row++) {
+                assertEquals(-model.translations[i][row],
+                        r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2], POSE_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Checks that every observation of the images reprojects exactly its 3D point.
+     *
+     * @param loader loader of the model.
+     * @param model  model.
+     * @throws Exception if reading fails.
+     */
+    private static void assertReprojection(final COLMAPLoader loader, final Model model) throws Exception {
+        final var camera = loader.getCamera(PINHOLE_CAMERA_ID);
+        var checked = 0;
+        for (final var image : readImages(loader)) {
+            final var pinhole = image.toPinholeCamera(camera);
+            for (var k = 0; k < image.getObservationCount(); k++) {
+                final var pointId = image.getObservationPointIds()[k];
+                if (pointId < 0) {
+                    continue;
+                }
+                final var p = model.points[(int) (pointId - FIRST_POINT_ID)];
+                final var projected = new InhomogeneousPoint2D();
+                pinhole.project(new InhomogeneousPoint3D(p[0], p[1], p[2]), projected);
+                assertEquals(image.getObservationX()[k], projected.getInhomX(), PIXEL_TOLERANCE);
+                assertEquals(image.getObservationY()[k], projected.getInhomY(), PIXEL_TOLERANCE);
+                checked++;
+            }
+        }
+        assertTrue(checked > POINT_COUNT);
+    }
+
+    /**
+     * Checks the cameras read against the model.
+     *
+     * @param model   model.
+     * @param cameras cameras read.
+     */
+    private static void assertCameras(final Model model, final List<SfMCamera> cameras) {
+        assertEquals(CAMERA_COUNT, cameras.size());
+        for (var c = 0; c < CAMERA_COUNT; c++) {
+            final var camera = cameras.get(c);
+            assertEquals(c + 1, camera.getId());
+            assertEquals(COLMAPCameraModel.fromId(c).name(), camera.getModelName());
+            assertEquals(WIDTH, camera.getWidth());
+            assertEquals(HEIGHT, camera.getHeight());
+            assertArrayEquals(model.cameraParams[c], camera.getRawParameters());
+            assertEquals(c != COLMAPCameraModel.RAD_TAN_THIN_PRISM_FISHEYE.getId(), camera.isRepresentable());
+        }
+        assertEquals(PINHOLE_FX, cameras.get(1).getIntrinsics().getHorizontalFocalLength());
+    }
+
+    /**
+     * Removes bytes from the end of a file.
+     *
+     * @param file file.
+     * @param cut  number of bytes to remove.
+     * @throws IOException if the file cannot be rewritten.
+     */
+    private static void truncate(final Path file, final int cut) throws IOException {
+        final var bytes = Files.readAllBytes(file);
+        Files.write(file, Arrays.copyOf(bytes, bytes.length - cut));
+    }
+
+    /**
+     * Checks the points of the chunks against the model.
+     *
+     * @param model  model.
+     * @param chunks chunks loaded.
+     */
+    private static void assertPoints(final Model model, final List<DataChunk> chunks) {
+        var index = 0;
+        for (final var chunk : chunks) {
+            assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
+            final var coordinates = chunk.getVerticesCoordinatesData();
+            final var colors = chunk.getColorData();
+            final var count = coordinates.length / 3;
+            assertEquals(AXES, chunk.getColorComponents());
+            assertEquals(2, chunk.getVertexAttributes().size());
+            final var errors = chunk.getVertexAttributes().get(0);
+            final var lengths = chunk.getVertexAttributes().get(1);
+            assertEquals(SfMLoader.ERROR_ATTRIBUTE, errors.getName());
+            assertEquals(SfMLoader.TRACK_LENGTH_ATTRIBUTE, lengths.getName());
+            for (var i = 0; i < count; i++, index++) {
+                for (var k = 0; k < AXES; k++) {
+                    assertEquals(model.points[index][k], coordinates[3 * i + k], FLOAT_TOLERANCE);
+                    assertEquals(model.colors[index][k], colors[3 * i + k]);
+                }
+                assertEquals(model.errors[index], errors.getValues()[i], FLOAT_TOLERANCE);
+                assertEquals(model.trackImageIds[index].length, lengths.getValues()[i]);
+            }
+        }
+        assertEquals(model.points.length, index);
+    }
+
+    /**
+     * Checks the tracks read against the model.
+     *
+     * @param model  model.
+     * @param tracks tracks read.
+     */
+    private static void assertTracks(final Model model, final List<SfMTrack> tracks) {
+        assertEquals(model.points.length, tracks.size());
+        for (var p = 0; p < tracks.size(); p++) {
+            final var track = tracks.get(p);
+            assertEquals(FIRST_POINT_ID + p, track.getPointId());
+            assertTrue(track.hasCoordinates());
+            assertEquals(model.points[p][0], track.getX(), 0.0);
+            assertEquals(model.points[p][1], track.getY(), 0.0);
+            assertEquals(model.points[p][2], track.getZ(), 0.0);
+            assertEquals(model.colors[p][0], track.getRed());
+            assertEquals(model.colors[p][1], track.getGreen());
+            assertEquals(model.colors[p][2], track.getBlue());
+            assertEquals(model.errors[p], track.getError());
+            assertEquals(model.trackImageIds[p].length, track.getLength());
+            assertArrayEquals(model.trackImageIds[p], track.getImageIds());
+            assertArrayEquals(model.trackIndices[p], track.getPoint2DIndices());
+        }
+        assertEquals(0, tracks.get(0).getLength());
     }
 
     /**

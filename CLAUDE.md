@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 7391, line coverage 98.62%, branch coverage 94.20%.
+Keep them at 0. Tests: 7408, line coverage 98.62%, branch coverage 94.16%.
 
 ## Relaxed rules
 
@@ -115,9 +115,15 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
   all formats start with `Geometry` (`GeometryLoader`, `GeometryFormat`), not `Mesh`: the library also handles point clouds
   and lines. Those of a format do not repeat it (`PLYLoader`, not `PLYGeometryLoader`). Exceptions: `Material`,
   `MaterialLoader`, `MaterialLoaderListener` and `LoaderException`, whose names are already clear.
-- **Member order**: public, then protected, package-private and private; constants and fields first, then constructors,
-  then methods, nested types last; overloads contiguous. Checkstyle enforces `DeclarationOrder`,
-  `OverloadMethodsDeclarationOrder` and `InnerTypeLast`, but **not** the visibility order of methods, so keep it by hand.
+- **Member order**: every type body goes from public to private: constants and fields first (static constants, static
+  fields, instance fields), then constructors, then methods, nested types last; inside each kind `public`, then
+  `protected`, package-private and `private`. A private helper goes in the private band, not next to the method it
+  serves; overloads are contiguous. It applies to tests too: test methods (package-private) come before private helpers.
+  Checkstyle enforces it in main and test sources: `DeclarationOrder` (fields), `OverloadMethodsDeclarationOrder`,
+  `InnerTypeLast` and `CustomDeclarationOrder` of `sevntu-checks` (constructors and methods by visibility; a
+  dependency of the Checkstyle plugin only, never of the library). It does **not** check the visibility order of nested
+  types, so keep that by hand. Overloads of different visibility cannot satisfy both rules: give the helper of lower
+  visibility another name.
 - **Type inference**: initialised locals are `final var` (non-reassigned `var` is `final`). Exceptions: no initialiser, a
   `null` initialiser, a lambda/method-reference target, a numeric width that matters (`byte`, `short`), and locals that
   are reassigned (plain `var`).

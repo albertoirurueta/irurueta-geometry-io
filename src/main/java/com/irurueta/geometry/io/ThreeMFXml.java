@@ -102,6 +102,19 @@ final class ThreeMFXml implements AutoCloseable {
     }
 
     /**
+     * Closes the reader and the stream of the part.
+     */
+    @Override
+    public void close() {
+        try {
+            xml.close();
+        } catch (final XMLStreamException ignored) {
+            // best effort: the stream is closed afterwards anyway
+        }
+        closeQuietly(input);
+    }
+
+    /**
      * Opens a part.
      *
      * @param pkg       package.
@@ -361,19 +374,6 @@ final class ThreeMFXml implements AutoCloseable {
      */
     LoaderException fail(final String message, final Throwable cause) {
         return new LoaderException(message + AT_LINE + getLine() + OF_PART + entryName, cause);
-    }
-
-    /**
-     * Closes the reader and the stream of the part.
-     */
-    @Override
-    public void close() {
-        try {
-            xml.close();
-        } catch (final XMLStreamException ignored) {
-            // best effort: the stream is closed afterwards anyway
-        }
-        closeQuietly(input);
     }
 
     /**

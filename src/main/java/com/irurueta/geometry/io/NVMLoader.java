@@ -55,8 +55,9 @@ import java.util.List;
  * which is not shifted) and the observations stay centred.
  * <p>
  * NVM files exported by COLMAP (checked with {@code pycolmap}) store absolute pixels instead of values relative to the
- * center. They are detected when the first 100 measurements of the points are all non-negative (a centred file always
- * has negative values) and then the measurements are returned as they are.
+ * center. They are detected from the first 100 measurements of the points, when none is negative and either one is
+ * beyond half the size of its image or there are at least 8 of them (a centred file has negative values), and then
+ * the measurements are returned as they are.
  * <p>
  * {@link #load()} returns the sparse points as points chunks with colours and the attribute
  * {@link #TRACK_LENGTH_ATTRIBUTE} (NVM has no reprojection error, so {@link #ERROR_ATTRIBUTE} is not set). Only the
@@ -129,6 +130,12 @@ public class NVMLoader extends SfMLoader {
      * Number of measurements inspected to tell centred measurements from absolute pixels.
      */
     private static final int DETECTION_MEASUREMENTS = 100;
+
+    /**
+     * Minimum number of non-negative measurements needed to take them as absolute pixels when none is beyond half the
+     * size of its image.
+     */
+    private static final int MIN_DETECTION_MEASUREMENTS = 8;
 
     /**
      * Minimum number of characters of a measurement, with its separator.
@@ -576,10 +583,17 @@ public class NVMLoader extends SfMLoader {
     /**
      * Detects whether the measurements of the points are pixels with the origin at the top-left corner of the image
      * instead of being relative to its center. VisualSfM stores them relative to the center, but the NVM files
-     * exported by COLMAP (verified with {@code pycolmap}) store the pixels as they are. Centred measurements of an
-     * image always have negative values (the first {@link #DETECTION_MEASUREMENTS} are inspected), so a file whose
-     * measurements are all non-negative is taken as absolute. Nothing is detected when the size of the images is
-     * unknown.
+     * exported by COLMAP (verified with {@code pycolmap}) store the pixels as they are. Up to
+     * {@link #DETECTION_MEASUREMENTS} measurements are inspected:
+     * <ul>
+     *     <li>a negative value can only be relative to the center, so the file is centred if there is one;</li>
+     *     <li>otherwise, a value beyond half the size of its image can only be an absolute pixel;</li>
+     *     <li>otherwise, centred measurements are negative half of the time on each axis, so a file with at least
+     *     {@link #MIN_DETECTION_MEASUREMENTS} measurements that are all non-negative is taken as absolute (small
+     *     files exported by COLMAP are detected this way).</li>
+     * </ul>
+     * Nothing is detected when the size of the images is unknown: the principal point is then unknown too, and the
+     * measurements are returned as they are stored.
      *
      * @param sizes cameras of the model.
      * @return true if the measurements are absolute pixels.
@@ -594,22 +608,42 @@ public class NVMLoader extends SfMLoader {
             probe.skip(probe.readCount(CAMERA_MIN_BYTES));
             var points = probe.readCount(POINT_MIN_BYTES);
             var scanned = 0;
+            var beyond = false;
             final var row = new Row();
             while (points-- > 0 && scanned < DETECTION_MEASUREMENTS) {
                 final var cursor = new Cursor(probe.requireLine());
                 row.parse(cursor);
                 final var count = (int) Math.min(row.length, DETECTION_MEASUREMENTS);
                 for (var i = 0; i < count; i++) {
+                    final var image = cursor.nextLong();
                     cursor.nextLong();
-                    cursor.nextLong();
-                    if (cursor.nextDouble() < 0.0 || cursor.nextDouble() < 0.0) {
+                    final var x = cursor.nextDouble();
+                    final var y = cursor.nextDouble();
+                    if (x < 0.0 || y < 0.0) {
                         return false;
+                    }
+                    if (image >= 0 && image < sizes.size() && isBeyondCenter(sizes.get((int) image), x, y)) {
+                        beyond = true;
                     }
                     scanned++;
                 }
             }
-            return scanned >= DETECTION_MEASUREMENTS;
+            return beyond || scanned >= MIN_DETECTION_MEASUREMENTS;
         }
+    }
+
+    /**
+     * Indicates whether a measurement is beyond half the size of its image, which a measurement relative to the
+     * center of the image cannot be.
+     *
+     * @param camera camera of the image, with its size.
+     * @param x      horizontal measurement.
+     * @param y      vertical measurement.
+     * @return true if the measurement can only be an absolute pixel.
+     */
+    private static boolean isBeyondCenter(final SfMCamera camera, final double x, final double y) {
+        return camera.getWidth() > 0 && camera.getHeight() > 0
+                && (x > camera.getWidth() / 2.0 || y > camera.getHeight() / 2.0);
     }
 
     /**
@@ -1204,15 +1238,6 @@ public class NVMLoader extends SfMLoader {
         }
 
         /**
-         * Sets the listener notified when the iterator finishes.
-         *
-         * @param newListener listener.
-         */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
-            this.iteratorListener = newListener;
-        }
-
-        /**
          * {@inheritDoc}
          */
         @Override
@@ -1229,6 +1254,15 @@ public class NVMLoader extends SfMLoader {
                 throw new NotAvailableException();
             }
             return readReleasingLockOnFailure(this::readNextChunk);
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final GeometryLoaderIteratorListener newListener) {
+            this.iteratorListener = newListener;
         }
 
         /**

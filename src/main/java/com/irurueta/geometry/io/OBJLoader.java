@@ -982,6 +982,22 @@ public class OBJLoader extends GeometryLoader {
     }
 
     /**
+     * Resolves the path of a material library found in the file. Absolute paths
+     * are used as they are, while relative ones are resolved against the folder
+     * containing the OBJ file.
+     *
+     * @param path path of the material library as found in the file.
+     * @return file of the material library.
+     */
+    File resolveMaterialLibrary(final String path) {
+        final var library = new File(path);
+        if (library.isAbsolute()) {
+            return library;
+        }
+        return new File(file.getAbsoluteFile().getParentFile(), path);
+    }
+
+    /**
      * Reads the file from its beginning until the first vertex with at least 3
      * numeric values is found. Blank lines and comments are skipped.
      *
@@ -1094,22 +1110,6 @@ public class OBJLoader extends GeometryLoader {
             throw new LoaderException();
         }
         return (int) resolved;
-    }
-
-    /**
-     * Resolves the path of a material library found in the file. Absolute paths
-     * are used as they are, while relative ones are resolved against the folder
-     * containing the OBJ file.
-     *
-     * @param path path of the material library as found in the file.
-     * @return file of the material library.
-     */
-    File resolveMaterialLibrary(final String path) {
-        final var library = new File(path);
-        if (library.isAbsolute()) {
-            return library;
-        }
-        return new File(file.getAbsoluteFile().getParentFile(), path);
     }
 
     /**

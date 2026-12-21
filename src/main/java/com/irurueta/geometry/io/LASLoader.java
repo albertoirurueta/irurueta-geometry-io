@@ -499,15 +499,6 @@ public class LASLoader extends PointCloudLoader {
         }
 
         /**
-         * Sets the listener notified when this iterator finishes.
-         *
-         * @param listener listener to be set.
-         */
-        void setListener(final GeometryLoaderIteratorListener listener) {
-            this.listener = listener;
-        }
-
-        /**
          * Indicates whether more points can be read.
          *
          * @return true if a chunk is available.
@@ -534,6 +525,15 @@ public class LASLoader extends PointCloudLoader {
                 throw new NotAvailableException();
             }
             return readReleasingLockOnFailure(this::readNextChunk);
+        }
+
+        /**
+         * Sets the listener notified when this iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        void setListener(final GeometryLoaderIteratorListener listener) {
+            this.listener = listener;
         }
 
         /**

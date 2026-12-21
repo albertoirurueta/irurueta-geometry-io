@@ -435,6 +435,27 @@ public class GLTFWriter extends GeometryWriter {
     }
 
     /**
+     * Percent-encodes a file name so that it is a valid relative URI.
+     *
+     * @param name name of a file.
+     * @return encoded name.
+     */
+    static String encodeUri(final String name) {
+        final var builder = new StringBuilder(name.length());
+        for (final var value : name.getBytes(StandardCharsets.UTF_8)) {
+            final var c = value & BYTE_MASK;
+            if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.'
+                    || c == '_' || c == '~') {
+                builder.append((char) c);
+            } else {
+                builder.append('%').append(Character.toUpperCase(Character.forDigit(c >> HEX_BITS, HEX_RADIX)))
+                        .append(Character.toUpperCase(Character.forDigit(c & (HEX_RADIX - 1), HEX_RADIX)));
+            }
+        }
+        return builder.toString();
+    }
+
+    /**
      * Checks that nothing will be written over the source and that the listener can provide the streams that are
      * needed, before anything is written.
      *
@@ -936,27 +957,6 @@ public class GLTFWriter extends GeometryWriter {
         for (var i = 0; i < name.length(); i++) {
             final var c = name.charAt(i);
             builder.append(Character.isISOControl(c) ? '_' : c);
-        }
-        return builder.toString();
-    }
-
-    /**
-     * Percent-encodes a file name so that it is a valid relative URI.
-     *
-     * @param name name of a file.
-     * @return encoded name.
-     */
-    static String encodeUri(final String name) {
-        final var builder = new StringBuilder(name.length());
-        for (final var value : name.getBytes(StandardCharsets.UTF_8)) {
-            final var c = value & BYTE_MASK;
-            if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.'
-                    || c == '_' || c == '~') {
-                builder.append((char) c);
-            } else {
-                builder.append('%').append(Character.toUpperCase(Character.forDigit(c >> HEX_BITS, HEX_RADIX)))
-                        .append(Character.toUpperCase(Character.forDigit(c & (HEX_RADIX - 1), HEX_RADIX)));
-            }
         }
         return builder.toString();
     }

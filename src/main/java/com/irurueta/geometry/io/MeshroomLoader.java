@@ -1346,6 +1346,14 @@ public class MeshroomLoader extends SfMLoader {
         }
 
         /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+            reader.close();
+        }
+
+        /**
          * Positions the parser at the first element of an array that is a member of the top-level object.
          *
          * @param position position of the array.
@@ -1355,14 +1363,6 @@ public class MeshroomLoader extends SfMLoader {
         private void openArray(final long position) throws IOException, LoaderException {
             parser.seek(position, 1);
             parser.beginArray();
-        }
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void close() throws IOException {
-            reader.close();
         }
     }
 
@@ -1769,15 +1769,6 @@ public class MeshroomLoader extends SfMLoader {
         }
 
         /**
-         * Sets the listener notified when the iterator finishes.
-         *
-         * @param newListener listener.
-         */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
-            this.iteratorListener = newListener;
-        }
-
-        /**
          * {@inheritDoc}
          */
         @Override
@@ -1794,6 +1785,15 @@ public class MeshroomLoader extends SfMLoader {
                 throw new NotAvailableException();
             }
             return readReleasingLockOnFailure(this::readNextChunk);
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final GeometryLoaderIteratorListener newListener) {
+            this.iteratorListener = newListener;
         }
 
         /**

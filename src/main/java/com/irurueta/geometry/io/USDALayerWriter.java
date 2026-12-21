@@ -193,6 +193,16 @@ class USDALayerWriter extends USDLayerWriter {
     }
 
     /**
+     * Flushes the buffer to the output, which is not closed.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    @Override
+    public void close() throws IOException {
+        flush();
+    }
+
+    /**
      * Starts the layer, writing the header and its metadata.
      *
      * @param defaultPrim   name of the default prim.
@@ -500,16 +510,6 @@ class USDALayerWriter extends USDLayerWriter {
     @Override
     long getLength() {
         return flushed + used;
-    }
-
-    /**
-     * Flushes the buffer to the output, which is not closed.
-     *
-     * @throws IOException if the data cannot be written.
-     */
-    @Override
-    public void close() throws IOException {
-        flush();
     }
 
     /**

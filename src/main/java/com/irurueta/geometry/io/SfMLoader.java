@@ -18,7 +18,9 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Base class of the loaders of structure-from-motion (SfM) reconstructions: COLMAP, NVM, Bundler, Meshroom and the
@@ -54,6 +56,11 @@ public abstract class SfMLoader extends PointCloudLoader {
      * Cameras read from the file, null until read.
      */
     private List<SfMCamera> cameras;
+
+    /**
+     * Cameras by identifier, null until the cameras are read.
+     */
+    private Map<Long, SfMCamera> camerasById;
 
     /**
      * Default constructor.
@@ -103,6 +110,7 @@ public abstract class SfMLoader extends PointCloudLoader {
     public synchronized void setFile(final File f) throws LockedException, IOException {
         super.setFile(f);
         cameras = null;
+        camerasById = null;
     }
 
     /**
@@ -121,7 +129,14 @@ public abstract class SfMLoader extends PointCloudLoader {
         }
         acquire();
         try {
-            cameras = List.copyOf(readCameras());
+            final var read = List.copyOf(readCameras());
+            final var index = HashMap.<Long, SfMCamera>newHashMap(read.size());
+            for (final var camera : read) {
+                // the first camera wins when an identifier is repeated
+                index.putIfAbsent(camera.getId(), camera);
+            }
+            camerasById = index;
+            cameras = read;
         } finally {
             setLocked(false);
         }
@@ -129,7 +144,8 @@ public abstract class SfMLoader extends PointCloudLoader {
     }
 
     /**
-     * Gets a camera by its identifier.
+     * Gets a camera by its identifier. The cameras are indexed by identifier when they are read, so that looking up
+     * the camera of every image takes linear time in models with one camera per image.
      *
      * @param id identifier of the camera.
      * @return the camera, or null if there is none with that identifier.
@@ -138,14 +154,10 @@ public abstract class SfMLoader extends PointCloudLoader {
      * @throws IOException       if an I/O error occurs.
      * @throws LoaderException   if the file is malformed.
      */
-    public SfMCamera getCamera(final long id)
+    public synchronized SfMCamera getCamera(final long id)
             throws LockedException, NotReadyException, IOException, LoaderException {
-        for (final var camera : getCameras()) {
-            if (camera.getId() == id) {
-                return camera;
-            }
-        }
-        return null;
+        getCameras();
+        return camerasById.get(id);
     }
 
     /**

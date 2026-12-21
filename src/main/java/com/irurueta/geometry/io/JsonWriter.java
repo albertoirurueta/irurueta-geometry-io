@@ -413,6 +413,52 @@ public class JsonWriter extends GeometryWriter {
     }
 
     /**
+     * Processes texture file. By reading provided texture file that has been
+     * created in a temporal location and embedding it into resulting output
+     * stream.
+     *
+     * @param texture     reference to texture that uses texture image
+     * @param textureFile file containing texture image. File will usually be
+     *                    created in a temporal location.
+     * @throws IOException if an I/O error occurs
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+        // a reference given by the listener replaces the one that a JSON source already has
+        var remoteUrl = getSourceRemoteUrl();
+        var remoteId = getSourceRemoteId();
+        if (listener instanceof final JsonWriterListener listener2) {
+            if (remoteTextureUrlEnabled) {
+                final var url = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
+                remoteUrl = url != null ? url : remoteUrl;
+            }
+            if (remoteTextureIdEnabled) {
+                final var id = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
+                remoteId = id != null ? id : remoteId;
+            }
+        }
+        writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
+        if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
+            recordLost(GeometryFeature.TEXTURES);
+        }
+    }
+
+    /**
+     * Writes the reference to a remote texture of a JSON source, with its URL and identifier.
+     *
+     * @param texture reference to the texture.
+     * @param url     remote URL of the texture, or null.
+     * @param id      remote identifier of the texture, or null.
+     * @return true, as the reference is always written.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
+        writeTexture(texture, url, id, null);
+        return true;
+    }
+
+    /**
      * Loads the mesh and writes it as JSON version 2. Lost features are reported before each chunk is written.
      * Nothing is written when the charset is not UTF-8.
      *
@@ -620,52 +666,6 @@ public class JsonWriter extends GeometryWriter {
         // write object closing
         writer.write(CLOSE_BRACE);
         writer.flush();
-    }
-
-    /**
-     * Processes texture file. By reading provided texture file that has been
-     * created in a temporal location and embedding it into resulting output
-     * stream.
-     *
-     * @param texture     reference to texture that uses texture image
-     * @param textureFile file containing texture image. File will usually be
-     *                    created in a temporal location.
-     * @throws IOException if an I/O error occurs
-     */
-    @Override
-    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
-        // a reference given by the listener replaces the one that a JSON source already has
-        var remoteUrl = getSourceRemoteUrl();
-        var remoteId = getSourceRemoteId();
-        if (listener instanceof final JsonWriterListener listener2) {
-            if (remoteTextureUrlEnabled) {
-                final var url = listener2.onRemoteTextureUrlRequested(this, texture, textureFile);
-                remoteUrl = url != null ? url : remoteUrl;
-            }
-            if (remoteTextureIdEnabled) {
-                final var id = listener2.onRemoteTextureIdRequested(this, texture, textureFile);
-                remoteId = id != null ? id : remoteId;
-            }
-        }
-        writeTexture(texture, remoteUrl, remoteId, embedTexturesEnabled ? textureFile : null);
-        if (!embedTexturesEnabled && remoteUrl == null && remoteId == null) {
-            recordLost(GeometryFeature.TEXTURES);
-        }
-    }
-
-    /**
-     * Writes the reference to a remote texture of a JSON source, with its URL and identifier.
-     *
-     * @param texture reference to the texture.
-     * @param url     remote URL of the texture, or null.
-     * @param id      remote identifier of the texture, or null.
-     * @return true, as the reference is always written.
-     * @throws IOException if an I/O error occurs.
-     */
-    @Override
-    boolean processRemoteTexture(final Texture texture, final String url, final String id) throws IOException {
-        writeTexture(texture, url, id, null);
-        return true;
     }
 
     /**

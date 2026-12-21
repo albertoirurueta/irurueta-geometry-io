@@ -359,7 +359,7 @@ final class COLMAPReader implements Closeable {
      */
     private SfMCamera readBinaryCamera() throws IOException, LoaderException {
         need(CAMERA_FIXED_BYTES);
-        final long id = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var id = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var modelId = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var width = toInt(reader.readLong(EndianType.LITTLE_ENDIAN_TYPE));
         final var height = toInt(reader.readLong(EndianType.LITTLE_ENDIAN_TYPE));

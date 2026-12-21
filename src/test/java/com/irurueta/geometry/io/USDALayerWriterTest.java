@@ -156,43 +156,6 @@ class USDALayerWriterTest {
     private static final int MATRIX_SIZE = 16;
 
     /**
-     * Writes a layer whose metadata is the one of {@link #HEADER} and returns its text.
-     *
-     * @param scene scene written between {@code begin} and {@code end}.
-     * @return text of the layer.
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
-     */
-    private static String layer(final Scene scene) throws IOException, LoaderException {
-        final var out = new ByteArrayOutputStream();
-        final var writer = new USDALayerWriter(out);
-        writer.begin("Root", 1.0, USDUpAxis.Y);
-        scene.write(writer);
-        writer.end();
-        writer.close();
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Writes the body of one prim and returns the text that follows the header, without the lines of the prim.
-     *
-     * @param scene scene written inside a {@code Mesh} named {@code m}.
-     * @return text of the properties of the prim.
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
-     */
-    private static String inPrim(final Scene scene) throws IOException, LoaderException {
-        final var text = layer(writer -> {
-            writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
-            scene.write(writer);
-            writer.endPrim();
-        });
-        assertTrue(text.startsWith(HEADER + PRIM_START));
-        assertTrue(text.endsWith(PRIM_END));
-        return text.substring((HEADER + PRIM_START).length(), text.length() - PRIM_END.length());
-    }
-
-    /**
      * Checks the text of an empty layer and its metadata.
      *
      * @throws IOException     if the layer cannot be written.
@@ -967,6 +930,43 @@ class USDALayerWriterTest {
                 + LARGE_COUNT * "3".length() + (LARGE_COUNT - 1L) * ", ".length() + "]\n".length();
         assertEquals(expectedLength, writer.getLength());
         assertEquals(expectedLength, out.size());
+    }
+
+    /**
+     * Writes a layer whose metadata is the one of {@link #HEADER} and returns its text.
+     *
+     * @param scene scene written between {@code begin} and {@code end}.
+     * @return text of the layer.
+     * @throws IOException     if the layer cannot be written.
+     * @throws LoaderException if a value is not finite.
+     */
+    private static String layer(final Scene scene) throws IOException, LoaderException {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new USDALayerWriter(out);
+        writer.begin("Root", 1.0, USDUpAxis.Y);
+        scene.write(writer);
+        writer.end();
+        writer.close();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes the body of one prim and returns the text that follows the header, without the lines of the prim.
+     *
+     * @param scene scene written inside a {@code Mesh} named {@code m}.
+     * @return text of the properties of the prim.
+     * @throws IOException     if the layer cannot be written.
+     * @throws LoaderException if a value is not finite.
+     */
+    private static String inPrim(final Scene scene) throws IOException, LoaderException {
+        final var text = layer(writer -> {
+            writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
+            scene.write(writer);
+            writer.endPrim();
+        });
+        assertTrue(text.startsWith(HEADER + PRIM_START));
+        assertTrue(text.endsWith(PRIM_END));
+        return text.substring((HEADER + PRIM_START).length(), text.length() - PRIM_END.length());
     }
 
     /**

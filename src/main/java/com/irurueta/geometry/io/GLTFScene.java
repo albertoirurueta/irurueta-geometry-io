@@ -183,6 +183,25 @@ final class GLTFScene {
     }
 
     /**
+     * Multiplies two 4x4 column-major matrices. It is shared with {@link ThreeMFScene}.
+     *
+     * @param a left matrix.
+     * @param b right matrix.
+     * @return {@code a * b} in column-major order.
+     */
+    static double[] multiply(final double[] a, final double[] b) {
+        try {
+            final var ma = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            ma.fromArray(a, true);
+            final var mb = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            mb.fromArray(b, true);
+            return ma.multiplyAndReturnNew(mb).toArray(true);
+        } catch (final WrongSizeException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
      * Gets the root nodes to be flattened.
      *
      * @param nodes        nodes of the asset (not empty).
@@ -303,25 +322,6 @@ final class GLTFScene {
             result[i * MATRIX_SIZE + i] = 1.0;
         }
         return result;
-    }
-
-    /**
-     * Multiplies two 4x4 column-major matrices. It is shared with {@link ThreeMFScene}.
-     *
-     * @param a left matrix.
-     * @param b right matrix.
-     * @return {@code a * b} in column-major order.
-     */
-    static double[] multiply(final double[] a, final double[] b) {
-        try {
-            final var ma = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            ma.fromArray(a, true);
-            final var mb = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            mb.fromArray(b, true);
-            return ma.multiplyAndReturnNew(mb).toArray(true);
-        } catch (final WrongSizeException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     /**

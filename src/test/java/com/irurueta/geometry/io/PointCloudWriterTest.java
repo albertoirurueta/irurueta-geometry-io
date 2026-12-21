@@ -569,88 +569,6 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Provides features that the format does not hold with a chunk that has each of them.
-     *
-     * @return arguments with the feature and a supplier of the chunk.
-     */
-    private static Stream<Arguments> lostFeatures() {
-        return Stream.of(
-                lost(GeometryFeature.NORMALS, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setNormalsData(new float[THREE_POINTS.length]);
-                    return chunk;
-                }),
-                lost(GeometryFeature.TEXTURE_COORDINATES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setTextureCoordinatesData(new float[TEXTURE_VALUES]);
-                    return chunk;
-                }),
-                lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setSecondTextureCoordinatesData(new float[TEXTURE_VALUES]);
-                    return chunk;
-                }),
-                lost(GeometryFeature.FLOAT_COLORS, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setFloatColorData(new float[THREE_POINTS.length]);
-                    return chunk;
-                }),
-                lost(GeometryFeature.COLOR_ALPHA, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setColorComponents(RGBA);
-                    chunk.setColorData(new short[]{1, 2, 3, 100, 4, 5, 6, 100, 7, 8, 9, 100});
-                    return chunk;
-                }),
-                lost(GeometryFeature.LINES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setPrimitiveType(PrimitiveType.LINES);
-                    chunk.setIndicesData(new int[]{0, 1, 1, 2});
-                    return chunk;
-                }),
-                lost(GeometryFeature.TRIANGLES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
-                    chunk.setIndicesData(new int[]{0, 1, 2});
-                    return chunk;
-                }),
-                lost(GeometryFeature.NAMES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.setName("scan");
-                    return chunk;
-                }),
-                lost(GeometryFeature.EXTRA_ATTRIBUTES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    chunk.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[3]));
-                    return chunk;
-                }),
-                lost(GeometryFeature.MATERIALS, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    final var material = new Material();
-                    material.setDiffuseRedColor(DIFFUSE_RED);
-                    chunk.setMaterial(material);
-                    return chunk;
-                }),
-                lost(GeometryFeature.TEXTURES, () -> {
-                    final var chunk = points(THREE_POINTS);
-                    final var material = new Material();
-                    material.setDiffuseTextureMap(new Texture(THREE_POINTS.length));
-                    chunk.setMaterial(material);
-                    return chunk;
-                }));
-    }
-
-    /**
-     * Creates the arguments of a lost feature.
-     *
-     * @param feature feature that is lost.
-     * @param chunk   supplier of a chunk that has the feature.
-     * @return arguments.
-     */
-    private static Arguments lost(final GeometryFeature feature, final Supplier<DataChunk> chunk) {
-        return Arguments.of(feature, chunk);
-    }
-
-    /**
      * Checks that each feature that the format does not hold is reported, and the points are still written.
      *
      * @param feature feature that is lost.
@@ -1165,6 +1083,88 @@ class PointCloudWriterTest {
 
         assertTrue(textureFile.exists());
         assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Provides features that the format does not hold with a chunk that has each of them.
+     *
+     * @return arguments with the feature and a supplier of the chunk.
+     */
+    private static Stream<Arguments> lostFeatures() {
+        return Stream.of(
+                lost(GeometryFeature.NORMALS, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setNormalsData(new float[THREE_POINTS.length]);
+                    return chunk;
+                }),
+                lost(GeometryFeature.TEXTURE_COORDINATES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setTextureCoordinatesData(new float[TEXTURE_VALUES]);
+                    return chunk;
+                }),
+                lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setSecondTextureCoordinatesData(new float[TEXTURE_VALUES]);
+                    return chunk;
+                }),
+                lost(GeometryFeature.FLOAT_COLORS, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setFloatColorData(new float[THREE_POINTS.length]);
+                    return chunk;
+                }),
+                lost(GeometryFeature.COLOR_ALPHA, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setColorComponents(RGBA);
+                    chunk.setColorData(new short[]{1, 2, 3, 100, 4, 5, 6, 100, 7, 8, 9, 100});
+                    return chunk;
+                }),
+                lost(GeometryFeature.LINES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setPrimitiveType(PrimitiveType.LINES);
+                    chunk.setIndicesData(new int[]{0, 1, 1, 2});
+                    return chunk;
+                }),
+                lost(GeometryFeature.TRIANGLES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
+                    chunk.setIndicesData(new int[]{0, 1, 2});
+                    return chunk;
+                }),
+                lost(GeometryFeature.NAMES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.setName("scan");
+                    return chunk;
+                }),
+                lost(GeometryFeature.EXTRA_ATTRIBUTES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    chunk.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[3]));
+                    return chunk;
+                }),
+                lost(GeometryFeature.MATERIALS, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    final var material = new Material();
+                    material.setDiffuseRedColor(DIFFUSE_RED);
+                    chunk.setMaterial(material);
+                    return chunk;
+                }),
+                lost(GeometryFeature.TEXTURES, () -> {
+                    final var chunk = points(THREE_POINTS);
+                    final var material = new Material();
+                    material.setDiffuseTextureMap(new Texture(THREE_POINTS.length));
+                    chunk.setMaterial(material);
+                    return chunk;
+                }));
+    }
+
+    /**
+     * Creates the arguments of a lost feature.
+     *
+     * @param feature feature that is lost.
+     * @param chunk   supplier of a chunk that has the feature.
+     * @return arguments.
+     */
+    private static Arguments lost(final GeometryFeature feature, final Supplier<DataChunk> chunk) {
+        return Arguments.of(feature, chunk);
     }
 
     /**

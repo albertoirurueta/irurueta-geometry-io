@@ -1060,15 +1060,6 @@ public class BundlerLoader extends SfMLoader {
         }
 
         /**
-         * Sets the listener notified when the iterator finishes.
-         *
-         * @param newListener listener.
-         */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
-            this.iteratorListener = newListener;
-        }
-
-        /**
          * {@inheritDoc}
          */
         @Override
@@ -1085,6 +1076,15 @@ public class BundlerLoader extends SfMLoader {
                 throw new NotAvailableException();
             }
             return readReleasingLockOnFailure(this::readNextChunk);
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final GeometryLoaderIteratorListener newListener) {
+            this.iteratorListener = newListener;
         }
 
         /**

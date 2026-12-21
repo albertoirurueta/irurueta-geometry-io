@@ -277,173 +277,6 @@ class MeshroomLoaderTest {
     private static final double NORMALISED_Y = -0.2;
 
     /**
-     * Creates a scene with random geometry.
-     *
-     * @param pointCount number of points.
-     * @param offset     offset added to the X coordinates of points and cameras.
-     * @return scene.
-     */
-    private static Scene newScene(final int pointCount, final double offset) {
-        final var randomizer = new UniformRandomizer(new Random(SEED));
-        final var scene = new Scene();
-        scene.focal = randomizer.nextDouble(MIN_FOCAL, MAX_FOCAL);
-        for (var i = 0; i < IMAGE_COUNT; i++) {
-            final var x = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            final var y = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            final var z = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            final var norm = Math.sqrt(1.0 + x * x + y * y + z * z);
-            final var q = new Quaternion(1.0 / norm, x / norm, y / norm, z / norm);
-            final var matrix = q.asInhomogeneousMatrix();
-            scene.rotations[i] = new double[AXES * AXES];
-            for (var r = 0; r < AXES; r++) {
-                for (var c = 0; c < AXES; c++) {
-                    scene.rotations[i][AXES * r + c] = matrix.getElementAt(r, c);
-                }
-            }
-            scene.centers[i] = new double[]{offset + randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT),
-                    randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT), -DEPTH + randomizer.nextDouble(-MAX_SHIFT, 0.0)};
-        }
-        for (var p = 0; p < pointCount; p++) {
-            scene.points.add(new double[]{offset + randomizer.nextDouble(-MAX_POINT, MAX_POINT),
-                    randomizer.nextDouble(-MAX_POINT, MAX_POINT), randomizer.nextDouble(-MAX_POINT, MAX_POINT)});
-            scene.colors.add(new int[]{randomizer.nextInt(0, MAX_COLOR + 1), randomizer.nextInt(0, MAX_COLOR + 1),
-                    randomizer.nextInt(0, MAX_COLOR + 1)});
-        }
-        return scene;
-    }
-
-    /**
-     * Writes the text of a file.
-     *
-     * @param directory directory of the file.
-     * @param text      text of the file.
-     * @return the file.
-     * @throws IOException if the file cannot be written.
-     */
-    private static File writeText(final Path directory, final String text) throws IOException {
-        final var file = directory.resolve(FILE_NAME);
-        Files.writeString(file, text, StandardCharsets.UTF_8);
-        return file.toFile();
-    }
-
-    /**
-     * Writes a scene.
-     *
-     * @param directory directory of the file.
-     * @param scene     scene.
-     * @param style     style of the document.
-     * @return the file.
-     * @throws IOException if the file cannot be written.
-     */
-    private static File write(final Path directory, final Scene scene, final Style style) throws IOException {
-        return writeText(directory, scene.toJson(style));
-    }
-
-    /**
-     * Reads every chunk of a loader.
-     *
-     * @param loader loader.
-     * @return chunks.
-     * @throws Exception if loading fails.
-     */
-    private static List<DataChunk> readChunks(final MeshroomLoader loader) throws Exception {
-        final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
-        while (iterator.hasNext()) {
-            chunks.add(iterator.next());
-        }
-        return chunks;
-    }
-
-    /**
-     * Reads every image of a loader.
-     *
-     * @param loader loader.
-     * @return images.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMImage> readImages(final MeshroomLoader loader) throws Exception {
-        final var images = new ArrayList<SfMImage>();
-        try (var iterator = loader.images()) {
-            while (iterator.hasNext()) {
-                images.add(iterator.next());
-            }
-        }
-        return images;
-    }
-
-    /**
-     * Reads every track of a loader.
-     *
-     * @param loader loader.
-     * @return tracks.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMTrack> readTracks(final MeshroomLoader loader) throws Exception {
-        final var tracks = new ArrayList<SfMTrack>();
-        try (var iterator = loader.tracks()) {
-            while (iterator.hasNext()) {
-                tracks.add(iterator.next());
-            }
-        }
-        return tracks;
-    }
-
-    /**
-     * Writes a document with a single intrinsic and no views, and reads its camera.
-     *
-     * @param directory directory of the file.
-     * @param version   JSON of the version, or null for none.
-     * @param intrinsic members of the intrinsic.
-     * @return the camera.
-     * @throws Exception if reading fails.
-     */
-    private static SfMCamera readCamera(final Path directory, final String version, final String... intrinsic)
-            throws Exception {
-        final var members = new ArrayList<String>();
-        if (version != null) {
-            members.add("\"version\":" + version);
-        }
-        members.add("\"intrinsics\":[{\"intrinsicId\":\"5\"," + String.join(",", intrinsic) + "}]");
-        final var file = writeText(directory, "{" + String.join(",", members) + "}");
-        try (var loader = new MeshroomLoader(file)) {
-            final var cameras = loader.getCameras();
-            assertEquals(1, cameras.size());
-            return cameras.get(0);
-        }
-    }
-
-    /**
-     * Checks that every observation of the tracks reprojects its point through the images and cameras read.
-     *
-     * @param loader loader of the scene.
-     * @param scene  scene.
-     * @throws Exception if reading fails.
-     */
-    private static void assertReprojection(final MeshroomLoader loader, final Scene scene) throws Exception {
-        final var images = readImages(loader);
-        final var tracks = readTracks(loader);
-        assertEquals(scene.points.size(), tracks.size());
-        for (var p = 0; p < tracks.size(); p++) {
-            final var track = tracks.get(p);
-            assertEquals(IMAGE_COUNT, track.getLength());
-            for (var k = 0; k < track.getLength(); k++) {
-                final var imageIndex = (int) (track.getImageIds()[k] - VIEW_ID);
-                final var image = images.get(imageIndex);
-                assertEquals(track.getImageIds()[k], image.getId());
-                final var camera = loader.getCamera(image.getCameraId());
-                final var pinhole = image.toPinholeCamera(camera);
-                final var projected = new InhomogeneousPoint2D();
-                pinhole.project(new InhomogeneousPoint3D(scene.points.get(p)[0], scene.points.get(p)[1],
-                        scene.points.get(p)[2]), projected);
-                assertEquals(track.getObservationX()[k], projected.getInhomX(), PIXEL_TOLERANCE);
-                assertEquals(track.getObservationY()[k], projected.getInhomY(), PIXEL_TOLERANCE);
-                assertEquals(p * IMAGE_COUNT + imageIndex, track.getPoint2DIndices()[k]);
-            }
-        }
-    }
-
-    /**
      * Checks that the constructor without arguments leaves the loader without file.
      */
     @Test
@@ -659,18 +492,6 @@ class MeshroomLoaderTest {
     }
 
     /**
-     * Checks the principal point of a camera.
-     *
-     * @param camera camera.
-     * @param x      expected horizontal principal point.
-     * @param y      expected vertical principal point.
-     */
-    private static void assertPrincipalPoint(final SfMCamera camera, final double x, final double y) {
-        assertEquals(x, camera.getIntrinsics().getHorizontalPrincipalPoint(), TOLERANCE);
-        assertEquals(y, camera.getIntrinsics().getVerticalPrincipalPoint(), TOLERANCE);
-    }
-
-    /**
      * Checks the focal length computed from millimetres and the pixel ratio, and the centered principal point.
      *
      * @param directory directory of the files.
@@ -714,22 +535,6 @@ class MeshroomLoaderTest {
                 "\"principalPoint\":[\"319.5\",\"240.5\"]");
 
         assertPrincipalPoint(camera, LARGE_PP_X, LARGE_PP_Y);
-    }
-
-    /**
-     * Gets the transpose of a 3 x 3 matrix.
-     *
-     * @param matrix row-major matrix.
-     * @return row-major transpose.
-     */
-    private static double[] transposed(final double[] matrix) {
-        final var result = new double[AXES * AXES];
-        for (var r = 0; r < AXES; r++) {
-            for (var c = 0; c < AXES; c++) {
-                result[AXES * c + r] = matrix[AXES * r + c];
-            }
-        }
-        return result;
     }
 
     /**
@@ -1262,6 +1067,201 @@ class MeshroomLoaderTest {
             final var chunks = readChunks(loader);
             assertEquals(2.0f, chunks.get(0).getVertexAttributes().get(0).getValues()[0], 0.0f);
         }
+    }
+
+    /**
+     * Creates a scene with random geometry.
+     *
+     * @param pointCount number of points.
+     * @param offset     offset added to the X coordinates of points and cameras.
+     * @return scene.
+     */
+    private static Scene newScene(final int pointCount, final double offset) {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var scene = new Scene();
+        scene.focal = randomizer.nextDouble(MIN_FOCAL, MAX_FOCAL);
+        for (var i = 0; i < IMAGE_COUNT; i++) {
+            final var x = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            final var y = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            final var z = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            final var norm = Math.sqrt(1.0 + x * x + y * y + z * z);
+            final var q = new Quaternion(1.0 / norm, x / norm, y / norm, z / norm);
+            final var matrix = q.asInhomogeneousMatrix();
+            scene.rotations[i] = new double[AXES * AXES];
+            for (var r = 0; r < AXES; r++) {
+                for (var c = 0; c < AXES; c++) {
+                    scene.rotations[i][AXES * r + c] = matrix.getElementAt(r, c);
+                }
+            }
+            scene.centers[i] = new double[]{offset + randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT),
+                    randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT), -DEPTH + randomizer.nextDouble(-MAX_SHIFT, 0.0)};
+        }
+        for (var p = 0; p < pointCount; p++) {
+            scene.points.add(new double[]{offset + randomizer.nextDouble(-MAX_POINT, MAX_POINT),
+                    randomizer.nextDouble(-MAX_POINT, MAX_POINT), randomizer.nextDouble(-MAX_POINT, MAX_POINT)});
+            scene.colors.add(new int[]{randomizer.nextInt(0, MAX_COLOR + 1), randomizer.nextInt(0, MAX_COLOR + 1),
+                    randomizer.nextInt(0, MAX_COLOR + 1)});
+        }
+        return scene;
+    }
+
+    /**
+     * Writes the text of a file.
+     *
+     * @param directory directory of the file.
+     * @param text      text of the file.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeText(final Path directory, final String text) throws IOException {
+        final var file = directory.resolve(FILE_NAME);
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        return file.toFile();
+    }
+
+    /**
+     * Writes a scene.
+     *
+     * @param directory directory of the file.
+     * @param scene     scene.
+     * @param style     style of the document.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File write(final Path directory, final Scene scene, final Style style) throws IOException {
+        return writeText(directory, scene.toJson(style));
+    }
+
+    /**
+     * Reads every chunk of a loader.
+     *
+     * @param loader loader.
+     * @return chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> readChunks(final MeshroomLoader loader) throws Exception {
+        final var chunks = new ArrayList<DataChunk>();
+        final var iterator = loader.load();
+        while (iterator.hasNext()) {
+            chunks.add(iterator.next());
+        }
+        return chunks;
+    }
+
+    /**
+     * Reads every image of a loader.
+     *
+     * @param loader loader.
+     * @return images.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMImage> readImages(final MeshroomLoader loader) throws Exception {
+        final var images = new ArrayList<SfMImage>();
+        try (var iterator = loader.images()) {
+            while (iterator.hasNext()) {
+                images.add(iterator.next());
+            }
+        }
+        return images;
+    }
+
+    /**
+     * Reads every track of a loader.
+     *
+     * @param loader loader.
+     * @return tracks.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMTrack> readTracks(final MeshroomLoader loader) throws Exception {
+        final var tracks = new ArrayList<SfMTrack>();
+        try (var iterator = loader.tracks()) {
+            while (iterator.hasNext()) {
+                tracks.add(iterator.next());
+            }
+        }
+        return tracks;
+    }
+
+    /**
+     * Writes a document with a single intrinsic and no views, and reads its camera.
+     *
+     * @param directory directory of the file.
+     * @param version   JSON of the version, or null for none.
+     * @param intrinsic members of the intrinsic.
+     * @return the camera.
+     * @throws Exception if reading fails.
+     */
+    private static SfMCamera readCamera(final Path directory, final String version, final String... intrinsic)
+            throws Exception {
+        final var members = new ArrayList<String>();
+        if (version != null) {
+            members.add("\"version\":" + version);
+        }
+        members.add("\"intrinsics\":[{\"intrinsicId\":\"5\"," + String.join(",", intrinsic) + "}]");
+        final var file = writeText(directory, "{" + String.join(",", members) + "}");
+        try (var loader = new MeshroomLoader(file)) {
+            final var cameras = loader.getCameras();
+            assertEquals(1, cameras.size());
+            return cameras.get(0);
+        }
+    }
+
+    /**
+     * Checks that every observation of the tracks reprojects its point through the images and cameras read.
+     *
+     * @param loader loader of the scene.
+     * @param scene  scene.
+     * @throws Exception if reading fails.
+     */
+    private static void assertReprojection(final MeshroomLoader loader, final Scene scene) throws Exception {
+        final var images = readImages(loader);
+        final var tracks = readTracks(loader);
+        assertEquals(scene.points.size(), tracks.size());
+        for (var p = 0; p < tracks.size(); p++) {
+            final var track = tracks.get(p);
+            assertEquals(IMAGE_COUNT, track.getLength());
+            for (var k = 0; k < track.getLength(); k++) {
+                final var imageIndex = (int) (track.getImageIds()[k] - VIEW_ID);
+                final var image = images.get(imageIndex);
+                assertEquals(track.getImageIds()[k], image.getId());
+                final var camera = loader.getCamera(image.getCameraId());
+                final var pinhole = image.toPinholeCamera(camera);
+                final var projected = new InhomogeneousPoint2D();
+                pinhole.project(new InhomogeneousPoint3D(scene.points.get(p)[0], scene.points.get(p)[1],
+                        scene.points.get(p)[2]), projected);
+                assertEquals(track.getObservationX()[k], projected.getInhomX(), PIXEL_TOLERANCE);
+                assertEquals(track.getObservationY()[k], projected.getInhomY(), PIXEL_TOLERANCE);
+                assertEquals(p * IMAGE_COUNT + imageIndex, track.getPoint2DIndices()[k]);
+            }
+        }
+    }
+
+    /**
+     * Checks the principal point of a camera.
+     *
+     * @param camera camera.
+     * @param x      expected horizontal principal point.
+     * @param y      expected vertical principal point.
+     */
+    private static void assertPrincipalPoint(final SfMCamera camera, final double x, final double y) {
+        assertEquals(x, camera.getIntrinsics().getHorizontalPrincipalPoint(), TOLERANCE);
+        assertEquals(y, camera.getIntrinsics().getVerticalPrincipalPoint(), TOLERANCE);
+    }
+
+    /**
+     * Gets the transpose of a 3 x 3 matrix.
+     *
+     * @param matrix row-major matrix.
+     * @return row-major transpose.
+     */
+    private static double[] transposed(final double[] matrix) {
+        final var result = new double[AXES * AXES];
+        for (var r = 0; r < AXES; r++) {
+            for (var c = 0; c < AXES; c++) {
+                result[AXES * c + r] = matrix[AXES * r + c];
+            }
+        }
+        return result;
     }
 
     /**

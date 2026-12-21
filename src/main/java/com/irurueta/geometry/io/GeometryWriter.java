@@ -378,7 +378,7 @@ public abstract class GeometryWriter {
             loader.setListener(getInternalListeners());
             loaderUsed = true;
 
-            if (!holdsCameras() && loader instanceof SfMLoader sfmLoader && !sfmLoader.getCameras().isEmpty()) {
+            if (!holdsCameras() && sourceHasCameras()) {
                 reportLost(GeometryFeature.CAMERAS);
             }
 
@@ -513,6 +513,26 @@ public abstract class GeometryWriter {
     }
 
     /**
+     * Indicates whether the loader is a structure-from-motion source with cameras. Cameras that cannot be read (their
+     * file is missing or malformed, as in a COLMAP model that only has its points) are taken as absent, so that the
+     * geometry can still be written by a writer that does not hold cameras.
+     *
+     * @return true if the loader has cameras.
+     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException   if the loader is locked.
+     */
+    private boolean sourceHasCameras() throws NotReadyException, LockedException {
+        if (!(loader instanceof SfMLoader sfmLoader)) {
+            return false;
+        }
+        try {
+            return !sfmLoader.getCameras().isEmpty();
+        } catch (final IOException | LoaderException e) {
+            return false;
+        }
+    }
+
+    /**
      * Requests the image of a texture to the listener (or finds it by default without a listener) and writes it.
      *
      * @param texture texture to be written.
@@ -543,6 +563,23 @@ public abstract class GeometryWriter {
             listener.onDidValidateTexture(this, textureFile);
         }
         return exists ? PlyTextureResult.WRITTEN : PlyTextureResult.MISSING;
+    }
+
+    /**
+     * Operation executed by {@link #runWriting(WritingOperation)}.
+     */
+    @FunctionalInterface
+    interface WritingOperation {
+
+        /**
+         * Loads the mesh and writes it.
+         *
+         * @throws GeometryIOException if loading or writing fails.
+         * @throws IOException         if an I/O error occurs.
+         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotAvailableException if a chunk is not available.
+         */
+        void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
     }
 
     /**
@@ -886,6 +923,47 @@ public abstract class GeometryWriter {
             }
         }
 
+        // Material loader listener
+
+        /**
+         * Called when a texture assigned to a material must be validated to
+         * ensure that texture is valid.
+         *
+         * @param sourceLoader  reference to loader.
+         * @param texture texture reference to be validated.
+         * @return true if texture is valid, false otherwise.
+         */
+        @Override
+        public boolean onValidateTexture(final MaterialLoader sourceLoader, final Texture texture) {
+            var valid = true;
+            File textureFile = null;
+            if (listener == null) {
+                textureFile = defaultTextureFile(texture);
+            } else if (!ignoreTextureValidation) {
+                textureFile = listener.onValidateTexture(writer, texture);
+                valid = texture.isValid();
+            }
+
+            if (valid && textureFile != null) {
+                try {
+                    processTextureFile(texture, textureFile);
+                } catch (final IOException ex) {
+                    valid = false;
+                }
+
+                // notify that texture was validated in case that texture
+                // file needs to be removed
+                if (listener != null) {
+                    listener.onDidValidateTexture(writer, textureFile);
+                }
+            }
+
+            if (!valid || (textureFile == null && !keepsTextureNames())) {
+                recordLost(GeometryFeature.TEXTURES);
+            }
+            return valid;
+        }
+
         /**
          * Forgets the textures of a previous writing.
          */
@@ -1011,64 +1089,6 @@ public abstract class GeometryWriter {
             }
             return valid;
         }
-
-        // Material loader listener
-
-        /**
-         * Called when a texture assigned to a material must be validated to
-         * ensure that texture is valid.
-         *
-         * @param sourceLoader  reference to loader.
-         * @param texture texture reference to be validated.
-         * @return true if texture is valid, false otherwise.
-         */
-        @Override
-        public boolean onValidateTexture(final MaterialLoader sourceLoader, final Texture texture) {
-            var valid = true;
-            File textureFile = null;
-            if (listener == null) {
-                textureFile = defaultTextureFile(texture);
-            } else if (!ignoreTextureValidation) {
-                textureFile = listener.onValidateTexture(writer, texture);
-                valid = texture.isValid();
-            }
-
-            if (valid && textureFile != null) {
-                try {
-                    processTextureFile(texture, textureFile);
-                } catch (final IOException ex) {
-                    valid = false;
-                }
-
-                // notify that texture was validated in case that texture
-                // file needs to be removed
-                if (listener != null) {
-                    listener.onDidValidateTexture(writer, textureFile);
-                }
-            }
-
-            if (!valid || (textureFile == null && !keepsTextureNames())) {
-                recordLost(GeometryFeature.TEXTURES);
-            }
-            return valid;
-        }
-    }
-
-    /**
-     * Operation executed by {@link #runWriting(WritingOperation)}.
-     */
-    @FunctionalInterface
-    interface WritingOperation {
-
-        /**
-         * Loads the mesh and writes it.
-         *
-         * @throws GeometryIOException if loading or writing fails.
-         * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
-         * @throws NotAvailableException if a chunk is not available.
-         */
-        void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
     }
 
     /**

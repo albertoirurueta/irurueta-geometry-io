@@ -173,6 +173,31 @@ final class GeometryFormatDetector {
     private static final int SFM_TEXT_PROBE_SIZE = 4096;
 
     /**
+     * Character that starts a comment in a COLMAP text file.
+     */
+    private static final char COLMAP_COMMENT = '#';
+
+    /**
+     * Minimum number of words of a camera of a COLMAP text file: identifier, model, width, height and a parameter.
+     */
+    private static final int COLMAP_CAMERA_WORDS = 5;
+
+    /**
+     * Minimum number of words of an image of a COLMAP text file: identifier, pose, identifier of the camera and name.
+     */
+    private static final int COLMAP_IMAGE_WORDS = 10;
+
+    /**
+     * Minimum number of words of a point of a COLMAP text file: identifier, position, colour and error.
+     */
+    private static final int COLMAP_POINT_WORDS = 8;
+
+    /**
+     * Position of the red component among the words of a point of a COLMAP text file.
+     */
+    private static final int COLMAP_POINT_RED = 4;
+
+    /**
      * Number of leading bytes inspected to detect a Meshroom file.
      */
     private static final int MESHROOM_HEAD_SIZE = 1024 * 1024;
@@ -185,7 +210,12 @@ final class GeometryFormatDetector {
         MeshroomLoader.KEY_STRUCTURE};
 
     /**
-     * Regular expression that splits text into lines (CRLF, CR or LF).
+     * Regular expression of the white space that separates the words of a line.
+     */
+    private static final String WHITE_SPACE = "\\s+";
+
+    /**
+     * Regular expression of the line separators of a text file.
      */
     private static final String LINE_SEPARATOR = "\\r\\n|\\r|\\n";
 
@@ -219,8 +249,7 @@ final class GeometryFormatDetector {
         if (file.isDirectory()) {
             return containsColmapModel(file) ? GeometryFormat.COLMAP : null;
         }
-        if (isColmapFileName(file.getName())) {
-            // binary COLMAP files can start with any byte
+        if (isColmapFileName(file.getName()) && isColmapContent(file)) {
             return GeometryFormat.COLMAP;
         }
         final var head = readHead(file);
@@ -316,6 +345,79 @@ final class GeometryFormatDetector {
     }
 
     /**
+     * Indicates whether a file with the name of a COLMAP file can be one. Binary files can start with any byte, so
+     * only their name counts. The first line of data of a text file (comments and blank lines are skipped) must have
+     * the fields of its kind, so that a table of another format that happens to have one of these names (e.g. a point
+     * cloud called {@code points3D.txt}) is left to the other detectors. A text file without data is an empty model.
+     *
+     * @param file file with the name of a COLMAP file.
+     * @return true if the file can be a COLMAP file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean isColmapContent(final File file) throws IOException {
+        final var name = file.getName().toLowerCase(Locale.ROOT);
+        if (!name.endsWith(COLMAP_EXTENSIONS[0])) {
+            return true;
+        }
+        final byte[] bytes;
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            bytes = in.readNBytes(SFM_TEXT_PROBE_SIZE);
+        }
+        final var lines = new String(bytes, StandardCharsets.ISO_8859_1).split(LINE_SEPARATOR);
+        final var first = Arrays.stream(lines).map(String::strip)
+                .filter(line -> !line.isEmpty() && line.charAt(0) != COLMAP_COMMENT).findFirst();
+        if (first.isEmpty()) {
+            return true;
+        }
+        final var words = first.get().split(WHITE_SPACE);
+        if (!isInteger(words[0])) {
+            return false;
+        }
+        if (name.startsWith(COLMAP_BASE_NAMES[0])) {
+            // CAMERA_ID MODEL WIDTH HEIGHT PARAMS[]
+            return words.length >= COLMAP_CAMERA_WORDS && !isNumber(words[1]) && isInteger(words[2])
+                    && isInteger(words[COLMAP_CAMERA_WORDS - 2]);
+        }
+        if (name.startsWith(COLMAP_BASE_NAMES[1])) {
+            // IMAGE_ID QW QX QY QZ TX TY TZ CAMERA_ID NAME
+            return words.length >= COLMAP_IMAGE_WORDS && isInteger(words[COLMAP_IMAGE_WORDS - 2]);
+        }
+        // POINT3D_ID X Y Z R G B ERROR TRACK[]
+        return words.length >= COLMAP_POINT_WORDS && isInteger(words[COLMAP_POINT_RED])
+                && isInteger(words[COLMAP_POINT_RED + 1]) && isInteger(words[COLMAP_POINT_RED + 2]);
+    }
+
+    /**
+     * Indicates whether a word is an integer.
+     *
+     * @param word word to be checked.
+     * @return true if the word is an integer.
+     */
+    private static boolean isInteger(final String word) {
+        try {
+            Long.parseLong(word);
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Indicates whether a word is a number.
+     *
+     * @param word word to be checked.
+     * @return true if the word is a number.
+     */
+    private static boolean isNumber(final String word) {
+        try {
+            Double.parseDouble(word);
+            return true;
+        } catch (final NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
      * Detects NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) files from their first line that is not
      * blank.
      *
@@ -337,7 +439,7 @@ final class GeometryFormatDetector {
         if (trimmed.equals(BundlerLoader.MAGIC)) {
             return GeometryFormat.BUNDLER;
         }
-        final var words = trimmed.split("\\s+");
+        final var words = trimmed.split(WHITE_SPACE);
         return NVMLoader.MAGIC.equals(words[0]) ? GeometryFormat.NVM : null;
     }
 

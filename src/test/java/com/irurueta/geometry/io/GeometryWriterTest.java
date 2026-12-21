@@ -1136,6 +1136,30 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that a structure-from-motion source whose cameras cannot be read (e.g. a COLMAP model that only has its
+     * points) is written without reporting cameras.
+     *
+     * @param failure exception thrown when the cameras are read.
+     * @throws Exception never happens.
+     */
+    @ParameterizedTest
+    @ValueSource(classes = {IOException.class, LoaderException.class})
+    void runWriting_whenCamerasCannotBeRead_writesWithoutReportingCameras(final Class<? extends Exception> failure)
+            throws Exception {
+        final var sfm = mock(SfMLoader.class);
+        doThrow(failure).when(sfm).getCameras();
+        final var sfmWriter = createWriter(sfm, stream, listener);
+        final var operation = mock(GeometryWriter.WritingOperation.class);
+
+        sfmWriter.runWriting(operation);
+
+        verify(operation).run();
+        verify(listener, never()).onFeatureLost(any(), any());
+        assertTrue(sfmWriter.getLostFeatures().isEmpty());
+        assertFalse(sfmWriter.isLocked());
+    }
+
+    /**
      * Checks that a structure-from-motion source without cameras does not report them as lost.
      *
      * @throws Exception never happens.

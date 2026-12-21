@@ -254,16 +254,6 @@ public class COLMAPLoader extends SfMLoader {
     }
 
     /**
-     * Gets the file of the model with the given base name for the current storage mode.
-     *
-     * @param baseName {@code cameras}, {@code images} or {@code points3D}.
-     * @return file, which can be missing.
-     */
-    File modelFile(final String baseName) {
-        return new File(getModelDirectory(), baseName + getStorageMode().getExtension());
-    }
-
-    /**
      * Indicates whether this instance has a file to read.
      *
      * @return true if a file has been set.
@@ -426,6 +416,16 @@ public class COLMAPLoader extends SfMLoader {
     @Override
     protected SfMTrackIterator openTracks() throws IOException, LoaderException {
         return new TrackIterator(open(POINTS));
+    }
+
+    /**
+     * Gets the file of the model with the given base name for the current storage mode.
+     *
+     * @param baseName {@code cameras}, {@code images} or {@code points3D}.
+     * @return file, which can be missing.
+     */
+    File modelFile(final String baseName) {
+        return new File(getModelDirectory(), baseName + getStorageMode().getExtension());
     }
 
     /**
@@ -756,15 +756,6 @@ public class COLMAPLoader extends SfMLoader {
         }
 
         /**
-         * Sets the listener notified when the iterator finishes.
-         *
-         * @param newListener listener.
-         */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
-            this.iteratorListener = newListener;
-        }
-
-        /**
          * {@inheritDoc}
          */
         @Override
@@ -781,6 +772,15 @@ public class COLMAPLoader extends SfMLoader {
                 throw new NotAvailableException();
             }
             return readReleasingLockOnFailure(this::readNextChunk);
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final GeometryLoaderIteratorListener newListener) {
+            this.iteratorListener = newListener;
         }
 
         /**

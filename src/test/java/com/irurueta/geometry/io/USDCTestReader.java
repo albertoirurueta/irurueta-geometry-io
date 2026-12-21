@@ -522,6 +522,77 @@ final class USDCTestReader {
     }
 
     /**
+     * Gets the type of a value representation.
+     *
+     * @param rep value representation.
+     * @return type enumeration of the crate format.
+     */
+    static int typeOf(final long rep) {
+        return (int) (rep >> TYPE_SHIFT) & TYPE_MASK;
+    }
+
+    /**
+     * Indicates if a value representation is of an array.
+     *
+     * @param rep value representation.
+     * @return true for an array.
+     */
+    static boolean isArray(final long rep) {
+        return (rep & ARRAY_BIT) != 0;
+    }
+
+    /**
+     * Indicates if a value representation is of an inlined value.
+     *
+     * @param rep value representation.
+     * @return true if inlined.
+     */
+    static boolean isInlined(final long rep) {
+        return (rep & INLINED_BIT) != 0;
+    }
+
+    /**
+     * Indicates if a value representation is of a compressed array.
+     *
+     * @param rep value representation.
+     * @return true if compressed.
+     */
+    static boolean isCompressed(final long rep) {
+        return (rep & COMPRESSED_BIT) != 0;
+    }
+
+    /**
+     * Decodes the value of a value representation.
+     *
+     * @param rep value representation.
+     * @return the value (see the class description).
+     */
+    Object value(final long rep) {
+        final var type = typeOf(rep);
+        final var payload = payloadOf(rep);
+        if (isArray(rep)) {
+            return arrayValue(rep, type, payload);
+        }
+        final var inline = (int) payload;
+        return switch (type) {
+            case TYPE_BOOL -> inline != 0;
+            case TYPE_UCHAR, TYPE_INT -> inline;
+            case TYPE_UINT -> Integer.toUnsignedLong(inline);
+            case TYPE_INT64, TYPE_UINT64 -> isInlined(rep) ? (Object) (long) inline : view.getLong((int) payload);
+            case TYPE_FLOAT -> Float.intBitsToFloat(inline);
+            case TYPE_DOUBLE -> isInlined(rep) ? (Object) (double) Float.intBitsToFloat(inline)
+                    : view.getDouble((int) payload);
+            case TYPE_STRING -> tokens[strings[inline]];
+            case TYPE_TOKEN, TYPE_ASSET -> tokens[inline];
+            case TYPE_SPECIFIER -> new String[]{"def", "over", "class"}[inline];
+            case TYPE_VARIABILITY -> new String[]{"varying", "uniform"}[inline];
+            case TYPE_TOKEN_VECTOR -> tokenVector((int) payload);
+            case TYPE_TOKEN_LIST_OP, TYPE_PATH_LIST_OP -> listOp(type, (int) payload);
+            default -> tupleValue(rep, type, payload);
+        };
+    }
+
+    /**
      * Reads the header and the table of contents.
      */
     private void readHeaderAndTableOfContents() {
@@ -711,77 +782,6 @@ final class USDCTestReader {
             }
             specs.add(new Spec(paths[arrays[0][i]], arrays[2][i], fields, reps));
         }
-    }
-
-    /**
-     * Gets the type of a value representation.
-     *
-     * @param rep value representation.
-     * @return type enumeration of the crate format.
-     */
-    static int typeOf(final long rep) {
-        return (int) (rep >> TYPE_SHIFT) & TYPE_MASK;
-    }
-
-    /**
-     * Indicates if a value representation is of an array.
-     *
-     * @param rep value representation.
-     * @return true for an array.
-     */
-    static boolean isArray(final long rep) {
-        return (rep & ARRAY_BIT) != 0;
-    }
-
-    /**
-     * Indicates if a value representation is of an inlined value.
-     *
-     * @param rep value representation.
-     * @return true if inlined.
-     */
-    static boolean isInlined(final long rep) {
-        return (rep & INLINED_BIT) != 0;
-    }
-
-    /**
-     * Indicates if a value representation is of a compressed array.
-     *
-     * @param rep value representation.
-     * @return true if compressed.
-     */
-    static boolean isCompressed(final long rep) {
-        return (rep & COMPRESSED_BIT) != 0;
-    }
-
-    /**
-     * Decodes the value of a value representation.
-     *
-     * @param rep value representation.
-     * @return the value (see the class description).
-     */
-    Object value(final long rep) {
-        final var type = typeOf(rep);
-        final var payload = payloadOf(rep);
-        if (isArray(rep)) {
-            return arrayValue(rep, type, payload);
-        }
-        final var inline = (int) payload;
-        return switch (type) {
-            case TYPE_BOOL -> inline != 0;
-            case TYPE_UCHAR, TYPE_INT -> inline;
-            case TYPE_UINT -> Integer.toUnsignedLong(inline);
-            case TYPE_INT64, TYPE_UINT64 -> isInlined(rep) ? (Object) (long) inline : view.getLong((int) payload);
-            case TYPE_FLOAT -> Float.intBitsToFloat(inline);
-            case TYPE_DOUBLE -> isInlined(rep) ? (Object) (double) Float.intBitsToFloat(inline)
-                    : view.getDouble((int) payload);
-            case TYPE_STRING -> tokens[strings[inline]];
-            case TYPE_TOKEN, TYPE_ASSET -> tokens[inline];
-            case TYPE_SPECIFIER -> new String[]{"def", "over", "class"}[inline];
-            case TYPE_VARIABILITY -> new String[]{"varying", "uniform"}[inline];
-            case TYPE_TOKEN_VECTOR -> tokenVector((int) payload);
-            case TYPE_TOKEN_LIST_OP, TYPE_PATH_LIST_OP -> listOp(type, (int) payload);
-            default -> tupleValue(rep, type, payload);
-        };
     }
 
     /**

@@ -135,16 +135,6 @@ final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
     }
 
     /**
-     * Gets the total number of triangles of all the instances, to report progress. Each object is computed once, no
-     * matter how many times it is used.
-     *
-     * @return total of triangles (a {@code double}, because the count of nested instances can exceed a {@code long}).
-     */
-    double getTotalTriangles() {
-        return totalTriangles;
-    }
-
-    /**
      * Gets a new lazy iterator over the instances of the meshes, depth first, in the order of the items and components.
      *
      * @return the iterator; it does not support removal.
@@ -152,6 +142,16 @@ final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
     @Override
     public Iterator<Instance> iterator() {
         return new InstanceIterator();
+    }
+
+    /**
+     * Gets the total number of triangles of all the instances, to report progress. Each object is computed once, no
+     * matter how many times it is used.
+     *
+     * @return total of triangles (a {@code double}, because the count of nested instances can exceed a {@code long}).
+     */
+    double getTotalTriangles() {
+        return totalTriangles;
     }
 
     /**

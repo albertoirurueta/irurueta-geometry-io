@@ -1011,15 +1011,6 @@ public class E57Loader extends SfMLoader {
         }
 
         /**
-         * Sets the listener notified when this iterator finishes.
-         *
-         * @param listener listener to be set.
-         */
-        void setListener(final GeometryLoaderIteratorListener listener) {
-            this.listener = listener;
-        }
-
-        /**
          * Indicates whether more chunks can be read.
          *
          * @return true if a chunk is available.
@@ -1053,6 +1044,15 @@ public class E57Loader extends SfMLoader {
                 }
                 return chunk;
             });
+        }
+
+        /**
+         * Sets the listener notified when this iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        void setListener(final GeometryLoaderIteratorListener listener) {
+            this.listener = listener;
         }
 
         /**

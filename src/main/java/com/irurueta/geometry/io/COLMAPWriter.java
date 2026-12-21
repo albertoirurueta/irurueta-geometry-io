@@ -1106,6 +1106,20 @@ public class COLMAPWriter extends GeometryWriter {
             }
 
             /**
+             * Closes the file.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            @Override
+            public void close() throws IOException {
+                if (bin != null) {
+                    bin.close();
+                } else {
+                    text.close();
+                }
+            }
+
+            /**
              * Starts an image.
              *
              * @param id       id to be written.
@@ -1181,20 +1195,6 @@ public class COLMAPWriter extends GeometryWriter {
                     BinaryOutput.patchCount(file, count);
                 }
             }
-
-            /**
-             * Closes the file.
-             *
-             * @throws IOException if an I/O error occurs.
-             */
-            @Override
-            public void close() throws IOException {
-                if (bin != null) {
-                    bin.close();
-                } else {
-                    text.close();
-                }
-            }
         }
 
         /**
@@ -1244,6 +1244,20 @@ public class COLMAPWriter extends GeometryWriter {
                     text = newTextWriter(file);
                     text.write("# 3D point list with one line of data per point:\n");
                     text.write("#   POINT3D_ID, X, Y, Z, R, G, B, ERROR, TRACK[] as (IMAGE_ID, POINT2D_IDX)\n");
+                }
+            }
+
+            /**
+             * Closes the file.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            @Override
+            public void close() throws IOException {
+                if (bin != null) {
+                    bin.close();
+                } else {
+                    text.close();
                 }
             }
 
@@ -1324,20 +1338,6 @@ public class COLMAPWriter extends GeometryWriter {
             }
 
             /**
-             * Closes the file.
-             *
-             * @throws IOException if an I/O error occurs.
-             */
-            @Override
-            public void close() throws IOException {
-                if (bin != null) {
-                    bin.close();
-                } else {
-                    text.close();
-                }
-            }
-
-            /**
              * Limits a colour component to the range 0 to 255.
              *
              * @param component component.
@@ -1378,6 +1378,24 @@ public class COLMAPWriter extends GeometryWriter {
         BinaryOutput(final File file) throws IOException {
             channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE);
+        }
+
+        /**
+         * Writes the buffer and closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            try {
+                flush();
+            } finally {
+                channel.close();
+            }
         }
 
         /**
@@ -1459,24 +1477,6 @@ public class COLMAPWriter extends GeometryWriter {
         }
 
         /**
-         * Writes the buffer and closes the file.
-         *
-         * @throws IOException if an I/O error occurs.
-         */
-        @Override
-        public void close() throws IOException {
-            if (closed) {
-                return;
-            }
-            closed = true;
-            try {
-                flush();
-            } finally {
-                channel.close();
-            }
-        }
-
-        /**
          * Makes room in the buffer.
          *
          * @param bytes bytes needed.
@@ -1528,6 +1528,16 @@ public class COLMAPWriter extends GeometryWriter {
         }
 
         /**
+         * Closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public void close() throws IOException {
+            stream.close();
+        }
+
+        /**
          * Reads a double.
          *
          * @return value.
@@ -1548,16 +1558,6 @@ public class COLMAPWriter extends GeometryWriter {
                 throw new IOException("Unexpected end of the temporary file");
             }
             return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong();
-        }
-
-        /**
-         * Closes the file.
-         *
-         * @throws IOException if an I/O error occurs.
-         */
-        @Override
-        public void close() throws IOException {
-            stream.close();
         }
     }
 }

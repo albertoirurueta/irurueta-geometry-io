@@ -215,263 +215,6 @@ class BundlerLoaderTest {
     private static final long MISSING_ID = 99L;
 
     /**
-     * Creates a scene with random geometry.
-     *
-     * @param pointCount number of points.
-     * @param offset     offset added to the X coordinates of points and cameras.
-     * @param registered which cameras are registered.
-     * @return scene.
-     */
-    private static Scene newScene(final int pointCount, final double offset, final boolean... registered) {
-        final var randomizer = new UniformRandomizer(new Random(SEED));
-        final var count = registered.length;
-        final var scene = new Scene();
-        scene.registered = registered;
-        scene.names = new String[count];
-        scene.focals = new double[count];
-        scene.k1 = new double[count];
-        scene.k2 = new double[count];
-        scene.rotations = new double[count][][];
-        scene.centers = new double[count][];
-        scene.widths = new int[count];
-        scene.heights = new int[count];
-        for (var i = 0; i < count; i++) {
-            scene.names[i] = "img" + i + ".png";
-            scene.focals[i] = randomizer.nextDouble(MIN_FOCAL, MAX_FOCAL);
-            // the first camera has no distortion
-            scene.k1[i] = i == 0 ? 0.0 : randomizer.nextDouble(-MAX_RADIAL, MAX_RADIAL);
-            scene.k2[i] = i == 0 ? 0.0 : randomizer.nextDouble(-MAX_RADIAL, MAX_RADIAL);
-            final var x = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            final var y = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            final var z = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
-            scene.rotations[i] = rotation(x, y, z);
-            scene.centers[i] = new double[]{offset + randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT),
-                    randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT), -DEPTH + randomizer.nextDouble(-MAX_SHIFT, 0.0)};
-        }
-        scene.points = new double[pointCount][];
-        scene.colors = new int[pointCount][];
-        for (var p = 0; p < pointCount; p++) {
-            scene.points[p] = new double[]{offset + randomizer.nextDouble(-MAX_POINT, MAX_POINT),
-                    randomizer.nextDouble(-MAX_POINT, MAX_POINT), randomizer.nextDouble(-MAX_POINT, MAX_POINT)};
-            scene.colors[p] = new int[]{randomizer.nextInt(0, MAX_COLOR + 1), randomizer.nextInt(0, MAX_COLOR + 1),
-                    randomizer.nextInt(0, MAX_COLOR + 1)};
-        }
-        return scene;
-    }
-
-    /**
-     * Creates the main scene, with every camera registered.
-     *
-     * @return scene.
-     */
-    private static Scene newScene() {
-        return newScene(POINT_COUNT, 0.0, true, true, true, true);
-    }
-
-    /**
-     * Builds the rotation matrix of the unit quaternion {@code (1, x, y, z)} normalised.
-     *
-     * @param x x component of the vector part.
-     * @param y y component of the vector part.
-     * @param z z component of the vector part.
-     * @return rotation matrix.
-     */
-    private static double[][] rotation(final double x, final double y, final double z) {
-        final var norm = Math.sqrt(1.0 + x * x + y * y + z * z);
-        final var w = 1.0 / norm;
-        final var qx = x / norm;
-        final var qy = y / norm;
-        final var qz = z / norm;
-        return new double[][]{
-                {1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * w), 2 * (qx * qz + qy * w)},
-                {2 * (qx * qy + qz * w), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * w)},
-                {2 * (qx * qz - qy * w), 2 * (qy * qz + qx * w), 1 - 2 * (qx * qx + qy * qy)}};
-    }
-
-    /**
-     * Writes a PNG image for each image of a scene, each one with a different size, and a list of them.
-     *
-     * @param directory directory of the images.
-     * @param scene     scene.
-     * @throws IOException if an image cannot be written.
-     */
-    private static void writeImages(final Path directory, final Scene scene) throws IOException {
-        final var list = new StringBuilder();
-        for (var i = 0; i < scene.names.length; i++) {
-            scene.widths[i] = WIDTH + 2 * i;
-            scene.heights[i] = HEIGHT + 4 * i;
-            final var image = new BufferedImage(scene.widths[i], scene.heights[i], BufferedImage.TYPE_INT_RGB);
-            assertTrue(ImageIO.write(image, "png", directory.resolve(scene.names[i]).toFile()));
-            // the list has fields after the name
-            list.append("./").append(scene.names[i]).append(" 0 ").append(scene.focals[i]).append('\n');
-        }
-        Files.writeString(directory.resolve(BundlerLoader.IMAGE_LIST_NAME), list.toString());
-    }
-
-    /**
-     * Writes a model file.
-     *
-     * @param directory directory of the model.
-     * @param scene     scene.
-     * @return the file.
-     * @throws IOException if the file cannot be written.
-     */
-    private static File write(final Path directory, final Scene scene) throws IOException {
-        return writeText(directory, scene.text());
-    }
-
-    /**
-     * Writes the text of a model file.
-     *
-     * @param directory directory of the model.
-     * @param text      text of the file.
-     * @return the file.
-     * @throws IOException if the file cannot be written.
-     */
-    private static File writeText(final Path directory, final String text) throws IOException {
-        final var file = directory.resolve(MODEL_NAME);
-        Files.writeString(file, text, StandardCharsets.UTF_8);
-        return file.toFile();
-    }
-
-    /**
-     * Builds the text of a file with some cameras and points.
-     *
-     * @param cameras number of cameras.
-     * @param points  number of points.
-     * @param body    lines of the cameras and the points.
-     * @return text of the file.
-     */
-    private static String text(final int cameras, final int points, final String body) {
-        return HEADER + cameras + " " + points + "\n" + body;
-    }
-
-    /**
-     * Reads every chunk of a loader.
-     *
-     * @param loader loader.
-     * @return chunks.
-     * @throws Exception if loading fails.
-     */
-    private static List<DataChunk> readChunks(final BundlerLoader loader) throws Exception {
-        final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
-        while (iterator.hasNext()) {
-            chunks.add(iterator.next());
-        }
-        return chunks;
-    }
-
-    /**
-     * Reads every image of a loader.
-     *
-     * @param loader loader.
-     * @return images.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMImage> readImages(final BundlerLoader loader) throws Exception {
-        final var images = new ArrayList<SfMImage>();
-        try (var iterator = loader.images()) {
-            while (iterator.hasNext()) {
-                images.add(iterator.next());
-            }
-        }
-        return images;
-    }
-
-    /**
-     * Reads every track of a loader.
-     *
-     * @param loader loader.
-     * @return tracks.
-     * @throws Exception if reading fails.
-     */
-    private static List<SfMTrack> readTracks(final BundlerLoader loader) throws Exception {
-        final var tracks = new ArrayList<SfMTrack>();
-        try (var iterator = loader.tracks()) {
-            while (iterator.hasNext()) {
-                tracks.add(iterator.next());
-            }
-        }
-        return tracks;
-    }
-
-    /**
-     * Checks that every observation of the tracks reprojects its point, through the camera and its distortion and
-     * through the pinhole camera of each image, and that the images and cameras are the ones of the scene.
-     *
-     * @param loader loader of the scene.
-     * @param scene  scene.
-     * @param sized  true when the sizes of the images are known, so that the pixels have their origin at the corner.
-     * @throws Exception if reading fails.
-     */
-    private static void assertReprojection(final BundlerLoader loader, final Scene scene, final boolean sized)
-            throws Exception {
-        final var images = readImages(loader);
-        final var tracks = readTracks(loader);
-        assertEquals(scene.points.length, tracks.size());
-        for (var p = 0; p < tracks.size(); p++) {
-            final var track = tracks.get(p);
-            assertEquals(p, track.getPointId());
-            assertEquals(scene.views(p).size(), track.getLength());
-            for (var k = 0; k < track.getLength(); k++) {
-                final var camera = (int) track.getImageIds()[k];
-                assertEquals(scene.views(p).get(k), camera);
-                assertEquals(p * 10L + camera, track.getPoint2DIndices()[k]);
-                final var sfmCamera = loader.getCamera(camera);
-                final var expected = scene.measure(camera, p);
-                final var expectedX = expected[0] + (sized ? scene.widths[camera] / 2.0 : 0.0);
-                final var expectedY = (sized ? scene.heights[camera] / 2.0 : 0.0) - expected[1];
-                assertEquals(expectedX, track.getObservationX()[k], PIXEL_TOLERANCE);
-                assertEquals(expectedY, track.getObservationY()[k], PIXEL_TOLERANCE);
-                assertReprojects(scene, sfmCamera, camera, p, track.getObservationX()[k],
-                        track.getObservationY()[k]);
-                final var image = images.stream().filter(i -> i.getId() == camera).findFirst().orElseThrow();
-                final var pinhole = image.toPinholeCamera(sfmCamera);
-                final var projected = new InhomogeneousPoint2D();
-                pinhole.project(new InhomogeneousPoint3D(scene.points[p][0], scene.points[p][1],
-                        scene.points[p][2]), projected);
-                final var inCamera = scene.inCamera(camera, p);
-                final var intrinsics = sfmCamera.getIntrinsics();
-                assertEquals(intrinsics.getHorizontalPrincipalPoint()
-                                + intrinsics.getHorizontalFocalLength() * inCamera[0] / inCamera[2],
-                        projected.getInhomX(), PIXEL_TOLERANCE);
-                assertEquals(intrinsics.getVerticalPrincipalPoint()
-                                + intrinsics.getVerticalFocalLength() * inCamera[1] / inCamera[2],
-                        projected.getInhomY(), PIXEL_TOLERANCE);
-            }
-        }
-    }
-
-    /**
-     * Checks that the distortion of a camera maps the ideal normalised point to the observed one.
-     *
-     * @param scene  scene.
-     * @param camera camera read from the file.
-     * @param index  index of the camera in the scene.
-     * @param point  index of the point.
-     * @param x      observed horizontal pixel.
-     * @param y      observed vertical pixel.
-     * @throws Exception if the distortion cannot be applied.
-     */
-    private static void assertReprojects(final Scene scene, final SfMCamera camera, final int index, final int point,
-                                         final double x, final double y) throws Exception {
-        final var intrinsics = camera.getIntrinsics();
-        final var inCamera = scene.inCamera(index, point);
-        final var ideal = new InhomogeneousPoint2D(inCamera[0] / inCamera[2], inCamera[1] / inCamera[2]);
-        final var distorted = new InhomogeneousPoint2D();
-        if (camera.getDistortion() != null) {
-            camera.getDistortion().distort(ideal, distorted);
-        } else {
-            distorted.setInhomogeneousCoordinates(ideal.getInhomX(), ideal.getInhomY());
-        }
-        assertEquals(x, intrinsics.getHorizontalPrincipalPoint()
-                + intrinsics.getHorizontalFocalLength() * distorted.getInhomX(), PIXEL_TOLERANCE);
-        assertEquals(y, intrinsics.getVerticalPrincipalPoint()
-                + intrinsics.getVerticalFocalLength() * distorted.getInhomY(), PIXEL_TOLERANCE);
-    }
-
-    /**
      * Checks that the constructor without arguments leaves the loader without file.
      */
     @Test
@@ -1192,35 +935,6 @@ class BundlerLoaderTest {
     }
 
     /**
-     * Checks the points of the chunks against the scene.
-     *
-     * @param scene  scene.
-     * @param chunks chunks loaded.
-     * @param origin origin subtracted from the coordinates.
-     */
-    private static void assertPoints(final Scene scene, final List<DataChunk> chunks, final double[] origin) {
-        var index = 0;
-        for (final var chunk : chunks) {
-            assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
-            final var coordinates = chunk.getVerticesCoordinatesData();
-            final var colors = chunk.getColorData();
-            assertEquals(AXES, chunk.getColorComponents());
-            assertEquals(1, chunk.getVertexAttributes().size());
-            final var lengths = chunk.getVertexAttribute(SfMLoader.TRACK_LENGTH_ATTRIBUTE);
-            assertNotNull(lengths);
-            assertNull(chunk.getVertexAttribute(SfMLoader.ERROR_ATTRIBUTE));
-            for (var i = 0; i < coordinates.length / AXES; i++, index++) {
-                for (var k = 0; k < AXES; k++) {
-                    assertEquals(scene.points[index][k] - origin[k], coordinates[AXES * i + k], FLOAT_TOLERANCE);
-                    assertEquals(scene.colors[index][k], colors[AXES * i + k]);
-                }
-                assertEquals(scene.views(index).size(), lengths.getValues()[i]);
-            }
-        }
-        assertEquals(scene.points.length, index);
-    }
-
-    /**
      * Checks that points are split in chunks of the maximum size and that the bounds are set.
      *
      * @param directory temporary directory.
@@ -1454,6 +1168,292 @@ class BundlerLoaderTest {
             assertEquals(1, readTracks(loader).size());
             assertTrue(loader.isValidFile());
         }
+    }
+
+    /**
+     * Creates a scene with random geometry.
+     *
+     * @param pointCount number of points.
+     * @param offset     offset added to the X coordinates of points and cameras.
+     * @param registered which cameras are registered.
+     * @return scene.
+     */
+    private static Scene newScene(final int pointCount, final double offset, final boolean... registered) {
+        final var randomizer = new UniformRandomizer(new Random(SEED));
+        final var count = registered.length;
+        final var scene = new Scene();
+        scene.registered = registered;
+        scene.names = new String[count];
+        scene.focals = new double[count];
+        scene.k1 = new double[count];
+        scene.k2 = new double[count];
+        scene.rotations = new double[count][][];
+        scene.centers = new double[count][];
+        scene.widths = new int[count];
+        scene.heights = new int[count];
+        for (var i = 0; i < count; i++) {
+            scene.names[i] = "img" + i + ".png";
+            scene.focals[i] = randomizer.nextDouble(MIN_FOCAL, MAX_FOCAL);
+            // the first camera has no distortion
+            scene.k1[i] = i == 0 ? 0.0 : randomizer.nextDouble(-MAX_RADIAL, MAX_RADIAL);
+            scene.k2[i] = i == 0 ? 0.0 : randomizer.nextDouble(-MAX_RADIAL, MAX_RADIAL);
+            final var x = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            final var y = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            final var z = randomizer.nextDouble(-MAX_ROTATION, MAX_ROTATION);
+            scene.rotations[i] = rotation(x, y, z);
+            scene.centers[i] = new double[]{offset + randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT),
+                    randomizer.nextDouble(-MAX_SHIFT, MAX_SHIFT), -DEPTH + randomizer.nextDouble(-MAX_SHIFT, 0.0)};
+        }
+        scene.points = new double[pointCount][];
+        scene.colors = new int[pointCount][];
+        for (var p = 0; p < pointCount; p++) {
+            scene.points[p] = new double[]{offset + randomizer.nextDouble(-MAX_POINT, MAX_POINT),
+                    randomizer.nextDouble(-MAX_POINT, MAX_POINT), randomizer.nextDouble(-MAX_POINT, MAX_POINT)};
+            scene.colors[p] = new int[]{randomizer.nextInt(0, MAX_COLOR + 1), randomizer.nextInt(0, MAX_COLOR + 1),
+                    randomizer.nextInt(0, MAX_COLOR + 1)};
+        }
+        return scene;
+    }
+
+    /**
+     * Creates the main scene, with every camera registered.
+     *
+     * @return scene.
+     */
+    private static Scene newScene() {
+        return newScene(POINT_COUNT, 0.0, true, true, true, true);
+    }
+
+    /**
+     * Builds the rotation matrix of the unit quaternion {@code (1, x, y, z)} normalised.
+     *
+     * @param x x component of the vector part.
+     * @param y y component of the vector part.
+     * @param z z component of the vector part.
+     * @return rotation matrix.
+     */
+    private static double[][] rotation(final double x, final double y, final double z) {
+        final var norm = Math.sqrt(1.0 + x * x + y * y + z * z);
+        final var w = 1.0 / norm;
+        final var qx = x / norm;
+        final var qy = y / norm;
+        final var qz = z / norm;
+        return new double[][]{
+                {1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * w), 2 * (qx * qz + qy * w)},
+                {2 * (qx * qy + qz * w), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * w)},
+                {2 * (qx * qz - qy * w), 2 * (qy * qz + qx * w), 1 - 2 * (qx * qx + qy * qy)}};
+    }
+
+    /**
+     * Writes a PNG image for each image of a scene, each one with a different size, and a list of them.
+     *
+     * @param directory directory of the images.
+     * @param scene     scene.
+     * @throws IOException if an image cannot be written.
+     */
+    private static void writeImages(final Path directory, final Scene scene) throws IOException {
+        final var list = new StringBuilder();
+        for (var i = 0; i < scene.names.length; i++) {
+            scene.widths[i] = WIDTH + 2 * i;
+            scene.heights[i] = HEIGHT + 4 * i;
+            final var image = new BufferedImage(scene.widths[i], scene.heights[i], BufferedImage.TYPE_INT_RGB);
+            assertTrue(ImageIO.write(image, "png", directory.resolve(scene.names[i]).toFile()));
+            // the list has fields after the name
+            list.append("./").append(scene.names[i]).append(" 0 ").append(scene.focals[i]).append('\n');
+        }
+        Files.writeString(directory.resolve(BundlerLoader.IMAGE_LIST_NAME), list.toString());
+    }
+
+    /**
+     * Writes a model file.
+     *
+     * @param directory directory of the model.
+     * @param scene     scene.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File write(final Path directory, final Scene scene) throws IOException {
+        return writeText(directory, scene.text());
+    }
+
+    /**
+     * Writes the text of a model file.
+     *
+     * @param directory directory of the model.
+     * @param text      text of the file.
+     * @return the file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeText(final Path directory, final String text) throws IOException {
+        final var file = directory.resolve(MODEL_NAME);
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+        return file.toFile();
+    }
+
+    /**
+     * Builds the text of a file with some cameras and points.
+     *
+     * @param cameras number of cameras.
+     * @param points  number of points.
+     * @param body    lines of the cameras and the points.
+     * @return text of the file.
+     */
+    private static String text(final int cameras, final int points, final String body) {
+        return HEADER + cameras + " " + points + "\n" + body;
+    }
+
+    /**
+     * Reads every chunk of a loader.
+     *
+     * @param loader loader.
+     * @return chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> readChunks(final BundlerLoader loader) throws Exception {
+        final var chunks = new ArrayList<DataChunk>();
+        final var iterator = loader.load();
+        while (iterator.hasNext()) {
+            chunks.add(iterator.next());
+        }
+        return chunks;
+    }
+
+    /**
+     * Reads every image of a loader.
+     *
+     * @param loader loader.
+     * @return images.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMImage> readImages(final BundlerLoader loader) throws Exception {
+        final var images = new ArrayList<SfMImage>();
+        try (var iterator = loader.images()) {
+            while (iterator.hasNext()) {
+                images.add(iterator.next());
+            }
+        }
+        return images;
+    }
+
+    /**
+     * Reads every track of a loader.
+     *
+     * @param loader loader.
+     * @return tracks.
+     * @throws Exception if reading fails.
+     */
+    private static List<SfMTrack> readTracks(final BundlerLoader loader) throws Exception {
+        final var tracks = new ArrayList<SfMTrack>();
+        try (var iterator = loader.tracks()) {
+            while (iterator.hasNext()) {
+                tracks.add(iterator.next());
+            }
+        }
+        return tracks;
+    }
+
+    /**
+     * Checks that every observation of the tracks reprojects its point, through the camera and its distortion and
+     * through the pinhole camera of each image, and that the images and cameras are the ones of the scene.
+     *
+     * @param loader loader of the scene.
+     * @param scene  scene.
+     * @param sized  true when the sizes of the images are known, so that the pixels have their origin at the corner.
+     * @throws Exception if reading fails.
+     */
+    private static void assertReprojection(final BundlerLoader loader, final Scene scene, final boolean sized)
+            throws Exception {
+        final var images = readImages(loader);
+        final var tracks = readTracks(loader);
+        assertEquals(scene.points.length, tracks.size());
+        for (var p = 0; p < tracks.size(); p++) {
+            final var track = tracks.get(p);
+            assertEquals(p, track.getPointId());
+            assertEquals(scene.views(p).size(), track.getLength());
+            for (var k = 0; k < track.getLength(); k++) {
+                final var camera = (int) track.getImageIds()[k];
+                assertEquals(scene.views(p).get(k), camera);
+                assertEquals(p * 10L + camera, track.getPoint2DIndices()[k]);
+                final var sfmCamera = loader.getCamera(camera);
+                final var expected = scene.measure(camera, p);
+                final var expectedX = expected[0] + (sized ? scene.widths[camera] / 2.0 : 0.0);
+                final var expectedY = (sized ? scene.heights[camera] / 2.0 : 0.0) - expected[1];
+                assertEquals(expectedX, track.getObservationX()[k], PIXEL_TOLERANCE);
+                assertEquals(expectedY, track.getObservationY()[k], PIXEL_TOLERANCE);
+                assertReprojects(scene, sfmCamera, camera, p, track.getObservationX()[k],
+                        track.getObservationY()[k]);
+                final var image = images.stream().filter(i -> i.getId() == camera).findFirst().orElseThrow();
+                final var pinhole = image.toPinholeCamera(sfmCamera);
+                final var projected = new InhomogeneousPoint2D();
+                pinhole.project(new InhomogeneousPoint3D(scene.points[p][0], scene.points[p][1],
+                        scene.points[p][2]), projected);
+                final var inCamera = scene.inCamera(camera, p);
+                final var intrinsics = sfmCamera.getIntrinsics();
+                assertEquals(intrinsics.getHorizontalPrincipalPoint()
+                                + intrinsics.getHorizontalFocalLength() * inCamera[0] / inCamera[2],
+                        projected.getInhomX(), PIXEL_TOLERANCE);
+                assertEquals(intrinsics.getVerticalPrincipalPoint()
+                                + intrinsics.getVerticalFocalLength() * inCamera[1] / inCamera[2],
+                        projected.getInhomY(), PIXEL_TOLERANCE);
+            }
+        }
+    }
+
+    /**
+     * Checks that the distortion of a camera maps the ideal normalised point to the observed one.
+     *
+     * @param scene  scene.
+     * @param camera camera read from the file.
+     * @param index  index of the camera in the scene.
+     * @param point  index of the point.
+     * @param x      observed horizontal pixel.
+     * @param y      observed vertical pixel.
+     * @throws Exception if the distortion cannot be applied.
+     */
+    private static void assertReprojects(final Scene scene, final SfMCamera camera, final int index, final int point,
+                                         final double x, final double y) throws Exception {
+        final var intrinsics = camera.getIntrinsics();
+        final var inCamera = scene.inCamera(index, point);
+        final var ideal = new InhomogeneousPoint2D(inCamera[0] / inCamera[2], inCamera[1] / inCamera[2]);
+        final var distorted = new InhomogeneousPoint2D();
+        if (camera.getDistortion() != null) {
+            camera.getDistortion().distort(ideal, distorted);
+        } else {
+            distorted.setInhomogeneousCoordinates(ideal.getInhomX(), ideal.getInhomY());
+        }
+        assertEquals(x, intrinsics.getHorizontalPrincipalPoint()
+                + intrinsics.getHorizontalFocalLength() * distorted.getInhomX(), PIXEL_TOLERANCE);
+        assertEquals(y, intrinsics.getVerticalPrincipalPoint()
+                + intrinsics.getVerticalFocalLength() * distorted.getInhomY(), PIXEL_TOLERANCE);
+    }
+
+    /**
+     * Checks the points of the chunks against the scene.
+     *
+     * @param scene  scene.
+     * @param chunks chunks loaded.
+     * @param origin origin subtracted from the coordinates.
+     */
+    private static void assertPoints(final Scene scene, final List<DataChunk> chunks, final double[] origin) {
+        var index = 0;
+        for (final var chunk : chunks) {
+            assertEquals(PrimitiveType.POINTS, chunk.getPrimitiveType());
+            final var coordinates = chunk.getVerticesCoordinatesData();
+            final var colors = chunk.getColorData();
+            assertEquals(AXES, chunk.getColorComponents());
+            assertEquals(1, chunk.getVertexAttributes().size());
+            final var lengths = chunk.getVertexAttribute(SfMLoader.TRACK_LENGTH_ATTRIBUTE);
+            assertNotNull(lengths);
+            assertNull(chunk.getVertexAttribute(SfMLoader.ERROR_ATTRIBUTE));
+            for (var i = 0; i < coordinates.length / AXES; i++, index++) {
+                for (var k = 0; k < AXES; k++) {
+                    assertEquals(scene.points[index][k] - origin[k], coordinates[AXES * i + k], FLOAT_TOLERANCE);
+                    assertEquals(scene.colors[index][k], colors[AXES * i + k]);
+                }
+                assertEquals(scene.views(index).size(), lengths.getValues()[i]);
+            }
+        }
+        assertEquals(scene.points.length, index);
     }
 
     /**

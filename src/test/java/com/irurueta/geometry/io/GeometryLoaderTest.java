@@ -397,22 +397,6 @@ class GeometryLoaderTest {
     }
 
     /**
-     * Provides SfM file names, contents, loader types and formats.
-     *
-     * @return arguments of the tests.
-     */
-    private static Stream<Arguments> sfmFiles() {
-        return Stream.of(
-                Arguments.of("points3D.txt", "# points\n", COLMAPLoader.class, GeometryFormat.COLMAP),
-                Arguments.of("cameras.txt", "# cameras\n", COLMAPLoader.class, GeometryFormat.COLMAP),
-                Arguments.of("model.nvm", "NVM_V3\n0\n", NVMLoader.class, GeometryFormat.NVM),
-                Arguments.of("bundle.out", "# Bundle file v0.3\n0 0\n", BundlerLoader.class,
-                        GeometryFormat.BUNDLER),
-                Arguments.of("sfm.dat", "{\"views\":[]}", MeshroomLoader.class, GeometryFormat.MESHROOM),
-                Arguments.of("cloud.txt", "1.0 2.0 3.0\n4.0 5.0 6.0\n", XYZLoader.class, GeometryFormat.XYZ));
-    }
-
-    /**
      * Checks that an ASCII STL file is loaded by an STL loader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
@@ -895,6 +879,22 @@ class GeometryLoaderTest {
 
             assertEquals(LIMIT_IN_ARRAYS, loader.getEffectiveMaxVerticesInChunk());
         }
+    }
+
+    /**
+     * Provides SfM file names, contents, loader types and formats.
+     *
+     * @return arguments of the tests.
+     */
+    private static Stream<Arguments> sfmFiles() {
+        return Stream.of(
+                Arguments.of("points3D.txt", "# points\n", COLMAPLoader.class, GeometryFormat.COLMAP),
+                Arguments.of("cameras.txt", "# cameras\n", COLMAPLoader.class, GeometryFormat.COLMAP),
+                Arguments.of("model.nvm", "NVM_V3\n0\n", NVMLoader.class, GeometryFormat.NVM),
+                Arguments.of("bundle.out", "# Bundle file v0.3\n0 0\n", BundlerLoader.class,
+                        GeometryFormat.BUNDLER),
+                Arguments.of("sfm.dat", "{\"views\":[]}", MeshroomLoader.class, GeometryFormat.MESHROOM),
+                Arguments.of("cloud.txt", "1.0 2.0 3.0\n4.0 5.0 6.0\n", XYZLoader.class, GeometryFormat.XYZ));
     }
 
     /**
