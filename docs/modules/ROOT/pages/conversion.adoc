@@ -1,5 +1,5 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, 3DS (source only), USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 (and the sources of structure from motion) keeps and loses, how writers report lost data, and the strict option.
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, 3DS, COLLADA, DXF and VRML (sources only), USD (USDZ, USDA, USDC), XYZ, PCD, LAS, E57, OFF, VTK, `.splat` and SPZ (and the sources of structure from motion) keeps and loses, how writers report lost data, and the strict option.
 :keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, XYZ, PCD, LAS, E57, point cloud, TRIANGLES, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -10,7 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter`, `USDZWriter`, `XYZWriter`, `PCDWriter`, `LASWriter`, `E57Writer` and `COLMAPWriter`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter`, `USDZWriter`, `XYZWriter`, `PCDWriter`, `LASWriter`, `E57Writer` and `COLMAPWriter`, `OFFWriter`, `VTKWriter`, `SPLATWriter` and `SPZWriter`. The report does not change what is written.
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -724,6 +724,84 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
   images, and keep their names.
 
+== Scientific and legacy formats
+
+The sources OFF, VTK, COLLADA, DXF, VRML and X3D, `.splat`, SPZ and 3DGS PLY (see xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[]) are converted to the new targets OFF, VTK (legacy binary and XML with raw data), `.splat` and SPZ (version 3). Each row is a file that has the features its format can hold, and each cell is the exact set of features that the writer reports as lost (`Full` when nothing is). COLLADA, DXF and VRML and X3D can be converted to every other writer too, with the rules of the matrix above.
+
+* `OFFWriter` holds triangles, lines, normals, colours with alpha and, when the source has nothing else, points. `VTKWriter` holds the same, points always, texture coordinates and extra attributes.
+* `SPLATWriter` and `SPZWriter` are point cloud writers: they hold colours and the splat attributes (`.splat` does not hold the harmonics `f_rest_*`) and nothing else, so a mesh loses its faces (`TRIANGLES`, and `LINES`) and is written as opaque round splats.
+* Names, materials and textures are held by none of the new targets. The emissive colour of a COLLADA or VRML material is a PBR field, so `PBR_MATERIALS` is lost only when it is not black (black is the default of VRML and is not stored). The colour of a DXF entity is the diffuse colour of a material, not a vertex colour.
+* An OFF file holds no texture coordinates or attributes and, when the source has faces, it does not hold its points.
+
+[cols="3,1,1,1,1,1", options="header"]
+|===
+| Source \ target | OFF | VTK (legacy binary) | VTK (XML) | `.splat` | SPZ
+
+| OFF (`CNOFF` file with normals, colours with alpha and a line)
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
+| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
+
+| VTK legacy (normals, texture coordinates, an attribute and a line)
+| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+
+| VTK XML (`.vtp` written from the legacy source)
+| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+
+| COLLADA (normals, texture coordinates, colours, a named node and a textured material)
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+
+| DXF (two coloured faces in a layer)
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+
+| VRML (a textured and coloured shape, a line set and a point set)
+| Lossy: `TEXTURE_COORDINATES`, `POINTS`, `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+
+| `.splat` (committed sample)
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Full
+
+| SPZ (committed sample, with harmonics)
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+
+| 3DGS PLY (degree 0)
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Full
+
+|===
+
 == Structure-from-Motion sources
 
 The sources `COLMAPLoader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader` and `E57Loader` (see xref:format-sfm.adoc[]) return sparse points with colour and the extra attributes `error` and `track_length`,
@@ -775,4 +853,5 @@ The report only covers what reaches the writer. A conversion also loses data tha
 * xref:format-binary.adoc#_writing_a_binary_file[Binary], xref:format-json.adoc#_writing_a_json_file[JSON] and
   xref:format-gltf.adoc#_writing_a_gltf_file[glTF], xref:format-3mf.adoc#_writing_a_3mf_file[3MF] and
   xref:format-usdz.adoc#_writing_a_usd_file[USD (USDZ, USDA and USDC)]; the writing guide of USD also says when to write a plain `.usdc` instead of a package.
+* xref:format-off.adoc#_writing_an_off_file[OFF], xref:format-vtk.adoc#_writing_a_vtk_file[VTK] and xref:format-splats.adoc#_writing[`.splat` and SPZ].
 * xref:format-xyz.adoc#_writing_an_xyz_file[XYZ], xref:format-pcd.adoc#_writing_a_pcd_file[PCD], xref:format-las.adoc#_writing_a_las_file[LAS] and xref:format-e57.adoc#_writing_an_e57_file[E57]: the origin of a point cloud source is added back to the coordinates.

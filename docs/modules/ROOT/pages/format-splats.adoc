@@ -1,0 +1,99 @@
+= Gaussian Splat Formats (PLY, SPLAT and SPZ)
+:description: How to load and write 3D Gaussian splats in Java: 3DGS PLY, .splat (SPLATLoader, SPLATWriter) and SPZ (SPZLoader, SPZWriter), the attribute convention, axes, quantisation and limits.
+:keywords: Gaussian splatting, 3DGS, SPLATLoader, SPLATWriter, SPZLoader, SPZWriter, .splat, SPZ, Niantic, spherical harmonics
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+Gaussian splats are stored in three formats: the 3DGS PLY (read and written by `PLYLoader` and `PLYWriter`, see
+xref:format-ply.adoc[]), `.splat` (`SPLATLoader`, `SPLATWriter`) and SPZ of Niantic (`SPZLoader`, `SPZWriter`). Splats are
+point clouds, and the three formats return the same values. What each conversion keeps and loses is in xref:conversion.adoc[].
+
+== The convention: 3DGS PLY
+
+Every loader returns chunks of points with each value as a vertex attribute of 1 component, in the convention of the 3DGS PLY:
+
+* `f_dc_0..2`: the colour as spherical harmonic of degree 0 (`C0 = 0.28209479177387814`).
+* `f_rest_*`: the higher harmonics (all of red, then green, then blue).
+* `opacity`: the logit of the alpha.
+* `scale_0..2`: the natural logarithm of the scale.
+* `rot_0..3`: the normalised quaternion as w, x, y, z.
+
+Positions are in the axes of a 3DGS PLY (RDF: right, down, front). `SPLATLoader` and `SPZLoader` also add 8-bit RGB colours, for
+ordinary point cloud viewers. A 3DGS PLY stays `GeometryFormat.PLY`: it is a PLY file, and `PLYLoader` returns its properties.
+
+[cols="1,2,2,2", options="header"]
+|===
+| Value | 3DGS PLY | `.splat` (32 bytes, little endian) | SPZ
+| Position | `float` | 3 `float` | 3 x 24-bit fixed point (version 1: half floats)
+| Scale | `ln(s)` | 3 `float`, linear | byte: `b / 16 - 10`
+| Colour | `f_dc` | 3 bytes: `0.5 + C0 * f_dc` | 3 bytes: `f_dc = (c / 255 - 0.5) / 0.15`
+| Opacity | logit | byte: sigmoid | byte: sigmoid
+| Rotation | w, x, y, z | 4 bytes: `q * 128 + 128` | version 1 and 2: x, y, z as `b / 127.5 - 1`; version 3: smallest three
+| Harmonics | `f_rest` | lost | byte: `(b - 128) / 128`
+| Axes | RDF | RDF | RUB (converted)
+|===
+
+An alpha of 0 or 255 would give an infinite logit, so it is read as 0.25 / 255 or 254.75 / 255, which is written back as the same byte.
+
+== Loading
+
+[source,java]
+----
+final var loader = new SPZLoader(new File("scene.spz")); // or SPLATLoader for .splat
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    for (final var attribute : chunk.getAttributes()) {
+        // f_dc_0, f_dc_1, f_dc_2, opacity, scale_0..2, rot_0..3 and, in SPZ, f_rest_*
+    }
+}
+final int degree = loader.getHarmonicsDegree();
+final boolean antialiased = loader.isAntialiased();
+----
+
+Both loaders have the same eight constructors as `STLLoader`.
+
+=== Detection
+
+A `.splat` file has no magic number: it is detected by its extension and a length that is a non-zero multiple of 32 (a file of
+another length is a `LoaderException` when loaded). SPZ is a gzip file whose content starts with `NGSP`. The values of the formats
+are `GeometryFormat.SPLAT` and `GeometryFormat.SPZ`.
+
+=== SPZ versions
+
+Versions 1 to 3 are read. Version 4 (ZSTD) is rejected with a `LoaderException` that says so. The SPZ header has the number of
+points, the degree of the harmonics (0 to 4: 0, 9, 24, 45 or 72 values), the fractional bits and the flags (antialiased,
+extensions); extensions are skipped. The file is decompressed to a temporary file, deleted when loading ends.
+
+== Writing
+
+[source,java]
+----
+final var splat = new SPLATWriter(GeometryLoader.create(new File("scene.ply")), new File("scene.splat"));
+splat.write();
+
+final var spz = new SPZWriter(GeometryLoader.create(new File("scene.ply")), new File("scene.spz"));
+spz.setVersion(SPZWriter.SPZVersion.V3); // V2 or V3 (the default)
+spz.setAntialiased(false);
+spz.write();
+----
+
+* `SPLATWriter` and `SPZWriter` are point cloud writers: they hold colours and the splat attributes (`.splat` does not hold
+  `f_rest_*`, which are reported as `EXTRA_ATTRIBUTES`) and nothing else. Splats are written in the order of the source (they are not
+  sorted).
+* `SPZWriter` writes versions 2 and 3. Positions are 24-bit fixed point with 12 fractional bits (fewer when the bounds need it);
+  harmonics are quantised with 5 bits for degree 1 and 4 bits for the others, as the reference library does by default. Version 2 holds
+  harmonics up to degree 3. A file has at most 2^31 - 1 splats. Extensions are not written.
+* A source without splat attributes (a mesh or a point cloud) is written as opaque round splats with its colour (white without
+  colours) and the size `setDefaultScale(float)` (0.01 by default).
+* The writers do not add the origin of a point cloud source, because they hold `float` or 24-bit positions; `setOrigin` does.
+
+== Limits
+
+`.splat` records are read in blocks, and SPZ is decompressed to a temporary file and read in blocks, so the heap does not depend on
+the number of splats. SPZ is written array by array through temporary files and compressed with gzip in blocks. See
+xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
+
+== Related classes
+
+* `SPLATLoader`, `SPLATWriter`, `SPZLoader`, `SPZWriter`, `SPZWriter.SPZVersion`, `GeometryFormat.SPLAT`, `GeometryFormat.SPZ`.

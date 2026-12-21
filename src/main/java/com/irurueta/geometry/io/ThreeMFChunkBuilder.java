@@ -98,11 +98,6 @@ final class ThreeMFChunkBuilder {
     private static final long EMPTY = -1L;
 
     /**
-     * Maximum number of unused bytes between two elements that are read in the same window.
-     */
-    private static final int MAX_WINDOW_GAP = 1024;
-
-    /**
      * Multiplier used to spread the keys of the map of vertices.
      */
     private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
@@ -591,29 +586,9 @@ final class ThreeMFChunkBuilder {
     private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
         final var staging = model.getVertices();
         final var result = new float[vertexCount * XYZ_COMPONENTS];
-        gather(mesh.vertexPosition(), storedPositions, ThreeMFStagedModel.VERTEX_BYTES, XYZ_COMPONENTS,
-                staging::readFloats, result);
-        var minX = Float.POSITIVE_INFINITY;
-        var minY = Float.POSITIVE_INFINITY;
-        var minZ = Float.POSITIVE_INFINITY;
-        var maxX = Float.NEGATIVE_INFINITY;
-        var maxY = Float.NEGATIVE_INFINITY;
-        var maxZ = Float.NEGATIVE_INFINITY;
-        for (var i = 0; i < result.length; i += XYZ_COMPONENTS) {
-            minX = Math.min(minX, result[i]);
-            minY = Math.min(minY, result[i + 1]);
-            minZ = Math.min(minZ, result[i + 2]);
-            maxX = Math.max(maxX, result[i]);
-            maxY = Math.max(maxY, result[i + 1]);
-            maxZ = Math.max(maxZ, result[i + 2]);
-        }
-        chunk.setVerticesCoordinatesData(result);
-        chunk.setMinX(minX);
-        chunk.setMinY(minY);
-        chunk.setMinZ(minZ);
-        chunk.setMaxX(maxX);
-        chunk.setMaxY(maxY);
-        chunk.setMaxZ(maxZ);
+        StagedGather.gather(mesh.vertexPosition(), storedPositions, vertexCount, ThreeMFStagedModel.VERTEX_BYTES,
+                XYZ_COMPONENTS, staging::readFloats, result);
+        StagedGather.setBounds(chunk, result);
     }
 
     /**
@@ -632,7 +607,8 @@ final class ThreeMFChunkBuilder {
             staging.openReader();
             final var entries = new int[vertexCount * ThreeMFStagedModel.MULTI_INTS];
             Arrays.fill(entries, ThreeMFModel.NO_PROPERTY);
-            gather(0L, storedProperties, ThreeMFStagedModel.MULTI_BYTES, ThreeMFStagedModel.MULTI_INTS,
+            StagedGather.gather(0L, storedProperties, vertexCount, ThreeMFStagedModel.MULTI_BYTES,
+                    ThreeMFStagedModel.MULTI_INTS,
                     (offset, count) -> staging.readInts(offset, Integer.BYTES, count), entries);
             colorIndices = new int[vertexCount];
             textureIndices = new int[vertexCount];
@@ -665,7 +641,8 @@ final class ThreeMFChunkBuilder {
         staging.openReader();
         final var rgba = new short[vertexCount * RGBA_COMPONENTS];
         Arrays.fill(rgba, OPAQUE);
-        gather(group.position(), indices, ThreeMFStagedModel.COLOR_BYTES, RGBA_COMPONENTS, staging::readBytes, rgba);
+        StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.COLOR_BYTES, RGBA_COMPONENTS,
+                staging::readBytes, rgba);
 
         var withAlpha = false;
         for (var i = RGB_COMPONENTS; i < rgba.length && !withAlpha; i += RGBA_COMPONENTS) {
@@ -699,7 +676,8 @@ final class ThreeMFChunkBuilder {
         final var staging = model.getTextureCoordinates();
         staging.openReader();
         final var result = new float[vertexCount * UV_COMPONENTS];
-        gather(group.position(), indices, ThreeMFStagedModel.TEXTURE_COORDINATE_BYTES, UV_COMPONENTS,
+        StagedGather.gather(group.position(), indices, vertexCount, ThreeMFStagedModel.TEXTURE_COORDINATE_BYTES,
+                UV_COMPONENTS,
                 staging::readFloats, result);
         chunk.setTextureCoordinatesData(result);
     }
@@ -719,55 +697,6 @@ final class ThreeMFChunkBuilder {
         }
     }
 
-    /**
-     * Reads the elements of a staging for the vertices of the chunk being built, in ascending order of their index and
-     * through windows: elements that are close are read at once, and elements that are far are read apart, so the
-     * bytes read depend on the vertices of the chunk and not on the size of the staging.
-     *
-     * @param base               position in the staging of the element 0.
-     * @param indices            index of the element of each vertex, or negative if it has none (its values are not
-     *                           changed).
-     * @param elementBytes       size in bytes of an element.
-     * @param valuesPerElement   number of values of an element.
-     * @param reader             reads values of the staging.
-     * @param target             array that receives {@code valuesPerElement} values for each vertex.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated.
-     */
-    private void gather(final long base, final int[] indices, final int elementBytes, final int valuesPerElement,
-                        final ArrayReader reader, final Object target) throws IOException, LoaderException {
-        final var keys = new long[vertexCount];
-        var total = 0;
-        for (var i = 0; i < vertexCount; i++) {
-            if (indices[i] >= 0) {
-                keys[total++] = ((long) indices[i] << Integer.SIZE) | i;
-            }
-        }
-        Arrays.sort(keys, 0, total);
-
-        var from = 0;
-        while (from < total) {
-            final var first = keys[from] >>> Integer.SIZE;
-            var last = first;
-            var to = from + 1;
-            while (to < total) {
-                final var next = keys[to] >>> Integer.SIZE;
-                if ((next - last - 1) * elementBytes > MAX_WINDOW_GAP
-                        || (next - first + 1) * elementBytes > BinaryV3Reader.BUFFER_SIZE) {
-                    break;
-                }
-                last = next;
-                to++;
-            }
-            final var window = reader.read(base + first * elementBytes, (int) (last - first + 1) * valuesPerElement);
-            for (var k = from; k < to; k++) {
-                final var source = (int) ((keys[k] >>> Integer.SIZE) - first) * valuesPerElement;
-                System.arraycopy(window, source, target, (int) (keys[k] & LOW_MASK) * valuesPerElement,
-                        valuesPerElement);
-            }
-            from = to;
-        }
-    }
 
     /**
      * Gets the description of a group, creating it the first time.
@@ -928,24 +857,6 @@ final class ThreeMFChunkBuilder {
          * Textures by the key of their resource.
          */
         private final Map<ObjectKey, Texture> textures = new HashMap<>();
-    }
-
-    /**
-     * Reads values of a staging.
-     */
-    @FunctionalInterface
-    private interface ArrayReader {
-
-        /**
-         * Reads values.
-         *
-         * @param offset position of the first value in the staging.
-         * @param count  number of values.
-         * @return array with the values.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the staging is truncated.
-         */
-        Object read(long offset, int count) throws IOException, LoaderException;
     }
 
     /**

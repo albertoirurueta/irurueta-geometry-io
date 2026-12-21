@@ -1,0 +1,62 @@
+= DXF Format
+:description: How to load DXF (AutoCAD Drawing Exchange Format) meshes in Java with DXFLoader: 3DFACE, polyface POLYLINE, MESH and INSERT entities, text and binary encodings, layers and colours, and the limits.
+:keywords: DXF format, DXFLoader, AutoCAD, 3DFACE, POLYLINE, MESH, INSERT, binary DXF, Java DXF loader
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+DXF (Drawing Exchange Format of AutoCAD, `.dxf`) is read by `DXFLoader`, in its text and binary encodings. It is a source of every
+writer, but there is no DXF writer. What each conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading a DXF file
+
+[source,java]
+----
+final var loader = new DXFLoader(new File("drawing.dxf"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final String layer = chunk.getName();           // the layer of the entities
+    final var material = chunk.getMaterial();       // diffuse colour of the entities, or null
+}
+----
+
+`DXFLoader` has the same eight constructors as `STLLoader`.
+
+== Detection
+
+`isValidFile()` is `true` for the text head (a `0` group code followed by `SECTION`, after optional `999` comments) and for the binary sentinel
+`AutoCAD Binary DXF` followed by CR LF, SUB and NUL. The extension `.dxf` is used when the content is not recognised. The value of
+the format is `GeometryFormat.DXF`.
+
+== What is read
+
+Text files are pairs of lines (group code, value). Binary files have codes of 1 byte (up to R12) or 2 bytes and values by the range
+of the code. Sections `TABLES` (`LAYER`: name 2, colour 62, true colour 420), `BLOCKS` and `ENTITIES` are read.
+
+[cols="2,4", options="header"]
+|===
+| Entity | Result
+| `3DFACE` | corners 10-13, 20-23, 30-33; a triangle when the last two are equal, a quad otherwise
+| `POLYLINE` polyface (bit 64 of code 70) | `VERTEX` with bits 128 and 64 is a position; with bit 128 only, a face (71 to 74, 1-based, a negative index is an invisible edge)
+| `MESH` | vertices (92, then 10, 20, 30) and faces (93, then the list of codes 90: count and indices); subdivision level 0
+| `INSERT` | the block 2 expanded with its point, scale, rotation, columns and rows, and extrusion (arbitrary axis algorithm); nested inserts are expanded and a cycle is a `LoaderException`
+|===
+
+Most real files keep their meshes in blocks, which is why `INSERT` is expanded. The name of a chunk is the layer, and its material has
+as diffuse colour the colour of the entity: the true colour (420), else the ACI index (62), where 256 is the colour of the layer and 0
+that of the `INSERT`. ACI 1 to 9 and 250 to 255 are a table and 10 to 249 are computed (24 hues, 5 levels, 2 saturations). Chunks
+without colour have no material. Coordinates are returned as stored.
+
+== What is skipped
+
+Lines, curves, solids (`3DSOLID`), `POLYLINE` M by N meshes, subdivision levels of `MESH` above 0, text, attributes and every
+other entity. Truncated or malformed files, wrong face indices and cycles of inserts are a `LoaderException`.
+
+== Limits
+
+Vertices are staged in a temporary file, so the heap does not depend on the size of the file. See
+xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
+
+== Related classes
+
+* `DXFLoader`, `GeometryFormat.DXF`.

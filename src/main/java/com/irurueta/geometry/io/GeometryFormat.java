@@ -107,5 +107,40 @@ public enum GeometryFormat {
     /**
      * 3DS format of Autodesk 3D Studio (meshes and materials, read only).
      */
-    THREE_DS
+    THREE_DS,
+
+    /**
+     * OFF format (Object File Format) of meshes, in text and binary encodings.
+     */
+    OFF,
+
+    /**
+     * VTK format of the Visualization Toolkit (legacy and XML polygonal data).
+     */
+    VTK,
+
+    /**
+     * COLLADA format (.dae), an XML interchange format of 3D scenes.
+     */
+    COLLADA,
+
+    /**
+     * DXF format of AutoCAD drawing exchange (text and binary encodings).
+     */
+    DXF,
+
+    /**
+     * VRML and X3D formats of 3D scenes, plain or gzipped.
+     */
+    X3D,
+
+    /**
+     * Gaussian splat format {@code .splat}.
+     */
+    SPLAT,
+
+    /**
+     * Gaussian splat format SPZ (gzipped, compact encoding).
+     */
+    SPZ
 }

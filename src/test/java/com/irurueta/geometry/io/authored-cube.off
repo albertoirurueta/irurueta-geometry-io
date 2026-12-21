@@ -1,0 +1,17 @@
+COFF
+# Authored for the tests of irurueta-geometry-io: the cube of authored-cube.wrl with a colour for each vertex.
+8 6 12
+-1 -1 -1 255 0 0 255
+1 -1 -1 0 255 0 255
+1 1 -1 0 0 255 255
+-1 1 -1 255 255 0 255
+-1 -1 1 255 0 255 255
+1 -1 1 0 255 255 255
+1 1 1 255 255 255 255
+-1 1 1 0 0 0 255
+4 0 3 2 1
+4 4 5 6 7
+4 0 1 5 4
+4 2 3 7 6
+4 1 2 6 5
+4 3 0 4 7

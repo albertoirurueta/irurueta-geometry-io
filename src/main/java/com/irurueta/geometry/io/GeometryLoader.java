@@ -178,6 +178,13 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case BUNDLER -> new BundlerLoader(file, listener);
             case MESHROOM -> new MeshroomLoader(file, listener);
             case THREE_DS -> new ThreeDSLoader(file, listener);
+            case OFF -> new OFFLoader(file, listener);
+            case VTK -> new VTKLoader(file, listener);
+            case COLLADA -> new COLLADALoader(file, listener);
+            case DXF -> new DXFLoader(file, listener);
+            case X3D -> new X3DLoader(file, listener);
+            case SPLAT -> new SPLATLoader(file, listener);
+            case SPZ -> new SPZLoader(file, listener);
         };
     }
 

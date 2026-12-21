@@ -1,0 +1,81 @@
+= OFF Format
+:description: How to load and write OFF (Object File Format) meshes in Java with OFFLoader and OFFWriter: the header keywords, colours, normals, texture coordinates, polygons, what is skipped and the limits.
+:keywords: OFF format, OFFLoader, OFFWriter, Geomview, CGAL, ModelNet, .off, Java OFF loader, 3D mesh loading
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+The text OFF format (Object File Format of Geomview, also written by CGAL and the ModelNet dataset, `.off`) is read by `OFFLoader`
+and written by `OFFWriter`. What each conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading an OFF file
+
+[source,java]
+----
+final var loader = new OFFLoader(new File("model.off"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final float[] normals = chunk.getNormalsData();
+    final byte[] colors = chunk.getColorData();
+    final int[] indices = chunk.getIndicesData();
+    // process the chunk's geometry here
+}
+----
+
+`OFFLoader` has the same eight constructors as `STLLoader` (with an optional file, listener and `maxVerticesInChunk`).
+`GeometryLoader.create(File)` returns an `OFFLoader` for an OFF file.
+
+== Detection
+
+`isValidFile()` is `true` when the head of the file has a keyword `[ST][C][N]OFF` (the counts may follow it on the same line,
+even glued, as in `OFF490 518 0` of ModelNet). The keyword is optional in a file with the extension `.off`, which may start
+with the counts, so `GeometryLoader.create(File)` takes that extension as OFF when the content has no other format. The value of
+the format is `GeometryFormat.OFF`.
+
+== What is read
+
+* Header: the optional keyword, then `vertices faces edges` (the edges are ignored and may be missing). `#` starts a comment
+  and empty lines are skipped.
+* A vertex is `x y z` followed by the normal (`N`), the colour (`C`) and the texture coordinates (`ST`), in that order.
+* A colour has 3 or 4 values. Whole numbers are 0 to 255, and when any value has a decimal point they are all 0 to 1.
+* A face is `n i1 ... in` and an optional colour of 3 or 4 values (a single value is an index of a colour map, and is ignored).
+  `n` of 1 is a point, 2 is a line and 3 or more is a polygon.
+* Polygons are triangulated and none is dropped: a convex polygon is a fan, a concave one goes through `FaceTriangulator` of
+  irurueta-geometry, and a degenerate one is a fan.
+* The colour of a face is given to the corners of the face, so vertices are split as needed. Such a file is read twice, the first
+  time to find that there are colours of faces.
+* A file without faces is a point cloud: each vertex is a point.
+
+Coordinates are returned as stored. Material names are not kept and there are no textures.
+
+== Writing an OFF file
+
+[source,java]
+----
+final var writer = new OFFWriter(GeometryLoader.create(new File("model.ply")), new File("model.off"));
+writer.write();
+----
+
+The keyword is `OFF`, `COFF` (some chunk has colours), `NOFF` (normals) or `CNOFF` (both). Each vertex is `x y z`, its normal and
+its colour, as whole numbers from 0 to 255 with alpha (4 values) when some colour is not opaque and 3 otherwise. Normals that are
+missing in some chunks are 0 and colours that are missing are opaque white. A triangle is `3 i j k` and a line `2 i j`; a source
+that only has points is written as vertices without faces. Transforms are applied and float colours are written as 8-bit sRGB
+colours (and reported). Triangles, lines, normals, colours with alpha and points (only when the source has nothing else, so
+the points of a mesh with faces are lost) are held; texture coordinates, extra attributes, names, materials and textures are
+reported as lost (see xref:conversion.adoc[]).
+
+== What is not supported
+
+The binary encoding (`OFF BINARY`), `4OFF` and `nOFF` give a `LoaderException`, as do truncated files, wrong counts and face
+indices out of range.
+
+== Limits
+
+Vertices and faces are staged in a temporary file, which is deleted when loading ends, fails or the loader is closed, so the
+heap does not depend on the size of the file; counts and positions are `long`, so files over 2 GB are read. See
+xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
+
+== Related classes
+
+* `OFFLoader`, `OFFWriter`, `GeometryFormat.OFF`.

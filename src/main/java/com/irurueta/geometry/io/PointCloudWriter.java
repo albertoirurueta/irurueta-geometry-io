@@ -19,7 +19,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteOrder;
-import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -59,11 +58,6 @@ public abstract class PointCloudWriter extends GeometryWriter {
      * Prefix of the temporary file.
      */
     private static final String TEMPORARY_PREFIX = "pointcloud-staging-";
-
-    /**
-     * Suffix of the temporary file.
-     */
-    private static final String TEMPORARY_SUFFIX = ".tmp";
 
     /**
      * Number of values of a position or a normal.
@@ -281,7 +275,8 @@ public abstract class PointCloudWriter extends GeometryWriter {
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
-        runWriting(this::writeAll);
+        runWriting(() -> StagedWriting.run(file, stream, temporaryFolder, TEMPORARY_PREFIX, this::stage,
+                this::writeFile));
     }
 
     /**
@@ -348,49 +343,90 @@ public abstract class PointCloudWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the points into the temporary file and writes the output from it.
+     * Converts the float colors of a chunk into 8-bit sRGB colors.
      *
-     * @throws GeometryIOException   if loading or writing fails.
-     * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
-     * @throws NotAvailableException if a chunk is not available.
+     * @param chunk chunk with float colors.
+     * @return colors with the same number of components, or null if the chunk has no float colors.
      */
-    private void writeAll() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
-        final var staged = createTemporaryFile();
-        var opened = false;
-        var finished = false;
-        try {
-            final var summary = stage(staged);
-            final var output = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);
-            try (var out = output.open()) {
-                opened = true;
-                writeFile(out, staged, summary);
-            }
-            finished = true;
-        } finally {
-            Files.deleteIfExists(staged.toPath());
-            if (opened && !finished && file != null) {
-                Files.deleteIfExists(file.toPath());
-            }
+    static short[] colorsOfFloats(final DataChunk chunk) {
+        final var floats = chunk.getFloatColorData();
+        if (floats == null) {
+            return null;
         }
+        final var components = chunk.getColorComponents();
+        final var result = new short[floats.length];
+        for (var i = 0; i < floats.length; i++) {
+            final var isAlpha = components == RGBA && i % RGBA == RGBA - 1;
+            result[i] = isAlpha ? toLevel(floats[i]) : MaterialConverter.toSrgb(floats[i]);
+        }
+        return result;
     }
 
     /**
-     * Creates the temporary file.
+     * Indicates whether any alpha component of colors with 4 components is not fully opaque.
      *
-     * @return created file.
-     * @throws IOException if the file cannot be created.
+     * @param colors colors with 4 components.
+     * @return true if any alpha is not 255.
      */
-    private File createTemporaryFile() throws IOException {
-        final File folder;
-        if (temporaryFolder != null) {
-            folder = temporaryFolder;
-        } else if (file != null) {
-            folder = file.getAbsoluteFile().getParentFile();
-        } else {
-            folder = null;
+    static boolean hasTransparency(final short[] colors) {
+        for (var i = RGBA - 1; i < colors.length; i += RGBA) {
+            if (colors[i] != MAX_LEVEL) {
+                return true;
+            }
         }
-        return File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, folder);
+        return false;
+    }
+
+    /**
+     * Gets colors with 3 or 4 components from colors with any number of them: colors with fewer than 3 components are
+     * grey, and the alpha is 255 when it is required but missing.
+     *
+     * @param colors     colors.
+     * @param components number of components of the colors.
+     * @param required   number of components required, 3 or 4.
+     * @return colors with the required number of components.
+     */
+    static short[] reduceColors(final short[] colors, final int components, final int required) {
+        if (components == required) {
+            return colors;
+        }
+        final var count = colors.length / components;
+        final var result = new short[count * required];
+        for (var i = 0; i < count; i++) {
+            final var source = i * components;
+            final var target = i * required;
+            for (var c = 0; c < RGB; c++) {
+                result[target + c] = colors[source + (components >= RGB ? c : 0)];
+            }
+            if (required == RGBA) {
+                result[target + RGB] = components == RGBA ? colors[source + RGB] : MAX_LEVEL;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Gets the values of an attribute with a number of components, padded with zeros.
+     *
+     * @param attribute  attribute of the chunk, or null if the chunk lacks it.
+     * @param count      number of vertices.
+     * @param components number of components required.
+     * @return values with the required number of components.
+     */
+    static float[] completeAttribute(final VertexAttribute attribute, final int count, final int components) {
+        if (attribute == null) {
+            return new float[count * components];
+        }
+        if (attribute.getComponents() == components) {
+            return attribute.getValues();
+        }
+        final var source = attribute.getComponents();
+        final var values = attribute.getValues();
+        final var result = new float[count * components];
+        for (var i = 0; i < count; i++) {
+            System.arraycopy(values, i * source, result, i * components, source);
+        }
+        return result;
     }
 
     /**
@@ -510,26 +546,6 @@ public abstract class PointCloudWriter extends GeometryWriter {
     }
 
     /**
-     * Converts the float colors of a chunk into 8-bit sRGB colors.
-     *
-     * @param chunk chunk with float colors.
-     * @return colors with the same number of components, or null if the chunk has no float colors.
-     */
-    private static short[] colorsOfFloats(final DataChunk chunk) {
-        final var floats = chunk.getFloatColorData();
-        if (floats == null) {
-            return null;
-        }
-        final var components = chunk.getColorComponents();
-        final var result = new short[floats.length];
-        for (var i = 0; i < floats.length; i++) {
-            final var isAlpha = components == RGBA && i % RGBA == RGBA - 1;
-            result[i] = isAlpha ? toLevel(floats[i]) : MaterialConverter.toSrgb(floats[i]);
-        }
-        return result;
-    }
-
-    /**
      * Converts a linear component from 0 to 1 into an 8-bit one; a value that is not finite is 0.
      *
      * @param value component.
@@ -540,49 +556,6 @@ public abstract class PointCloudWriter extends GeometryWriter {
             return 0;
         }
         return (short) Math.round(Math.min(Math.max(value, 0.0f), 1.0f) * MAX_LEVEL);
-    }
-
-    /**
-     * Indicates whether any alpha component of colors with 4 components is not fully opaque.
-     *
-     * @param colors colors with 4 components.
-     * @return true if any alpha is not 255.
-     */
-    private static boolean hasTransparency(final short[] colors) {
-        for (var i = RGBA - 1; i < colors.length; i += RGBA) {
-            if (colors[i] != MAX_LEVEL) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Gets colors with 3 or 4 components from colors with any number of them: colors with fewer than 3 components are
-     * grey, and the alpha is 255 when it is required but missing.
-     *
-     * @param colors     colors.
-     * @param components number of components of the colors.
-     * @param required   number of components required, 3 or 4.
-     * @return colors with the required number of components.
-     */
-    private static short[] reduceColors(final short[] colors, final int components, final int required) {
-        if (components == required) {
-            return colors;
-        }
-        final var count = colors.length / components;
-        final var result = new short[count * required];
-        for (var i = 0; i < count; i++) {
-            final var source = i * components;
-            final var target = i * required;
-            for (var c = 0; c < RGB; c++) {
-                result[target + c] = colors[source + (components >= RGB ? c : 0)];
-            }
-            if (required == RGBA) {
-                result[target + RGB] = components == RGBA ? colors[source + RGB] : MAX_LEVEL;
-            }
-        }
-        return result;
     }
 
     /**
@@ -651,31 +624,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
             final var components = entry.getValue();
             final var existing = chunk.getVertexAttribute(entry.getKey());
             result.addVertexAttribute(new VertexAttribute(entry.getKey(), components,
-                    complete(existing, count, components)));
-        }
-        return result;
-    }
-
-    /**
-     * Gets the values of an attribute with a number of components, padded with zeros.
-     *
-     * @param attribute  attribute of the chunk, or null if the chunk lacks it.
-     * @param count      number of vertices.
-     * @param components number of components required.
-     * @return values with the required number of components.
-     */
-    private static float[] complete(final VertexAttribute attribute, final int count, final int components) {
-        if (attribute == null) {
-            return new float[count * components];
-        }
-        if (attribute.getComponents() == components) {
-            return attribute.getValues();
-        }
-        final var source = attribute.getComponents();
-        final var values = attribute.getValues();
-        final var result = new float[count * components];
-        for (var i = 0; i < count; i++) {
-            System.arraycopy(values, i * source, result, i * components, source);
+                    completeAttribute(existing, count, components)));
         }
         return result;
     }

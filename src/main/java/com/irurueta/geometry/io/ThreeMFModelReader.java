@@ -41,7 +41,7 @@ import java.util.Set;
  * with StAX. Each part is read once, and nothing that grows with the mesh stays in the heap: positions, colors, texture
  * coordinates, multiproperties and triangles are staged in temporary files with {@link ChunkStaging} (see
  * {@link ThreeMFStagedModel} for the formats), and the triangles are distributed by material while they are read, by
- * {@link ThreeMFTriangleBlocks}.
+ * {@link TriangleBlocks}.
  * <p>
  * Rules:
  * <ul>
@@ -127,7 +127,7 @@ final class ThreeMFModelReader {
     /**
      * Distribution of the triangles of the mesh being read.
      */
-    private final ThreeMFTriangleBlocks blocks;
+    private final TriangleBlocks<GroupKey> blocks;
 
     /**
      * Meshes by object.
@@ -180,7 +180,7 @@ final class ThreeMFModelReader {
         this.pkg = pkg;
         propertyReader = new ThreeMFPropertyReader(pkg, stagings.colors(), stagings.textureCoordinates(),
                 repairedFeatures);
-        blocks = new ThreeMFTriangleBlocks(stagings.triangles(), maxBufferedInts);
+        blocks = new TriangleBlocks<>(stagings.triangles(), ThreeMFStagedModel.TRIANGLE_INTS, maxBufferedInts);
     }
 
     /**
@@ -410,7 +410,7 @@ final class ThreeMFModelReader {
                 xml.skip();
             }
         }
-        triangleGroups.put(key, blocks.finish());
+        triangleGroups.put(key, toTriangleGroups(blocks.finish()));
         return new MeshData(name, vertexCount, vertexPosition, triangleCount, trianglePosition, pid, pindex);
     }
 
@@ -504,7 +504,7 @@ final class ThreeMFModelReader {
             triangle[P1] = ThreeMFModel.NO_PROPERTY;
             triangle[P2] = ThreeMFModel.NO_PROPERTY;
             triangle[P3] = ThreeMFModel.NO_PROPERTY;
-            blocks.add(null, ThreeMFModel.NO_PROPERTY, triangle);
+            blocks.add(new GroupKey(null, ThreeMFModel.NO_PROPERTY), triangle);
             return;
         }
 
@@ -525,25 +525,25 @@ final class ThreeMFModelReader {
                 checkIndex(xml, p1, base.materials().size());
                 triangle[P2] = p1;
                 triangle[P3] = p1;
-                blocks.add(key, p1, triangle);
+                blocks.add(new GroupKey(key, p1), triangle);
             }
             case CompositeMaterials composite -> {
                 checkIndex(xml, p1, composite.count());
                 triangle[P2] = p1;
                 triangle[P3] = p1;
-                blocks.add(composite.baseMaterials(), composite.baseIndex(), triangle);
+                blocks.add(new GroupKey(composite.baseMaterials(), composite.baseIndex()), triangle);
             }
             case ColorGroup group -> {
                 checkIndices(xml, triangle, group.count());
-                blocks.add(key, ThreeMFModel.NO_PROPERTY, triangle);
+                blocks.add(new GroupKey(key, ThreeMFModel.NO_PROPERTY), triangle);
             }
             case TextureGroup group -> {
                 checkIndices(xml, triangle, group.count());
-                blocks.add(key, ThreeMFModel.NO_PROPERTY, triangle);
+                blocks.add(new GroupKey(key, ThreeMFModel.NO_PROPERTY), triangle);
             }
             case MultiProperties multi -> {
                 checkIndices(xml, triangle, multi.count());
-                blocks.add(key, propertyReader.getBaseIndex(multi, p1), triangle);
+                blocks.add(new GroupKey(key, propertyReader.getBaseIndex(multi, p1)), triangle);
             }
             default -> throw xml.fail(TRIANGLE_REFERS_TO + "the resource " + usedPid
                     + ", which is not a group of properties");
@@ -656,5 +656,29 @@ final class ThreeMFModelReader {
         } catch (final IllegalArgumentException e) {
             throw xml.fail("Invalid transform: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Converts the groups of blocks to groups of triangles.
+     *
+     * @param groups groups of blocks.
+     * @return groups of triangles, in the same order.
+     */
+    private static List<TriangleGroup> toTriangleGroups(final List<TriangleBlocks.Group<GroupKey>> groups) {
+        final var result = new ArrayList<TriangleGroup>(groups.size());
+        for (final var group : groups) {
+            result.add(new TriangleGroup(group.key().property(), group.key().baseIndex(), group.positions(),
+                    group.counts()));
+        }
+        return result;
+    }
+
+    /**
+     * Material of a group of triangles.
+     *
+     * @param property  key of the property resource, or {@code null}.
+     * @param baseIndex index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
+     */
+    private record GroupKey(ObjectKey property, int baseIndex) {
     }
 }

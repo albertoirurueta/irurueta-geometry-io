@@ -18,6 +18,7 @@ package com.irurueta.geometry.io;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -432,6 +433,30 @@ class GeometryLoaderTest {
         try (final var loader = GeometryLoader.create(f)) {
             assertInstanceOf(ThreeDSLoader.class, loader);
             assertEquals(GeometryFormat.THREE_DS, loader.getGeometryFormat());
+            assertTrue(loader.load().hasNext());
+        }
+    }
+
+    /**
+     * Checks that each new format is loaded by its loader, whatever its extension.
+     *
+     * @param fixture fixture file.
+     * @param format  expected format.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException if the loader is locked.
+     * @throws NotReadyException if the loader is not ready.
+     */
+    @ParameterizedTest
+    @CsvSource({"assimp-Cube.off,OFF", "vtk-sphere-binary.vtk,VTK", "vtk-sphere-ascii.vtp,VTK",
+            "assimp-cube_triangulate.dae,COLLADA", "assimp-PinkEggFromLW.dxf,DXF", "authored-cube.wrl,X3D",
+            "authored-cube.x3d,X3D", "spz-hornedlizard-150.spz,SPZ", "spz-hornedlizard-150.splat,SPLAT"})
+    void create_whenScientificContent_returnsLoaderOfFormat(final String fixture, final GeometryFormat format)
+            throws IOException, LoaderException, LockedException, NotReadyException {
+        final var f = copyFixture(fixture, fixture.endsWith(".splat") ? "mesh.splat" : "mesh.dat");
+
+        try (final var loader = GeometryLoader.create(f)) {
+            assertEquals(format, loader.getGeometryFormat());
             assertTrue(loader.load().hasNext());
         }
     }

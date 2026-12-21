@@ -1,0 +1,84 @@
+= VTK Format
+:description: How to load and write VTK PolyData in Java with VTKLoader and VTKWriter: legacy .vtk (ASCII and binary) and XML .vtp files, point data mapping, storage modes, what is skipped and the limits.
+:keywords: VTK format, VTKLoader, VTKWriter, Visualization Toolkit, vtp, PolyData, legacy VTK, Java VTK loader, scientific meshes
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+The Visualization Toolkit formats (`.vtk` legacy and `.vtp` XML, both of `PolyData`) are read by `VTKLoader` and written by
+`VTKWriter`. What each conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading a VTK file
+
+[source,java]
+----
+final var loader = new VTKLoader(new File("surface.vtk")); // or "surface.vtp"
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final float[] normals = chunk.getNormalsData();
+    final int[] indices = chunk.getIndicesData();
+    for (final var attribute : chunk.getAttributes()) {
+        // every other point array, with its name and number of components
+    }
+}
+----
+
+`VTKLoader` has the same eight constructors as `STLLoader`. The reader is chosen by the content, not by the extension.
+
+== Detection
+
+A file that starts with `# vtk DataFile` is legacy, and one whose root element is `VTKFile` is XML. The extensions `.vtk` and
+`.vtp` are used when the content is not recognised. The value of the format is `GeometryFormat.VTK`.
+
+== What is read
+
+*Legacy files* (`DATASET POLYDATA`, `ASCII` or `BINARY`, which is big endian): `POINTS n type`, and the cells `VERTICES`, `LINES`,
+`POLYGONS` and `TRIANGLE_STRIPS`, either as `count size` with `n i1 ... in` records, or (version 5) as `OFFSETS` and `CONNECTIVITY`.
+Another data set (grids, image data) is a `LoaderException` that names it. The types are `bit`, `[unsigned_]char|short|int|long`,
+`vtkIdType`, `vtktypeint64`, `float` and `double`. Names are percent-encoded. In binary files the strings of string arrays are
+length-prefixed, and they are skipped, as the arrays of cell data, `METADATA` blocks and fields that are not point data.
+
+*XML files* (`VTKFile type="PolyData"`): `byte_order`, `header_type` (`UInt32` when missing, or `UInt64`), `DataArray` with `format`
+`ascii`, `binary` (base64) or `appended` (`raw` or `base64`), and the compressor `vtkZLibDataCompressor` (read with `java.util.zip`);
+any other compressor (LZ4, LZMA) is a `LoaderException` that names it. Each `Piece` is returned as a mesh of its own.
+
+*Mapping*:
+
+* Points that no cell uses are returned only when the file has no cells at all (then it is a point cloud).
+* Poly-lines give segments; triangle strips give triangles with alternating winding; polygons are triangulated.
+* `NORMALS` and `TEXTURE_COORDINATES` (the first 2 components) go to the chunk. Colours are `COLOR_SCALARS`, or an unsigned byte array
+  of 3 or 4 components that is the active scalars or is named `RGB`, `RGBA` or `Colors` (ignoring case).
+* Every other point array (`SCALARS`, `VECTORS`, `TENSORS`, `FIELD`) is an extra attribute with its name and components, as
+  `float`: 64-bit values lose precision.
+
+== Writing a VTK file
+
+[source,java]
+----
+final var writer = new VTKWriter(GeometryLoader.create(new File("scan.ply")), new File("scan.vtp"));
+writer.setStorageMode(VTKStorageMode.XML_RAW); // the default for an output file that ends in .vtp
+writer.write();
+----
+
+The storage mode (`VTKStorageMode`) is `LEGACY_BINARY` by default (big endian values), or `XML_RAW` when the output file ends
+in `.vtp`; `LEGACY_ASCII`, `XML_ASCII` and `XML_BASE64` can be set with `setStorageMode`. Files are never compressed. Legacy files are version 3.0, or 5.1 when a section needs more than
+2^31 - 1 values; XML files are version 1.0 with `UInt64` headers.
+
+All the vertices are the points of the data set; points of a point cloud are `VERTICES` cells, segments `LINES` and triangles
+`POLYGONS`. Normals, texture coordinates (2 components), colours (an unsigned byte array named `RGB` or `RGBA`) and every extra
+attribute (a `float` array with its name) are written. Transforms are applied. Triangles, lines, points, normals, colours,
+texture coordinates and extra attributes are held; names, materials and textures are reported as lost.
+
+== What is not supported
+
+Data sets other than PolyData, LZ4 and LZMA compression, and cell data (skipped).
+
+== Limits
+
+Staging in a temporary file makes the heap independent of the size of the file, and the arrays are written one by one, so
+files over 2 GB are handled. See xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
+
+== Related classes
+
+* `VTKLoader`, `VTKWriter`, `VTKStorageMode`, `GeometryFormat.VTK`.
