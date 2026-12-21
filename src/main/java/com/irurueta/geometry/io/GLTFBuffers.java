@@ -121,6 +121,23 @@ final class GLTFBuffers implements Closeable {
     }
 
     /**
+     * Closes the readers that have been created and deletes the temporary files.
+     */
+    @Override
+    public void close() {
+        releaseImages();
+        for (final var reader : readers.values()) {
+            closeQuietly(reader);
+        }
+        readers.clear();
+        for (final var path : temporaryFiles) {
+            deleteQuietly(path);
+        }
+        temporaryFiles.clear();
+        buffers.clear();
+    }
+
+    /**
      * Gets the files that hold the data of the external buffers, whether they exist or not.
      *
      * @param document document that describes the buffers.
@@ -245,23 +262,6 @@ final class GLTFBuffers implements Closeable {
         final var result = new ArrayList<>(temporaryFiles);
         result.addAll(imageFiles);
         return result;
-    }
-
-    /**
-     * Closes the readers that have been created and deletes the temporary files.
-     */
-    @Override
-    public void close() {
-        releaseImages();
-        for (final var reader : readers.values()) {
-            closeQuietly(reader);
-        }
-        readers.clear();
-        for (final var path : temporaryFiles) {
-            deleteQuietly(path);
-        }
-        temporaryFiles.clear();
-        buffers.clear();
     }
 
     /**

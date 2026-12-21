@@ -716,17 +716,6 @@ class DataChunkTest {
     }
 
     /**
-     * Gets the bounding box of a chunk.
-     *
-     * @param chunk chunk to be read.
-     * @return minimum x, y, z and maximum x, y, z.
-     */
-    private static float[] box(final DataChunk chunk) {
-        return new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(),
-                chunk.getMaxX(), chunk.getMaxY(), chunk.getMaxZ()};
-    }
-
-    /**
      * Verifies that a chunk without transform is returned as it is.
      */
     @Test
@@ -825,6 +814,17 @@ class DataChunkTest {
         assertArrayEquals(new float[]{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f},
                 chunk.getVerticesCoordinatesData(), 0.0f);
         assertTrue(chunk.isTransformAvailable());
+    }
+
+    /**
+     * Gets the bounding box of a chunk.
+     *
+     * @param chunk chunk to be read.
+     * @return minimum x, y, z and maximum x, y, z.
+     */
+    private static float[] box(final DataChunk chunk) {
+        return new float[]{chunk.getMinX(), chunk.getMinY(), chunk.getMinZ(),
+                chunk.getMaxX(), chunk.getMaxY(), chunk.getMaxZ()};
     }
 
     /**

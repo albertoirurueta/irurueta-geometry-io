@@ -112,6 +112,16 @@ final class ThreeMFPackage implements Closeable {
     }
 
     /**
+     * Closes the package.
+     *
+     * @throws IOException if the file cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+        zip.close();
+    }
+
+    /**
      * Gets the name of the ZIP entry of the 3D model, found through the root relationships.
      *
      * @return name of the ZIP entry of the model.
@@ -175,16 +185,6 @@ final class ThreeMFPackage implements Closeable {
         } catch (final IOException e) {
             throw new LoaderException("Cannot read the part " + entryName + " of " + fileName, e);
         }
-    }
-
-    /**
-     * Closes the package.
-     *
-     * @throws IOException if the file cannot be closed.
-     */
-    @Override
-    public void close() throws IOException {
-        zip.close();
     }
 
     /**

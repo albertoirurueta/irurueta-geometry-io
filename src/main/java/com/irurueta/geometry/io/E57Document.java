@@ -20,7 +20,9 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -60,9 +62,64 @@ final class E57Document {
     private static final String DATA_3D = "data3D";
 
     /**
-     * Name of the element with the images, always written empty.
+     * Name of the element with the images, written empty and read.
      */
     private static final String IMAGES_2D = "images2D";
+
+    /**
+     * Name of the element with the guid of the scan associated to an image.
+     */
+    private static final String ASSOCIATED_GUID = "associatedData3DGuid";
+
+    /**
+     * Name of the element with the pinhole representation of an image.
+     */
+    private static final String PINHOLE_REPRESENTATION = "pinholeRepresentation";
+
+    /**
+     * Name of the element with the spherical representation of an image.
+     */
+    private static final String SPHERICAL_REPRESENTATION = "sphericalRepresentation";
+
+    /**
+     * Name of the element with the cylindrical representation of an image.
+     */
+    private static final String CYLINDRICAL_REPRESENTATION = "cylindricalRepresentation";
+
+    /**
+     * Name of the element with the width of an image.
+     */
+    private static final String IMAGE_WIDTH = "imageWidth";
+
+    /**
+     * Name of the element with the height of an image.
+     */
+    private static final String IMAGE_HEIGHT = "imageHeight";
+
+    /**
+     * Name of the element with the focal length of a pinhole image.
+     */
+    private static final String FOCAL_LENGTH = "focalLength";
+
+    /**
+     * Name of the element with the width of a pixel.
+     */
+    private static final String PIXEL_WIDTH = "pixelWidth";
+
+    /**
+     * Name of the element with the height of a pixel.
+     */
+    private static final String PIXEL_HEIGHT = "pixelHeight";
+
+    /**
+     * Name of the element with the horizontal principal point.
+     */
+    private static final String PRINCIPAL_POINT_X = "principalPointX";
+
+    /**
+     * Name of the element with the vertical principal point.
+     */
+    private static final String PRINCIPAL_POINT_Y = "principalPointY";
 
     /**
      * Name of the elements of a vector.
@@ -290,12 +347,28 @@ final class E57Document {
     private final List<E57Scan> scans;
 
     /**
+     * Images of the document. Only read: {@link #write(OutputStream)} writes an empty {@code images2D}.
+     */
+    private final List<E57Image> images;
+
+    /**
      * Constructor.
      *
      * @param scans scans of the document.
      */
     E57Document(final List<E57Scan> scans) {
+        this(scans, List.of());
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param scans  scans of the document.
+     * @param images images of the document.
+     */
+    E57Document(final List<E57Scan> scans, final List<E57Image> images) {
         this.scans = List.copyOf(scans);
+        this.images = List.copyOf(images);
     }
 
     /**
@@ -308,7 +381,16 @@ final class E57Document {
     }
 
     /**
-     * Reads the XML section of an E57 file, keeping only the scans.
+     * Gets the images of the document ({@code images2D}).
+     *
+     * @return images, empty when the file has none.
+     */
+    List<E57Image> getImages() {
+        return images;
+    }
+
+    /**
+     * Reads the XML section of an E57 file, keeping only the scans and the images.
      *
      * @param xml stream with the XML. It is not closed.
      * @return document.
@@ -318,6 +400,7 @@ final class E57Document {
      */
     static E57Document read(final InputStream xml) throws LoaderException {
         final var result = new ArrayList<E57Scan>();
+        final var imageList = new ArrayList<E57Image>();
         try {
             final var reader = XmlReaders.newReader(xml);
             try {
@@ -330,6 +413,8 @@ final class E57Document {
                 children(reader, name -> {
                     if (DATA_3D.equals(name)) {
                         children(reader, scanName -> result.add(readScan(reader)));
+                    } else if (IMAGES_2D.equals(name)) {
+                        children(reader, imageName -> imageList.add(readImage(reader)));
                     } else {
                         skip(reader);
                     }
@@ -340,7 +425,7 @@ final class E57Document {
         } catch (final XMLStreamException e) {
             throw new LoaderException("Malformed E57 XML: " + e.getMessage(), e);
         }
-        return new E57Document(result);
+        return new E57Document(result, imageList);
     }
 
     /**
@@ -571,6 +656,80 @@ final class E57Document {
         }
         return new E57Scan(name[0], guid[0], pose[0], pose[1], bounds[0], color[0], intensity[0],
                 points[0].fileOffset, points[0].recordCount, points[0].fields);
+    }
+
+    /**
+     * Reads an image. The reader is at the start of the element and ends after its end.
+     * Unknown children (such as image blobs) are skipped.
+     *
+     * @param reader reader.
+     * @return image.
+     * @throws XMLStreamException if the XML is malformed.
+     * @throws LoaderException    if a number is not valid.
+     */
+    private static E57Image readImage(final XMLStreamReader reader) throws XMLStreamException, LoaderException {
+        final var name = new String[1];
+        final var guid = new String[1];
+        final var associated = new String[1];
+        final var pose = new double[2][];
+        final var kind = new E57Image.Kind[1];
+        final var values = new LinkedHashMap<String, Double>();
+        children(reader, element -> {
+            switch (element) {
+                case NAME -> name[0] = reader.getElementText();
+                case GUID -> guid[0] = reader.getElementText();
+                case ASSOCIATED_GUID -> associated[0] = reader.getElementText();
+                case POSE -> readPose(reader, pose);
+                case PINHOLE_REPRESENTATION -> {
+                    kind[0] = E57Image.Kind.PINHOLE;
+                    readRepresentation(reader, values);
+                }
+                case SPHERICAL_REPRESENTATION -> {
+                    kind[0] = E57Image.Kind.SPHERICAL;
+                    readRepresentation(reader, values);
+                }
+                case CYLINDRICAL_REPRESENTATION -> {
+                    kind[0] = E57Image.Kind.CYLINDRICAL;
+                    readRepresentation(reader, values);
+                }
+                default -> skip(reader);
+            }
+        });
+        return new E57Image(name[0], guid[0], associated[0], pose[0], pose[1], kind[0],
+                (int) value(values, IMAGE_WIDTH), (int) value(values, IMAGE_HEIGHT), value(values, FOCAL_LENGTH),
+                value(values, PIXEL_WIDTH), value(values, PIXEL_HEIGHT), value(values, PRINCIPAL_POINT_X),
+                value(values, PRINCIPAL_POINT_Y), values);
+    }
+
+    /**
+     * Reads the numeric children of the representation of an image, skipping the others (e.g. image blobs).
+     *
+     * @param reader reader at the start of the representation. It ends after its end.
+     * @param values map that receives the numbers by name.
+     * @throws XMLStreamException if the XML is malformed.
+     * @throws LoaderException    if a number is not valid.
+     */
+    private static void readRepresentation(final XMLStreamReader reader, final Map<String, Double> values)
+            throws XMLStreamException, LoaderException {
+        children(reader, element -> {
+            final var type = reader.getAttributeValue(null, ATTR_TYPE);
+            if (TYPE_FLOAT.equals(type) || TYPE_INTEGER.equals(type)) {
+                values.put(element, parseDouble(reader.getElementText()));
+            } else {
+                skip(reader);
+            }
+        });
+    }
+
+    /**
+     * Gets a value of a map or 0.
+     *
+     * @param values map of values.
+     * @param name   name of the value.
+     * @return value or 0 when it is missing.
+     */
+    private static double value(final Map<String, Double> values, final String name) {
+        return values.getOrDefault(name, 0.0);
     }
 
     /**

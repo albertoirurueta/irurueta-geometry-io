@@ -14,5 +14,6 @@
 ** xref:format-pcd.adoc[PCD]
 ** xref:format-las.adoc[LAS]
 ** xref:format-e57.adoc[E57]
+** xref:format-sfm.adoc[Structure from Motion (COLMAP, NVM, Bundler and Meshroom)]
 * xref:conversion.adoc[Format conversion]
 * xref:reference.adoc[]

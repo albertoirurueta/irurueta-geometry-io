@@ -172,6 +172,10 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case PCD -> new PCDLoader(file, listener);
             case E57 -> new E57Loader(file, listener);
             case LAS -> new LASLoader(file, listener);
+            case COLMAP -> new COLMAPLoader(file, listener);
+            case NVM -> new NVMLoader(file, listener);
+            case BUNDLER -> new BundlerLoader(file, listener);
+            case MESHROOM -> new MeshroomLoader(file, listener);
         };
     }
 

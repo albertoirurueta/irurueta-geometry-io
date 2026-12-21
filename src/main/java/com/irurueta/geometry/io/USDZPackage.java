@@ -98,6 +98,16 @@ final class USDZPackage implements Closeable {
     }
 
     /**
+     * Closes the ZIP file.
+     *
+     * @throws IOException if it cannot be closed.
+     */
+    @Override
+    public void close() throws IOException {
+        zip.close();
+    }
+
+    /**
      * Indicates whether a file looks like a USDZ package: a ZIP file whose first entry is a USD layer.
      *
      * @param file file to be checked.
@@ -191,27 +201,6 @@ final class USDZPackage implements Closeable {
     }
 
     /**
-     * Closes the ZIP file.
-     *
-     * @throws IOException if it cannot be closed.
-     */
-    @Override
-    public void close() throws IOException {
-        zip.close();
-    }
-
-    /**
-     * Indicates whether a name has the extension of a layer.
-     *
-     * @param name name of an entry.
-     * @return true if it is the name of a layer.
-     */
-    private static boolean isLayerName(final String name) {
-        final var lower = name.toLowerCase(Locale.ROOT);
-        return Arrays.stream(LAYER_EXTENSIONS).anyMatch(lower::endsWith);
-    }
-
-    /**
      * Indicates whether a file starts with the signature of a ZIP file.
      *
      * @param file file to be checked.
@@ -223,5 +212,16 @@ final class USDZPackage implements Closeable {
         } catch (final IOException e) {
             return false;
         }
+    }
+
+    /**
+     * Indicates whether a name has the extension of a layer.
+     *
+     * @param name name of an entry.
+     * @return true if it is the name of a layer.
+     */
+    private static boolean isLayerName(final String name) {
+        final var lower = name.toLowerCase(Locale.ROOT);
+        return Arrays.stream(LAYER_EXTENSIONS).anyMatch(lower::endsWith);
     }
 }

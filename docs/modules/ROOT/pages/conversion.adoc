@@ -1,5 +1,5 @@
 = Format conversion
-:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 keeps and loses, how writers report lost data, and the strict option.
+:description: What each conversion between OBJ, PLY, STL, binary v3, binary v2, JSON v2, JSON v1, glTF, 3MF, USD (USDZ, USDA, USDC), XYZ, PCD, LAS and E57 (and the sources of structure from motion) keeps and loses, how writers report lost data, and the strict option.
 :keywords: format conversion, 3MF, USD, USDZ, USDA, USDC, XYZ, PCD, LAS, E57, point cloud, TRIANGLES, lost data, GeometryFeature, getLostFeatures, LostDataException, strict writer, OBJ PLY STL conversion, compatibility matrix
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
@@ -10,7 +10,7 @@ can hold, what each conversion keeps or loses, and how a writer tells you what i
 == Reporting lost data
 
 When a chunk has a feature that the output format cannot hold, the writer goes on writing and reports the feature. This
-applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter`, `USDZWriter`, `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer`. The report does not change what is written.
+applies to every writer: `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter`, `USDZWriter`, `XYZWriter`, `PCDWriter`, `LASWriter`, `E57Writer` and `COLMAPWriter`. The report does not change what is written.
 
 * `GeometryWriterListener.onFeatureLost(GeometryWriter, GeometryFeature)` is a `default` method, called once for each feature and `write()`.
 * `GeometryWriter.getLostFeatures()` returns the features reported by the latest `write()`.
@@ -703,6 +703,39 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
   images, and keep their names.
+
+== Structure-from-Motion sources
+
+The sources `COLMAPLoader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader` and `E57Loader` (see xref:format-sfm.adoc[]) return sparse points with colour and the extra attributes `error` and `track_length`,
+plus cameras, images and tracks through the `SfMLoader` API, which only `COLMAPWriter` holds. Two features describe them:
+
+* `GeometryFeature.CAMERAS`: reported once for each `write()` by every writer except `COLMAPWriter` when the source is an `SfMLoader` with cameras.
+* `GeometryFeature.LENS_DISTORTION`: reported by `COLMAPWriter` when a distortion had to be approximated or dropped (the inverse distortion of NVM is fitted as `RADIAL`).
+
+Every SfM source holds the same kinds of data, so the row is the same for all of them. The cells are the features that each writer reports as lost (`CAMERAS` always, plus):
+
+[cols="2,3", options="header"]
+|===
+| Target | Reported as lost besides `CAMERAS`
+
+| OBJ
+| `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+
+| STL (ASCII and binary)
+| `POINTS`, `EXTRA_ATTRIBUTES`
+
+| 3MF
+| `POINTS`
+
+| Binary v2, XYZ, LAS, E57
+| `EXTRA_ATTRIBUTES`
+
+| PLY, binary v3, JSON v2 and v1, glTF, USD (USDC and USDA), PCD (ASCII and binary)
+| nothing
+|===
+
+Written to COLMAP (text or binary), COLMAP, Bundler and Meshroom sources lose nothing (an E57 source only when its cameras are pinhole), and an NVM source (or any source with an inverse distortion) reports `LENS_DISTORTION`. In strict mode, `write()` throws
+`LostDataException` for those features as for the others.
 
 == What loaders do not return
 

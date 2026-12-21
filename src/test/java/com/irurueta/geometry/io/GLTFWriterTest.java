@@ -811,45 +811,6 @@ class GLTFWriterTest {
     }
 
     /**
-     * Creates a glTF file with a triangle whose texture is an external image, in its own folder.
-     *
-     * @return created file.
-     * @throws Exception never happens.
-     */
-    private File gltfWithExternalImage() throws Exception {
-        final var folder = Files.createDirectory(tempDir.resolve("external"));
-        assertTrue(ImageIO.write(new BufferedImage(IMAGE_SIZE, IMAGE_SIZE, BufferedImage.TYPE_INT_RGB), "png",
-                folder.resolve(EXTERNAL_IMAGE).toFile()));
-        final var data = ByteBuffer.allocate(TRIANGLE_BYTES + TRIANGLE_UV_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        data.putFloat(TRIANGLE_BYTES / 3, 1.0f).putFloat(TRIANGLE_BYTES - 2 * Float.BYTES, 1.0f);
-        Files.write(folder.resolve("data.bin"), data.array());
-        final var result = folder.resolve("source.gltf");
-        Files.writeString(result, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":60,\"uri\":"
-                + "\"data.bin\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,"
-                + "\"byteOffset\":36,\"byteLength\":24}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
-                + "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5126,\"count\":3,"
-                + "\"type\":\"VEC2\"}],\"images\":[{\"uri\":\"my%20image.png\"}],\"textures\":[{\"source\":0}],"
-                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
-                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
-                + "\"material\":0}]}]}");
-        return result.toFile();
-    }
-
-    /**
-     * Creates a listener that gives a file for each image that is received, and accepts it.
-     *
-     * @return a listener.
-     */
-    private GeometryWriterListener imageListener() {
-        final var listener = mock(GeometryWriterListener.class);
-        doAnswer(invocation -> Files.createTempFile(tempDir, "received", ".img").toFile()).when(listener)
-                .onTextureReceived(any(), anyInt(), anyInt());
-        doAnswer(invocation -> invocation.getArgument(1)).when(listener)
-                .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
-        return listener;
-    }
-
-    /**
      * Checks that an external buffer of a glTF source is never written over.
      *
      * @throws Exception if writing fails.
@@ -881,39 +842,6 @@ class GLTFWriterTest {
         }
 
         assertArrayEquals(data.array(), Files.readAllBytes(bin));
-    }
-
-    /**
-     * Loads every chunk of a file.
-     *
-     * @param file file in any format.
-     * @return chunks.
-     * @throws Exception if loading fails.
-     */
-    private static List<DataChunk> loadAll(final File file) throws Exception {
-        final var result = new ArrayList<DataChunk>();
-        try (var loader = GeometryLoader.create(file)) {
-            final var iterator = loader.load();
-            while (iterator.hasNext()) {
-                result.add(iterator.next());
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Creates a GLB from the OBJ with materials and textures.
-     *
-     * @return GLB file.
-     * @throws Exception if writing fails.
-     */
-    private File texturedGlb() throws Exception {
-        final var obj = copyTexturedObj();
-        final var target = tempDir.resolve("textured.glb").toFile();
-        try (var loader = new OBJLoader(obj)) {
-            new GLTFWriter(loader, target).write();
-        }
-        return target;
     }
 
     /**
@@ -1346,6 +1274,78 @@ class GLTFWriterTest {
         final var writer = new GLTFWriter(createLoader(), new ByteArrayOutputStream());
 
         assertDoesNotThrow(() -> writer.processTextureFile(new Texture(1), tempDir.resolve("none.png").toFile()));
+    }
+
+    /**
+     * Creates a glTF file with a triangle whose texture is an external image, in its own folder.
+     *
+     * @return created file.
+     * @throws Exception never happens.
+     */
+    private File gltfWithExternalImage() throws Exception {
+        final var folder = Files.createDirectory(tempDir.resolve("external"));
+        assertTrue(ImageIO.write(new BufferedImage(IMAGE_SIZE, IMAGE_SIZE, BufferedImage.TYPE_INT_RGB), "png",
+                folder.resolve(EXTERNAL_IMAGE).toFile()));
+        final var data = ByteBuffer.allocate(TRIANGLE_BYTES + TRIANGLE_UV_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        data.putFloat(TRIANGLE_BYTES / 3, 1.0f).putFloat(TRIANGLE_BYTES - 2 * Float.BYTES, 1.0f);
+        Files.write(folder.resolve("data.bin"), data.array());
+        final var result = folder.resolve("source.gltf");
+        Files.writeString(result, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":60,\"uri\":"
+                + "\"data.bin\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":36},{\"buffer\":0,"
+                + "\"byteOffset\":36,\"byteLength\":24}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,"
+                + "\"count\":3,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5126,\"count\":3,"
+                + "\"type\":\"VEC2\"}],\"images\":[{\"uri\":\"my%20image.png\"}],\"textures\":[{\"source\":0}],"
+                + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
+                + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"TEXCOORD_0\":1},"
+                + "\"material\":0}]}]}");
+        return result.toFile();
+    }
+
+    /**
+     * Creates a listener that gives a file for each image that is received, and accepts it.
+     *
+     * @return a listener.
+     */
+    private GeometryWriterListener imageListener() {
+        final var listener = mock(GeometryWriterListener.class);
+        doAnswer(invocation -> Files.createTempFile(tempDir, "received", ".img").toFile()).when(listener)
+                .onTextureReceived(any(), anyInt(), anyInt());
+        doAnswer(invocation -> invocation.getArgument(1)).when(listener)
+                .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
+        return listener;
+    }
+
+    /**
+     * Loads every chunk of a file.
+     *
+     * @param file file in any format.
+     * @return chunks.
+     * @throws Exception if loading fails.
+     */
+    private static List<DataChunk> loadAll(final File file) throws Exception {
+        final var result = new ArrayList<DataChunk>();
+        try (var loader = GeometryLoader.create(file)) {
+            final var iterator = loader.load();
+            while (iterator.hasNext()) {
+                result.add(iterator.next());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Creates a GLB from the OBJ with materials and textures.
+     *
+     * @return GLB file.
+     * @throws Exception if writing fails.
+     */
+    private File texturedGlb() throws Exception {
+        final var obj = copyTexturedObj();
+        final var target = tempDir.resolve("textured.glb").toFile();
+        try (var loader = new OBJLoader(obj)) {
+            new GLTFWriter(loader, target).write();
+        }
+        return target;
     }
 
     /**

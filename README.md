@@ -66,18 +66,18 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
-  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds). A loader is pointed at a `File`, and its `load()` method
+  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds, and `COLMAPLoader`, `NVMLoader`, `BundlerLoader` and `MeshroomLoader` for structure from motion, which share the abstract class `SfMLoader`). A loader is pointed at a `File`, and its `load()` method
   returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
   loader reads into a different format (`BinaryWriter`, which writes a `File`, for the library's own binary
-  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `ThreeMFWriter` for 3MF, `USDZWriter` for USD, `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` for point clouds, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
+  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `ThreeMFWriter` for 3MF, `USDZWriter` for USD, `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` for point clouds, `COLMAPWriter` for COLMAP models, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
   format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16

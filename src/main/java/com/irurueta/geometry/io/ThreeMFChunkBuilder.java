@@ -914,6 +914,23 @@ final class ThreeMFChunkBuilder {
     }
 
     /**
+     * Materials and textures created for the chunks, so that chunks (also of different meshes) that use the same one
+     * share the same instance.
+     */
+    static final class Resources {
+
+        /**
+         * Materials by their key.
+         */
+        private final Map<MaterialKey, Material> materials = new HashMap<>();
+
+        /**
+         * Textures by the key of their resource.
+         */
+        private final Map<ObjectKey, Texture> textures = new HashMap<>();
+    }
+
+    /**
      * Reads values of a staging.
      */
     @FunctionalInterface
@@ -959,22 +976,5 @@ final class ThreeMFChunkBuilder {
      * @param textureKey key of the group of texture coordinates, or {@code null}.
      */
     private record MaterialKey(ObjectKey baseKey, int baseIndex, ObjectKey textureKey) {
-    }
-
-    /**
-     * Materials and textures created for the chunks, so that chunks (also of different meshes) that use the same one
-     * share the same instance.
-     */
-    static final class Resources {
-
-        /**
-         * Materials by their key.
-         */
-        private final Map<MaterialKey, Material> materials = new HashMap<>();
-
-        /**
-         * Textures by the key of their resource.
-         */
-        private final Map<ObjectKey, Texture> textures = new HashMap<>();
     }
 }

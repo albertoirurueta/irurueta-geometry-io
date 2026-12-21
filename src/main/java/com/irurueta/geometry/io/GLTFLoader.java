@@ -385,6 +385,30 @@ public class GLTFLoader extends GeometryLoader {
     }
 
     /**
+     * Creates the transformation of a global matrix. It is shared with {@link ThreeMFLoader}.
+     *
+     * @param matrix 16 values in column-major order.
+     * @return transformation, or null if the matrix is the identity.
+     * @throws LoaderException if the matrix cannot be a transformation.
+     */
+    static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
+        var identity = true;
+        for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
+            identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
+        }
+        if (identity) {
+            return null;
+        }
+        try {
+            final var result = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            result.fromArray(matrix, true);
+            return new ProjectiveTransformation3D(result);
+        } catch (final WrongSizeException | IllegalArgumentException e) {
+            throw new LoaderException("The matrix is not a transformation", e);
+        }
+    }
+
+    /**
      * Reads the structure and the materials, delivers the images and creates the iterator.
      *
      * @return iterator over the chunks.
@@ -598,30 +622,6 @@ public class GLTFLoader extends GeometryLoader {
         lastProgress = Math.max(lastProgress, progress);
         if (listener != null) {
             listener.onLoadProgressChange(this, lastProgress);
-        }
-    }
-
-    /**
-     * Creates the transformation of a global matrix. It is shared with {@link ThreeMFLoader}.
-     *
-     * @param matrix 16 values in column-major order.
-     * @return transformation, or null if the matrix is the identity.
-     * @throws LoaderException if the matrix cannot be a transformation.
-     */
-    static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
-        var identity = true;
-        for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
-            identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
-        }
-        if (identity) {
-            return null;
-        }
-        try {
-            final var result = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            result.fromArray(matrix, true);
-            return new ProjectiveTransformation3D(result);
-        } catch (final WrongSizeException | IllegalArgumentException e) {
-            throw new LoaderException("The matrix is not a transformation", e);
         }
     }
 

@@ -68,6 +68,11 @@
 		<module name="ParameterAssignment"/>
 		<module name="FinalParameters"/>
 		<module name="OverloadMethodsDeclarationOrder"/>
+		<!-- constructors, then methods, each from public to private (fields are ordered by DeclarationOrder) -->
+		<module name="com.github.sevntu.checkstyle.checks.coding.CustomDeclarationOrderCheck">
+		    <property name="customDeclarationOrder"
+		              value="Ctor(.*\bpublic\b.*) ### Ctor(.*\bprotected\b.*) ### Ctor(^(?!.*\b(public|protected|private)\b).*$) ### Ctor(.*\bprivate\b.*) ### Method(.*\bpublic\b.*) ### Method(.*\bprotected\b.*) ### Method(^(?!.*\b(public|protected|private)\b).*$) ### Method(.*\bprivate\b.*)"/>
+		</module>
 		<module name="ExplicitInitialization"/>
 		<module name="DefaultComesLast"/>
 		<module name="FallThrough"/>

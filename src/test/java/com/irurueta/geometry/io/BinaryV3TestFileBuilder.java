@@ -1615,18 +1615,6 @@ final class BinaryV3TestFileBuilder {
     }
 
     /**
-     * Overwrites a field of a section. The item is -1 for a field of the section itself, or the index of the
-     * descriptor or property that contains the field.
-     *
-     * @param item   item index, or -1.
-     * @param offset offset of the field from the start of the item.
-     * @param size   size of the field in bytes (1, 2, 4 or 8).
-     * @param value  value to write.
-     */
-    private record Patch(int item, int offset, int size, long value) {
-    }
-
-    /**
      * Attribute (array) of a chunk, with its descriptor values.
      */
     static final class Attribute {
@@ -2103,16 +2091,6 @@ final class BinaryV3TestFileBuilder {
     }
 
     /**
-     * Named attribute of floats of a chunk.
-     *
-     * @param name       name.
-     * @param components components per vertex.
-     * @param values     values.
-     */
-    private record NamedAttribute(String name, int components, float[] values) {
-    }
-
-    /**
      * Material property to be written.
      */
     static final class Property {
@@ -2459,6 +2437,28 @@ final class BinaryV3TestFileBuilder {
             patches.add(new Patch(-1, field.offset, field.size, value));
             return this;
         }
+    }
+
+    /**
+     * Overwrites a field of a section. The item is -1 for a field of the section itself, or the index of the
+     * descriptor or property that contains the field.
+     *
+     * @param item   item index, or -1.
+     * @param offset offset of the field from the start of the item.
+     * @param size   size of the field in bytes (1, 2, 4 or 8).
+     * @param value  value to write.
+     */
+    private record Patch(int item, int offset, int size, long value) {
+    }
+
+    /**
+     * Named attribute of floats of a chunk.
+     *
+     * @param name       name.
+     * @param components components per vertex.
+     * @param values     values.
+     */
+    private record NamedAttribute(String name, int components, float[] values) {
     }
 
     /**

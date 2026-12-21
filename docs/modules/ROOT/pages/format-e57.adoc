@@ -95,6 +95,17 @@ field without limits is taken as 0 to 1, or as 0 to 255 when the first coloured 
 The pose is built from its quaternion with `Quaternion` of `irurueta-geometry` once for each scan, and then applied to
 each point with primitive arithmetic, because creating `Point3D` objects for each point would be too slow.
 
+== Images
+
+`E57Loader` extends `SfMLoader` (see xref:format-sfm.adoc[]), so the `images2D` of a file are available as cameras and images through
+`getCameras()` and `images()`, with no tracks (`hasTracks()` is false) and no observations. Each `image2D` becomes one camera and one image, both with the index of the image as id, with
+the pose of the image (rotation and translation, as the scans) and the size from `imageWidth` and `imageHeight`:
+
+* `pinholeRepresentation`: intrinsics with `fx = focalLength / pixelWidth`, `fy = focalLength / pixelHeight` and the principal point, so `SfMImage.toPinholeCamera` gives a `PinholeCamera`.
+* `sphericalRepresentation` and `cylindricalRepresentation`: `irurueta-geometry` has no such camera, so the raw values are kept and `isRepresentable()` is false.
+
+The image blobs (JPEG or PNG) are not decoded. The camera axes of the pinhole pose follow the ASTM E2807 text, and were not checked against a public sample with images, so they remain a manual check.
+
 == Origin and precision
 
 E57 stores `double` coordinates (or scaled integers), usually in a local frame, but a pose with a UTM translation gives large
@@ -137,7 +148,7 @@ xref:conversion.adoc[].
   under 200 MB. See xref:reference.adoc#_point_clouds_memory_and_speed[Point clouds: memory and speed].
 * Attributes are `float` values.
 * A file with a wrong length, a bad CRC or a scan without prototype is rejected with a `LoaderException`.
-* Not supported: images (`images2D`), the grouping and the index-based reads of points, codecs other than bit packing, and a
+* Not supported: decoding the image blobs of `images2D` (see <<_images>>), the grouping and the index-based reads of points, codecs other than bit packing, and a
   compressed or multi-scan writer.
 
 == Related classes

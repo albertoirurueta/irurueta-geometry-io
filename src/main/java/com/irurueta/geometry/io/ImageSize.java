@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import java.io.File;
 import java.io.IOException;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -59,6 +60,33 @@ final class ImageSize {
             return unknown();
         }
         return unknown();
+    }
+
+    /**
+     * Reads the size of an image stored next to a model file: the name as stored, or its last segment, in the
+     * directory of the model.
+     *
+     * @param modelFile file of the model.
+     * @param name      name of the image as stored in the model.
+     * @return width and height, or zeros when the image is not found or its size cannot be read.
+     */
+    static int[] readNextTo(final File modelFile, final String name) {
+        final var directory = modelFile.getAbsoluteFile().getParentFile();
+        final var candidates = new File[]{new File(directory, name), new File(directory, new File(name).getName())};
+        for (final var candidate : candidates) {
+            if (candidate.isFile()) {
+                try (var input = ImageIO.createImageInputStream(candidate)) {
+                    final var size = input != null ? read(input) : null;
+                    if (size != null && size[0] > 0 && size[1] > 0) {
+                        return size;
+                    }
+                } catch (final IOException e) {
+                    // the size of this image is not known
+                    return new int[]{0, 0};
+                }
+            }
+        }
+        return new int[]{0, 0};
     }
 
     /**

@@ -92,6 +92,14 @@ final class USDAModel implements AutoCloseable {
     }
 
     /**
+     * Deletes the temporary file with the arrays.
+     */
+    @Override
+    public void close() {
+        staging.close();
+    }
+
+    /**
      * Gets the unit of the coordinates.
      *
      * @return meters for each unit.
@@ -153,14 +161,6 @@ final class USDAModel implements AutoCloseable {
      */
     ChunkStaging getStaging() {
         return staging;
-    }
-
-    /**
-     * Deletes the temporary file with the arrays.
-     */
-    @Override
-    public void close() {
-        staging.close();
     }
 
     /**

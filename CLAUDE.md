@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, and USD: USDZ package, USDA and USDC layers written, USDA read) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer). Package:
+Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, and USD: USDZ package, USDA and USDC layers written, USDA read) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
 ## Build and analysis
@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 6851, line coverage 98.73%, branch coverage 94.57%.
+Keep them at 0. Tests: 7408, line coverage 98.62%, branch coverage 94.16%.
 
 ## Relaxed rules
 
@@ -96,7 +96,7 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFLoader`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFLoader`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`, `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomLoader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerLoader`, `MeshroomLoader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMLoader`, `MeshroomLoader`), `InverseDistortion` (`NVMLoader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomLoader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
 | `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, `GLTFLoader`, readers and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, `GLTFLoader`, readers) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
@@ -115,9 +115,15 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
   all formats start with `Geometry` (`GeometryLoader`, `GeometryFormat`), not `Mesh`: the library also handles point clouds
   and lines. Those of a format do not repeat it (`PLYLoader`, not `PLYGeometryLoader`). Exceptions: `Material`,
   `MaterialLoader`, `MaterialLoaderListener` and `LoaderException`, whose names are already clear.
-- **Member order**: public, then protected, package-private and private; constants and fields first, then constructors,
-  then methods, nested types last; overloads contiguous. Checkstyle enforces `DeclarationOrder`,
-  `OverloadMethodsDeclarationOrder` and `InnerTypeLast`, but **not** the visibility order of methods, so keep it by hand.
+- **Member order**: every type body goes from public to private: constants and fields first (static constants, static
+  fields, instance fields), then constructors, then methods, nested types last; inside each kind `public`, then
+  `protected`, package-private and `private`. A private helper goes in the private band, not next to the method it
+  serves; overloads are contiguous. It applies to tests too: test methods (package-private) come before private helpers.
+  Checkstyle enforces it in main and test sources: `DeclarationOrder` (fields), `OverloadMethodsDeclarationOrder`,
+  `InnerTypeLast` and `CustomDeclarationOrder` of `sevntu-checks` (constructors and methods by visibility; a
+  dependency of the Checkstyle plugin only, never of the library). It does **not** check the visibility order of nested
+  types, so keep that by hand. Overloads of different visibility cannot satisfy both rules: give the helper of lower
+  visibility another name.
 - **Type inference**: initialised locals are `final var` (non-reassigned `var` is `final`). Exceptions: no initialiser, a
   `null` initialiser, a lambda/method-reference target, a numeric width that matters (`byte`, `short`), and locals that
   are reassigned (plain `var`).

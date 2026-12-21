@@ -209,18 +209,6 @@ public final class MaterialConverter {
     }
 
     /**
-     * Linear interpolation.
-     *
-     * @param a first value, returned when t is 0.
-     * @param b second value, returned when t is 1.
-     * @param t interpolation factor.
-     * @return interpolated value.
-     */
-    private static float lerp(final float a, final float b, final float t) {
-        return a + (b - a) * t;
-    }
-
-    /**
      * Converts a sRGB component from 0 to 255 into a linear value from 0 to 1.
      *
      * @param component sRGB component.
@@ -241,5 +229,17 @@ public final class MaterialConverter {
         final double l = Math.min(Math.max(linear, 0.0f), 1.0f);
         final var c = l <= LINEAR_LIMIT ? l * SRGB_SLOPE : SRGB_SCALE * Math.pow(l, 1.0 / SRGB_GAMMA) - SRGB_OFFSET;
         return (short) Math.round(c * MAX_COLOR);
+    }
+
+    /**
+     * Linear interpolation.
+     *
+     * @param a first value, returned when t is 0.
+     * @param b second value, returned when t is 1.
+     * @param t interpolation factor.
+     * @return interpolated value.
+     */
+    private static float lerp(final float a, final float b, final float t) {
+        return a + (b - a) * t;
     }
 }

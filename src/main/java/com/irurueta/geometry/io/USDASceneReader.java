@@ -246,36 +246,6 @@ final class USDASceneReader implements USDAParser.Handler {
      */
     private LoaderException own;
 
-    /**
-     * Reads a layer. The reader cannot be used again afterwards.
-     *
-     * @param input text of the layer, which is not closed.
-     * @return model of the layer, which owns the temporary file with the arrays and must be closed.
-     * @throws IOException     if reading or staging fails.
-     * @throws LoaderException if the layer is a USDC layer, is malformed or uses something that is not supported. The
-     *                         message tells the path of the prim and the line.
-     */
-    USDAModel read(final InputStream input) throws IOException, LoaderException {
-        var done = false;
-        try {
-            final var pushback = new PushbackInputStream(input, USDFormat.USDC_MAGIC.length());
-            checkNotCrate(pushback);
-            parser = new USDAParser(pushback, this);
-            staging.begin();
-            parse();
-            staging.end();
-            final var model = buildModel();
-            done = true;
-            return model;
-        } catch (final UncheckedIOException e) {
-            throw e.getCause();
-        } finally {
-            if (!done) {
-                staging.close();
-            }
-        }
-    }
-
     @Override
     public void layerMetadata(final String name, final Object value) throws LoaderException {
         if (USDFormat.META_METERS_PER_UNIT.equals(name)) {
@@ -421,6 +391,36 @@ final class USDASceneReader implements USDAParser.Handler {
                     node.inputs, node.connections));
             default -> {
                 // containers only hold other prims
+            }
+        }
+    }
+
+    /**
+     * Reads a layer. The reader cannot be used again afterwards.
+     *
+     * @param input text of the layer, which is not closed.
+     * @return model of the layer, which owns the temporary file with the arrays and must be closed.
+     * @throws IOException     if reading or staging fails.
+     * @throws LoaderException if the layer is a USDC layer, is malformed or uses something that is not supported. The
+     *                         message tells the path of the prim and the line.
+     */
+    USDAModel read(final InputStream input) throws IOException, LoaderException {
+        var done = false;
+        try {
+            final var pushback = new PushbackInputStream(input, USDFormat.USDC_MAGIC.length());
+            checkNotCrate(pushback);
+            parser = new USDAParser(pushback, this);
+            staging.begin();
+            parse();
+            staging.end();
+            final var model = buildModel();
+            done = true;
+            return model;
+        } catch (final UncheckedIOException e) {
+            throw e.getCause();
+        } finally {
+            if (!done) {
+                staging.close();
             }
         }
     }

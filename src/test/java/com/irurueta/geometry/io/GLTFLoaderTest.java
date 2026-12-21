@@ -1014,55 +1014,6 @@ class GLTFLoaderTest {
     }
 
     /**
-     * Gets a description of each triangle of some chunks, with every attribute of its vertices.
-     *
-     * @param chunks chunks of triangles with indices.
-     * @return sorted descriptions.
-     */
-    private static List<String> signatures(final List<DataChunk> chunks) {
-        final var result = new ArrayList<String>();
-        for (final var chunk : chunks) {
-            final var indices = chunk.getIndicesData();
-            for (var t = 0; t < indices.length; t += TRIANGLE_VERTICES) {
-                final var builder = new StringBuilder();
-                for (var k = 0; k < TRIANGLE_VERTICES; k++) {
-                    final var v = indices[t + k];
-                    append(builder, chunk.getVerticesCoordinatesData(), v, TRIANGLE_VERTICES);
-                    append(builder, chunk.getNormalsData(), v, TRIANGLE_VERTICES);
-                    append(builder, chunk.getTextureCoordinatesData(), v, 2);
-                    append(builder, chunk.getSecondTextureCoordinatesData(), v, 2);
-                    append(builder, chunk.getVertexAttribute("EXTRA").getValues(), v, 2);
-                    if (chunk.isFloatColorDataAvailable()) {
-                        append(builder, chunk.getFloatColorData(), v, chunk.getColorComponents());
-                    } else {
-                        for (var c = 0; c < chunk.getColorComponents(); c++) {
-                            builder.append(chunk.getColorData()[v * chunk.getColorComponents() + c]).append(' ');
-                        }
-                    }
-                }
-                result.add(builder.toString());
-            }
-        }
-        result.sort(null);
-        return result;
-    }
-
-    /**
-     * Appends the values of a vertex to a description.
-     *
-     * @param builder    description.
-     * @param values     values of every vertex.
-     * @param vertex     index of the vertex.
-     * @param components number of values of each vertex.
-     */
-    private static void append(final StringBuilder builder, final float[] values, final int vertex,
-                               final int components) {
-        for (var c = 0; c < components; c++) {
-            builder.append(Math.round(values[vertex * components + c] * 1000.0f)).append(' ');
-        }
-    }
-
-    /**
      * Checks that the buffer view of an image that does not fit in its buffer is rejected.
      *
      * @throws Exception never happens.
@@ -1286,6 +1237,55 @@ class GLTFLoaderTest {
                 assertArrayEquals(chunk.getColorData(), read.getColorData());
                 assertEquals("quad", read.getName());
             }
+        }
+    }
+
+    /**
+     * Gets a description of each triangle of some chunks, with every attribute of its vertices.
+     *
+     * @param chunks chunks of triangles with indices.
+     * @return sorted descriptions.
+     */
+    private static List<String> signatures(final List<DataChunk> chunks) {
+        final var result = new ArrayList<String>();
+        for (final var chunk : chunks) {
+            final var indices = chunk.getIndicesData();
+            for (var t = 0; t < indices.length; t += TRIANGLE_VERTICES) {
+                final var builder = new StringBuilder();
+                for (var k = 0; k < TRIANGLE_VERTICES; k++) {
+                    final var v = indices[t + k];
+                    append(builder, chunk.getVerticesCoordinatesData(), v, TRIANGLE_VERTICES);
+                    append(builder, chunk.getNormalsData(), v, TRIANGLE_VERTICES);
+                    append(builder, chunk.getTextureCoordinatesData(), v, 2);
+                    append(builder, chunk.getSecondTextureCoordinatesData(), v, 2);
+                    append(builder, chunk.getVertexAttribute("EXTRA").getValues(), v, 2);
+                    if (chunk.isFloatColorDataAvailable()) {
+                        append(builder, chunk.getFloatColorData(), v, chunk.getColorComponents());
+                    } else {
+                        for (var c = 0; c < chunk.getColorComponents(); c++) {
+                            builder.append(chunk.getColorData()[v * chunk.getColorComponents() + c]).append(' ');
+                        }
+                    }
+                }
+                result.add(builder.toString());
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+
+    /**
+     * Appends the values of a vertex to a description.
+     *
+     * @param builder    description.
+     * @param values     values of every vertex.
+     * @param vertex     index of the vertex.
+     * @param components number of values of each vertex.
+     */
+    private static void append(final StringBuilder builder, final float[] values, final int vertex,
+                               final int components) {
+        for (var c = 0; c < components; c++) {
+            builder.append(Math.round(values[vertex * components + c] * 1000.0f)).append(' ');
         }
     }
 

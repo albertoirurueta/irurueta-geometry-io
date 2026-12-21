@@ -2375,6 +2375,200 @@ class BinaryWriterTest {
     }
 
     /**
+     * Checks that version 2 reports exactly the features of a full chunk that it cannot hold.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion2AndFullChunk_reportsLostFeatures() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+        writer.setVersion(BinaryWriter.VERSION_2);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.MATERIAL_NAMES, GeometryFeature.NAMES,
+                GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                GeometryFeature.EXTRA_ATTRIBUTES,
+                GeometryFeature.TRANSFORMS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING),
+                writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that version 3 reports only the material names of a full chunk.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenVersion3AndFullChunk_reportsMaterialNames() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.MATERIAL_NAMES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a plain chunk loses nothing in any version.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
+    void write_whenPlainChunk_reportsNothing(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
+        writer.setVersion(version);
+        final var listener = mock(GeometryWriterListener.class);
+        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
+        withListener.setVersion(version);
+
+        withListener.write();
+
+        assertTrue(withListener.getLostFeatures().isEmpty());
+        verify(listener, never()).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that the listener is notified once for each feature, also with several chunks.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenSeveralChunksLoseSameFeature_notifiesListenerOnce() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(),
+                List.of(createFullChunk(), createFullChunk()), null);
+        final var listener = mock(GeometryWriterListener.class);
+        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
+
+        withListener.write();
+
+        verify(listener).onFeatureLost(withListener, GeometryFeature.MATERIAL_NAMES);
+        verify(listener, times(1)).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that a strict writer fails with the lost feature and is unlocked afterwards.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
+        writer.setVersion(BinaryWriter.VERSION_2);
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertTrue(EnumSet.of(GeometryFeature.MATERIAL_NAMES, GeometryFeature.NAMES,
+                GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                GeometryFeature.EXTRA_ATTRIBUTES,
+                GeometryFeature.TRANSFORMS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING)
+                .contains(ex.getFeature()));
+        assertFalse(writer.isLocked());
+        assertDoesNotThrow(() -> writer.setStrict(false));
+    }
+
+    /**
+     * Checks that a strict writer does not fail when nothing is lost.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndNothingLost_writesFile() throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(out, List.of(chunk), null);
+        writer.setStrict(true);
+
+        writer.write();
+
+        assertChunkEquals(chunk, readFirstChunk(out));
+    }
+
+    /**
+     * Checks that a texture without image is reported as lost.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
+    void write_whenTextureImageNotProvided_reportsTextures(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                        .onValidateTexture(null, createTexture(0)));
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a texture whose image file does not exist is reported as lost.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
+    void write_whenTextureImageDoesNotExist_reportsTextures(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> w.processTextureFile(createTexture(0), tempDir.resolve("missing.png").toFile()));
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
+    }
+
+    /**
+     * Checks that a call to write while writing fails without breaking the writing in progress.
+     *
+     * @param version version to write.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
+    void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var image = Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME));
+        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
+        final var writer = createWriter(out, List.of(chunk), w -> {
+            assertThrows(LockedException.class, w::write);
+            w.processTextureFile(createTexture(0), image.toFile());
+        });
+        writer.setVersion(version);
+
+        writer.write();
+
+        assertTrue(out.length() > Files.size(image));
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer fails when a texture image is not provided.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void write_whenStrictAndTextureImageNotProvided_throwsLostDataException() throws Exception {
+        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
+        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
+                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                        .onValidateTexture(null, createTexture(0)));
+        writer.setStrict(true);
+
+        final var ex = assertThrows(LostDataException.class, writer::write);
+
+        assertEquals(GeometryFeature.TEXTURES, ex.getFeature());
+        assertFalse(writer.isLocked());
+    }
+
+    /**
      * Creates the loader matching the extension of a mesh file.
      *
      * @param file mesh file.
@@ -2636,200 +2830,6 @@ class BinaryWriterTest {
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         createWriter(outF, List.of(chunks), null).write();
         return outF;
-    }
-
-    /**
-     * Checks that version 2 reports exactly the features of a full chunk that it cannot hold.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenVersion2AndFullChunk_reportsLostFeatures() throws Exception {
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
-        writer.setVersion(BinaryWriter.VERSION_2);
-
-        writer.write();
-
-        assertEquals(EnumSet.of(GeometryFeature.MATERIAL_NAMES, GeometryFeature.NAMES,
-                GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
-                GeometryFeature.EXTRA_ATTRIBUTES,
-                GeometryFeature.TRANSFORMS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING),
-                writer.getLostFeatures());
-    }
-
-    /**
-     * Checks that version 3 reports only the material names of a full chunk.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenVersion3AndFullChunk_reportsMaterialNames() throws Exception {
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
-
-        writer.write();
-
-        assertEquals(EnumSet.of(GeometryFeature.MATERIAL_NAMES), writer.getLostFeatures());
-    }
-
-    /**
-     * Checks that a plain chunk loses nothing in any version.
-     *
-     * @param version version to write.
-     * @throws Exception if any unexpected error occurs.
-     */
-    @ParameterizedTest
-    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
-    void write_whenPlainChunk_reportsNothing(final byte version) throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
-        writer.setVersion(version);
-        final var listener = mock(GeometryWriterListener.class);
-        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
-        withListener.setVersion(version);
-
-        withListener.write();
-
-        assertTrue(withListener.getLostFeatures().isEmpty());
-        verify(listener, never()).onFeatureLost(any(), any());
-    }
-
-    /**
-     * Checks that the listener is notified once for each feature, also with several chunks.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenSeveralChunksLoseSameFeature_notifiesListenerOnce() throws Exception {
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(),
-                List.of(createFullChunk(), createFullChunk()), null);
-        final var listener = mock(GeometryWriterListener.class);
-        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
-
-        withListener.write();
-
-        verify(listener).onFeatureLost(withListener, GeometryFeature.MATERIAL_NAMES);
-        verify(listener, times(1)).onFeatureLost(any(), any());
-    }
-
-    /**
-     * Checks that a strict writer fails with the lost feature and is unlocked afterwards.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenStrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(createFullChunk()), null);
-        writer.setVersion(BinaryWriter.VERSION_2);
-        writer.setStrict(true);
-
-        final var ex = assertThrows(LostDataException.class, writer::write);
-
-        assertTrue(EnumSet.of(GeometryFeature.MATERIAL_NAMES, GeometryFeature.NAMES,
-                GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
-                GeometryFeature.EXTRA_ATTRIBUTES,
-                GeometryFeature.TRANSFORMS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURE_SAMPLING)
-                .contains(ex.getFeature()));
-        assertFalse(writer.isLocked());
-        assertDoesNotThrow(() -> writer.setStrict(false));
-    }
-
-    /**
-     * Checks that a strict writer does not fail when nothing is lost.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenStrictAndNothingLost_writesFile() throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
-        final var writer = createWriter(out, List.of(chunk), null);
-        writer.setStrict(true);
-
-        writer.write();
-
-        assertChunkEquals(chunk, readFirstChunk(out));
-    }
-
-    /**
-     * Checks that a texture without image is reported as lost.
-     *
-     * @param version version to write.
-     * @throws Exception if any unexpected error occurs.
-     */
-    @ParameterizedTest
-    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
-    void write_whenTextureImageNotProvided_reportsTextures(final byte version) throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
-                w -> ((MaterialLoaderListener) w.getInternalListeners())
-                        .onValidateTexture(null, createTexture(0)));
-        writer.setVersion(version);
-
-        writer.write();
-
-        assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
-    }
-
-    /**
-     * Checks that a texture whose image file does not exist is reported as lost.
-     *
-     * @param version version to write.
-     * @throws Exception if any unexpected error occurs.
-     */
-    @ParameterizedTest
-    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
-    void write_whenTextureImageDoesNotExist_reportsTextures(final byte version) throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
-                w -> w.processTextureFile(createTexture(0), tempDir.resolve("missing.png").toFile()));
-        writer.setVersion(version);
-
-        writer.write();
-
-        assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
-    }
-
-    /**
-     * Checks that a call to write while writing fails without breaking the writing in progress.
-     *
-     * @param version version to write.
-     * @throws Exception if any unexpected error occurs.
-     */
-    @ParameterizedTest
-    @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
-    void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var image = Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME));
-        final var out = tempDir.resolve(OUTPUT_NAME).toFile();
-        final var writer = createWriter(out, List.of(chunk), w -> {
-            assertThrows(LockedException.class, w::write);
-            w.processTextureFile(createTexture(0), image.toFile());
-        });
-        writer.setVersion(version);
-
-        writer.write();
-
-        assertTrue(out.length() > Files.size(image));
-        assertTrue(writer.getLostFeatures().isEmpty());
-    }
-
-    /**
-     * Checks that a strict writer fails when a texture image is not provided.
-     *
-     * @throws Exception if any unexpected error occurs.
-     */
-    @Test
-    void write_whenStrictAndTextureImageNotProvided_throwsLostDataException() throws Exception {
-        final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
-                w -> ((MaterialLoaderListener) w.getInternalListeners())
-                        .onValidateTexture(null, createTexture(0)));
-        writer.setStrict(true);
-
-        final var ex = assertThrows(LostDataException.class, writer::write);
-
-        assertEquals(GeometryFeature.TEXTURES, ex.getFeature());
-        assertFalse(writer.isLocked());
     }
 
     /**

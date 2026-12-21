@@ -35,7 +35,7 @@ class GeometryFormatTest {
     /**
      * Number of constants defined by the enum.
      */
-    private static final int CONSTANTS_COUNT = 13;
+    private static final int CONSTANTS_COUNT = 17;
 
     /**
      * Expected constants in declaration order.
@@ -53,7 +53,11 @@ class GeometryFormatTest {
             GeometryFormat.XYZ,
             GeometryFormat.PCD,
             GeometryFormat.E57,
-            GeometryFormat.LAS
+            GeometryFormat.LAS,
+            GeometryFormat.COLMAP,
+            GeometryFormat.NVM,
+            GeometryFormat.BUNDLER,
+            GeometryFormat.MESHROOM
     };
 
     /**

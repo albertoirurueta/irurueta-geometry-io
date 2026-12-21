@@ -82,5 +82,25 @@ public enum GeometryFormat {
     /**
      * LAS format (ASPRS) of lidar point clouds.
      */
-    LAS
+    LAS,
+
+    /**
+     * COLMAP sparse model (cameras, images and points3D, text or binary).
+     */
+    COLMAP,
+
+    /**
+     * VisualSfM NVM file.
+     */
+    NVM,
+
+    /**
+     * Bundler bundle.out file.
+     */
+    BUNDLER,
+
+    /**
+     * Meshroom / AliceVision SfM file (.sfm or .json).
+     */
+    MESHROOM
 }

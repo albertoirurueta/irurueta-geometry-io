@@ -208,6 +208,59 @@ class USDZPackageWriter implements Closeable {
     }
 
     /**
+     * Writes the central directory and the end record. The output is flushed but not closed. Calling it again has
+     * no effect. The directory always starts within the limit, because {@code add} rejects data that would end
+     * beyond it.
+     *
+     * @throws IOException if writing fails.
+     */
+    @Override
+    public void close() throws IOException {
+        if (closed) {
+            return;
+        }
+        closed = true;
+
+        final var directoryOffset = position;
+        for (final var entry : entries) {
+            final var buffer = ByteBuffer.allocate(CENTRAL_HEADER_SIZE + entry.name.length)
+                    .order(ByteOrder.LITTLE_ENDIAN);
+            buffer.putInt(CENTRAL_SIGNATURE);
+            buffer.putShort(VERSION);
+            buffer.putShort(VERSION);
+            buffer.putShort(FLAGS_UTF8);
+            buffer.putShort((short) 0);
+            buffer.putShort(DOS_TIME);
+            buffer.putShort(DOS_DATE);
+            buffer.putInt((int) entry.crc);
+            buffer.putInt((int) entry.size);
+            buffer.putInt((int) entry.size);
+            buffer.putShort((short) entry.name.length);
+            buffer.putShort((short) 0);
+            buffer.putShort((short) 0);
+            buffer.putShort((short) 0);
+            buffer.putShort((short) 0);
+            buffer.putInt(0);
+            buffer.putInt((int) entry.offset);
+            buffer.put(entry.name);
+            write(buffer.array(), 0, buffer.position());
+        }
+        final var directorySize = position - directoryOffset;
+
+        final var end = ByteBuffer.allocate(END_RECORD_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        end.putInt(END_SIGNATURE);
+        end.putShort((short) 0);
+        end.putShort((short) 0);
+        end.putShort((short) entries.size());
+        end.putShort((short) entries.size());
+        end.putInt((int) directorySize);
+        end.putInt((int) directoryOffset);
+        end.putShort((short) 0);
+        write(end.array(), 0, END_RECORD_SIZE);
+        out.flush();
+    }
+
+    /**
      * Checks, before the output is opened, that a package with the given files can be written. It is an estimation
      * of the offsets, because names are not known: {@link #add(String, long, long, InputStream)} checks the exact
      * values.
@@ -309,59 +362,6 @@ class USDZPackageWriter implements Closeable {
 
         names.add(name);
         entries.add(new Entry(nameBytes, crc, size, localOffset));
-    }
-
-    /**
-     * Writes the central directory and the end record. The output is flushed but not closed. Calling it again has
-     * no effect. The directory always starts within the limit, because {@code add} rejects data that would end
-     * beyond it.
-     *
-     * @throws IOException if writing fails.
-     */
-    @Override
-    public void close() throws IOException {
-        if (closed) {
-            return;
-        }
-        closed = true;
-
-        final var directoryOffset = position;
-        for (final var entry : entries) {
-            final var buffer = ByteBuffer.allocate(CENTRAL_HEADER_SIZE + entry.name.length)
-                    .order(ByteOrder.LITTLE_ENDIAN);
-            buffer.putInt(CENTRAL_SIGNATURE);
-            buffer.putShort(VERSION);
-            buffer.putShort(VERSION);
-            buffer.putShort(FLAGS_UTF8);
-            buffer.putShort((short) 0);
-            buffer.putShort(DOS_TIME);
-            buffer.putShort(DOS_DATE);
-            buffer.putInt((int) entry.crc);
-            buffer.putInt((int) entry.size);
-            buffer.putInt((int) entry.size);
-            buffer.putShort((short) entry.name.length);
-            buffer.putShort((short) 0);
-            buffer.putShort((short) 0);
-            buffer.putShort((short) 0);
-            buffer.putShort((short) 0);
-            buffer.putInt(0);
-            buffer.putInt((int) entry.offset);
-            buffer.put(entry.name);
-            write(buffer.array(), 0, buffer.position());
-        }
-        final var directorySize = position - directoryOffset;
-
-        final var end = ByteBuffer.allocate(END_RECORD_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        end.putInt(END_SIGNATURE);
-        end.putShort((short) 0);
-        end.putShort((short) 0);
-        end.putShort((short) entries.size());
-        end.putShort((short) entries.size());
-        end.putInt((int) directorySize);
-        end.putInt((int) directoryOffset);
-        end.putShort((short) 0);
-        write(end.array(), 0, END_RECORD_SIZE);
-        out.flush();
     }
 
     /**

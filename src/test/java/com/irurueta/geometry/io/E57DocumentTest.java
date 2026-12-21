@@ -110,6 +110,79 @@ class E57DocumentTest {
     private static final long COUNT_2 = 7L;
 
     /**
+     * Pose element with a rotation and a translation.
+     */
+    private static final String IMAGE_POSE = "<pose type=\"Structure\"><rotation type=\"Structure\">"
+            + "<w type=\"Float\">0.5</w><x type=\"Float\">0.5</x><y type=\"Float\">0.5</y>"
+            + "<z type=\"Float\">0.5</z></rotation><translation type=\"Structure\">"
+            + "<x type=\"Float\">1.0</x><y type=\"Float\">2.0</y><z type=\"Float\">3.0</z></translation></pose>";
+
+    /**
+     * Width of the pinhole image.
+     */
+    private static final int IMAGE_WIDTH = 640;
+
+    /**
+     * Height of the pinhole image.
+     */
+    private static final int IMAGE_HEIGHT = 480;
+
+    /**
+     * Focal length of the pinhole image.
+     */
+    private static final double FOCAL_LENGTH = 0.01;
+
+    /**
+     * Width of a pixel of the pinhole image.
+     */
+    private static final double PIXEL_WIDTH = 1e-5;
+
+    /**
+     * Height of a pixel of the pinhole image.
+     */
+    private static final double PIXEL_HEIGHT = 2e-5;
+
+    /**
+     * Horizontal principal point of the pinhole image.
+     */
+    private static final double PRINCIPAL_X = 320.5;
+
+    /**
+     * Vertical principal point of the pinhole image.
+     */
+    private static final double PRINCIPAL_Y = 240.5;
+
+    /**
+     * Number of numeric values of the pinhole representation.
+     */
+    private static final int PINHOLE_VALUES = 7;
+
+    /**
+     * Width of the spherical image.
+     */
+    private static final int SPHERICAL_WIDTH = 100;
+
+    /**
+     * Height of a pixel of the spherical image.
+     */
+    private static final double SPHERICAL_PIXEL_HEIGHT = 0.02;
+
+    /**
+     * Radius of the cylindrical image.
+     */
+    private static final double RADIUS = 4.5;
+
+    /**
+     * Vertical principal point of the cylindrical image.
+     */
+    private static final double CYLINDER_PRINCIPAL_Y = 30.0;
+
+    /**
+     * Tolerance of the comparisons of numbers.
+     */
+    private static final double IMAGE_TOLERANCE = 1e-12;
+
+    /**
      * Name of the first scan.
      */
     private static final String NAME = "scan one";
@@ -559,6 +632,131 @@ class E57DocumentTest {
         };
 
         assertThrows(LoaderException.class, () -> document.write(out));
+    }
+
+    /**
+     * Verifies that a pinhole image is read with all its values and its blob skipped.
+     *
+     * @throws LoaderException if the XML is not read.
+     */
+    @Test
+    void getImages_whenPinholeImage_returnsValues() throws LoaderException {
+        final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
+                + "<name type=\"String\">img</name><guid type=\"String\">{g}</guid>"
+                + "<associatedData3DGuid type=\"String\">{s}</associatedData3DGuid>" + IMAGE_POSE
+                + "<pinholeRepresentation type=\"Structure\">"
+                + "<jpegImage type=\"Blob\" fileOffset=\"48\" length=\"10\"/>"
+                + "<imageWidth type=\"Integer\">640</imageWidth><imageHeight type=\"Integer\">480</imageHeight>"
+                + "<focalLength type=\"Float\">0.01</focalLength><pixelWidth type=\"Float\">1e-5</pixelWidth>"
+                + "<pixelHeight type=\"Float\">2e-5</pixelHeight>"
+                + "<principalPointX type=\"Float\">320.5</principalPointX>"
+                + "<principalPointY type=\"Float\">240.5</principalPointY></pinholeRepresentation>"
+                + "<unknown type=\"Structure\"><a type=\"Float\">1</a></unknown></vectorChild></images2D>");
+
+        final var images = read(xml).getImages();
+
+        assertEquals(1, images.size());
+        final var image = images.get(0);
+        assertEquals("img", image.name());
+        assertEquals("{g}", image.guid());
+        assertEquals("{s}", image.associatedGuid());
+        assertArrayEquals(new double[]{0.5, 0.5, 0.5, 0.5}, image.rotation(), IMAGE_TOLERANCE);
+        assertArrayEquals(new double[]{1.0, 2.0, 3.0}, image.translation(), IMAGE_TOLERANCE);
+        assertEquals(E57Image.Kind.PINHOLE, image.kind());
+        assertEquals(IMAGE_WIDTH, image.width());
+        assertEquals(IMAGE_HEIGHT, image.height());
+        assertEquals(FOCAL_LENGTH, image.focalLength(), IMAGE_TOLERANCE);
+        assertEquals(PIXEL_WIDTH, image.pixelWidth(), IMAGE_TOLERANCE);
+        assertEquals(PIXEL_HEIGHT, image.pixelHeight(), IMAGE_TOLERANCE);
+        assertEquals(PRINCIPAL_X, image.principalPointX(), IMAGE_TOLERANCE);
+        assertEquals(PRINCIPAL_Y, image.principalPointY(), IMAGE_TOLERANCE);
+        assertEquals(PINHOLE_VALUES, image.rawValues().size());
+        assertFalse(image.rawValues().containsKey("jpegImage"));
+    }
+
+    /**
+     * Verifies that spherical and cylindrical images keep their raw values.
+     *
+     * @throws LoaderException if the XML is not read.
+     */
+    @Test
+    void getImages_whenSphericalAndCylindrical_returnsKindsAndRawValues() throws LoaderException {
+        final var xml = root("<images2D type=\"Vector\">"
+                + "<vectorChild type=\"Structure\"><sphericalRepresentation type=\"Structure\">"
+                + "<imageWidth type=\"Integer\">100</imageWidth><imageHeight type=\"Integer\">50</imageHeight>"
+                + "<pixelWidth type=\"Float\">0.01</pixelWidth><pixelHeight type=\"Float\">0.02</pixelHeight>"
+                + "</sphericalRepresentation></vectorChild>"
+                + "<vectorChild type=\"Structure\"><cylindricalRepresentation type=\"Structure\">"
+                + "<imageWidth type=\"Integer\">200</imageWidth><imageHeight type=\"Integer\">60</imageHeight>"
+                + "<radius type=\"Float\">4.5</radius><principalPointY type=\"Float\">30</principalPointY>"
+                + "</cylindricalRepresentation></vectorChild></images2D>");
+
+        final var images = read(xml).getImages();
+
+        assertEquals(2, images.size());
+        assertEquals(E57Image.Kind.SPHERICAL, images.get(0).kind());
+        assertEquals(SPHERICAL_WIDTH, images.get(0).width());
+        assertEquals(SPHERICAL_PIXEL_HEIGHT, images.get(0).pixelHeight(), IMAGE_TOLERANCE);
+        assertNull(images.get(0).rotation());
+        assertNull(images.get(0).translation());
+        assertNull(images.get(0).name());
+        assertEquals(E57Image.Kind.CYLINDRICAL, images.get(1).kind());
+        assertEquals(RADIUS, images.get(1).rawValues().get("radius"), IMAGE_TOLERANCE);
+        assertEquals(CYLINDER_PRINCIPAL_Y, images.get(1).principalPointY(), IMAGE_TOLERANCE);
+    }
+
+    /**
+     * Verifies that an image without representation has no kind.
+     *
+     * @throws LoaderException if the XML is not read.
+     */
+    @Test
+    void getImages_whenNoRepresentation_returnsNullKind() throws LoaderException {
+        final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
+                + "<name type=\"String\">x</name></vectorChild></images2D>");
+
+        final var image = read(xml).getImages().get(0);
+
+        assertNull(image.kind());
+        assertTrue(image.rawValues().isEmpty());
+    }
+
+    /**
+     * Verifies that a document without images2D has no images.
+     *
+     * @throws LoaderException if the XML is not read.
+     */
+    @Test
+    void getImages_whenNoImages2D_returnsEmpty() throws LoaderException {
+        assertTrue(read(root("")).getImages().isEmpty());
+    }
+
+    /**
+     * Verifies that an empty images2D, as written by the writer, has no images.
+     *
+     * @throws IOException     if the document cannot be written.
+     * @throws LoaderException if the XML is not written or read.
+     */
+    @Test
+    void getImages_whenWrittenDocument_returnsEmpty() throws IOException, LoaderException {
+        final var out = new ByteArrayOutputStream();
+        new E57Document(List.of()).write(out);
+
+        final var document = E57Document.read(new ByteArrayInputStream(out.toByteArray()));
+
+        assertTrue(document.getImages().isEmpty());
+    }
+
+    /**
+     * Verifies that an invalid number in an image is rejected.
+     */
+    @Test
+    void read_whenInvalidImageNumber_throwsLoaderException() {
+        final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
+                + "<pinholeRepresentation type=\"Structure\"><focalLength type=\"Float\">abc</focalLength>"
+                + "</pinholeRepresentation></vectorChild></images2D>");
+
+        assertThrows(LoaderException.class, () -> read(xml));
     }
 
     /**

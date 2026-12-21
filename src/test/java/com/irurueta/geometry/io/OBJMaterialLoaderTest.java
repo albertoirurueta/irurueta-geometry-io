@@ -1096,19 +1096,6 @@ class OBJMaterialLoaderTest {
     }
 
     /**
-     * Provides files without material definitions.
-     *
-     * @return stream of file contents.
-     */
-    private static Stream<Arguments> filesWithoutMaterials() {
-        return Stream.of(
-                Arguments.of((Object) new String[]{}),
-                Arguments.of((Object) new String[]{"# comment only"}),
-                Arguments.of((Object) new String[]{"", "   ", "\t"}),
-                Arguments.of((Object) new String[]{"unknown directive 1 2 3"}));
-    }
-
-    /**
      * Checks that the PBR scalar and color statements are read.
      *
      * @throws IOException       if an I/O error occurs.
@@ -1300,6 +1287,19 @@ class OBJMaterialLoaderTest {
             assertEquals("my tex.png", seen.get(0).getFileName());
             assertEquals("pm.png", seen.get(1).getFileName());
         }
+    }
+
+    /**
+     * Provides files without material definitions.
+     *
+     * @return stream of file contents.
+     */
+    private static Stream<Arguments> filesWithoutMaterials() {
+        return Stream.of(
+                Arguments.of((Object) new String[]{}),
+                Arguments.of((Object) new String[]{"# comment only"}),
+                Arguments.of((Object) new String[]{"", "   ", "\t"}),
+                Arguments.of((Object) new String[]{"unknown directive 1 2 3"}));
     }
 
     /**

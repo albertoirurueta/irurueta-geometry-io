@@ -1189,37 +1189,6 @@ class PLYLoaderTest {
     }
 
     /**
-     * Writes a generated binary PLY file whose vertices lie on a diagonal and whose faces form a triangle strip.
-     *
-     * @param dir      directory where the file is written.
-     * @param vertices number of vertices.
-     * @param faces    true to write faces, false to write a point cloud.
-     * @return generated file.
-     * @throws IOException if the file cannot be written.
-     */
-    private static File writeGeneratedMesh(final Path dir, final int vertices, final boolean faces)
-            throws IOException {
-        final var triangles = faces ? vertices - 2 : 0;
-        final var header = ascii(faces ? String.format(MESH_HEADER_FORMAT, vertices, triangles)
-                : String.format(POINT_CLOUD_HEADER_FORMAT, vertices));
-        final var buffer = ByteBuffer.allocate(header.length + vertices * COORDINATES_PER_VERTEX * Float.BYTES
-                + triangles * FACE_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.put(header);
-        for (var i = 0; i < vertices; i++) {
-            buffer.putFloat(i);
-            buffer.putFloat(2.0f * i);
-            buffer.putFloat(-i);
-        }
-        for (var i = 0; i < triangles; i++) {
-            buffer.put((byte) FACE_VERTICES);
-            buffer.putInt(i);
-            buffer.putInt(i + 1);
-            buffer.putInt(i + 2);
-        }
-        return PLYTestFileBuilder.writeBytes(dir, "generated.ply", buffer.array());
-    }
-
-    /**
      * Checks the default value of the setting to read edges and that it can be changed.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1762,25 +1731,6 @@ class PLYLoaderTest {
     }
 
     /**
-     * Finds which vertex of generated files has the coordinates stored at a position.
-     *
-     * @param coords   coordinates of the vertices of a chunk.
-     * @param position position of the vertex in the chunk.
-     * @return index of the vertex in the generated file.
-     */
-    private static int indexOfVertex(final float[] coords, final int position) {
-        for (var i = 0; i < GENERATED_COORDINATES.length; i++) {
-            final var expected = GENERATED_COORDINATES[i];
-            if (expected[0] == coords[COORDINATES_PER_VERTEX * position]
-                    && expected[1] == coords[COORDINATES_PER_VERTEX * position + 1]
-                    && expected[2] == coords[COORDINATES_PER_VERTEX * position + 2]) {
-                return i;
-            }
-        }
-        return fail("Unknown vertex");
-    }
-
-    /**
      * Checks the default value of the setting to read the colors of faces and that it can be changed.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2058,6 +2008,56 @@ class PLYLoaderTest {
 
         assertEquals(2, chunks.size());
         assertArrayEquals(new short[]{0, 0, 0, 0, 0, 0}, chunks.get(1).getColorData());
+    }
+
+    /**
+     * Writes a generated binary PLY file whose vertices lie on a diagonal and whose faces form a triangle strip.
+     *
+     * @param dir      directory where the file is written.
+     * @param vertices number of vertices.
+     * @param faces    true to write faces, false to write a point cloud.
+     * @return generated file.
+     * @throws IOException if the file cannot be written.
+     */
+    private static File writeGeneratedMesh(final Path dir, final int vertices, final boolean faces)
+            throws IOException {
+        final var triangles = faces ? vertices - 2 : 0;
+        final var header = ascii(faces ? String.format(MESH_HEADER_FORMAT, vertices, triangles)
+                : String.format(POINT_CLOUD_HEADER_FORMAT, vertices));
+        final var buffer = ByteBuffer.allocate(header.length + vertices * COORDINATES_PER_VERTEX * Float.BYTES
+                + triangles * FACE_BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        buffer.put(header);
+        for (var i = 0; i < vertices; i++) {
+            buffer.putFloat(i);
+            buffer.putFloat(2.0f * i);
+            buffer.putFloat(-i);
+        }
+        for (var i = 0; i < triangles; i++) {
+            buffer.put((byte) FACE_VERTICES);
+            buffer.putInt(i);
+            buffer.putInt(i + 1);
+            buffer.putInt(i + 2);
+        }
+        return PLYTestFileBuilder.writeBytes(dir, "generated.ply", buffer.array());
+    }
+
+    /**
+     * Finds which vertex of generated files has the coordinates stored at a position.
+     *
+     * @param coords   coordinates of the vertices of a chunk.
+     * @param position position of the vertex in the chunk.
+     * @return index of the vertex in the generated file.
+     */
+    private static int indexOfVertex(final float[] coords, final int position) {
+        for (var i = 0; i < GENERATED_COORDINATES.length; i++) {
+            final var expected = GENERATED_COORDINATES[i];
+            if (expected[0] == coords[COORDINATES_PER_VERTEX * position]
+                    && expected[1] == coords[COORDINATES_PER_VERTEX * position + 1]
+                    && expected[2] == coords[COORDINATES_PER_VERTEX * position + 2]) {
+                return i;
+            }
+        }
+        return fail("Unknown vertex");
     }
 
     /**

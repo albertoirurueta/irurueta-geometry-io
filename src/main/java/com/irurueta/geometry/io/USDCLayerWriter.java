@@ -747,6 +747,21 @@ class USDCLayerWriter extends USDLayerWriter {
         file.setLength(0);
     }
 
+    @Override
+    public void close() throws IOException {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        try {
+            if (begun && !ended) {
+                flushBuffer();
+            }
+        } finally {
+            file.close();
+        }
+    }
+
     /**
      * Sets the largest integer array (see {@link #intArray(String, int[], int)}) that is written compressed, as
      * OpenUSD does for arrays of at least {@value #MIN_COMPRESSED_ARRAY} elements. By default none is compressed.
@@ -978,21 +993,6 @@ class USDCLayerWriter extends USDLayerWriter {
     @Override
     long getLength() {
         return position();
-    }
-
-    @Override
-    public void close() throws IOException {
-        if (closed) {
-            return;
-        }
-        closed = true;
-        try {
-            if (begun && !ended) {
-                flushBuffer();
-            }
-        } finally {
-            file.close();
-        }
     }
 
     /**

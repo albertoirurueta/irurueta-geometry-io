@@ -31,10 +31,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -740,6 +742,16 @@ class FormatConversionTest {
     private static final double GLOBAL_ERROR = 1e-4;
 
     /**
+     * Reprojection error of the first point of the COLMAP binary source.
+     */
+    private static final double SFM_FIRST_ERROR = 0.5;
+
+    /**
+     * Reprojection error of the second point of the COLMAP binary source.
+     */
+    private static final double SFM_SECOND_ERROR = 0.25;
+
+    /**
      * Origin of the cloud with UTM coordinates: easting, northing and height.
      */
     private static final double[] UTM_ORIGIN = {500000.0, 4500000.0, 100.0};
@@ -763,6 +775,118 @@ class FormatConversionTest {
      * Number of points of the point cloud sources.
      */
     private static final int CLOUD_POINTS = 4;
+
+    /**
+     * Features that the writers must report as lost when they write a structure-from-motion source, in the order of
+     * the columns of {@link Target}. Every source holds the same kinds of data (cameras, images, coloured points with
+     * the attributes {@code error} and {@code track_length}), so the row is the same for all of them: the cameras are
+     * lost by every target, which only COLMAP can hold, and the colours and attributes depend on the target.
+     */
+    private static final List<Set<GeometryFeature>> SFM_LOST = List.of(
+            lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.POINTS, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS));
+
+    /**
+     * Features that the writers must report as lost when they write a structure-from-motion source, by source and
+     * target. The columns follow the order of {@link Target}.
+     */
+    private static final Map<SfMSource, List<Set<GeometryFeature>>> EXPECTED_LOST_SFM = new EnumMap<>(Map.of(
+            SfMSource.COLMAP_TEXT, SFM_LOST, SfMSource.COLMAP_BINARY, SFM_LOST, SfMSource.NVM, SFM_LOST,
+            SfMSource.BUNDLER, SFM_LOST, SfMSource.MESHROOM, SFM_LOST));
+
+    /**
+     * Features that {@link COLMAPWriter} must report as lost when it writes a structure-from-motion source. COLMAP
+     * holds cameras, images and tracks, so only the inverse distortion of NVM, which it cannot hold, is approximated
+     * and reported.
+     */
+    private static final Map<SfMSource, Set<GeometryFeature>> EXPECTED_LOST_TO_COLMAP = new EnumMap<>(Map.of(
+            SfMSource.COLMAP_TEXT, lost(), SfMSource.COLMAP_BINARY, lost(),
+            SfMSource.NVM, lost(GeometryFeature.LENS_DISTORTION),
+            SfMSource.BUNDLER, lost(), SfMSource.MESHROOM, lost()));
+
+    /**
+     * Number of cameras, images and points of the structure-from-motion sources.
+     */
+    private static final int SFM_COUNT = 2;
+
+    /**
+     * Width of the images of the structure-from-motion sources.
+     */
+    private static final int SFM_WIDTH = 64;
+
+    /**
+     * Height of the images of the structure-from-motion sources.
+     */
+    private static final int SFM_HEIGHT = 48;
+
+    /**
+     * Name of the first image of the structure-from-motion sources.
+     */
+    private static final String SFM_FIRST_IMAGE = "a.png";
+
+    /**
+     * Name of the second image of the structure-from-motion sources.
+     */
+    private static final String SFM_SECOND_IMAGE = "b.png";
+
+    /**
+     * Name of the folder of the files of the structure-from-motion sources.
+     */
+    private static final String SFM_FOLDER = "sfm";
+
+    /**
+     * Name of the folder where the COLMAP models are written.
+     */
+    private static final String COLMAP_OUTPUT_FOLDER = "colmap-out";
+
+    /**
+     * Id of the camera model {@code SIMPLE_RADIAL} of COLMAP.
+     */
+    private static final int COLMAP_SIMPLE_RADIAL_ID = 2;
+
+    /**
+     * Size of the buffers of the binary COLMAP sources.
+     */
+    private static final int COLMAP_BUFFER_SIZE = 1024;
+
+    /**
+     * Document of a Meshroom source. It has two views that share a pinhole intrinsic, two poses and two landmarks.
+     */
+    private static final String MESHROOM_DOCUMENT = """
+            {"version":["1","2","0"],
+            "views":[
+            {"viewId":"1001","poseId":"2001","intrinsicId":"3001","path":"/photos/a.png","width":"64","height":"48"},
+            {"viewId":"1002","poseId":"2002","intrinsicId":"3001","path":"/photos/b.png","width":"64","height":"48"}],
+            "intrinsics":[{"intrinsicId":"3001","width":"64","height":"48","sensorWidth":"36","type":"pinhole",
+            "pxFocalLength":"50","principalPoint":["0","0"],"distortionParams":[]}],
+            "poses":[
+            {"poseId":"2001","pose":{"transform":{"rotation":["1","0","0","0","1","0","0","0","1"],
+            "center":["0","0","0"]}}},
+            {"poseId":"2002","pose":{"transform":{"rotation":["1","0","0","0","1","0","0","0","1"],
+            "center":["1","0","0"]}}}],
+            "structure":[
+            {"landmarkId":"1","color":["255","0","0"],"X":["0","0","5"],"observations":[
+            {"observationId":"1001","featureId":"0","x":["32","24"]},
+            {"observationId":"1002","featureId":"1","x":["22","24"]}]},
+            {"landmarkId":"2","color":["0","255","0"],"X":["1","1","6"],"observations":[
+            {"observationId":"1001","featureId":"2","x":["40","32"]},
+            {"observationId":"1002","featureId":"3","x":["32","32"]}]}]}
+            """;
 
     /**
      * Folder where the files are created.
@@ -939,6 +1063,37 @@ class FormatConversionTest {
          * E57.
          */
         E57
+    }
+
+    /**
+     * Structure-from-motion formats that are read, each one with cameras, two images, two coloured points and their
+     * tracks.
+     */
+    enum SfMSource {
+        /**
+         * COLMAP text model, with a radial lens distortion.
+         */
+        COLMAP_TEXT,
+
+        /**
+         * COLMAP binary model, with a radial lens distortion.
+         */
+        COLMAP_BINARY,
+
+        /**
+         * VisualSfM NVM file, with a radial distortion that COLMAP cannot hold.
+         */
+        NVM,
+
+        /**
+         * Bundler file with its list of images.
+         */
+        BUNDLER,
+
+        /**
+         * Meshroom file with a pinhole camera.
+         */
+        MESHROOM
     }
 
     /**
@@ -1422,6 +1577,103 @@ class FormatConversionTest {
         assertTrue(wideActual.size() > 1);
         assertEquals(wideExpected.get(0).getVerticesCoordinatesData().length,
                 wideActual.stream().mapToInt(chunk -> chunk.getVerticesCoordinatesData().length).sum());
+    }
+
+    /**
+     * Checks that every structure-from-motion source is converted to every other target format, and that the
+     * cameras are always reported as lost, because those formats cannot hold them.
+     *
+     * @param source format that is read.
+     * @param target format that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sfmPairs")
+    void write_whenSfMSourceAndTarget_reportsExpectedLostFeatures(final SfMSource source, final Target target)
+            throws Exception {
+        final var expected = EXPECTED_LOST_SFM.get(source).get(target.ordinal());
+        final var file = createSfMSource(folder.resolve(SFM_FOLDER), source);
+
+        assertEquals(expected, convert(file, target, true).lost());
+    }
+
+    /**
+     * Checks that every row of the structure-from-motion matrix has one cell for each target.
+     *
+     * @param source format that is read.
+     */
+    @ParameterizedTest
+    @EnumSource(SfMSource.class)
+    void expectedLostSfM_whenSource_hasOneCellForEachTarget(final SfMSource source) {
+        assertEquals(Target.values().length, EXPECTED_LOST_SFM.get(source).size());
+    }
+
+    /**
+     * Checks the features that the COLMAP writer reports as lost for every structure-from-motion source and storage
+     * mode.
+     *
+     * @param source format that is read.
+     * @param mode   storage mode of the model that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sfmColmapPairs")
+    void write_whenSfMSourceToColmap_reportsExpectedLostFeatures(final SfMSource source,
+                                                                  final COLMAPStorageMode mode) throws Exception {
+        final var file = createSfMSource(folder.resolve(SFM_FOLDER), source);
+
+        assertEquals(EXPECTED_LOST_TO_COLMAP.get(source), convertToColmap(file, mode).lost());
+    }
+
+    /**
+     * Checks that the model written by the COLMAP writer holds the cameras, the images and the points of every
+     * structure-from-motion source, and that COLMAP storage modes can be read back.
+     *
+     * @param source format that is read.
+     * @param mode   storage mode of the model that is written.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @MethodSource("sfmColmapPairs")
+    void write_whenSfMSourceToColmap_readsBackCamerasImagesAndPoints(final SfMSource source,
+                                                                      final COLMAPStorageMode mode)
+            throws Exception {
+        final var file = createSfMSource(folder.resolve(SFM_FOLDER), source);
+
+        final var result = convertToColmap(file, mode);
+
+        try (var loader = new COLMAPLoader(new File(result.output(), "cameras" + mode.getExtension()))) {
+            assertEquals(SFM_COUNT, loader.getImageCount());
+            assertEquals(SFM_COUNT, loader.getPointCount());
+            assertFalse(loader.getCameras().isEmpty());
+            try (var images = loader.images()) {
+                assertEquals(SFM_FIRST_IMAGE, new File(images.next().getName()).getName());
+            }
+        }
+    }
+
+    /**
+     * Checks that a strict COLMAP writer fails with a {@link LostDataException} when the source has a lens distortion
+     * that COLMAP cannot hold, and not otherwise.
+     *
+     * @param source format that is read.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @ParameterizedTest
+    @EnumSource(SfMSource.class)
+    void write_whenStrictSfMSourceToColmap_throwsOnlyIfSomethingIsLost(final SfMSource source) throws Exception {
+        final var file = createSfMSource(folder.resolve(SFM_FOLDER), source);
+
+        try (var loader = GeometryLoader.create(file)) {
+            final var writer = new COLMAPWriter((SfMLoader) loader, folder.resolve(COLMAP_OUTPUT_FOLDER).toFile());
+            writer.setStrict(true);
+            if (EXPECTED_LOST_TO_COLMAP.get(source).isEmpty()) {
+                writer.write();
+                assertTrue(writer.getLostFeatures().isEmpty());
+            } else {
+                assertThrows(LostDataException.class, writer::write);
+            }
+        }
     }
 
     /**
@@ -2360,6 +2612,219 @@ class FormatConversionTest {
             writer.write();
         }
         return file;
+    }
+
+    /**
+     * Converts a structure-from-motion source to a COLMAP model.
+     *
+     * @param file source file.
+     * @param mode storage mode of the model.
+     * @return lost features and directory of the model.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private Result convertToColmap(final File file, final COLMAPStorageMode mode) throws Exception {
+        final var out = folder.resolve(COLMAP_OUTPUT_FOLDER).toFile();
+        try (var loader = GeometryLoader.create(file)) {
+            final var writer = new COLMAPWriter((SfMLoader) loader, out);
+            writer.setStorageMode(mode);
+            writer.write();
+            return new Result(writer.getLostFeatures(), out);
+        }
+    }
+
+    /**
+     * Provides every structure-from-motion source and every target that is not a COLMAP model.
+     *
+     * @return pairs of source and target.
+     */
+    private static Stream<Arguments> sfmPairs() {
+        return Stream.of(SfMSource.values()).flatMap(source -> Stream.of(Target.values())
+                .map(target -> Arguments.of(source, target)));
+    }
+
+    /**
+     * Provides every structure-from-motion source and every storage mode of COLMAP.
+     *
+     * @return pairs of source and storage mode.
+     */
+    private static Stream<Arguments> sfmColmapPairs() {
+        return Stream.of(SfMSource.values()).flatMap(source -> Stream.of(COLMAPStorageMode.values())
+                .map(mode -> Arguments.of(source, mode)));
+    }
+
+    /**
+     * Creates the source of a structure-from-motion format in a folder. The images are written, so that the size of
+     * the cameras is known.
+     *
+     * @param dir    folder of the source, which is created.
+     * @param source format of the source.
+     * @return file to be loaded.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createSfMSource(final Path dir, final SfMSource source) throws IOException {
+        Files.createDirectories(dir);
+        final var image = new BufferedImage(SFM_WIDTH, SFM_HEIGHT, BufferedImage.TYPE_INT_RGB);
+        assertTrue(ImageIO.write(image, "png", dir.resolve(SFM_FIRST_IMAGE).toFile()));
+        assertTrue(ImageIO.write(image, "png", dir.resolve(SFM_SECOND_IMAGE).toFile()));
+        return switch (source) {
+            case COLMAP_TEXT -> createColmapText(dir);
+            case COLMAP_BINARY -> createColmapBinary(dir);
+            case NVM -> createNvm(dir);
+            case BUNDLER -> createBundler(dir);
+            case MESHROOM -> createMeshroom(dir);
+        };
+    }
+
+    /**
+     * Creates a COLMAP text model with a {@code SIMPLE_RADIAL} camera, two images and two points.
+     *
+     * @param dir folder of the model.
+     * @return {@code cameras.txt}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createColmapText(final Path dir) throws IOException {
+        final var cameras = dir.resolve("cameras.txt");
+        Files.writeString(cameras, "# cameras\n1 SIMPLE_RADIAL 64 48 50 32 24 0.01\n");
+        Files.writeString(dir.resolve("images.txt"), "# images\n"
+                + "1 1 0 0 0 0 0 0 1 a.png\n32 24 1 40 32 2\n"
+                + "2 1 0 0 0 -1 0 0 1 b.png\n22 24 1 32 32 2\n");
+        Files.writeString(dir.resolve("points3D.txt"), "# points\n"
+                + "1 0 0 5 255 0 0 0.5 1 0 2 0\n"
+                + "2 1 1 6 0 255 0 0.25 1 1 2 1\n");
+        return cameras.toFile();
+    }
+
+    /**
+     * Creates a COLMAP binary model with the same content as {@link #createColmapText(Path)}.
+     *
+     * @param dir folder of the model.
+     * @return {@code cameras.bin}.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createColmapBinary(final Path dir) throws IOException {
+        final var cameras = ByteBuffer.allocate(COLMAP_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        cameras.putLong(1).putInt(1).putInt(COLMAP_SIMPLE_RADIAL_ID).putLong(SFM_WIDTH).putLong(SFM_HEIGHT);
+        for (final var parameter : new double[]{50.0, 32.0, 24.0, 0.01}) {
+            cameras.putDouble(parameter);
+        }
+        final var file = dir.resolve("cameras.bin");
+        saveBuffer(file, cameras);
+
+        final var images = ByteBuffer.allocate(COLMAP_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        images.putLong(SFM_COUNT);
+        putColmapImage(images, 1, 0.0, SFM_FIRST_IMAGE, new double[]{32, 24, 1, 40, 32, 2});
+        putColmapImage(images, 2, -1.0, SFM_SECOND_IMAGE, new double[]{22, 24, 1, 32, 32, 2});
+        saveBuffer(dir.resolve("images.bin"), images);
+
+        final var points = ByteBuffer.allocate(COLMAP_BUFFER_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+        points.putLong(SFM_COUNT);
+        putColmapPoint(points, 1, new double[]{0, 0, 5}, new int[]{255, 0, 0}, SFM_FIRST_ERROR);
+        putColmapPoint(points, 2, new double[]{1, 1, 6}, new int[]{0, 255, 0}, SFM_SECOND_ERROR);
+        saveBuffer(dir.resolve("points3D.bin"), points);
+        return file.toFile();
+    }
+
+    /**
+     * Writes an image of a binary COLMAP model, with the identity rotation, one camera and two observations.
+     *
+     * @param buffer       destination.
+     * @param id           id of the image.
+     * @param translationX x component of the translation.
+     * @param name         name of the image.
+     * @param observations x, y and point id of each observation.
+     */
+    private static void putColmapImage(final ByteBuffer buffer, final int id, final double translationX,
+                                       final String name, final double[] observations) {
+        buffer.putInt(id).putDouble(1.0).putDouble(0.0).putDouble(0.0).putDouble(0.0).putDouble(translationX)
+                .putDouble(0.0).putDouble(0.0).putInt(1).put(name.getBytes(StandardCharsets.UTF_8)).put((byte) 0)
+                .putLong(SFM_COUNT);
+        for (var i = 0; i < SFM_COUNT; i++) {
+            buffer.putDouble(observations[3 * i]).putDouble(observations[3 * i + 1])
+                    .putLong((long) observations[3 * i + 2]);
+        }
+    }
+
+    /**
+     * Writes a point of a binary COLMAP model seen by the two images.
+     *
+     * @param buffer   destination.
+     * @param id       id of the point.
+     * @param position coordinates of the point.
+     * @param color    colour of the point.
+     * @param error    reprojection error.
+     */
+    private static void putColmapPoint(final ByteBuffer buffer, final long id, final double[] position,
+                                       final int[] color, final double error) {
+        buffer.putLong(id);
+        for (final var value : position) {
+            buffer.putDouble(value);
+        }
+        for (final var value : color) {
+            buffer.put((byte) value);
+        }
+        buffer.putDouble(error).putLong(SFM_COUNT);
+        for (var i = 1; i <= SFM_COUNT; i++) {
+            buffer.putInt(i).putInt((int) id - 1);
+        }
+    }
+
+    /**
+     * Writes the filled part of a buffer to a file.
+     *
+     * @param file   destination.
+     * @param buffer buffer.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void saveBuffer(final Path file, final ByteBuffer buffer) throws IOException {
+        Files.write(file, Arrays.copyOf(buffer.array(), buffer.position()));
+    }
+
+    /**
+     * Creates an NVM file with two cameras and two points.
+     *
+     * @param dir folder of the file.
+     * @return the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createNvm(final Path dir) throws IOException {
+        final var file = dir.resolve("model.nvm");
+        Files.writeString(file, "NVM_V3\n\n2\n"
+                + "a.png 50 1 0 0 0 0 0 0 0.01 0\n"
+                + "b.png 50 1 0 0 0 1 0 0 0.01 0\n\n2\n"
+                + "0 0 5 255 0 0 2 0 0 0 0 1 1 -10 0\n"
+                + "1 1 6 0 255 0 2 0 2 8 8 1 3 -2 8\n\n0\n\n0\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates a Bundler file with two cameras and two points, and its list of images.
+     *
+     * @param dir folder of the file.
+     * @return the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createBundler(final Path dir) throws IOException {
+        final var file = dir.resolve("bundle.out");
+        Files.writeString(file, "# Bundle file v0.3\n2 2\n"
+                + "50 0.01 0\n1 0 0\n0 -1 0\n0 0 -1\n0 0 0\n"
+                + "50 0.01 0\n1 0 0\n0 -1 0\n0 0 -1\n-1 0 0\n"
+                + "0 0 -5\n255 0 0\n2 0 0 0 0 1 1 -10 0\n"
+                + "1 1 -6\n0 255 0\n2 0 2 8 -8 1 3 -2 -8\n");
+        Files.writeString(dir.resolve("list.txt"), "a.png\nb.png\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates a Meshroom file with two views, a pinhole camera and two landmarks.
+     *
+     * @param dir folder of the file.
+     * @return the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createMeshroom(final Path dir) throws IOException {
+        final var file = dir.resolve("cameras.sfm");
+        Files.writeString(file, MESHROOM_DOCUMENT);
+        return file.toFile();
     }
 
     /**

@@ -285,6 +285,122 @@ class GLTFMaterialWriter {
     }
 
     /**
+     * Indicates whether a material has any Phong property or diffuse map, and so its PBR fields must be derived.
+     *
+     * @param material material.
+     * @return true if it has any.
+     */
+    static boolean hasPhongProperty(final Material material) {
+        return material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()
+                || material.isAmbientBlueColorAvailable() || material.isDiffuseRedColorAvailable()
+                || material.isDiffuseGreenColorAvailable() || material.isDiffuseBlueColorAvailable()
+                || material.isSpecularRedColorAvailable() || material.isSpecularGreenColorAvailable()
+                || material.isSpecularBlueColorAvailable() || material.isSpecularCoefficientAvailable()
+                || material.isTransparencyAvailable() || material.isIlluminationAvailable()
+                || material.isAmbientTextureMapAvailable() || material.isDiffuseTextureMapAvailable()
+                || material.isSpecularTextureMapAvailable() || material.isAlphaTextureMapAvailable()
+                || material.isBumpTextureMapAvailable();
+    }
+
+    /**
+     * Creates a temporary copy of a material whose missing PBR fields are derived from its Phong fields.
+     *
+     * @param material source material, which is not modified.
+     * @return temporary material.
+     */
+    static Material withPbr(final Material material) {
+        final var copy = new Material();
+        copy.setId(material.getId());
+        copy.setDiffuseRedColor(material.getDiffuseRedColor());
+        copy.setDiffuseGreenColor(material.getDiffuseGreenColor());
+        copy.setDiffuseBlueColor(material.getDiffuseBlueColor());
+        if (material.isSpecularCoefficientAvailable()) {
+            copy.setSpecularCoefficient(material.getSpecularCoefficient());
+        }
+        copy.setTransparency(material.getTransparency());
+        copy.setDiffuseTextureMap(material.getDiffuseTextureMap());
+        copy.setAlphaTextureMap(material.getAlphaTextureMap());
+        copy.setAmbientTextureMap(material.getAmbientTextureMap());
+        copy.setSpecularTextureMap(material.getSpecularTextureMap());
+        copy.setBumpTextureMap(material.getBumpTextureMap());
+        copy.setBaseColorRed(material.getBaseColorRed());
+        copy.setBaseColorGreen(material.getBaseColorGreen());
+        copy.setBaseColorBlue(material.getBaseColorBlue());
+        copy.setBaseColorAlpha(material.getBaseColorAlpha());
+        copy.setMetallicFactor(material.getMetallicFactor());
+        copy.setRoughnessFactor(material.getRoughnessFactor());
+        copy.setAlphaCutoff(material.getAlphaCutoff());
+        copy.setEmissiveColorRed(material.getEmissiveColorRed());
+        copy.setEmissiveColorGreen(material.getEmissiveColorGreen());
+        copy.setEmissiveColorBlue(material.getEmissiveColorBlue());
+        copy.setAlphaMode(material.getAlphaMode());
+        copy.setDoubleSided(material.isDoubleSided());
+        copy.setBaseColorTextureMap(material.getBaseColorTextureMap());
+        copy.setMetallicTextureMap(material.getMetallicTextureMap());
+        copy.setRoughnessTextureMap(material.getRoughnessTextureMap());
+        copy.setEmissiveTextureMap(material.getEmissiveTextureMap());
+        copy.setNormalTextureMap(material.getNormalTextureMap());
+        copy.setOcclusionTextureMap(material.getOcclusionTextureMap());
+        MaterialConverter.fillPbr(copy);
+        return copy;
+    }
+
+    /**
+     * Gets the name of a material.
+     *
+     * @param material material.
+     * @return its name, or null if it has none.
+     */
+    static String nameOf(final Material material) {
+        if (material instanceof OBJMaterial obj && obj.isMaterialNameAvailable()) {
+            return obj.getMaterialName();
+        }
+        if (material instanceof ThreeDSMaterial threeDS && threeDS.isMaterialNameAvailable()) {
+            return threeDS.getMaterialName();
+        }
+        return null;
+    }
+
+    /**
+     * Formats a number as JSON.
+     *
+     * @param value value.
+     * @return text of the value, 0 if it is not finite.
+     */
+    static String number(final float value) {
+        return Float.isFinite(value) ? Float.toString(value) : "0.0";
+    }
+
+    /**
+     * Quotes and escapes a text as a JSON string.
+     *
+     * @param text text.
+     * @return JSON string.
+     */
+    static String quote(final String text) {
+        final var result = new StringBuilder(QUOTE);
+        for (var i = 0; i < text.length(); i++) {
+            final var c = text.charAt(i);
+            switch (c) {
+                case '"' -> result.append("\\\"");
+                case '\\' -> result.append("\\\\");
+                case '\n' -> result.append("\\n");
+                case '\r' -> result.append("\\r");
+                case '\t' -> result.append("\\t");
+                default -> {
+                    if (c < ' ') {
+                        final var hex = Integer.toHexString(c);
+                        result.append("\\u").append("0".repeat(UNICODE_DIGITS - hex.length())).append(hex);
+                    } else {
+                        result.append(c);
+                    }
+                }
+            }
+        }
+        return result.append(QUOTE).toString();
+    }
+
+    /**
      * Builds the JSON of the metallic-roughness section.
      *
      * @param source  material with PBR fields.
@@ -474,83 +590,6 @@ class GLTFMaterialWriter {
     }
 
     /**
-     * Indicates whether a material has any Phong property or diffuse map, and so its PBR fields must be derived.
-     *
-     * @param material material.
-     * @return true if it has any.
-     */
-    static boolean hasPhongProperty(final Material material) {
-        return material.isAmbientRedColorAvailable() || material.isAmbientGreenColorAvailable()
-                || material.isAmbientBlueColorAvailable() || material.isDiffuseRedColorAvailable()
-                || material.isDiffuseGreenColorAvailable() || material.isDiffuseBlueColorAvailable()
-                || material.isSpecularRedColorAvailable() || material.isSpecularGreenColorAvailable()
-                || material.isSpecularBlueColorAvailable() || material.isSpecularCoefficientAvailable()
-                || material.isTransparencyAvailable() || material.isIlluminationAvailable()
-                || material.isAmbientTextureMapAvailable() || material.isDiffuseTextureMapAvailable()
-                || material.isSpecularTextureMapAvailable() || material.isAlphaTextureMapAvailable()
-                || material.isBumpTextureMapAvailable();
-    }
-
-    /**
-     * Creates a temporary copy of a material whose missing PBR fields are derived from its Phong fields.
-     *
-     * @param material source material, which is not modified.
-     * @return temporary material.
-     */
-    static Material withPbr(final Material material) {
-        final var copy = new Material();
-        copy.setId(material.getId());
-        copy.setDiffuseRedColor(material.getDiffuseRedColor());
-        copy.setDiffuseGreenColor(material.getDiffuseGreenColor());
-        copy.setDiffuseBlueColor(material.getDiffuseBlueColor());
-        if (material.isSpecularCoefficientAvailable()) {
-            copy.setSpecularCoefficient(material.getSpecularCoefficient());
-        }
-        copy.setTransparency(material.getTransparency());
-        copy.setDiffuseTextureMap(material.getDiffuseTextureMap());
-        copy.setAlphaTextureMap(material.getAlphaTextureMap());
-        copy.setAmbientTextureMap(material.getAmbientTextureMap());
-        copy.setSpecularTextureMap(material.getSpecularTextureMap());
-        copy.setBumpTextureMap(material.getBumpTextureMap());
-        copy.setBaseColorRed(material.getBaseColorRed());
-        copy.setBaseColorGreen(material.getBaseColorGreen());
-        copy.setBaseColorBlue(material.getBaseColorBlue());
-        copy.setBaseColorAlpha(material.getBaseColorAlpha());
-        copy.setMetallicFactor(material.getMetallicFactor());
-        copy.setRoughnessFactor(material.getRoughnessFactor());
-        copy.setAlphaCutoff(material.getAlphaCutoff());
-        copy.setEmissiveColorRed(material.getEmissiveColorRed());
-        copy.setEmissiveColorGreen(material.getEmissiveColorGreen());
-        copy.setEmissiveColorBlue(material.getEmissiveColorBlue());
-        copy.setAlphaMode(material.getAlphaMode());
-        copy.setDoubleSided(material.isDoubleSided());
-        copy.setBaseColorTextureMap(material.getBaseColorTextureMap());
-        copy.setMetallicTextureMap(material.getMetallicTextureMap());
-        copy.setRoughnessTextureMap(material.getRoughnessTextureMap());
-        copy.setEmissiveTextureMap(material.getEmissiveTextureMap());
-        copy.setNormalTextureMap(material.getNormalTextureMap());
-        copy.setOcclusionTextureMap(material.getOcclusionTextureMap());
-        MaterialConverter.fillPbr(copy);
-        return copy;
-    }
-
-    /**
-     * Gets the name of a material.
-     *
-     * @param material material.
-     * @return its name, or null if it has none.
-     */
-    static String nameOf(final Material material) {
-        if (material instanceof OBJMaterial obj && obj.isMaterialNameAvailable()) {
-            return obj.getMaterialName();
-        }
-        if (material instanceof ThreeDSMaterial threeDS && threeDS.isMaterialNameAvailable()) {
-            return threeDS.getMaterialName();
-        }
-        return null;
-    }
-
-    /**
      * Appends a member to a JSON object.
      *
      * @param json   object being built.
@@ -577,45 +616,6 @@ class GLTFMaterialWriter {
             return 0.0f;
         }
         return Math.min(Math.max(value, 0.0f), 1.0f);
-    }
-
-    /**
-     * Formats a number as JSON.
-     *
-     * @param value value.
-     * @return text of the value, 0 if it is not finite.
-     */
-    static String number(final float value) {
-        return Float.isFinite(value) ? Float.toString(value) : "0.0";
-    }
-
-    /**
-     * Quotes and escapes a text as a JSON string.
-     *
-     * @param text text.
-     * @return JSON string.
-     */
-    static String quote(final String text) {
-        final var result = new StringBuilder(QUOTE);
-        for (var i = 0; i < text.length(); i++) {
-            final var c = text.charAt(i);
-            switch (c) {
-                case '"' -> result.append("\\\"");
-                case '\\' -> result.append("\\\\");
-                case '\n' -> result.append("\\n");
-                case '\r' -> result.append("\\r");
-                case '\t' -> result.append("\\t");
-                default -> {
-                    if (c < ' ') {
-                        final var hex = Integer.toHexString(c);
-                        result.append("\\u").append("0".repeat(UNICODE_DIGITS - hex.length())).append(hex);
-                    } else {
-                        result.append(c);
-                    }
-                }
-            }
-        }
-        return result.append(QUOTE).toString();
     }
 
     /**

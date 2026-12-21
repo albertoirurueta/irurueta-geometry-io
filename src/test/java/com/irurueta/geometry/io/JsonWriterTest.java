@@ -1662,127 +1662,6 @@ class JsonWriterTest {
     }
 
     /**
-     * Writes chunks as version 2 through a mocked loader.
-     *
-     * @param base64 true to write arrays as base64.
-     * @param chunks chunks to be written.
-     * @return resulting JSON text.
-     * @throws Exception if writing fails.
-     */
-    private static String writeV2(final boolean base64, final DataChunk... chunks) throws Exception {
-        final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(createLoader(chunks), out);
-        writer.setBase64ArraysEnabled(base64);
-        writer.write();
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Writes an OBJ with textures as version 2 using the given texture options.
-     *
-     * @param embed     true to embed textures.
-     * @param remoteUrl true to enable remote urls.
-     * @param remoteId  true to enable remote ids.
-     * @return resulting JSON text.
-     * @throws Exception if writing fails.
-     */
-    private String writeTexturedObjV2(final boolean embed, final boolean remoteUrl, final boolean remoteId)
-            throws Exception {
-        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, createListener(tempDir));
-        writer.setEmbedTexturedEnabled(embed);
-        writer.setRemoteTextureUrlEnabled(remoteUrl);
-        writer.setRemoteTextureIdEnabled(remoteId);
-        writer.write();
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Writes an OBJ with textures whose remote url and id contain quotes and backslashes.
-     *
-     * @param version version to write.
-     * @return resulting JSON text.
-     * @throws Exception if writing fails.
-     */
-    private String writeEscapedRemoteValues(final int version) throws Exception {
-        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var listener = createListener(tempDir);
-        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
-        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureIdRequested(any(), any(), any());
-        final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
-        writer.setVersion(version);
-        writer.setRemoteTextureUrlEnabled(true);
-        writer.setRemoteTextureIdEnabled(true);
-        writer.write();
-        return out.toString(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Writes an OBJ with textures using the given texture options.
-     *
-     * @param embed     true to embed textures.
-     * @param remoteUrl true to enable remote urls.
-     * @param remoteId  true to enable remote ids.
-     * @return writer after writing.
-     * @throws Exception if writing fails.
-     */
-    private JsonWriter writeTexturedObj(final boolean embed, final boolean remoteUrl, final boolean remoteId)
-            throws Exception {
-        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(),
-                createListener(tempDir));
-        writer.setEmbedTexturedEnabled(embed);
-        writer.setRemoteTextureUrlEnabled(remoteUrl);
-        writer.setRemoteTextureIdEnabled(remoteId);
-        writer.write();
-        return writer;
-    }
-
-    /**
-     * Creates a mocked loader returning the given chunks.
-     *
-     * @param chunks chunks to be returned.
-     * @return mocked loader.
-     * @throws Exception if the loader cannot be stubbed.
-     */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class);
-        final var iterator = Arrays.asList(chunks).iterator();
-        doReturn(new GeometryLoaderIterator() {
-            @Override
-            public boolean hasNext() {
-                return iterator.hasNext();
-            }
-
-            @Override
-            public DataChunk next() {
-                return iterator.next();
-            }
-        }).when(loader).load();
-        return loader;
-    }
-
-    /**
-     * Creates the loader matching the extension of a mesh file.
-     *
-     * @param file mesh file.
-     * @return created loader.
-     * @throws IOException if an I/O error occurs.
-     */
-    private static GeometryLoader createLoader(final File file) throws IOException {
-        final var name = file.getName();
-        if (name.endsWith(".ply")) {
-            return new PLYLoader(file);
-        } else if (name.endsWith(".obj")) {
-            return new OBJLoader(file);
-        } else {
-            return new STLLoader(file);
-        }
-    }
-
-    /**
      * Checks that the remote location of the textures of a JSON source is kept, without image, in both versions.
      *
      * @param version version to write.
@@ -1947,6 +1826,127 @@ class JsonWriterTest {
         assertTrue(json.contains("\"transparency\":255"));
         try (final var loader = jsonLoader(json)) {
             assertEquals(JsonText.MAX_UNSIGNED_BYTE, loader.load().next().getMaterial().getAmbientRedColor());
+        }
+    }
+
+    /**
+     * Writes chunks as version 2 through a mocked loader.
+     *
+     * @param base64 true to write arrays as base64.
+     * @param chunks chunks to be written.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private static String writeV2(final boolean base64, final DataChunk... chunks) throws Exception {
+        final var out = new ByteArrayOutputStream();
+        final var writer = new JsonWriter(createLoader(chunks), out);
+        writer.setBase64ArraysEnabled(base64);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes an OBJ with textures as version 2 using the given texture options.
+     *
+     * @param embed     true to embed textures.
+     * @param remoteUrl true to enable remote urls.
+     * @param remoteId  true to enable remote ids.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private String writeTexturedObjV2(final boolean embed, final boolean remoteUrl, final boolean remoteId)
+            throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var out = new ByteArrayOutputStream();
+        final var writer = new JsonWriter(new OBJLoader(objFile), out, createListener(tempDir));
+        writer.setEmbedTexturedEnabled(embed);
+        writer.setRemoteTextureUrlEnabled(remoteUrl);
+        writer.setRemoteTextureIdEnabled(remoteId);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes an OBJ with textures whose remote url and id contain quotes and backslashes.
+     *
+     * @param version version to write.
+     * @return resulting JSON text.
+     * @throws Exception if writing fails.
+     */
+    private String writeEscapedRemoteValues(final int version) throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var listener = createListener(tempDir);
+        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
+        doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureIdRequested(any(), any(), any());
+        final var out = new ByteArrayOutputStream();
+        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        writer.setVersion(version);
+        writer.setRemoteTextureUrlEnabled(true);
+        writer.setRemoteTextureIdEnabled(true);
+        writer.write();
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Writes an OBJ with textures using the given texture options.
+     *
+     * @param embed     true to embed textures.
+     * @param remoteUrl true to enable remote urls.
+     * @param remoteId  true to enable remote ids.
+     * @return writer after writing.
+     * @throws Exception if writing fails.
+     */
+    private JsonWriter writeTexturedObj(final boolean embed, final boolean remoteUrl, final boolean remoteId)
+            throws Exception {
+        final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
+        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(),
+                createListener(tempDir));
+        writer.setEmbedTexturedEnabled(embed);
+        writer.setRemoteTextureUrlEnabled(remoteUrl);
+        writer.setRemoteTextureIdEnabled(remoteId);
+        writer.write();
+        return writer;
+    }
+
+    /**
+     * Creates a mocked loader returning the given chunks.
+     *
+     * @param chunks chunks to be returned.
+     * @return mocked loader.
+     * @throws Exception if the loader cannot be stubbed.
+     */
+    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
+        final var loader = mock(GeometryLoader.class);
+        final var iterator = Arrays.asList(chunks).iterator();
+        doReturn(new GeometryLoaderIterator() {
+            @Override
+            public boolean hasNext() {
+                return iterator.hasNext();
+            }
+
+            @Override
+            public DataChunk next() {
+                return iterator.next();
+            }
+        }).when(loader).load();
+        return loader;
+    }
+
+    /**
+     * Creates the loader matching the extension of a mesh file.
+     *
+     * @param file mesh file.
+     * @return created loader.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static GeometryLoader createLoader(final File file) throws IOException {
+        final var name = file.getName();
+        if (name.endsWith(".ply")) {
+            return new PLYLoader(file);
+        } else if (name.endsWith(".obj")) {
+            return new OBJLoader(file);
+        } else {
+            return new STLLoader(file);
         }
     }
 
