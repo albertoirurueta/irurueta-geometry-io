@@ -360,7 +360,7 @@ public class BinaryWriter extends GeometryWriter {
             v3Writer = writer;
 
             final var iter = loader.load();
-            writePlyTextures();
+            writeDeclaredTextures();
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();
@@ -397,7 +397,7 @@ public class BinaryWriter extends GeometryWriter {
             dataStream.writeByte(VERSION_2);
 
             final var iter = loader.load();
-            writePlyTextures();
+            writeDeclaredTextures();
 
             while (iter.hasNext()) {
                 final var chunk = iter.next();

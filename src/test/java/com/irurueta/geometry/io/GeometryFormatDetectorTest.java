@@ -145,6 +145,42 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that a 3DS file is detected by content, whatever its name.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenThreeDSContent_returnsThreeDS() throws IOException {
+        final var f = write("mesh.dat", new ThreeDSTestFileBuilder().build());
+
+        assertEquals(GeometryFormat.THREE_DS, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a 3DS file is detected as such, not as binary v2 or STL, with a name of another format.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenThreeDSContentWithStlName_returnsThreeDS() throws IOException {
+        final var f = write("mesh.stl", new ThreeDSTestFileBuilder().build());
+
+        assertEquals(GeometryFormat.THREE_DS, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file that starts with the 3DS magic but is not 3DS is not detected as 3DS.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenStartsWithMagicButNotThreeDS_returnsNull() throws IOException {
+        final var f = write("mesh.dat", new byte[]{'M', 'M', 'n', 'o', 't', ' ', 'a', ' ', '3', 'd', 's'});
+
+        assertNull(GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that an ASCII STL file is detected by content, whatever its extension.
      *
      * @param name file name.
@@ -341,7 +377,7 @@ class GeometryFormatDetectorTest {
      */
     @ParameterizedTest
     @CsvSource({"a.PLY,PLY", "a.Ply,PLY", "a.STL,STL", "a.sTl,STL",
-            "a.OBJ,OBJ", "a.Obj,OBJ", "a.JSON,JSON", "a.Json,JSON"})
+            "a.OBJ,OBJ", "a.Obj,OBJ", "a.JSON,JSON", "a.Json,JSON", "a.3ds,THREE_DS", "a.3DS,THREE_DS"})
     void detect_whenUnrecognisedContent_usesExtensionIgnoringCase(final String name, final GeometryFormat format)
             throws IOException {
         final var f = write(name, "not a mesh\n".getBytes(StandardCharsets.US_ASCII));

@@ -58,6 +58,11 @@ final class GeometryFormatDetector {
     private static final String STL_EXTENSION = ".stl";
 
     /**
+     * Extension of 3DS files, in lower case and including the dot.
+     */
+    private static final String THREE_DS_EXTENSION = ".3ds";
+
+    /**
      * Extension of JSON files, in lower case and including the dot.
      */
     private static final String JSON_EXTENSION = ".json";
@@ -234,7 +239,8 @@ final class GeometryFormatDetector {
      * binary v3 (the magic bytes), binary v2 (first byte is the supported version, unless the length is exactly
      * the one declared by a binary STL header, which can start with any byte),
      * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), USD ({@code #usda} or
-     * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
+     * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), 3DS (see
+     * {@link ThreeDSLoader#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
      * {@link GLTFLoader#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
      * {@link XYZLoader#isValidFile()}). NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) are detected
      * by their first line before PCD and text point clouds, and Meshroom by a top-level JSON object with an array
@@ -281,6 +287,9 @@ final class GeometryFormatDetector {
         }
         if (startsWithUsdMagic(head) || USDZPackage.isPackage(file)) {
             return GeometryFormat.USDZ;
+        }
+        if (ThreeDSLoader.isThreeDSHead(head, head.length, file.length())) {
+            return GeometryFormat.THREE_DS;
         }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return GeometryFormat.BINARY2;
@@ -684,6 +693,9 @@ final class GeometryFormatDetector {
         }
         if (lower.endsWith(STL_EXTENSION)) {
             return GeometryFormat.STL;
+        }
+        if (lower.endsWith(THREE_DS_EXTENSION)) {
+            return GeometryFormat.THREE_DS;
         }
         if (lower.endsWith(OBJ_EXTENSION)) {
             return GeometryFormat.OBJ;

@@ -9,6 +9,7 @@
 ** xref:format-json.adoc[JSON]
 ** xref:format-gltf.adoc[glTF (GLB and gltf)]
 ** xref:format-3mf.adoc[3MF]
+** xref:format-3ds.adoc[3DS (read only)]
 ** xref:format-usdz.adoc[USD (USDZ, USDA and USDC)]
 ** xref:format-xyz.adoc[XYZ (XYZ, PTS, ASC and TXT)]
 ** xref:format-pcd.adoc[PCD]

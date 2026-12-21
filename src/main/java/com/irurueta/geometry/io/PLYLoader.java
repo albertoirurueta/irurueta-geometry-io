@@ -1052,6 +1052,7 @@ public class PLYLoader extends GeometryLoader {
      *
      * @return materials of the last load, empty if there are none or nothing has been loaded.
      */
+    @Override
     List<Material> getTextureMaterials() {
         return loaderIterator != null ? loaderIterator.materials : List.of();
     }

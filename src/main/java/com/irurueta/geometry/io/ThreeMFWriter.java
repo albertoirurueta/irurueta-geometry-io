@@ -369,7 +369,7 @@ public class ThreeMFWriter extends GeometryWriter {
         chunkWriter = new ThreeMFChunkWriter(zip);
 
         final var iter = loader.load();
-        writePlyTextures();
+        writeDeclaredTextures();
         while (iter.hasNext()) {
             final var chunk = iter.next();
             if (listener != null) {

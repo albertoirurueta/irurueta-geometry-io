@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, and USD: USDZ package, USDA and USDC layers written, USDA read) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
+Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written, USDA read, and 3DS, read only) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
 ## Build and analysis
@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 7432, line coverage 98.62%, branch coverage 94.16%.
+Keep them at 0. Tests: 7627, line coverage 98.65%, branch coverage 94.21%.
 
 ## Relaxed rules
 

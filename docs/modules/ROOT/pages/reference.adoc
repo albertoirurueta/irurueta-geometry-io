@@ -139,7 +139,7 @@ A second load does not keep materials from the previous one.
 | OpenGL ES 3.0, WebGL 2, desktop OpenGL, Vulkan, Metal, DirectX and any renderer with 32-bit indices. Each mesh (or each material of a mesh) is returned in one chunk, as long as Java arrays allow it (at most 536870909 vertices, because a chunk has up to 4 values per vertex).
 |===
 
-* `OBJLoader`, `PLYLoader`, `STLLoader` and `ThreeMFLoader` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
+* `OBJLoader`, `PLYLoader`, `STLLoader`, `ThreeMFLoader` and `ThreeDSLoader` default to `DEFAULT_MAX_VERTICES_IN_CHUNK` (65535), so the default chunking is unchanged.
 * `BinaryLoader`, `JsonLoader` and `GLTFLoader` default to `UNLIMITED_VERTICES`: they return the chunks as stored in the file, and split them only when a lower limit is set. See xref:format-binary.adoc#_splitting_chunks[Splitting chunks] and xref:format-json.adoc#_splitting_chunks[JSON splitting].
 * A high limit costs nothing for a small mesh: chunk buffers start small (at most 65535 vertices) and grow by 1.5 times when needed. With a very high limit a chunk can need a large part of the Java heap, because all of its arrays are in memory at the same time (about 12 bytes per vertex for positions, plus normals, texture coordinates, colours and 4 bytes per index), so size the heap or choose a lower limit.
 * Writing a chunk with more than 65535 vertices needs binary v3 (see xref:format-binary.adoc[]).
@@ -334,6 +334,17 @@ With a limit of 200000 vertices in a chunk the times are 76.5 s (binary v3), 87.
 * *Many prims.* 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).
 * The public API only grows (`USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and `GeometryFormat.USDZ`; the only other difference with `develop` is that the nested class `GeometryWriter.Listeners` also implements `USDZLoaderListener`), `pom.xml` is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with `develop`).
 * Not measured: USD with `-Xmx64m`.
+
+=== 3DS: memory and speed
+
+`ThreeDSLoader` (see xref:format-3ds.adoc[]) validates the file with `isValidFile()`, which checks the `M3DMAGIC` chunk, the size of the root chunk
+and the first child. A chunk smaller than its header, one that ends after its parent, a truncated file, a non-finite coordinate
+or float percentage, a face index out of range and a `SMOOTH_GROUP` shorter than the faces are a `LoaderException`. The loader
+needs a file (`NotReadyException`), cannot be changed while loading (`LockedException`) and `next()` throws `NotAvailableException`
+when there is no chunk left. An object has at most 65535 vertices and faces, so each object is processed in memory and the heap does not grow
+with the file. Measured with JDK 21 and `-Xmx200m` on a generated file of 1100 objects (2.45 GB, with materials and smoothing groups; the
+32-bit size of the root chunk does not allow more), the peak heap stayed between 131 and 139 MB, the time was linear (6.0 s for the whole file and 3.1 to 3.7 s for
+half of it) and the loader returned 9 to 12 million triangles per second, against 31 to 33 million for `STLLoader` on a binary STL of similar size.
 
 === Point clouds: memory and speed
 

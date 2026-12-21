@@ -477,7 +477,7 @@ public class JsonWriter extends GeometryWriter {
             textureCounter = 0;
             v2Writer.beginTextures();
             final var iter = loader.load();
-            writePlyTextures();
+            writeDeclaredTextures();
             throwPendingLoss();
 
             v2Writer.beginChunks();
@@ -519,7 +519,7 @@ public class JsonWriter extends GeometryWriter {
         textureCounter = 0;
         writer.write("{\"textures\":[");
         final var iter = loader.load();
-        writePlyTextures();
+        writeDeclaredTextures();
         throwPendingLoss();
 
         final var boundingBox = new BoundingBox();

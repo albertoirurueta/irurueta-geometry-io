@@ -66,13 +66,13 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
-  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds, and `COLMAPLoader`, `NVMLoader`, `BundlerLoader` and `MeshroomLoader` for structure from motion, which share the abstract class `SfMLoader`). A loader is pointed at a `File`, and its `load()` method
+  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `ThreeDSLoader` (read only), `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds, and `COLMAPLoader`, `NVMLoader`, `BundlerLoader` and `MeshroomLoader` for structure from motion, which share the abstract class `SfMLoader`). A loader is pointed at a `File`, and its `load()` method
   returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
@@ -120,6 +120,16 @@ in AR Quick Look has not been verified.
 
 ```java
 final var writer = new USDZWriter(GeometryLoader.create(new File("input.ply")), new File("output.usdz"));
+writer.write();
+```
+
+`ThreeDSLoader` reads the meshes and materials of a `.3ds` file (Autodesk 3D Studio): triangles, texture coordinates, material
+groups and smoothing groups, from which it computes the normals, plus the colours, shininess, transparency and the diffuse
+texture file name of each material. The keyframer, cameras and lights are skipped, and there is no 3DS writer. 3DS is a source of
+every writer, and `GeometryLoader.create(File)` recognises it by content.
+
+```java
+final var writer = new GLTFWriter(GeometryLoader.create(new File("input.3ds")), new File("output.glb"));
 writer.write();
 ```
 

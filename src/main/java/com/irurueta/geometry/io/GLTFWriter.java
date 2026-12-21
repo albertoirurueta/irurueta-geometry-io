@@ -498,7 +498,7 @@ public class GLTFWriter extends GeometryWriter {
         try {
             open();
             final var iter = loader.load();
-            writePlyTextures();
+            writeDeclaredTextures();
             writeChunks(iter);
             output.align();
             chunkWriter.alignBufferLengths();

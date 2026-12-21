@@ -246,7 +246,11 @@ final class TextureOutput {
         if (loader == null || loader.file == null || !texture.isFileNameAvailable()) {
             return null;
         }
-        return resolveInside(loader.file, texture.getFileName());
+        final var exact = resolveInside(loader.file, texture.getFileName());
+        if (exact != null || !(loader instanceof ThreeDSLoader)) {
+            return exact;
+        }
+        return findIgnoringCase(loader.file, texture.getFileName());
     }
 
     /**
@@ -311,6 +315,31 @@ final class TextureOutput {
     private static boolean startsWith(final byte[] header, final int length, final byte[] signature) {
         return length >= signature.length
                 && Arrays.equals(header, 0, signature.length, signature, 0, signature.length);
+    }
+
+    /**
+     * Finds the only regular file in the folder of a source file whose name equals the given one ignoring case. 3DS
+     * files store 8.3 names, usually in upper case, which may differ in case from the image on disk.
+     *
+     * @param source source file, whose folder is searched (subfolders are not).
+     * @param name   name of the file to be found.
+     * @return the file, or null if there is none or more than one match.
+     */
+    private static File findIgnoringCase(final File source, final String name) {
+        final var names = source.getAbsoluteFile().getParentFile().list();
+        if (names == null || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+            return null;
+        }
+        String match = null;
+        for (final var candidate : names) {
+            if (candidate.equalsIgnoreCase(name)) {
+                if (match != null) {
+                    return null;
+                }
+                match = candidate;
+            }
+        }
+        return match != null ? resolveInside(source, match) : null;
     }
 
     /**

@@ -1,0 +1,132 @@
+= 3DS Format
+:description: How to load 3DS (Autodesk 3D Studio) meshes and materials in Java with ThreeDSLoader: the chunks that are read, normals from smoothing groups, textures by file name, what is skipped and the limits of the format.
+:keywords: 3DS format, ThreeDSLoader, Autodesk 3D Studio, .3ds, smoothing groups, MAT_ENTRY, N_TRI_OBJECT, Java 3DS loader, 3D mesh loading
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+The 3DS format of Autodesk 3D Studio (`.3ds`) is read by `ThreeDSLoader`. It is a source of every writer (OBJ, PLY, STL, binary,
+JSON, glTF, 3MF, USD and the point cloud formats), but there is no 3DS writer. What each conversion keeps and loses is in
+xref:conversion.adoc[].
+
+== Loading a 3DS file
+
+[source,java]
+----
+final var loader = new ThreeDSLoader(new File("model.3ds"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] vertices = chunk.getVerticesCoordinatesData();
+    final float[] normals = chunk.getNormalsData();
+    final float[] texCoords = chunk.getTextureCoordinatesData();
+    final int[] indices = chunk.getIndicesData();
+    final var material = chunk.getMaterial(); // a ThreeDSMaterial, or null
+    // process the chunk's geometry here
+}
+----
+
+`ThreeDSLoader` has the same eight constructors as `STLLoader` (with an optional file, listener and `maxVerticesInChunk`).
+The `ThreeDSLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException` and
+`IOException`.
+
+=== Converting to glTF
+
+[source,java]
+----
+try (final var loader = GeometryLoader.create(new File("model.3ds"))) { // a ThreeDSLoader
+    final var writer = new GLTFWriter(loader, new File("model.glb"));
+    writer.write();
+}
+----
+
+Textures are referred to by file name (see <<_materials_and_textures>>): a `GeometryWriterListener` can provide the image
+(`onValidateTexture`), and otherwise the writers look for it next to the `.3ds` file.
+
+== Detection
+
+`isValidFile()` is `true` when the file starts with the `M3DMAGIC` chunk (`0x4D4D`), whose size is at least 6 bytes and not
+larger than the file, and, when it has room for a child, the first child is the version (`M3D_VERSION`), the editor data
+(`MDATA`) or the keyframer (`KFDATA`). `GeometryLoader.create(File)` recognises the content before `BINARY2` (so a file
+that starts with `MM` but is not 3DS is not taken as one), and uses the extension `.3ds`, ignoring case, when the head cannot
+be read. The value of the format is `GeometryFormat.THREE_DS`.
+
+== What is read
+
+Every chunk is an identifier (16 bits), a size (32 bits, header included) and its content, little endian. A chunk smaller than
+its header, that ends after its parent or that is cut by the end of the file is a `LoaderException`, and so is a name
+longer than 1024 bytes. Chunks that are not
+listed are skipped.
+
+[cols="2,3,3", options="header"]
+|===
+| Chunk | Content | Result
+| `M3DMAGIC`, `MDATA` | children | the root and the editor data; `MAT_ENTRY` and `NAMED_OBJECT` are read
+| `NAMED_OBJECT` | name, children | name of its chunks; only `N_TRI_OBJECT` is read
+| `POINT_ARRAY` | count, `x y z` | positions
+| `TEX_VERTS` | count, `u v` | texture coordinates, used only when there is one for each position
+| `MESH_MATRIX` | 12 floats | the vertices are reflected when the determinant of the 3x3 part is negative
+| `FACE_ARRAY` | count, `a b c flags` | triangles; an index out of range is a `LoaderException`
+| `MSH_MAT_GROUP` | material name, face indices | material of those faces (the last group wins)
+| `SMOOTH_GROUP` | one 32-bit mask for each face | smoothing groups of the normals
+| `MAT_NAME` | name | `ThreeDSMaterial.getMaterialName()`
+| `MAT_AMBIENT`, `MAT_DIFFUSE`, `MAT_SPECULAR` | a colour | ambient, diffuse and specular colours (0 to 255)
+| `MAT_SHININESS` | a percentage | specular coefficient `2^(10 s)`, with `s` from 0 to 1
+| `MAT_TRANSPARENCY` | a percentage | transparency (0 opaque, 100 transparent)
+| `MAT_TWO_SIDE` | empty | `setDoubleSided(true)`
+| `MAT_TEXMAP`, `MAT_MAPNAME` | file name | diffuse texture map
+|===
+
+Colours are `COLOR_24` or `COLOR_F` when present, and the gamma corrected `LIN_COLOR_24` or `LIN_COLOR_F` only when they are
+alone. Percentages are `INT_PERCENTAGE` (0 to 100) or `FLOAT_PERCENTAGE` (0 to 1); a float that is not finite is a
+`LoaderException`. Names are decoded as ISO-8859-1.
+
+== Chunks, normals and mirrored objects
+
+* One `DataChunk` is returned for each object and material, in the order in which each material first appears in the object
+  (faces without material give a chunk with a `null` material). A chunk that would exceed `maxVerticesInChunk` (65535 by
+  default) is split again, continuing with the same material. The name of the object is the name of its chunks.
+* 3DS stores no normals. They are computed from the smoothing groups: the normal of a corner is the sum of the normals of
+  the faces that share the position of the vertex and have a smoothing group in common with the face of the corner,
+  weighted by their area, and normalised. A face without smoothing group, or a file without `SMOOTH_GROUP`, is flat. Vertices
+  are joined by exact position, not by index, because 3DS repeats the vertices of a texture seam. A corner whose sum is zero
+  (degenerate faces) gets the normal (0, 0, 1). No face is dropped, so triangle counts match those of other tools.
+* Corners that have the same vertex and the same normal share one vertex of the chunk, so a smoothed surface shares vertices
+  and a flat one does not. Vertices that no face uses are not returned.
+* The vertices of a 3DS file are stored in world space and the chunks carry no transform. The mesh matrix (the local axes and
+  the origin of the object) is only used when its determinant is negative (a mirrored object): the vertices are then reflected
+  through the plane of the local Y and Z axes of the object, and the order of the faces is kept, as lib3ds (and so MeshLab) and
+  Assimp do. The positions of a mirrored object were compared with those that MeshLab returns.
+
+== Materials and textures
+
+`ThreeDSMaterial` is a `Material` with the name of the material (`getMaterialName()`). The shininess is stored as the specular
+coefficient and the transparency as the percentage of the file. When a `MAT_TEXMAP` has a `MAT_MAPNAME`, the diffuse texture map
+of the material is a `Texture` that only has the file name (3DS stores 8.3 names, usually in upper case), as in PLY. The loader
+does not read images. Writers ask the `GeometryWriterListener` for the image (`onValidateTexture`) or look for it in the
+folder of the source file, where a name is also matched ignoring case when exactly one file fits. A texture without image is
+removed from the material and reported as lost (`TEXTURES`). A group that names an unknown material gives chunks without
+material, and when several materials share a name the first one is used.
+
+== Coordinates and units
+
+Coordinates are returned as stored: 3DS is Z up, the units are those of the file and `MASTER_SCALE` is not applied. Texture
+coordinates are not flipped, because 3DS has the origin at the bottom as this library (OBJ-like, see xref:index.adoc[]).
+
+== What is skipped
+
+The keyframer (`KFDATA`: hierarchy, pivots and animation), cameras, lights, texture maps other than the diffuse one
+(specular, opacity, bump and reflection), the scale, offset and tiling of maps, `MAT_SHIN2PCT`, `MASTER_SCALE`, objects
+without faces or without points, a second `MDATA` chunk and unknown chunks. Because the pivots and the hierarchy are skipped,
+a file whose objects are positioned only by the keyframer is returned as stored.
+
+== Limits
+
+An object holds at most 65535 vertices and 65535 faces (16-bit counts), and the size of the root chunk is 32-bit, so a file is
+under 4 GB. Each object is processed in memory and only the materials and one object are kept at any time, so the heap does
+not grow with the size of the file. Time is linear in the number of objects; see xref:reference.adoc#_3ds_memory_and_speed[3DS: memory and speed].
+
+== Related classes
+
+* `ThreeDSLoader`, `ThreeDSMaterial`, `GeometryFormat.THREE_DS`.
+* xref:conversion.adoc[] for what every writer keeps from a 3DS source.

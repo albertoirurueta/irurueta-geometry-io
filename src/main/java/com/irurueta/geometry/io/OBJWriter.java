@@ -490,7 +490,7 @@ public class OBJWriter extends GeometryWriter {
 
         // textures are provided while loading
         final var iter = loader.load();
-        writePlyTextures();
+        writeDeclaredTextures();
         checkLibraryTarget();
 
         final var output = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);

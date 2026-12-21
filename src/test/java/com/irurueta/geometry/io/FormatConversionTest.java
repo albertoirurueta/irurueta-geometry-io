@@ -74,6 +74,36 @@ import static org.mockito.Mockito.mock;
 class FormatConversionTest {
 
     /**
+     * Red component of the diffuse colour of the wood material of the 3DS source.
+     */
+    private static final int WOOD_RED = 200;
+
+    /**
+     * Green component of the diffuse colour of the wood material of the 3DS source.
+     */
+    private static final int WOOD_GREEN = 100;
+
+    /**
+     * Blue component of the diffuse colour of the wood material of the 3DS source.
+     */
+    private static final int WOOD_BLUE = 50;
+
+    /**
+     * Red component of the diffuse colour of the metal material of the 3DS source.
+     */
+    private static final int METAL_RED = 100;
+
+    /**
+     * Green component of the diffuse colour of the metal material of the 3DS source.
+     */
+    private static final int METAL_GREEN = 100;
+
+    /**
+     * Blue component of the diffuse colour of the metal material of the 3DS source.
+     */
+    private static final int METAL_BLUE = 120;
+
+    /**
      * Tolerance to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-5f;
@@ -604,6 +634,38 @@ class FormatConversionTest {
                     lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.THREE_DS, List.of(
+                    lost(),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.USDZ, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
@@ -948,6 +1010,12 @@ class FormatConversionTest {
          * 3MF written from the binary version 3 source, with every kind of data that 3MF holds.
          */
         THREE_MF,
+
+        /**
+         * 3DS with two named objects, smoothing groups, texture coordinates and two named materials, one of them
+         * with a texture map whose image is next to the file.
+         */
+        THREE_DS,
 
         /**
          * USDZ package with a USDA layer, written from the binary version 3 source and read by {@link USDZLoader}.
@@ -2386,6 +2454,7 @@ class FormatConversionTest {
             case JSON_V1 -> createJson(dir, JsonWriter.VERSION_1);
             case GLTF -> createGltf(dir);
             case THREE_MF -> createThreeMf(dir);
+            case THREE_DS -> createThreeDS(dir);
             case USDZ -> createUsdz(dir);
             case XYZ -> createPointCloud(dir, Target.XYZ);
             case PCD -> createPointCloud(dir, Target.PCD_BINARY);
@@ -2442,6 +2511,37 @@ class FormatConversionTest {
                 + "property list uchar int vertex_indices\nelement edge 1\nproperty int vertex1\nproperty int vertex2\n"
                 + "end_header\n0 0 0 0 0 1 0 0 255 0 0 128 0.5\n1 0 0 0 0 1 1 0 0 255 0 128 0.5\n"
                 + "0 1 0 0 0 1 0 1 0 0 255 128 0.5\n1 1 0 0 0 1 1 1 255 255 255 128 0.5\n3 0 1 2\n3 1 3 2\n0 3\n");
+        return file.toFile();
+    }
+
+    /**
+     * Creates a 3DS with two named objects, smoothing groups, texture coordinates and two named materials, one with a
+     * texture map and its image next to the file.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createThreeDS(final Path dir) throws IOException {
+        createImage(dir);
+        final var file = dir.resolve("source.3ds");
+        new ThreeDSTestFileBuilder()
+                .material(new ThreeDSTestFileBuilder.MaterialSpec("Wood")
+                        .color24(ThreeDSChunk.MAT_DIFFUSE, ThreeDSChunk.COLOR_24, WOOD_RED, WOOD_GREEN, WOOD_BLUE)
+                        .textureMap(IMAGE_NAME))
+                .material(new ThreeDSTestFileBuilder.MaterialSpec("Metal")
+                        .color24(ThreeDSChunk.MAT_DIFFUSE, ThreeDSChunk.COLOR_24, METAL_RED, METAL_GREEN, METAL_BLUE))
+                .object(new ThreeDSTestFileBuilder.ObjectSpec("Quad",
+                        new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0}, new int[]{0, 1, 2, 1, 3, 2})
+                        .texCoords(0, 0, 1, 0, 0, 1, 1, 1)
+                        .smoothGroups(1L, 1L)
+                        .materialGroup("Wood", 0, 1))
+                .object(new ThreeDSTestFileBuilder.ObjectSpec("Triangle",
+                        new float[]{2, 0, 0, 3, 0, 0, 2, 1, 0}, new int[]{0, 1, 2})
+                        .texCoords(0, 0, 1, 0, 0, 1)
+                        .smoothGroups(2L)
+                        .materialGroup("Metal", 0))
+                .write(file);
         return file.toFile();
     }
 

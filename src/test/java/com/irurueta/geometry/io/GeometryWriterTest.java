@@ -29,6 +29,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -1504,13 +1505,13 @@ class GeometryWriterTest {
      * @throws IOException never happens.
      */
     @Test
-    void writePlyTextures_whenNoImage_removesTextureAndRecordsLoss() throws IOException {
+    void writeDeclaredTextures_whenNoImage_removesTextureAndRecordsLoss() throws IOException {
         final var material = plyMaterial();
         final var plyLoader = mock(PLYLoader.class);
         when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
         final var other = createWriter(plyLoader, stream, listener);
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         assertNull(material.getDiffuseTextureMap());
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), other.getLostFeatures());
@@ -1522,14 +1523,14 @@ class GeometryWriterTest {
      * @throws IOException never happens.
      */
     @Test
-    void writePlyTextures_whenNoImageAndNamesKept_keepsTexture() throws IOException {
+    void writeDeclaredTextures_whenNoImageAndNamesKept_keepsTexture() throws IOException {
         final var material = plyMaterial();
         final var plyLoader = mock(PLYLoader.class);
         when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
         final var other = createWriter(plyLoader, stream, listener);
         doReturn(true).when(other).keepsTextureNames();
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         assertNotNull(material.getDiffuseTextureMap());
         assertTrue(other.getLostFeatures().isEmpty());
@@ -1541,7 +1542,7 @@ class GeometryWriterTest {
      * @throws IOException never happens.
      */
     @Test
-    void writePlyTextures_whenRejectedAndNamesKept_removesTexture() throws IOException {
+    void writeDeclaredTextures_whenRejectedAndNamesKept_removesTexture() throws IOException {
         final var material = plyMaterial();
         final var plyLoader = mock(PLYLoader.class);
         when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
@@ -1549,7 +1550,7 @@ class GeometryWriterTest {
         final var other = createWriter(plyLoader, stream, listener);
         doReturn(true).when(other).keepsTextureNames();
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         assertNull(material.getDiffuseTextureMap());
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), other.getLostFeatures());
@@ -1561,7 +1562,7 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void writePlyTextures_whenImageExists_processesTexture() throws IOException {
+    void writeDeclaredTextures_whenImageExists_processesTexture() throws IOException {
         final var material = plyMaterial();
         final var texture = material.getDiffuseTextureMap();
         texture.setValid(true);
@@ -1572,7 +1573,7 @@ class GeometryWriterTest {
         when(listener.onValidateTexture(any(), any())).thenReturn(file);
         final var other = createWriter(plyLoader, stream, listener);
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         verify(other).processTextureFile(texture, file);
         verify(listener).onDidValidateTexture(other, file);
@@ -1586,7 +1587,7 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void writePlyTextures_whenNoListenerAndDefaultFile_processesTexture() throws IOException {
+    void writeDeclaredTextures_whenNoListenerAndDefaultFile_processesTexture() throws IOException {
         final var material = plyMaterial();
         final var texture = material.getDiffuseTextureMap();
         texture.setValid(true);
@@ -1597,7 +1598,7 @@ class GeometryWriterTest {
         final var other = createWriter(plyLoader, stream, null);
         doReturn(file).when(other).defaultTextureFile(texture);
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         verify(other).processTextureFile(texture, file);
         assertSame(texture, material.getDiffuseTextureMap());
@@ -1609,7 +1610,7 @@ class GeometryWriterTest {
      * @throws IOException never happens.
      */
     @Test
-    void writePlyTextures_whenImageFileMissing_removesTexture() throws IOException {
+    void writeDeclaredTextures_whenImageFileMissing_removesTexture() throws IOException {
         final var material = plyMaterial();
         material.getDiffuseTextureMap().setValid(true);
         final var plyLoader = mock(PLYLoader.class);
@@ -1617,7 +1618,7 @@ class GeometryWriterTest {
         when(listener.onValidateTexture(any(), any())).thenReturn(new File(tempDir, MISSING_FILE_NAME));
         final var other = createWriter(plyLoader, stream, listener);
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         assertNull(material.getDiffuseTextureMap());
         verify(other, never()).processTextureFile(any(), any());
@@ -1629,17 +1630,95 @@ class GeometryWriterTest {
      * @throws IOException never happens.
      */
     @Test
-    void writePlyTextures_whenValidationIgnored_removesTexture() throws IOException {
+    void writeDeclaredTextures_whenValidationIgnored_removesTexture() throws IOException {
         final var material = plyMaterial();
         final var plyLoader = mock(PLYLoader.class);
         when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
         final var other = createWriter(plyLoader, stream, listener);
         other.ignoreTextureValidation = true;
 
-        other.writePlyTextures();
+        other.writeDeclaredTextures();
 
         assertNull(material.getDiffuseTextureMap());
         verify(listener, never()).onValidateTexture(any(), any());
+    }
+
+    /**
+     * Checks that a 3DS texture provided by the listener is written and kept.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void writeDeclaredTextures_whenThreeDSImageProvided_processesTexture() throws IOException {
+        final var material = plyMaterial();
+        final var texture = material.getDiffuseTextureMap();
+        texture.setValid(true);
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var threeDSLoader = mock(ThreeDSLoader.class);
+        when(threeDSLoader.getTextureMaterials()).thenReturn(List.of(material));
+        when(listener.onValidateTexture(any(), any())).thenReturn(file);
+        final var other = createWriter(threeDSLoader, stream, listener);
+
+        other.writeDeclaredTextures();
+
+        verify(other).processTextureFile(texture, file);
+        assertSame(texture, material.getDiffuseTextureMap());
+        assertTrue(other.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a 3DS texture rejected by the listener is removed and recorded as lost.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void writeDeclaredTextures_whenThreeDSTextureRejected_removesTextureAndRecordsLoss() throws IOException {
+        final var material = plyMaterial();
+        final var file = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(file.toPath());
+        final var threeDSLoader = mock(ThreeDSLoader.class);
+        when(threeDSLoader.getTextureMaterials()).thenReturn(List.of(material));
+        when(listener.onValidateTexture(any(), any())).thenReturn(file);
+        final var other = createWriter(threeDSLoader, stream, listener);
+
+        other.writeDeclaredTextures();
+
+        assertNull(material.getDiffuseTextureMap());
+        assertEquals(EnumSet.of(GeometryFeature.TEXTURES), other.getLostFeatures());
+    }
+
+    /**
+     * Checks that a 3DS texture is found by default next to the source with a different case.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    @Test
+    void writeDeclaredTextures_whenThreeDSImageWithOtherCase_processesTexture() throws IOException {
+        final var image = new File(tempDir, TEXTURE_FILE_NAME);
+        Files.createFile(image.toPath());
+        final var source = new File(tempDir, "mesh.3ds");
+        Files.createFile(source.toPath());
+        final var texture = new Texture(TEXTURE_FILE_NAME.toUpperCase(Locale.ROOT), TEXTURE_ID);
+        texture.setValid(true);
+        final var material = new Material();
+        material.setDiffuseTextureMap(texture);
+        try (var threeDSLoader = new ThreeDSLoader(source) {
+            @Override
+            List<Material> getTextureMaterials() {
+                return List.of(material);
+            }
+        }) {
+            final var other = createWriter(threeDSLoader, stream, null);
+            doAnswer(invocation -> TextureOutput.findImage(threeDSLoader, invocation.getArgument(0)))
+                    .when(other).defaultTextureFile(any());
+
+            other.writeDeclaredTextures();
+
+            verify(other).processTextureFile(eq(texture), any(File.class));
+            assertSame(texture, material.getDiffuseTextureMap());
+            assertTrue(other.getLostFeatures().isEmpty());
+        }
     }
 
     /**
