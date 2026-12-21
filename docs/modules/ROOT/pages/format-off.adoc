@@ -73,7 +73,9 @@ indices out of range.
 == Limits
 
 Vertices and faces are staged in a temporary file, which is deleted when loading ends, fails or the loader is closed, so the
-heap does not depend on the size of the file; counts and positions are `long`, so files over 2 GB are read. See
+heap does not depend on the size of the file; counts and positions are `long`, so files over 2 GB are read.
+
+Vertex indices are 32-bit, so a file has at most 2^31 - 1 vertices; a larger one is a `LoaderException`. See
 xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes

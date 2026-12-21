@@ -77,6 +77,11 @@ final class VTKLegacyReader {
     private static final int MAX_ARRAY = Integer.MAX_VALUE - 8;
 
     /**
+     * Mask of an unsigned integer.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
      * Number of corners of a triangle.
      */
     private static final int TRIANGLE = 3;
@@ -418,6 +423,55 @@ final class VTKLegacyReader {
     }
 
     /**
+     * Stages an offset of a cell, which takes {@link Long#BYTES} bytes, since offsets may exceed
+     * {@link Integer#MAX_VALUE} when there are many cells.
+     *
+     * @param offsets staging, which has been started.
+     * @param offset  offset to be staged.
+     * @throws IOException if an I/O error occurs.
+     */
+    static void putOffset(final ChunkStaging offsets, final long offset) throws IOException {
+        offsets.putInt((int) (offset >>> Integer.SIZE));
+        offsets.putInt((int) offset);
+    }
+
+    /**
+     * Reads offsets that were staged with {@link #putOffset(ChunkStaging, long)}.
+     *
+     * @param offsets staging, with its reader open.
+     * @param first   index of the first offset.
+     * @param count   number of offsets.
+     * @return the offsets.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file ends before them.
+     */
+    static long[] readOffsets(final ChunkStaging offsets, final long first, final int count)
+            throws IOException, LoaderException {
+        final var ints = offsets.readInts(first * Long.BYTES, Integer.BYTES, 2 * count);
+        final var result = new long[count];
+        for (var i = 0; i < count; i++) {
+            result[i] = ((long) ints[2 * i] << Integer.SIZE) | (ints[2 * i + 1] & INT_MASK);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the number of points of a cell from its offsets.
+     *
+     * @param previous offset where the cell starts.
+     * @param offset   offset where the cell ends, not lower than the start.
+     * @return number of points.
+     * @throws LoaderException if the cell has more points than an array can hold.
+     */
+    static int cellSize(final long previous, final long offset) throws LoaderException {
+        final var size = offset - previous;
+        if (size > MAX_ARRAY) {
+            throw new LoaderException("VTK cell with too many points: " + size);
+        }
+        return (int) size;
+    }
+
+    /**
      * Reads the version, the title and the encoding.
      *
      * @throws IOException     if an I/O error occurs.
@@ -624,11 +678,10 @@ final class VTKLegacyReader {
         var previous = 0L;
         for (var i = 0L; i < offsetCount; i++) {
             final var offset = readLong(type);
-            if ((i == 0 && offset != 0) || offset < previous || offset > connectivityCount
-                    || offset > Integer.MAX_VALUE) {
+            if ((i == 0 && offset != 0) || offset < previous || offset > connectivityCount) {
                 throw new LoaderException("VTK offset " + i + " is not valid: " + offset);
             }
-            offsets.putInt((int) offset);
+            putOffset(offsets, offset);
             previous = offset;
         }
         if (offsetCount > 0 && previous != connectivityCount) {
@@ -650,19 +703,19 @@ final class VTKLegacyReader {
      */
     private void readConnectivity(final String keyword, final ChunkStaging offsets, final long offsetCount,
                                   final VTKDataType type) throws IOException, LoaderException {
-        final var window = BUFFER_SIZE / Integer.BYTES;
-        var window0 = new int[0];
+        final var window = BUFFER_SIZE / Long.BYTES;
+        var window0 = new long[0];
         var windowStart = 0L;
-        var previous = 0;
+        var previous = 0L;
         for (var i = 0L; i < offsetCount; i++) {
             if (i - windowStart >= window0.length) {
                 windowStart = i;
                 final var n = (int) Math.min(window, offsetCount - i);
-                window0 = offsets.readInts(i * Integer.BYTES, Integer.BYTES, n);
+                window0 = readOffsets(offsets, i, n);
             }
             final var offset = window0[(int) (i - windowStart)];
             if (i > 0) {
-                final var points = offset - previous;
+                final var points = cellSize(previous, offset);
                 readCorners(points, type);
                 emit(keyword, points);
             }

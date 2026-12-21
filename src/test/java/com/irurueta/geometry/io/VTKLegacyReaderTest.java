@@ -154,6 +154,16 @@ class VTKLegacyReaderTest {
     private static final String NAME = "values";
 
     /**
+     * Offset that does not fit in a signed integer.
+     */
+    private static final long LARGE_OFFSET = 3_000_000_000L;
+
+    /**
+     * Number of offsets that need more than one block of the staging.
+     */
+    private static final int MANY_OFFSETS = 20000;
+
+    /**
      * Triangle as text: the cells and nothing else.
      */
     private static final String ASCII_TRIANGLE = "POLYGONS 1 4\n3 0 1 2\n";
@@ -944,12 +954,78 @@ class VTKLegacyReaderTest {
     }
 
     /**
-     * Checks the 64-bit offsets that do not fit in an integer.
+     * Checks that offsets beyond the range of an integer are accepted: the file is only rejected because it is too
+     * short for the connectivity that they declare.
      */
     @Test
-    void read_whenOffsetIsTooLarge_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
-                "POLYGONS 2 5000000000\nOFFSETS vtktypeint64\n0 5000000000\nCONNECTIVITY vtktypeint64\n0 1 2\n")));
+    void read_whenOffsetsExceedIntegerRange_acceptsThemAndChecksConnectivity() {
+        final var e = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+                "POLYGONS 2 3000000000\nOFFSETS vtktypeint64\n0 3000000000\n"
+                        + "CONNECTIVITY vtktypeint64\n0 1 2\n")));
+
+        assertTrue(e.getMessage().startsWith("Truncated VTK file: " + LARGE_OFFSET));
+    }
+
+    /**
+     * Checks that offsets beyond the range of an integer are still validated.
+     */
+    @Test
+    void read_whenLargeOffsetsAreWrong_throwsLoaderException() {
+        final var beyond = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+                "POLYGONS 2 3\nOFFSETS vtktypeint64\n0 3000000000\n")));
+        final var decreasing = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+                "POLYGONS 3 3000000000\nOFFSETS vtktypeint64\n0 3000000000 3\n")));
+        final var last = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+                "POLYGONS 2 5000000000\nOFFSETS vtktypeint64\n0 3000000000\n")));
+
+        assertTrue(beyond.getMessage().startsWith("VTK offset 1 is not valid"));
+        assertTrue(decreasing.getMessage().startsWith("VTK offset 2 is not valid"));
+        assertTrue(last.getMessage().startsWith("The last VTK offset (" + LARGE_OFFSET));
+    }
+
+    /**
+     * Checks that staged offsets keep their 64 bits, also across blocks.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void readOffsets_whenOffsetsExceedIntegerRange_returnsThem() throws Exception {
+        final var staging = new ChunkStaging();
+        try {
+            staging.begin();
+            for (var i = 0; i < MANY_OFFSETS; i++) {
+                VTKLegacyReader.putOffset(staging, LARGE_OFFSET * i);
+            }
+            VTKLegacyReader.putOffset(staging, Long.MAX_VALUE);
+            staging.end();
+            staging.openReader();
+
+            final var offsets = VTKLegacyReader.readOffsets(staging, 1, MANY_OFFSETS);
+
+            assertEquals(LARGE_OFFSET, offsets[0]);
+            assertEquals(LARGE_OFFSET * (MANY_OFFSETS - 1), offsets[MANY_OFFSETS - 2]);
+            assertEquals(Long.MAX_VALUE, offsets[MANY_OFFSETS - 1]);
+        } finally {
+            staging.close();
+        }
+    }
+
+    /**
+     * Checks that the size of a cell is computed from offsets beyond the range of an integer.
+     *
+     * @throws Exception if the test fails.
+     */
+    @Test
+    void cellSize_whenOffsetsExceedIntegerRange_returnsDifference() throws Exception {
+        assertEquals(XYZ, VTKLegacyReader.cellSize(LARGE_OFFSET, LARGE_OFFSET + XYZ));
+    }
+
+    /**
+     * Checks that a cell that does not fit in an array is rejected.
+     */
+    @Test
+    void cellSize_whenCellDoesNotFitInArray_throwsLoaderException() {
+        assertThrows(LoaderException.class, () -> VTKLegacyReader.cellSize(0, LARGE_OFFSET));
     }
 
     /**
