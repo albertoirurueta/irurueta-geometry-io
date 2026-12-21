@@ -17,8 +17,10 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -178,31 +180,29 @@ class AbstractSplatWriterTest {
     /**
      * Checks the constructors.
      *
+     * @param folder temporary folder.
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenFileAndStream_isReady() throws Exception {
+    void constructor_whenFileAndStream_isReady(@TempDir final Path folder) throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var file = java.io.File.createTempFile("splat", ".bin");
+        final var file = folder.resolve("splat.bin").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        try {
-            final var stream = mock(AbstractSplatWriter.class,
-                    withSettings().useConstructor(loader(), out).defaultAnswer(CALLS_REAL_METHODS));
-            final var streamAndListener = mock(AbstractSplatWriter.class,
-                    withSettings().useConstructor(loader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
-            final var onFile = mock(AbstractSplatWriter.class,
-                    withSettings().useConstructor(loader(), file).defaultAnswer(CALLS_REAL_METHODS));
-            final var onFileAndListener = mock(AbstractSplatWriter.class,
-                    withSettings().useConstructor(loader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
 
-            assertTrue(stream.isReady());
-            assertEquals(listener, streamAndListener.getListener());
-            assertEquals(file, onFile.getFile());
-            assertEquals(listener, onFileAndListener.getListener());
-            assertEquals(AbstractSplatWriter.DEFAULT_SCALE, stream.getDefaultScale());
-        } finally {
-            assertTrue(file.delete());
-        }
+        final var stream = mock(AbstractSplatWriter.class,
+                withSettings().useConstructor(loader(), out).defaultAnswer(CALLS_REAL_METHODS));
+        final var streamAndListener = mock(AbstractSplatWriter.class,
+                withSettings().useConstructor(loader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
+        final var onFile = mock(AbstractSplatWriter.class,
+                withSettings().useConstructor(loader(), file).defaultAnswer(CALLS_REAL_METHODS));
+        final var onFileAndListener = mock(AbstractSplatWriter.class,
+                withSettings().useConstructor(loader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
+
+        assertTrue(stream.isReady());
+        assertEquals(listener, streamAndListener.getListener());
+        assertEquals(file, onFile.getFile());
+        assertEquals(listener, onFileAndListener.getListener());
+        assertEquals(AbstractSplatWriter.DEFAULT_SCALE, stream.getDefaultScale());
     }
 
     /**

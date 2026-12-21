@@ -28,6 +28,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -248,8 +249,9 @@ class SPZLoaderTest {
      */
     @Test
     void constructor_whenArguments_setsThem() throws IOException {
+        final var random = new Random(SEED);
         final var listener = mock(GeometryLoaderListener.class);
-        final var file = write(fixture(VERSION_2, 0, COUNT, 0), VERSION_2, 0);
+        final var file = write(fixture(random, VERSION_2, 0, COUNT, 0), VERSION_2, 0);
         try (var a = new SPZLoader(SMALL_CHUNK);
              var b = new SPZLoader(file);
              var c = new SPZLoader(file, SMALL_CHUNK);
@@ -276,7 +278,8 @@ class SPZLoaderTest {
      */
     @Test
     void isValidFile_whenGzipWithMagic_returnsTrue() throws Exception {
-        try (var loader = new SPZLoader(write(fixture(VERSION_2, 0, COUNT, 0), VERSION_2, 0))) {
+        final var random = new Random(SEED);
+        try (var loader = new SPZLoader(write(fixture(random, VERSION_2, 0, COUNT, 0), VERSION_2, 0))) {
             assertTrue(loader.isValidFile());
         }
     }
@@ -308,7 +311,8 @@ class SPZLoaderTest {
     @ParameterizedTest
     @MethodSource("versionsAndDegrees")
     void load_whenGeneratedFile_returnsDecodedValues(final int version, final int degree) throws Exception {
-        final var fixture = fixture(version, degree, COUNT, 0);
+        final var random = new Random(SEED);
+        final var fixture = fixture(random, version, degree, COUNT, 0);
         try (var loader = new SPZLoader(write(fixture, version, degree))) {
             final var loaded = collect(loader);
             assertEquals(degree, loader.getHarmonicsDegree());
@@ -324,7 +328,8 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenExtensionsAndAntialiased_skipsExtensions() throws Exception {
-        final var fixture = fixture(VERSION_3, DEGREE_2, COUNT, EXTENSION_BYTES);
+        final var random = new Random(SEED);
+        final var fixture = fixture(random, VERSION_3, DEGREE_2, COUNT, EXTENSION_BYTES);
         final var file = write(fixture, VERSION_3, DEGREE_2, ANTIALIASED | EXTENSIONS, COUNT, FRACTIONAL_BITS);
         try (var loader = new SPZLoader(file)) {
             final var loaded = collect(loader);
@@ -340,7 +345,8 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenSmallChunks_splitsPoints() throws Exception {
-        final var fixture = fixture(VERSION_3, DEGREE_1, COUNT, 0);
+        final var random = new Random(SEED);
+        final var fixture = fixture(random, VERSION_3, DEGREE_1, COUNT, 0);
         try (var loader = new SPZLoader(write(fixture, VERSION_3, DEGREE_1), SMALL_CHUNK)) {
             final var iterator = loader.load();
             var chunks = 0;
@@ -370,8 +376,9 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenListenerAndNoSplats_notifiesProgressAndFinishes() throws Exception {
+        final var random = new Random(SEED);
         final var listener = mock(GeometryLoaderListener.class);
-        final var empty = write(fixture(VERSION_3, 0, 0, 0), VERSION_3, 0, 0, 0, FRACTIONAL_BITS);
+        final var empty = write(fixture(random, VERSION_3, 0, 0, 0), VERSION_3, 0, 0, 0, FRACTIONAL_BITS);
         try (var loader = new SPZLoader(empty, listener)) {
             final var iterator = loader.load();
             assertFalse(iterator.hasNext());
@@ -387,7 +394,8 @@ class SPZLoaderTest {
      */
     @Test
     void close_whenLoadingInProgress_doesNotFail() throws Exception {
-        final var loader = new SPZLoader(write(fixture(VERSION_3, 0, COUNT, 0), VERSION_3, 0), SMALL_CHUNK);
+        final var random = new Random(SEED);
+        final var loader = new SPZLoader(write(fixture(random, VERSION_3, 0, COUNT, 0), VERSION_3, 0), SMALL_CHUNK);
         final var iterator = loader.load();
         assertNotNull(iterator.next());
         loader.close();
@@ -401,7 +409,8 @@ class SPZLoaderTest {
      */
     @Test
     void abandonLoading_whenLoadingInProgress_allowsLoadingAgain() throws Exception {
-        try (var loader = new SPZLoader(write(fixture(VERSION_3, 0, COUNT, 0), VERSION_3, 0), SMALL_CHUNK)) {
+        final var random = new Random(SEED);
+        try (var loader = new SPZLoader(write(fixture(random, VERSION_3, 0, COUNT, 0), VERSION_3, 0), SMALL_CHUNK)) {
             loader.load().next();
             loader.abandonLoading();
             assertFalse(loader.isLocked());
@@ -450,7 +459,8 @@ class SPZLoaderTest {
     @ParameterizedTest
     @MethodSource("badCounts")
     void load_whenCountDoesNotMatchSize_throwsLoaderException(final int count) throws Exception {
-        final var fixture = fixture(VERSION_3, 0, COUNT, 0);
+        final var random = new Random(SEED);
+        final var fixture = fixture(random, VERSION_3, 0, COUNT, 0);
         final var file = write(fixture, VERSION_3, 0, 0, count, FRACTIONAL_BITS);
         try (var loader = new SPZLoader(file)) {
             assertThrows(LoaderException.class, loader::load);
@@ -482,12 +492,13 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenTruncated_throwsLoaderException() throws Exception {
+        final var random = new Random(SEED);
         final var shortHeader = temp.resolve("short.spz");
         Files.write(shortHeader, gzip(new byte[HEADER_SIZE / 2]));
-        final var gz = gzip(content(fixture(VERSION_3, DEGREE_1, COUNT, 0), VERSION_3, DEGREE_1, 0, COUNT,
+        final var gz = gzip(content(fixture(random, VERSION_3, DEGREE_1, COUNT, 0), VERSION_3, DEGREE_1, 0, COUNT,
                 FRACTIONAL_BITS));
         final var cut = temp.resolve("cut.spz");
-        Files.write(cut, java.util.Arrays.copyOf(gz, gz.length / 2));
+        Files.write(cut, Arrays.copyOf(gz, gz.length / 2));
         final var notGzip = temp.resolve("notgzip.spz");
         Files.write(notGzip, new byte[]{1, 2, 3, 4, 5, 6});
         try (var a = new SPZLoader(shortHeader.toFile());
@@ -630,14 +641,15 @@ class SPZLoaderTest {
     /**
      * Creates random arrays for a file.
      *
+     * @param random    random generator.
      * @param version   version.
      * @param degree    degree of the harmonics.
      * @param count     number of splats.
      * @param extension number of bytes of extension.
      * @return arrays.
      */
-    private static Fixture fixture(final int version, final int degree, final int count, final int extension) {
-        final var random = new Random(SEED + version * 10L + degree);
+    private static Fixture fixture(final Random random, final int version, final int degree, final int count,
+                                   final int extension) {
         final var positions = new byte[count * AXES * (version == VERSION_1 ? 2 : VERSION_3)];
         if (version == 1) {
             final var buffer = ByteBuffer.wrap(positions).order(ByteOrder.LITTLE_ENDIAN);

@@ -506,7 +506,7 @@ class DXFLoaderTest {
     void load_whenFailure_unlocksAndReleasesFiles() throws Exception {
         final var bytes = entities(DXFTestFile.face("L", QUAD)).encode(Encoding.BINARY_NARROW);
         final var bad = folder.resolve("bad.dxf").toFile();
-        Files.write(bad.toPath(), java.util.Arrays.copyOf(bytes, bytes.length - 20));
+        Files.write(bad.toPath(), Arrays.copyOf(bytes, bytes.length - 20));
         try (var loader = new DXFLoader(bad)) {
             assertThrows(LoaderException.class, loader::load);
 

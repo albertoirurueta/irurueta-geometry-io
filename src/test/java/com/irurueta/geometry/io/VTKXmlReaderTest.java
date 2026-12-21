@@ -45,6 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 /**
  * Unit tests for {@link VTKXmlReader}, {@link VTKXmlDecoder} and {@link VTKXmlCells}.
@@ -1361,17 +1364,9 @@ class VTKXmlReaderTest {
     @Test
     void acceptRaw_whenValuesSplitAcrossPieces_deliversThem() throws IOException, LoaderException {
         final var values = new ArrayList<Double>();
-        final var sink = new VTKXmlDecoder.Sink() {
-            @Override
-            public void value(final double value) {
-                values.add(value);
-            }
-
-            @Override
-            public void end() {
-                values.add(Double.NaN);
-            }
-        };
+        final var sink = mock(VTKXmlDecoder.Sink.class);
+        doAnswer(invocation -> values.add(invocation.getArgument(0))).when(sink).value(anyDouble());
+        doAnswer(invocation -> values.add(Double.NaN)).when(sink).end();
         final var decoder = new VTKXmlDecoder(sink, VTKXmlDecoder.Type.INT16, ByteOrder.BIG_ENDIAN, false, false);
         final var shorts = new short[]{1, -2, 3};
         final var buffer = ByteBuffer.allocate(Integer.BYTES + shorts.length * Short.BYTES)
@@ -1395,8 +1390,8 @@ class VTKXmlReaderTest {
      */
     @Test
     void end_whenDataEndsInsideValue_throws() {
-        final var decoder = new VTKXmlDecoder(new NullSink(), VTKXmlDecoder.Type.FLOAT32, ByteOrder.LITTLE_ENDIAN,
-                false, false);
+        final var decoder = new VTKXmlDecoder(mock(VTKXmlDecoder.Sink.class), VTKXmlDecoder.Type.FLOAT32,
+                ByteOrder.LITTLE_ENDIAN, false, false);
         assertThrows(LoaderException.class, () -> {
             final var data = new byte[]{4, 0, 0, 0, 1, 2, 3};
             decoder.acceptRaw(data, 0, data.length);
@@ -1675,22 +1670,6 @@ class VTKXmlReaderTest {
          * Base64 in the appended data.
          */
         APPENDED_BASE64
-    }
-
-    /**
-     * Sink that ignores its values.
-     */
-    private static final class NullSink implements VTKXmlDecoder.Sink {
-
-        @Override
-        public void value(final double value) {
-            // ignored
-        }
-
-        @Override
-        public void end() {
-            // ignored
-        }
     }
 
     /**
