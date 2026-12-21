@@ -55,7 +55,10 @@ import java.util.function.Function;
  * {@code 3DFACE} repeats every vertex. Limits: {@link #MAX_DEPTH} levels of nested inserts and
  * {@link #MAX_INSTANCES} instances (and inserts), and a cycle of inserts is a {@link LoaderException}, as are
  * wrong indices of faces and truncated files. Memory depends on the number of layers, blocks and inserts, not on the
- * number of vertices. Instances of this class read one file.
+ * number of vertices: the buffers of all the meshes that are being filled share one limit
+ * ({@link #MAX_BUFFERED_BYTES}; when it is exceeded all of them are written and released), and the table of equal
+ * corners is one for the whole file. Each layer of each container still takes a small fixed amount of memory and, until
+ * its container ends, two open temporary files. Instances of this class read one file.
  */
 final class DXFEntityReader {
 
@@ -68,6 +71,11 @@ final class DXFEntityReader {
      * Maximum number of instances (and of inserts that are visited) of a file.
      */
     static final long MAX_INSTANCES = 1_000_000L;
+
+    /**
+     * Limit of the memory of the buffers of all the meshes that are being filled, in bytes.
+     */
+    static final long MAX_BUFFERED_BYTES = 8L * 1024 * 1024;
 
     /**
      * Color of the primitives that have none.
@@ -265,6 +273,16 @@ final class DXFEntityReader {
     private final Map<String, LayerMesh> openMeshes = new LinkedHashMap<>();
 
     /**
+     * Meshes that are being filled and hold buffered data.
+     */
+    private final List<LayerMesh> buffering = new ArrayList<>();
+
+    /**
+     * Table that joins the equal corners of consecutive faces of each mesh.
+     */
+    private final DXFVertexCache cache = new DXFVertexCache();
+
+    /**
      * Materials, by color.
      */
     private final Map<Integer, Material> materials = new HashMap<>();
@@ -308,6 +326,21 @@ final class DXFEntityReader {
      * Corners of the polygon that is staged.
      */
     private int[] corners = new int[QUAD];
+
+    /**
+     * Limit of the memory of the buffers of the meshes that are being filled, in bytes.
+     */
+    private final long maxBufferedBytes;
+
+    /**
+     * Memory of the buffers of the meshes that are being filled, in bytes.
+     */
+    private long bufferedBytes;
+
+    /**
+     * Number of meshes that were created, used to identify them.
+     */
+    private int meshesCreated;
 
     /**
      * Section that is being read.
@@ -447,6 +480,20 @@ final class DXFEntityReader {
      * @param progress receives the fraction of the file that has been read, or {@code null}.
      */
     DXFEntityReader(final DXFGroupReader groups, final long length, final DoubleConsumer progress) {
+        this(groups, length, progress, MAX_BUFFERED_BYTES);
+    }
+
+    /**
+     * Constructor with a limit of the memory of the buffers.
+     *
+     * @param groups           reader of groups, at the start of the file.
+     * @param length           length of the file in bytes, used to notify the progress (0 if unknown).
+     * @param progress         receives the fraction of the file that has been read, or {@code null}.
+     * @param maxBufferedBytes limit of the memory of the buffers of all the meshes that are being filled, in bytes.
+     */
+    DXFEntityReader(final DXFGroupReader groups, final long length, final DoubleConsumer progress,
+                    final long maxBufferedBytes) {
+        this.maxBufferedBytes = maxBufferedBytes;
         this.groups = groups;
         this.length = length;
         this.progress = progress;
@@ -1052,10 +1099,46 @@ final class DXFEntityReader {
     private LayerMesh meshFor(final String name) throws IOException {
         var result = openMeshes.get(name);
         if (result == null) {
-            result = new LayerMesh(name);
+            result = new LayerMesh(name, ++meshesCreated);
             openMeshes.put(name, result);
         }
         return result;
+    }
+
+    /**
+     * Accounts for the memory of the buffers of a mesh after data was added to it, and releases the buffers of all
+     * the meshes when the limit is exceeded.
+     *
+     * @param mesh mesh that received data.
+     * @throws IOException if the buffers cannot be written.
+     */
+    private void account(final LayerMesh mesh) throws IOException {
+        final var bytes = mesh.stager.bufferedBytes();
+        if (bytes == mesh.buffered) {
+            return;
+        }
+        if (mesh.buffered == 0) {
+            buffering.add(mesh);
+        }
+        bufferedBytes += bytes - mesh.buffered;
+        mesh.buffered = bytes;
+        if (bufferedBytes > maxBufferedBytes) {
+            for (final var other : buffering) {
+                other.stager.releaseBuffers();
+                other.buffered = 0;
+            }
+            buffering.clear();
+            bufferedBytes = 0;
+        }
+    }
+
+    /**
+     * Forgets the accounting of the buffers of the meshes that are no longer being filled.
+     */
+    private void forgetOpen() {
+        openMeshes.clear();
+        buffering.clear();
+        bufferedBytes = 0;
     }
 
     /**
@@ -1070,7 +1153,7 @@ final class DXFEntityReader {
                 result.finish(current);
             }
         }
-        openMeshes.clear();
+        forgetOpen();
     }
 
     /**
@@ -1201,7 +1284,7 @@ final class DXFEntityReader {
         for (final var result : openMeshes.values()) {
             result.close();
         }
-        openMeshes.clear();
+        forgetOpen();
     }
 
     /**
@@ -1303,6 +1386,15 @@ final class DXFEntityReader {
     }
 
     /**
+     * Key of a group of primitives: their layer and colour.
+     *
+     * @param layer name of the layer.
+     * @param color colour as 0xRRGGBB, {@link #COLOR_BY_BLOCK} or {@link #NO_COLOR}.
+     */
+    record MaterialKey(String layer, int color) {
+    }
+
+    /**
      * Sections of a file.
      */
     private enum Section {
@@ -1371,15 +1463,6 @@ final class DXFEntityReader {
     }
 
     /**
-     * Key of a group of primitives: their layer and colour.
-     *
-     * @param layer name of the layer.
-     * @param color colour as 0xRRGGBB, {@link #COLOR_BY_BLOCK} or {@link #NO_COLOR}.
-     */
-    record MaterialKey(String layer, int color) {
-    }
-
-    /**
      * Colour of a layer.
      *
      * @param colorIndex colour index (negative if the layer is off).
@@ -1433,7 +1516,7 @@ final class DXFEntityReader {
     /**
      * Mesh that is being filled with the entities of a layer.
      */
-    private static final class LayerMesh implements AutoCloseable {
+    private final class LayerMesh implements AutoCloseable {
 
         /**
          * Stager of the mesh.
@@ -1441,9 +1524,14 @@ final class DXFEntityReader {
         private final MeshStager<MaterialKey> stager = new MeshStager<>(MAX_BUFFERED_INTS);
 
         /**
-         * Table that joins the equal corners of consecutive faces.
+         * Identifier of the mesh in the table of equal corners.
          */
-        private final DXFVertexCache cache = new DXFVertexCache();
+        private final int id;
+
+        /**
+         * Memory of the buffers of the stager that has been accounted for, in bytes.
+         */
+        private int buffered;
 
         /**
          * Number of positions.
@@ -1459,9 +1547,11 @@ final class DXFEntityReader {
          * Constructor.
          *
          * @param name name of the layer.
+         * @param id   identifier of the mesh.
          * @throws IOException if a temporary file cannot be created.
          */
-        private LayerMesh(final String name) throws IOException {
+        private LayerMesh(final String name, final int id) throws IOException {
+            this.id = id;
             try {
                 stager.beginMesh(name, 1);
             } catch (final IOException | RuntimeException e) {
@@ -1489,6 +1579,7 @@ final class DXFEntityReader {
          */
         private int addPosition(final float x, final float y, final float z) throws IOException {
             stager.addPosition(x, y, z);
+            account(this);
             return count++;
         }
 
@@ -1502,12 +1593,12 @@ final class DXFEntityReader {
          * @throws IOException if an I/O error occurs.
          */
         private int sharedPosition(final float x, final float y, final float z) throws IOException {
-            final var found = cache.find(x, y, z);
+            final var found = cache.find(id, x, y, z);
             if (found >= 0) {
                 return found;
             }
             final var index = addPosition(x, y, z);
-            cache.store(x, y, z, index);
+            cache.store(id, x, y, z, index);
             return index;
         }
 
@@ -1522,6 +1613,7 @@ final class DXFEntityReader {
         private void addPolygon(final MaterialKey key, final int[] array, final int n) throws IOException {
             stager.addPolygon(key, array, n);
             primitives++;
+            account(this);
         }
 
         /**
@@ -1534,6 +1626,7 @@ final class DXFEntityReader {
         private void addLine(final MaterialKey key, final int[] array) throws IOException {
             stager.addLine(key, array);
             primitives++;
+            account(this);
         }
 
         /**
@@ -1546,6 +1639,7 @@ final class DXFEntityReader {
         private void addPoint(final MaterialKey key, final int[] array) throws IOException {
             stager.addPoint(key, array);
             primitives++;
+            account(this);
         }
 
         /**

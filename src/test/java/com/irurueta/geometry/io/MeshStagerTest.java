@@ -174,6 +174,34 @@ class MeshStagerTest {
     private static final int ARRAY_KINDS = 4;
 
     /**
+     * Checks that the buffers of a mesh can be released while it is filled, without losing values.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void releaseBuffers_whenFillingAMesh_keepsItsContents() throws Exception {
+        try (var stager = new MeshStager<String>(1024)) {
+            assertEquals(0, stager.bufferedBytes());
+            stager.releaseBuffers();
+            stager.beginMesh(NAME, 1);
+            stager.addPosition(0.0f, 0.0f, 0.0f);
+            stager.addPosition(1.0f, 0.0f, 0.0f);
+            assertEquals(ChunkStaging.INITIAL_BUFFER_SIZE, stager.bufferedBytes());
+            stager.releaseBuffers();
+            assertEquals(0, stager.bufferedBytes());
+            stager.addPosition(0.0f, 1.0f, 0.0f);
+            stager.addPolygon("key", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
+            assertEquals(2 * ChunkStaging.INITIAL_BUFFER_SIZE, stager.bufferedBytes());
+            stager.releaseBuffers();
+
+            try (var mesh = stager.endMesh()) {
+                assertEquals(TRIANGLE_CORNERS, mesh.getPositions().count());
+                assertEquals(1, mesh.getGroups().size());
+            }
+        }
+    }
+
+    /**
      * Checks that a limit that is not positive is rejected.
      */
     @Test

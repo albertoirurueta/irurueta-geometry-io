@@ -31,6 +31,16 @@ class DXFVertexCacheTest {
     private static final int OVERFLOW = 3 * DXFVertexCache.SIZE;
 
     /**
+     * Owner of the positions stored by the tests.
+     */
+    private static final int OWNER = 1;
+
+    /**
+     * Number of other owners that look for a stored position, several for each slot.
+     */
+    private static final int OTHER_OWNERS = 8 * DXFVertexCache.SIZE;
+
+    /**
      * Index stored by the tests.
      */
     private static final int INDEX = 7;
@@ -50,7 +60,7 @@ class DXFVertexCacheTest {
      */
     @Test
     void find_whenEmpty_returnsMinusOne() {
-        assertEquals(-1, new DXFVertexCache().find(0.0f, 0.0f, 0.0f));
+        assertEquals(-1, new DXFVertexCache().find(OWNER, 0.0f, 0.0f, 0.0f));
     }
 
     /**
@@ -59,12 +69,12 @@ class DXFVertexCacheTest {
     @Test
     void find_whenStored_returnsTheIndex() {
         final var cache = new DXFVertexCache();
-        cache.store(POSITION[0], POSITION[1], POSITION[2], INDEX);
+        cache.store(OWNER, POSITION[0], POSITION[1], POSITION[2], INDEX);
 
-        assertEquals(INDEX, cache.find(POSITION[0], POSITION[1], POSITION[2]));
-        assertEquals(-1, cache.find(POSITION[0], POSITION[1], POSITION[2] + 1.0f));
-        assertEquals(-1, cache.find(POSITION[0], POSITION[1] + 1.0f, POSITION[2]));
-        assertEquals(-1, cache.find(POSITION[0] + 1.0f, POSITION[1], POSITION[2]));
+        assertEquals(INDEX, cache.find(OWNER, POSITION[0], POSITION[1], POSITION[2]));
+        assertEquals(-1, cache.find(OWNER, POSITION[0], POSITION[1], POSITION[2] + 1.0f));
+        assertEquals(-1, cache.find(OWNER, POSITION[0], POSITION[1] + 1.0f, POSITION[2]));
+        assertEquals(-1, cache.find(OWNER, POSITION[0] + 1.0f, POSITION[1], POSITION[2]));
     }
 
     /**
@@ -73,9 +83,9 @@ class DXFVertexCacheTest {
     @Test
     void find_whenSignedZeros_distinguishesThem() {
         final var cache = new DXFVertexCache();
-        cache.store(0.0f, 0.0f, 0.0f, INDEX);
+        cache.store(OWNER, 0.0f, 0.0f, 0.0f, INDEX);
 
-        assertEquals(-1, cache.find(NEGATIVE_ZERO, 0.0f, 0.0f));
+        assertEquals(-1, cache.find(OWNER, NEGATIVE_ZERO, 0.0f, 0.0f));
     }
 
     /**
@@ -85,16 +95,30 @@ class DXFVertexCacheTest {
     void store_whenMoreThanTheSize_forgetsOldPositions() {
         final var cache = new DXFVertexCache();
         for (var i = 0; i < OVERFLOW; i++) {
-            cache.store(i, -i, i * 0.5f, i);
+            cache.store(OWNER, i, -i, i * 0.5f, i);
         }
 
         var found = 0;
         for (var i = 0; i < OVERFLOW; i++) {
-            if (cache.find(i, -i, i * 0.5f) == i) {
+            if (cache.find(OWNER, i, -i, i * 0.5f) == i) {
                 found++;
             }
         }
         assertTrue(found <= DXFVertexCache.SIZE);
-        assertEquals(OVERFLOW - 1, cache.find(OVERFLOW - 1, -(OVERFLOW - 1), (OVERFLOW - 1) * 0.5f));
+        assertEquals(OVERFLOW - 1, cache.find(OWNER, OVERFLOW - 1, -(OVERFLOW - 1), (OVERFLOW - 1) * 0.5f));
+    }
+
+    /**
+     * Checks that meshes do not find the positions of each other.
+     */
+    @Test
+    void find_whenStoredByAnotherOwner_returnsMinusOne() {
+        final var cache = new DXFVertexCache();
+        cache.store(OWNER, POSITION[0], POSITION[1], POSITION[2], INDEX);
+
+        // among so many owners, some share the slot of the stored position
+        for (var owner = OWNER + 1; owner <= OTHER_OWNERS; owner++) {
+            assertEquals(-1, cache.find(owner, POSITION[0], POSITION[1], POSITION[2]));
+        }
     }
 }

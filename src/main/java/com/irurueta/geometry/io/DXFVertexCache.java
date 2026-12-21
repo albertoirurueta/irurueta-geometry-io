@@ -18,7 +18,8 @@ package com.irurueta.geometry.io;
 import java.util.Arrays;
 
 /**
- * Table of fixed size that remembers the index of the last positions that were added to a mesh, so that the equal
+ * Table of fixed size, shared by all the meshes of a file, that remembers the index of the last positions that were
+ * added to each mesh (the owner), so that the equal
  * corners of consecutive faces (a {@code 3DFACE} repeats every one of its vertices) share one position. It is a
  * direct mapped table: a position that is not found or that was replaced by another one with the same slot is
  * simply added again, so memory does not depend on the size of the file.
@@ -28,7 +29,7 @@ final class DXFVertexCache {
     /**
      * Number of slots. It must be a power of 2.
      */
-    static final int SIZE = 4096;
+    static final int SIZE = 1 << Short.SIZE;
 
     /**
      * Mask that gives the slot of a hash.
@@ -51,9 +52,19 @@ final class DXFVertexCache {
     private static final int MIX_Z = 0xC2B2AE35;
 
     /**
+     * Multiplier that mixes the bits of the owner.
+     */
+    private static final int MIX_OWNER = 0x27D4EB2F;
+
+    /**
      * Shift of the mixing of the bits.
      */
     private static final int SHIFT = 15;
+
+    /**
+     * Owner of the position of each slot.
+     */
+    private final int[] owners = new int[SIZE];
 
     /**
      * Bits of the x coordinates.
@@ -85,17 +96,18 @@ final class DXFVertexCache {
     /**
      * Finds a position.
      *
-     * @param x x coordinate.
-     * @param y y coordinate.
-     * @param z z coordinate.
+     * @param owner identifier of the mesh of the position.
+     * @param x     x coordinate.
+     * @param y     y coordinate.
+     * @param z     z coordinate.
      * @return index that was stored for the position, or -1 if it is not in the table.
      */
-    int find(final float x, final float y, final float z) {
+    int find(final int owner, final float x, final float y, final float z) {
         final var bx = Float.floatToRawIntBits(x);
         final var by = Float.floatToRawIntBits(y);
         final var bz = Float.floatToRawIntBits(z);
-        final var slot = slotOf(bx, by, bz);
-        if (indices[slot] >= 0 && xs[slot] == bx && ys[slot] == by && zs[slot] == bz) {
+        final var slot = slotOf(owner, bx, by, bz);
+        if (indices[slot] >= 0 && owners[slot] == owner && xs[slot] == bx && ys[slot] == by && zs[slot] == bz) {
             return indices[slot];
         }
         return -1;
@@ -104,16 +116,18 @@ final class DXFVertexCache {
     /**
      * Stores the index of a position, replacing the one that has its slot.
      *
+     * @param owner identifier of the mesh of the position.
      * @param x     x coordinate.
      * @param y     y coordinate.
      * @param z     z coordinate.
      * @param index index of the position.
      */
-    void store(final float x, final float y, final float z, final int index) {
+    void store(final int owner, final float x, final float y, final float z, final int index) {
         final var bx = Float.floatToRawIntBits(x);
         final var by = Float.floatToRawIntBits(y);
         final var bz = Float.floatToRawIntBits(z);
-        final var slot = slotOf(bx, by, bz);
+        final var slot = slotOf(owner, bx, by, bz);
+        owners[slot] = owner;
         xs[slot] = bx;
         ys[slot] = by;
         zs[slot] = bz;
@@ -123,13 +137,14 @@ final class DXFVertexCache {
     /**
      * Gets the slot of a position.
      *
-     * @param bx bits of the x coordinate.
-     * @param by bits of the y coordinate.
-     * @param bz bits of the z coordinate.
+     * @param owner identifier of the mesh of the position.
+     * @param bx    bits of the x coordinate.
+     * @param by    bits of the y coordinate.
+     * @param bz    bits of the z coordinate.
      * @return slot.
      */
-    private static int slotOf(final int bx, final int by, final int bz) {
-        var hash = bx * MIX_X;
+    private static int slotOf(final int owner, final int bx, final int by, final int bz) {
+        var hash = bx * MIX_X + owner * MIX_OWNER;
         hash = (hash ^ (hash >>> SHIFT)) + by;
         hash *= MIX_Y;
         hash = (hash ^ (hash >>> SHIFT)) + bz;

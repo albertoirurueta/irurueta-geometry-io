@@ -54,7 +54,21 @@ other entity. Truncated or malformed files, wrong face indices and cycles of ins
 
 == Limits
 
-Vertices are staged in a temporary file, so the heap does not depend on the size of the file. See
+Vertices are staged in temporary files, so the heap does not depend on the number of vertices or faces.
+
+* At most 64 levels of nested inserts.
+* At most 1,000,000 inserts read from the file, and at most 1,000,000 instances after blocks and arrays are expanded
+(each mesh of an expanded block and each cell of an array counts).
+
+Exceeding either limit, as a cycle of inserts does, is a `LoaderException`.
+
+Each layer (of the entities and of every block) has its own mesh, so entities of different layers can be interleaved.
+The data that has not yet been written of all the meshes being filled shares one buffer of 8 MB, whatever the number of
+layers: when it is full, it is all written to the temporary files. Layers are not split, so each one is still one mesh.
+Each layer still takes a few KB of heap and, until the end of its section or block, two open temporary files, so
+thousands of layers need a system that allows that many open files.
+
+See
 xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes

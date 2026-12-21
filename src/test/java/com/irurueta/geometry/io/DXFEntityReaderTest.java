@@ -31,6 +31,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.DoubleConsumer;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -129,6 +130,26 @@ class DXFEntityReaderTest {
      * Number of chunks of the file with nested inserts.
      */
     private static final int NESTED_CHUNKS = 7;
+
+    /**
+     * Number of layers whose faces are interleaved.
+     */
+    private static final int MANY_LAYERS = 40;
+
+    /**
+     * Number of faces of each of the interleaved layers.
+     */
+    private static final int FACES_PER_LAYER = 60;
+
+    /**
+     * Small limit of the memory of the buffers, exceeded many times by the interleaved layers.
+     */
+    private static final long SMALL_LIMIT = 4096L;
+
+    /**
+     * Limit of the memory of the buffers that is exceeded by every value.
+     */
+    private static final long TINY_LIMIT = 1L;
 
     /**
      * Red colour.
@@ -328,6 +349,40 @@ class DXFEntityReaderTest {
         assertEquals(2, triangles(List.of(chunks.get(0))));
         assertEquals("B", chunks.get(1).getName());
         assertEquals(1, triangles(List.of(chunks.get(1))));
+    }
+
+    /**
+     * Checks that releasing the buffers of many interleaved layers, again and again, gives the same chunks as
+     * keeping them: every face is there and each layer is still one chunk.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is malformed.
+     */
+    @Test
+    void read_whenManyInterleavedLayersExceedTheLimit_returnsAllTheirFaces() throws IOException, LoaderException {
+        final var body = new StringBuilder();
+        for (var i = 0; i < FACES_PER_LAYER; i++) {
+            for (var layer = 0; layer < MANY_LAYERS; layer++) {
+                body.append(DXFTestFile.face("L" + layer, QUAD)).append(DXFTestFile.face("L" + layer, NEXT_QUAD));
+            }
+        }
+        final var file = entities(body.toString()).write(folder, "layers.dxf", Encoding.TEXT);
+        final var expected = readFile(file, true);
+
+        for (final var limit : new long[]{SMALL_LIMIT, TINY_LIMIT}) {
+            final var chunks = readFile(file, limit);
+
+            assertEquals(MANY_LAYERS, chunks.size());
+            for (var layer = 0; layer < MANY_LAYERS; layer++) {
+                final var chunk = chunks.get(layer);
+                assertEquals("L" + layer, chunk.getName());
+                assertEquals(FOUR_TRIANGLES * FACES_PER_LAYER, triangles(List.of(chunk)));
+                assertEquals(JOINED_VERTICES, chunk.getVerticesCoordinatesData().length / COORDS);
+                assertArrayEquals(expected.get(layer).getVerticesCoordinatesData(),
+                        chunk.getVerticesCoordinatesData());
+                assertArrayEquals(expected.get(layer).getIndicesData(), chunk.getIndicesData());
+            }
+        }
     }
 
     /**
@@ -991,6 +1046,27 @@ class DXFEntityReaderTest {
                      ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
                      : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
             new DXFEntityReader(new DXFGroupReader(reader), file.length(), listener).read(scene);
+            final var result = new ArrayList<DataChunk>();
+            for (final var instance : scene.getInstances()) {
+                collect(instance, result);
+            }
+            return result;
+        }
+    }
+
+    /**
+     * Reads a file with a limit of the memory of the buffers.
+     *
+     * @param file  file.
+     * @param limit limit in bytes.
+     * @return chunks.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is malformed.
+     */
+    private static List<DataChunk> readFile(final File file, final long limit) throws IOException, LoaderException {
+        try (var scene = new StagedScene();
+             var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+            new DXFEntityReader(new DXFGroupReader(reader), file.length(), null, limit).read(scene);
             final var result = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
                 collect(instance, result);

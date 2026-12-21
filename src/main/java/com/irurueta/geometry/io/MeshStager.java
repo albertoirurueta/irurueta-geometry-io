@@ -382,6 +382,35 @@ final class MeshStager<K> implements AutoCloseable {
     }
 
     /**
+     * Gets the memory of the blocks that hold values of the mesh being filled that have not been written yet. It
+     * lets a reader that fills many meshes at once share one limit among all of them.
+     *
+     * @return number of bytes, 0 if there is no mesh.
+     */
+    int bufferedBytes() {
+        var result = polygons == null ? 0 : polygons.bufferLength();
+        for (final var array : allArrays()) {
+            result += array.staging.bufferLength();
+        }
+        return result;
+    }
+
+    /**
+     * Writes the buffered values of the mesh being filled and releases their memory. The mesh can still be filled
+     * afterwards.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void releaseBuffers() throws IOException {
+        if (polygons != null) {
+            polygons.releaseBuffer();
+        }
+        for (final var array : allArrays()) {
+            array.staging.releaseBuffer();
+        }
+    }
+
+    /**
      * Stages a polygon of at least 3 corners. It is triangulated by {@link #endMesh()}.
      *
      * @param key     key of the group, such as the material.
@@ -486,7 +515,7 @@ final class MeshStager<K> implements AutoCloseable {
      * @return arrays.
      */
     private List<Array> allArrays() {
-        final var result = new ArrayList<Array>();
+        final var result = new ArrayList<Array>(4 + attributes.size());
         for (final var array : new Array[]{positions, normals, textureCoordinates, colors}) {
             if (array != null) {
                 result.add(array);

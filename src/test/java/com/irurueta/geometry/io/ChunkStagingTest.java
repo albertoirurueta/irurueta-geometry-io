@@ -54,6 +54,41 @@ class ChunkStagingTest {
     private static final float FLOAT_VALUE = 1.5f;
 
     /**
+     * Checks that the block grows up to its maximum size, can be released while writing, and is released when the
+     * writing ends.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void releaseBuffer_whenWriting_keepsTheValues() throws Exception {
+        final var staging = new ChunkStaging();
+        try {
+            staging.begin();
+            assertEquals(0, staging.bufferLength());
+            staging.putInt(0);
+            assertEquals(ChunkStaging.INITIAL_BUFFER_SIZE, staging.bufferLength());
+            for (var i = 1; i < MANY_VALUES; i++) {
+                staging.putInt(i);
+            }
+            assertEquals(BinaryV3Reader.BUFFER_SIZE, staging.bufferLength());
+            staging.releaseBuffer();
+            staging.releaseBuffer();
+            assertEquals(0, staging.bufferLength());
+            staging.putInt(MANY_VALUES);
+            staging.end();
+            assertEquals(0, staging.bufferLength());
+            staging.openReader();
+
+            final var values = staging.readInts(0, Integer.BYTES, MANY_VALUES + 1);
+            for (var i = 0; i <= MANY_VALUES; i++) {
+                assertEquals(i, values[i]);
+            }
+        } finally {
+            staging.close();
+        }
+    }
+
+    /**
      * Checks that the file does not exist until writing starts.
      */
     @Test
