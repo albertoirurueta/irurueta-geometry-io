@@ -62,5 +62,25 @@ public enum GeometryFormat {
     /**
      * USD format: a layer in text (USDA) or binary (USDC) encoding, plain or inside a USDZ package.
      */
-    USDZ
+    USDZ,
+
+    /**
+     * XYZ format: text with one point per line (also PTS, ASC and TXT files).
+     */
+    XYZ,
+
+    /**
+     * PCD format of the Point Cloud Library (ASCII, binary and binary compressed).
+     */
+    PCD,
+
+    /**
+     * E57 format (ASTM E2807) of 3D imaging data.
+     */
+    E57,
+
+    /**
+     * LAS format (ASPRS) of lidar point clouds.
+     */
+    LAS
 }

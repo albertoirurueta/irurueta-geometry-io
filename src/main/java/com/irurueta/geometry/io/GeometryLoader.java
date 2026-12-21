@@ -168,6 +168,10 @@ public abstract class GeometryLoader extends AbstractFileLoader {
             case GLTF -> new GLTFLoader(file, listener);
             case THREE_MF -> new ThreeMFLoader(file, listener);
             case USDZ -> new USDZLoader(file, listener);
+            case XYZ -> new XYZLoader(file, listener);
+            case PCD -> new PCDLoader(file, listener);
+            case E57 -> new E57Loader(file, listener);
+            case LAS -> new LASLoader(file, listener);
         };
     }
 

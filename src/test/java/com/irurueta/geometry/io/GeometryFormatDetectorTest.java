@@ -639,6 +639,142 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that a PCD header is detected by its first line, whatever the extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenPcdMagicLine_returnsPcd() throws IOException {
+        final var f = write("cloud.dat", "# .PCD v0.7 - Point Cloud Data file format\nVERSION 0.7\n"
+                .getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.PCD, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a PCD header is detected when the first line that is not a comment is a header keyword.
+     *
+     * @param keyword header keyword.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"VERSION 0.7", "FIELDS x y z", "COLUMNS x y z"})
+    void detect_whenPcdKeywordAfterComments_returnsPcd(final String keyword) throws IOException {
+        final var f = write("cloud.dat", ("# comment\n\n" + keyword + "\n").getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.PCD, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an E57 file is detected by its magic word, whatever the extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenE57Magic_returnsE57() throws IOException {
+        final var f = write("cloud.dat", "ASTM-E57\u0001\u0000\u0000\u0000".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.E57, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a LAS or LAZ file is detected by its magic word, whatever the extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"cloud.dat", "cloud.las", "cloud.laz", "cloud"})
+    void detect_whenLasMagic_returnsLas(final String name) throws IOException {
+        final var f = write(name, "LASF\u0000\u0000\u0000\u0000".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.LAS, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a text file with a numeric table is detected as a text point cloud, whatever the extension.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"cloud.asc", "cloud.txt", "cloud.csv", "cloud.dat", "cloud"})
+    void detect_whenNumericTable_returnsXyz(final String name) throws IOException {
+        final var f = write(name, "1.0 2.0 3.0\n4.0 5.0 6.0\n7.0 8.0 9.0\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.XYZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extensions of point cloud files are used when the content is not recognised.
+     *
+     * @param name   file name.
+     * @param format expected format.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.pcd,PCD", "a.PCD,PCD", "a.e57,E57", "a.E57,E57", "a.las,LAS", "a.laz,LAS", "a.LAZ,LAS",
+            "a.xyz,XYZ", "a.pts,XYZ", "a.xyzrgb,XYZ", "a.xyzn,XYZ", "a.XYZ,XYZ"})
+    void detect_whenUnknownContentWithPointCloudExtension_usesExtension(final String name, final GeometryFormat format)
+            throws IOException {
+        final var f = write(name, "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(format, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extensions {@code .asc}, {@code .txt} and {@code .csv} are not used to detect a format.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"a.asc", "a.txt", "a.csv"})
+    void detect_whenUnknownContentWithTextExtension_returnsNull(final String name) throws IOException {
+        final var f = write(name, "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertNull(GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an ESRI ASCII grid is not detected as a point cloud.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenEsriAsciiGrid_returnsNull() throws IOException {
+        final var content = "ncols 3\nnrows 2\nxllcorner 0.0\nyllcorner 0.0\ncellsize 1.0\nNODATA_value -9999\n"
+                + "1 2 3\n4 5 6\n";
+        final var f = write("grid.asc", content.getBytes(StandardCharsets.US_ASCII));
+
+        assertNull(GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a text file made of words is not detected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenTextOfWords_returnsNull() throws IOException {
+        final var f = write("words.dat", "hello world\nthis is not a cloud\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertNull(GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that an OBJ file, whose lines also look like a table, is still detected as OBJ.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenObjContentLooksLikeTable_returnsObj() throws IOException {
+        final var f = write("mesh.dat", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.OBJ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Writes a 3MF package with one triangle.
      *
      * @param target file to be written.

@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `XYZLoader`, `XYZWriter`, `XYZColumn`, `PCDLoader`, `PCDWriter`, `PCDStorageMode`, `LASLoader`, `LASWriter`, `LASAttribute`,
+  `LASColorDepth`, `LASVersion`, `E57Loader`, `E57Writer` and `GeometryFormat.XYZ`, `PCD`, `E57` and `LAS`: read and write point
+  clouds. XYZ is a text table (XYZ, PTS, ASC and TXT) with `x y z` plus optional normals, colours and intensity, with columns and
+  separators that can be set or are detected. PCD is read in ASCII, binary and `binary_compressed` (LZF) and written in ASCII
+  and binary. LAS is read in versions 1.0 to 1.4 (record formats 0 to 10) and written as 1.2 (formats 0 to 3) or 1.4 (6 to 8);
+  LAZ is rejected with a clear error. E57 is read with Cartesian and spherical coordinates, colour, intensity, normals and the
+  pose of each scan (the CRC of every page is verified) and written as one scan. Every loader and writer works in chunks with
+  bounded memory and no quadratic time. `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise them by content
+  (PCD, E57 and LAS after PLY, text tables after OBJ) and by extension. No new dependency.
+- `PointCloudLoader` and `PointCloudWriter`: the loaders subtract an origin from the `double` coordinates before converting them to
+  `float` (automatic by default; `getOrigin()`, `setOrigin`, `clearOrigin` and `setOriginSubtracted`), so georeferenced clouds
+  keep their precision, and the writers add it back.
+- `GeometryFeature.TRIANGLES`: the writers of the point cloud formats write the vertices of a mesh and report `TRIANGLES` (and
+  `LINES`) as lost. The other writers do not report it and their output does not change.
+- The four formats are sources and targets of the conversion matrix of `conversion.adoc`. New pages `format-xyz.adoc`,
+  `format-pcd.adoc`, `format-las.adoc` and `format-e57.adoc`.
+
 - `USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and
   `GeometryFormat.USDZ`: write USD as a USDZ package or a plain layer, in the text (USDA) or the binary crate (USDC)
   encoding, and read back the USDA subset that the writer produces. `USDZWriter` writes to a `File` or an `OutputStream` with
@@ -155,6 +172,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `ThreeMFPackage.NoDtdReader` (package-private) is moved to `XmlReaders`, shared with the E57 reader.
 - **`JsonWriter` writes JSON version 2 by default.** The document has other keys (`positions` instead of
   `vertexPositions`, `materialIndex` and a `materials` array instead of one material in each chunk, counts, `format`,
   `version`, `footerOffset`), so code that reads the old document directly must change. Call

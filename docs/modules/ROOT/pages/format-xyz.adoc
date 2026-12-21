@@ -1,0 +1,252 @@
+= XYZ Format (XYZ, PTS, ASC and TXT)
+:description: XYZ, PTS, ASC and TXT point cloud text files in Java with XYZLoader and XYZWriter: columns and their detection, separators, normals, colours and intensity, large coordinates and the origin, and what is not supported.
+:keywords: XYZ format, PTS format, ASC, TXT, point cloud text file, XYZLoader, XYZWriter, XYZColumn, survey data, laser scan, origin, UTM, intensity, Java point cloud loader
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+XYZ is the plain text point cloud format of surveying and laser scanning tools: one point for each line, with the columns
+`x y z` and, optionally, an intensity, a colour and a normal. PTS (Leica) is the same table with the number of points in
+the first line, and `.asc` and `.txt` files are used for the same tables too. `XYZLoader` reads them and `XYZWriter` writes
+them. Both work in chunks, so memory does not depend on the number of points (see <<_sizes_and_limits>>). Only the JDK is
+used. What each conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading an XYZ file
+
+[source,java]
+----
+final var loader = new XYZLoader(new File("scan.xyz"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();
+    final short[] colors = chunk.getColorData();           // null if the file has no colours
+    final float[] normals = chunk.getNormalsData();        // null if the file has no normals
+    final var intensity = chunk.getVertexAttribute("intensity");   // null if the file has none
+    // chunk.getPrimitiveType() is PrimitiveType.POINTS and chunk.getIndicesData() is null
+}
+final double[] origin = loader.getOrigin();   // add it back to get the coordinates of the file
+----
+
+The `XYZLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+and `IOException` (omitted above for brevity). `GeometryLoader.create(File)` returns an `XYZLoader` for a point table (see
+<<_detection>>).
+
+Every chunk has `PrimitiveType.POINTS` and no indices. Lines that start with `#` or `//` are comments and empty lines are
+skipped. A line with a single whole number is the point count of a PTS file and is skipped too. Numbers accept exponents
+and a leading `+`. A point whose coordinates are not finite is skipped. A line with fewer columns than the layout, or a
+value that is not a number, fails the load with a `LoaderException` that gives the line number.
+
+== Columns
+
+When the columns are not set, `XYZLoader` detects them from the number of columns of the first 64 data lines. "Whole"
+means that the three values are whole numbers from 0 to 255 in all those lines.
+
+[cols="1,3", options="header"]
+|===
+| Columns | Layout
+
+| 3
+| `x y z`
+
+| 4
+| `x y z intensity`
+
+| 6
+| `x y z r g b` when whole, otherwise `x y z nx ny nz`
+
+| 7
+| `x y z intensity r g b` (PTS)
+
+| 9
+| `x y z r g b nx ny nz` when columns 4 to 6 are whole, otherwise `x y z nx ny nz r g b`
+
+| 10
+| `x y z intensity r g b nx ny nz`
+
+| other (at least 3)
+| `x y z`, and each other column is the attribute `scalar_<n>` (n from 0)
+|===
+
+A first line of names (`X,Y,Z,R,G,B`, also after `//` or `#`) sets the columns instead: `x y z`, `r`/`red`, `g`/`green`,
+`b`/`blue`, `nx`/`normal_x` (and `y`, `z`), `i`/`intensity`, ignoring case. Any other name is an attribute with that name.
+
+To set them by hand, give the `XYZColumn` of each column of the file (`X`, `Y`, `Z`, `NORMAL_X`, `NORMAL_Y`, `NORMAL_Z`,
+`RED`, `GREEN`, `BLUE`, `INTENSITY` and `SKIP` for a column to ignore). The columns must include `X`, `Y` and `Z`, cannot
+repeat a column, and cannot have only part of the normals or of the colours.
+
+[source,java]
+----
+final var loader = new XYZLoader(new File("scan.txt"));
+loader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.SKIP, XYZColumn.INTENSITY);
+loader.setSeparators(";");        // null (default) accepts any run of spaces, tabs, commas and semicolons
+loader.setUnitColors(true);       // colours from 0 to 1 instead of 0 to 255
+----
+
+== Origin and precision
+
+`DataChunk` holds `float` coordinates, which resolve about 0.5 m at 4 500 000 m, the northing of a UTM coordinate. So
+`XYZLoader` reads each coordinate as a `double`, subtracts an origin and only then converts it to `float`. The origin is
+given by `getOrigin()` (a copy of the three values; add it back to get the coordinates of the file in `double`).
+
+* *Automatic* (default): for each axis, 0 when the coordinate of the first point is below 10 000 in magnitude
+  (`PointCloudLoader.ORIGIN_THRESHOLD`; a `float` still resolves about 1 mm there), otherwise that coordinate rounded down
+  to a whole number. Small local clouds keep the coordinates of the file, and georeferenced clouds are shifted by whole
+  numbers. The same file always gives the same origin.
+* `setOrigin(x, y, z)` fixes it, and `clearOrigin()` goes back to automatic (`isOriginFixed()`).
+* `setOriginSubtracted(false)` turns it off: the coordinates are cast to `float` as they are.
+
+The origin is known when the first chunk is returned, and these settings, as all of them, can only be changed while the
+loader is not loading (`LockedException` otherwise).
+
+== What is read
+
+[cols="1,1,3", options="header"]
+|===
+| Data | Status | Notes
+
+| `x`, `y`, `z`
+| Read
+| Coordinates, in `double` before the origin is subtracted.
+
+| Normals
+| Read
+| Columns `NORMAL_X`, `NORMAL_Y`, `NORMAL_Z`.
+
+| Colours
+| Read
+| Columns `RED`, `GREEN`, `BLUE` as 0 to 255 values (0 to 1 with `setUnitColors(true)`). There is no alpha.
+
+| Intensity
+| Read
+| The attribute `intensity` (`PointCloudLoader.ATTRIBUTE_INTENSITY`), as read.
+
+| Other columns
+| Read
+| Attributes named in the line of names, or `scalar_<n>`, unless `setExtraAttributesEnabled(false)` (default `true`).
+
+| Names of chunks
+| Not available
+| A text file has no names.
+
+| Decimal comma
+| Not supported
+| `1,5` is two columns. Separators can be set, but `,` is not read as a decimal mark.
+|===
+
+== Detection
+
+`GeometryLoader.create(File)` detects XYZ by content (the first 64 data lines are numbers with the same number of columns,
+at least 3), after every other format has been checked, so `.asc`, `.txt` and `.csv` files are detected only when they are
+a table of numbers (these extensions are generic: an ESRI ASCII grid or a text of words is not an XYZ file). The extensions
+`.xyz`, `.pts`, `.xyzrgb` and `.xyzn` identify XYZ when the content is not recognised. `loader.isValidFile()` applies the
+same content rule.
+
+== Writing an XYZ file
+
+`XYZWriter` writes the points as text to a `File` or an `OutputStream`.
+
+[source,java]
+----
+final var writer = new XYZWriter(GeometryLoader.create(new File("scan.las")), new File("scan.xyz"));
+writer.write();
+----
+
+By default it writes the layout of the table above that suits the data found: `x y z`, plus `intensity`, colours and
+normals when any chunk has them (a column that a chunk lacks is written as 0, or 255 for colours). Normals and attributes
+always have a decimal point, so that the file is detected again with the same columns.
+
+[cols="2,3,2", options="header"]
+|===
+| Setter | Effect | Default
+
+| `setColumns(XYZColumn...)`
+| Columns to write.
+| `null`: those of the data
+
+| `setSeparator(char)`
+| ASCII, not a digit, a sign, a point or a letter.
+| a space
+
+| `setPointCountHeader(boolean)`
+| Writes the number of points in the first line (PTS).
+| `false`
+
+| `setDecimals(int)`
+| Decimals of the values (up to 15).
+| -1: the shortest text that reads back to the same value
+
+| `setLineSeparator(String)`
+| End of line.
+| `\n`
+
+| `setOrigin(x, y, z)`, `clearOrigin()`
+| Origin added to the coordinates.
+| that of the source loader, see below
+
+| `setTemporaryFolder(File)`
+| Folder of the staging file.
+| folder of the output file, or of the system for a stream
+|===
+
+Coordinates are written as `(double) value + origin`. When the source is a `PointCloudLoader` (LAS, E57, PCD or XYZ), the
+writer adds the origin of that loader, so converting a LAS file to XYZ keeps the global coordinates; `setOrigin` overrides it.
+The source is read once and staged in a temporary binary v3 file as `PLYWriter` does: *the temporary file needs free disk space of about the size
+of the point cloud* and is deleted when the writing ends, also after a failure.
+
+`XYZWriter` holds the attribute `intensity` and reports the other attributes as lost (`EXTRA_ATTRIBUTES`), together with
+the alpha of the colours, names, materials and textures. A chunk of triangles or lines is written as its vertices and
+`TRIANGLES` (or `LINES`) is reported as lost; in strict mode `write()` throws `LostDataException` instead. When
+`setColumns` leaves out colours, normals or `intensity` that the points have, they are reported as lost too
+(`VERTEX_COLORS`, `NORMALS` and `EXTRA_ATTRIBUTES`). A coordinate that is not finite is written as `Infinity`, `-Infinity`
+or `NaN`, also with `setDecimals`. See
+xref:conversion.adoc[].
+
+== Sizes and limits
+
+* Text is read as UTF-8 (the rest of the library does the same), lines can end in LF, CRLF or CR, and files are read in a
+  stream a line at a time: memory does not depend on the size of the file, which can be over 2 GB.
+* A text file is the slowest of the point cloud formats because each number is parsed. With `-Xmx200m` and 100 million points
+  with colours and intensity (7.25 GB), loading took 66 s (110 MB/s) with a heap peak of 124 MB. See
+  xref:reference.adoc#_point_clouds_memory_and_speed[Point clouds: memory and speed].
+* Attributes are `float` values: a `double` value above 2^24 as whole number loses precision.
+
+== Related classes
+
+[cols="1,1,1", options="header"]
+|===
+| Class | Source | Javadoc
+
+| `XYZLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZLoader.html[Javadoc]
+
+| `XYZWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZWriter.html[Javadoc]
+
+| `XYZColumn`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/XYZColumn.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/XYZColumn.html[Javadoc]
+
+| `PointCloudLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudLoader.html[Javadoc]
+
+| `PointCloudWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html[Javadoc]
+
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+
+| `DataChunk`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
+
+| `LoaderException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+|===
+

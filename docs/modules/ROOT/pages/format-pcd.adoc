@@ -1,0 +1,191 @@
+= PCD Format
+:description: PCD (Point Cloud Library) point cloud files in Java with PCDLoader and PCDWriter: ASCII, binary and binary_compressed data, fields and types, colours, normals and attributes, the origin and precision, and what is not supported.
+:keywords: PCD format, Point Cloud Library, PCL, PCDLoader, PCDWriter, PCDStorageMode, binary_compressed, LZF, point cloud, rgb, rgba, organised point cloud, Java point cloud loader
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+PCD is the file format of the Point Cloud Library (PCL). A text header declares the fields of each point, and the data is
+ASCII, binary or `binary_compressed`. `PCDLoader` reads the three kinds of data (versions 0.5 to 0.7 of the header) and
+`PCDWriter` writes ASCII and binary files. Both work in chunks, so memory does not depend on the number of points (see
+<<_sizes_and_limits>>). Only the JDK is used (the LZF decompressor of `binary_compressed` is written in Java). What each
+conversion keeps and loses is in xref:conversion.adoc[].
+
+== Loading a PCD file
+
+[source,java]
+----
+final var loader = new PCDLoader(new File("cloud.pcd"));
+final var it = loader.load();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    final float[] points = chunk.getVerticesCoordinatesData();
+    final short[] colors = chunk.getColorData();            // null if the file has no rgb or rgba
+    final int components = chunk.getColorComponents();      // 3 for rgb, 4 for rgba
+    final float[] normals = chunk.getNormalsData();         // null without normal_x, normal_y and normal_z
+    final var curvature = chunk.getVertexAttribute("curvature");   // null if missing
+}
+final double[] origin = loader.getOrigin();   // add it back to get the coordinates of the file
+----
+
+The `PCDLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
+`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+and `IOException` (omitted above for brevity). `GeometryLoader.create(File)` returns a `PCDLoader` for a `.pcd` file: the
+content is recognised when the first line starts with `# .PCD`, or when the first line that is not a comment starts with
+`VERSION`, `FIELDS` or `COLUMNS`.
+
+Every chunk has `PrimitiveType.POINTS` and no indices. Points whose coordinates are not finite are skipped: organised
+clouds (`HEIGHT` above 1) use NaN for the pixels without a measurement. The `VIEWPOINT` is ignored and not applied to the
+points (PCL does not apply it either). A file with fewer points than `POINTS` declares, or a truncated one, fails with a
+`LoaderException`.
+
+== What is read
+
+[cols="1,1,3", options="header"]
+|===
+| Header item | Status | Notes
+
+| `VERSION`, `FIELDS` (or `COLUMNS`), `SIZE`, `TYPE`, `COUNT`, `WIDTH`, `HEIGHT`, `POINTS`
+| Read
+| `COUNT` is 1 when missing, and `POINTS` is `WIDTH * HEIGHT` when missing. `TYPE` is `I`, `U` or `F` with 1, 2, 4 or 8 bytes.
+`COUNT` is at least 1 and a record holds up to 1 MiB (1 048 576 bytes); other headers fail with a `LoaderException`.
+
+| `VIEWPOINT`
+| Ignored
+| Not applied to the points.
+
+| `DATA ascii`
+| Read
+| One line for each point.
+
+| `DATA binary`
+| Read
+| Little endian, one record for each point, decoded in blocks.
+
+| `DATA binary_compressed`
+| Read
+| Two 32-bit sizes (compressed and uncompressed) and one LZF block with all the values of the first field, then all those of
+the second, and so on. It is decoded to a temporary file (see <<_sizes_and_limits>>).
+
+| Fields `x`, `y`, `z`
+| Read
+| Required, with a count of 1, in any numeric type.
+
+| Fields `normal_x`, `normal_y`, `normal_z`
+| Read
+| Normals.
+
+| Field `rgb` (3 components) and `rgba` (4)
+| Read
+| 0 to 255 colours (see below).
+
+| Field `intensity`
+| Read
+| The attribute `intensity`.
+
+| Other fields
+| Read
+| Each one is an attribute with the name of the field and `COUNT` components (`curvature`, `label`...), unless
+`setExtraAttributesEnabled(false)` (default `true`).
+
+| Fields named `_`
+| Ignored
+| Padding.
+
+| Names of chunks
+| Not available
+|
+|===
+
+*Colours.* An `rgb` field of type `F` holds the bits `0x00RRGGBB` as a `float`, and `rgba` of type `U` holds `0xAARRGGBB`. In
+ASCII files the token of `rgb` is that number as a whole number (current PCL), as a decimal of that number (`4.2108e+06`) or
+as the `float` with those bits (below 1): a whole value of 1 or more is the number, and anything else is
+`Float.floatToRawIntBits`.
+
+== Origin and precision
+
+`x`, `y` and `z` are read as `double` (fields of 4 or 8 bytes), an origin is subtracted and the result is cast to `float`,
+because `DataChunk` holds `float` coordinates (which resolve only about 0.5 m at 4 500 000 m). The origin is automatic by
+default, as in xref:format-xyz.adoc#_origin_and_precision[XYZ]: 0 for an axis whose first coordinate is below 10 000 in
+magnitude, otherwise that coordinate rounded down to a whole number. `getOrigin()`, `setOrigin(x, y, z)`, `clearOrigin()` and
+`setOriginSubtracted(false)` are those of `PointCloudLoader`.
+
+== Writing a PCD file
+
+[source,java]
+----
+final var writer = new PCDWriter(GeometryLoader.create(new File("scan.las")), new File("scan.pcd"));
+writer.setStorageMode(PCDStorageMode.ASCII);   // BINARY by default
+writer.write();
+----
+
+`PCDWriter` writes a version 0.7 header with `VIEWPOINT 0 0 0 1 0 0 0` and these fields:
+
+* `x y z` as 4-byte floats, or as 8-byte floats when the origin is not zero (so that the global coordinates keep their
+  precision).
+* `normal_x normal_y normal_z` when any chunk has normals.
+* `rgb` (`F` of 4 bytes), or `rgba` (`U` of 4 bytes) when some alpha is not opaque. ASCII files write `rgb` as a whole number.
+* Each attribute (`intensity`...) as a 4-byte float with its components in `COUNT`. White space in a name becomes `_`, and
+  a name that repeats after that fails with a `LoaderException`.
+
+`WIDTH` is the number of points and `HEIGHT` is 1. It does not write `binary_compressed`. Coordinates are written as
+`(double) value + origin`: when the source is a `PointCloudLoader` the writer adds the origin of that loader, and
+`setOrigin(x, y, z)` / `clearOrigin()` override it. As in the other point cloud writers, the source is read once and staged
+in a temporary binary v3 file (`setTemporaryFolder(File)`; *free disk space of about the size of the cloud is needed*).
+
+`PCDWriter` holds normals, colours with alpha and every attribute, and reports names, materials and textures as lost. A chunk of
+triangles or lines is written as its vertices and `TRIANGLES` (or `LINES`) is reported as lost; in strict mode `write()`
+throws `LostDataException`. See xref:conversion.adoc[].
+
+== Sizes and limits
+
+* ASCII and binary files are read in a stream (or mapped, below the limit of `setFileSizeLimitToKeepInMemory`), in blocks of
+  whole records, so memory does not depend on the size of the file. With `-Xmx200m`, a binary file of 100 million points with
+  colours and intensity (2.00 GB) is written in 8.5 s and loaded in 2.4 s with a heap peak under 200 MB. See
+  xref:reference.adoc#_point_clouds_memory_and_speed[Point clouds: memory and speed].
+* `binary_compressed` data is decoded with LZF to a *temporary file* as big as the uncompressed data (the fields are stored
+  one after the other, so a point is not contiguous), which is mapped to read each field at its position. A cloud of 100
+  million points (2.0 GB of data) loads in 10 s. `setTemporaryFolder(File)` chooses the folder (by default, the system one).
+  The file is deleted when the iterator finishes, when loading is abandoned and by `close()`: use try-with-resources or call
+  `close()`.
+* Attributes are `float` values: 8-byte integers and `double` fields lose precision.
+* Not supported: `binary_compressed` writing, and the viewpoint is not applied.
+
+== Related classes
+
+[cols="1,1,1", options="header"]
+|===
+| Class | Source | Javadoc
+
+| `PCDLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDLoader.html[Javadoc]
+
+| `PCDWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDWriter.html[Javadoc]
+
+| `PCDStorageMode`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PCDStorageMode.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PCDStorageMode.html[Javadoc]
+
+| `PointCloudLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudLoader.html[Javadoc]
+
+| `PointCloudWriter`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PointCloudWriter.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PointCloudWriter.html[Javadoc]
+
+| `GeometryLoader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+
+| `DataChunk`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
+
+| `LoaderException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+|===
+

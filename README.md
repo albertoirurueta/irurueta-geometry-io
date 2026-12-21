@@ -66,18 +66,18 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
 
 * **`GeometryLoader`** — an abstract class with one concrete subclass per supported format (`OBJLoader`, `STLLoader`,
-  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader` and `USDZLoader`). A loader is pointed at a `File`, and its `load()` method
+  `PLYLoader`, the binary format's `BinaryLoader`, `JsonLoader`, `GLTFLoader`, `ThreeMFLoader`, `USDZLoader`, and `XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` for point clouds). A loader is pointed at a `File`, and its `load()` method
   returns a `GeometryLoaderIterator` that yields the mesh's vertices, textures and other chunks a piece at a time, so
   files far larger than available memory can still be processed.
 * **`GeometryWriter`** — an abstract class that pairs a `GeometryLoader` with an output and re-encodes whatever the
   loader reads into a different format (`BinaryWriter`, which writes a `File`, for the library's own binary
-  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `ThreeMFWriter` for 3MF, `USDZWriter` for USD, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
+  format, `JsonWriter` for JSON, `GLTFWriter` for glTF, `ThreeMFWriter` for 3MF, `USDZWriter` for USD, `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` for point clouds, `OBJWriter`, `PLYWriter` and `STLWriter`). Every writer reports the data that its
   format cannot hold (`getLostFeatures()`), or throws `LostDataException` when it is strict.
 
 The number of vertices of each chunk is limited by `maxVerticesInChunk` (65535 by default, so that indices fit in 16
@@ -120,6 +120,16 @@ in AR Quick Look has not been verified.
 
 ```java
 final var writer = new USDZWriter(GeometryLoader.create(new File("input.ply")), new File("output.usdz"));
+writer.write();
+```
+
+`XYZLoader`, `PCDLoader`, `LASLoader` and `E57Loader` read point clouds, and `XYZWriter`, `PCDWriter`, `LASWriter` and
+`E57Writer` write them. Coordinates of surveys (UTM) are `double` with large values and `DataChunk` holds `float`, so the loaders
+subtract an origin (`getOrigin()` gives it; the writers add it back). A mesh written to a point cloud format loses its faces
+(`GeometryFeature.TRIANGLES` is reported). LAZ is rejected with a clear error.
+
+```java
+final var writer = new LASWriter(GeometryLoader.create(new File("input.e57")), new File("output.las"));
 writer.write();
 ```
 

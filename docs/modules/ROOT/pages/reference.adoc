@@ -90,6 +90,26 @@ Counts and sizes are checked with `long` arithmetic, and the data of a mesh is s
 Declared counts never drive large allocations, because the data is staged in temporary files.
 | `LoaderException` / `IOException`
 
+| XYZ (`.xyz`, `.pts`, `.asc`, `.txt`)
+| A line with fewer columns than the layout and a value that is not a number (with the line number), a layout without `x`, `y` and `z`, with a repeated column or with only part of the normals or of the colours, and separators that are not ASCII.
+Lines are read one at a time, so declared counts (the point count of PTS) never drive allocations. Detection reads at most 64 KiB first and rejects control characters and lines over 4096 characters, so a binary file or a text without line breaks is never read into memory.
+| `LoaderException`
+
+| PCD
+| A malformed header, a missing `x`, `y` or `z` (or one with a count above 1), an unsupported type or size, a corrupt LZF block, and a file that ends before the declared points (`PCD data is truncated`).
+A `COUNT` below 1 and a record over 1 MiB are rejected, sizes are checked before allocating, wide records are read in smaller blocks and chunks, and the `binary_compressed` data is decoded to a temporary file.
+| `LoaderException`
+
+| LAS
+| A signature that is not `LASF`, a malformed header, a point count that exceeds the data of the file, and LAZ (`LAZ (compressed LAS) is not supported`).
+Counts and offsets are checked with `long` arithmetic, and records are decoded in blocks, so declared counts never drive allocations.
+| `LoaderException`
+
+| E57
+| A malformed header or XML (the parser rejects DTDs and external entities), a page with a wrong CRC-32C, a scan without prototype, an unknown packet type or a packet whose streams do not match the prototype, and a section that ends before `recordCount`.
+All of them are checked with `long` arithmetic before allocating memory.
+| `LoaderException`
+
 | MTL
 | A file without `newmtl` yields an empty material set.
 A second load does not keep materials from the previous one.
@@ -137,7 +157,7 @@ A second load does not keep materials from the previous one.
 
 === Writers: memory and speed
 
-* `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter` and `ThreeMFWriter` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
+* `OBJWriter`, `PLYWriter`, `STLWriter`, `BinaryWriter`, `JsonWriter`, `GLTFWriter`, `ThreeMFWriter` and `USDZWriter` write the mesh chunk by chunk, so the heap they use does not grow with the mesh. Outputs over 2 GB are written with 200 MB of heap.
 * `PLYWriter` stages the mesh in a temporary binary v3 file and needs free disk space of about the size of the mesh (`setTemporaryFolder` chooses where). Binary STL written to a stream stages the facets the same way; written to a file it patches the facet count at the end and needs nothing.
 * `OBJWriter` allocates a `String` for each coordinate (the shortest text that reads back equal), the only per-value allocation of the writers.
 
@@ -314,3 +334,120 @@ With a limit of 200000 vertices in a chunk the times are 76.5 s (binary v3), 87.
 * *Many prims.* 1250, 5000, 10000 and 40000 chunks (and one fifth of that number of materials) are written in 78, 127, 207 and 446 ms (USDC) and 48, 90, 104 and 204 ms (USDA), growing linearly; the peak memory footprint is 112 to 296 MB (USDC) and 106 to 148 MB (USDA), including the chunks of the benchmark. 5000 chunks need 933 KB (USDC) and 2.4 MB (USDA).
 * The public API only grows (`USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and `GeometryFormat.USDZ`; the only other difference with `develop` is that the nested class `GeometryWriter.Listeners` also implements `USDZLoaderListener`), `pom.xml` is unchanged, and the other writers write the same bytes as before (42 outputs from 6 fixtures in OBJ, PLY, STL, binary v3, JSON, GLB and 3MF are byte-equal with `develop`).
 * Not measured: USD with `-Xmx64m`.
+
+=== Point clouds: memory and speed
+
+The loaders and writers of the point cloud formats (`XYZLoader`, `PCDLoader`, `LASLoader`, `E57Loader`, `XYZWriter`, `PCDWriter`,
+`LASWriter` and `E57Writer`) use bounded memory whatever the number of points. Measured with JDK 21 and `-Xmx200m` on an Apple silicon
+Mac with a local SSD, with 100 000 000 points with colours and `intensity` (a PLY of 1.9 GB written in streaming as the source).
+*Writing* is `PLYLoader` of that file to the format and *loading* reads every chunk, with the count, the minimum of `x` and the
+sum of `x` and of `intensity` equal to those of the source in every format. The peak heap is the maximum used heap sampled every 10 ms
+(garbage included, so it is bounded by the 200 MB limit; no `OutOfMemoryError` in any run).
+
+[cols="2,1,1,1,1,1", options="header"]
+|===
+| Format | File | Write time | Write peak heap | Load time | Load peak heap
+
+| PLY binary (reference)
+| 1.90 GB
+| 8.7 s
+| 153 MB
+| 5.1 s
+| 119 MB
+
+| Binary v3
+| 1.90 GB
+| 6.9 s
+| 119 MB
+| 0.5 s
+| 149 MB
+
+| XYZ text
+| 7.25 GB
+| 31.0 s
+| 127 MB
+| 66.4 s
+| 124 MB
+
+| PCD binary
+| 2.00 GB
+| 8.5 s
+| 181 MB
+| 2.4 s
+| 153 MB
+
+| LAS 1.2 (format 3)
+| 2.60 GB
+| 9.1 s
+| 154 MB
+| 2.7 s
+| 163 MB
+
+| E57
+| 1.91 GB
+| 9.6 s
+| 164 MB
+| 4.4 s
+| 190 MB
+
+| E57, 120 M points
+| 2.29 GB
+| 17.8 s
+| 164 MB
+| 8.2 s
+| 189 MB
+
+| LAS 1.2, 120 M points
+| 3.12 GB
+| 13.8 s
+| 154 MB
+| 4.4 s
+| 163 MB
+
+| PCD `binary_compressed`
+| 2.00 GB
+| (encoded by a script)
+| -
+| 10.0 s
+| 153 MB
+|===
+
+* *Linear time and bounded memory.* The same chain with 20 million points (XYZ, PCD, LAS, E57 and binary v3) writes and loads in 6.7 and
+  14.7 s, 1.8 and 0.6 s, 2.2 and 0.7 s, 2.3 and 1.1 s, and 1.5 and 0.1 s: 4.5 to 5 times less for 5 times fewer points, and the peak
+  heap is the same as with 100 and 120 million points.
+* *Files over 2 GB.* Every file of 100 million points is over 2 GB except E57 (1.91 GB, because colours take 3 bytes for each point),
+  so an E57 file of 120 million points (2.29 GB) and a LAS file of 120 million points (3.12 GB) were also written and read.
+* *`binary_compressed`.* A file of 100 million points (2 003 380 898 bytes of data, over 1 GB) was made with a throwaway Java
+  encoder with a real greedy LZF compressor (a hash of 3 bytes, a window of 8192 bytes, 214 million back references). `PCDLoader`
+  decodes it through its temporary file with the same count, minimum of `x` and sums as the binary PCD.
+* *Text is the slowest.* `XYZLoader` loads 110 MB/s because each number is parsed. It allocates for each line but not in proportion to
+  the file.
+* *Public API and `pom.xml`.* `javap -protected` against `develop` shows only additions (`GeometryFeature.TRIANGLES`, the values
+  `XYZ`, `PCD`, `E57` and `LAS` of `GeometryFormat`, appended so that the ordinals do not change, and the types `PointCloudLoader`,
+  `PointCloudWriter`, `XYZLoader`, `XYZWriter`, `XYZColumn`, `PCDLoader`, `PCDWriter`, `PCDStorageMode`, `LASLoader`, `LASWriter`,
+  `LASAttribute`, `LASColorDepth`, `LASVersion`, `E57Loader` and `E57Writer`). `pom.xml` and the dependency tree are unchanged, and
+  425 outputs of the other writers from 25 fixtures (OBJ, PLY, STL, USDZ and USDC, in the writers OBJ, PLY, STL, JSON, glTF, 3MF, USD
+  and binary) are identical to those of `develop`: 352 byte by byte and 73 errors that are the same.
+
+=== Point clouds: checks with external tools
+
+The loaders and writers were compared with the reference readers `laspy` 2.6.1, `pye57` 0.4.18 and `pypcd4` 1.5.1 (numpy 2.0.2,
+Python 3.9.6), because CloudCompare and PDAL are not installed on the machine of the checks. The sample files were downloaded to a
+scratch folder and are not part of the repository: 53 LAS files of the PDAL `test/data/las` folder, 16 E57 files of
+`libE57Format-test-data` and 130 PCD files of the PointCloudLibrary `pcl` and `data` repositories (36 ASCII, 5 binary and 89
+`binary_compressed`). The ASPRS LAS repository holds no sample files.
+
+* *Loading.* Of 196 files, 166 have the same point count and bounding box (with the origin added back in `double`) as the reference
+  reader, and the same sum of intensities and colours of the first points. 12 files are rejected by both (E57 with `InvalidFileLength`,
+  `bad-crc`, `NoPrototype` and `MultipleScansHomogeneousError`, PCD files without `x` and a fuzzed LAS), 7 PCD files only by `pypcd4`
+  (a version `.7`, and 17 columns), and 11 only by the loader: 8 E57 files that were fixed (an empty number element such as
+  `<colorRedMinimum type="Integer"/>`, which means 0), and 2 truncated LAS files whose header declares more points than the file
+  holds (`laspy` reads the points that are there; `LASLoader` rejects them with a clear `LoaderException`). A `.laz` file fails with
+  `LAZ (compressed LAS) is not supported`.
+* *Writing.* 11 sources (UTM XYZ, 5 LAS files of versions 1.2 and 1.4, 2 E57 files and 4 PCD files) written to the 6 targets (XYZ, PCD
+  ASCII and binary, LAS 1.2 and 1.4, and E57) and read with the reference readers give the same counts, bounding boxes, colours and
+  intensities, without errors or warnings. The only difference is that a PCD intensity from 0 to 1 is stored as a whole number in LAS,
+  which is a rule of the format.
+* *Bugs found and fixed.* `E57Document` rejected empty number elements, and `E57Writer` wrote a final index packet without entries that
+  libE57Format rejects: no index packet is written now and the index offset is 0, as libE57Format does.
+* Not verified: opening the written files in CloudCompare (a manual check).
