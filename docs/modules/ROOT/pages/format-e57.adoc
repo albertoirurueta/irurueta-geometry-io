@@ -101,7 +101,7 @@ each point with primitive arithmetic, because creating `Point3D` objects for eac
 `getCameras()` and `images()`, with no tracks (`hasTracks()` is false) and no observations. Each `image2D` becomes one camera and one image, both with the index of the image as id, with
 the pose of the image (rotation and translation, as the scans) and the size from `imageWidth` and `imageHeight`:
 
-* `pinholeRepresentation`: intrinsics with `fx = focalLength / pixelWidth`, `fy = focalLength / pixelHeight` and the principal point, so `SfMImage.toPinholeCamera` gives a `PinholeCamera`.
+* `pinholeRepresentation`: intrinsics with `fx = focalLength / pixelWidth`, `fy = focalLength / pixelHeight` and the principal point, so `SfMImage.toPinholeCamera` gives a `PinholeCamera`. The E57 pinhole representation (ASTM E2807) has no lens distortion fields, so the camera has no `Distortion` (`SfMCamera.getDistortion()` is `null`).
 * `sphericalRepresentation` and `cylindricalRepresentation`: `irurueta-geometry` has no such camera, so the raw values are kept and `isRepresentable()` is false.
 
 The image blobs (JPEG or PNG) are not decoded. The camera axes of the pinhole pose follow the ASTM E2807 text, and were not checked against a public sample with images, so they remain a manual check.
