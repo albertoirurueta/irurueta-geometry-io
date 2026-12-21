@@ -240,6 +240,18 @@ public abstract class GeometryWriter {
     protected abstract void processTextureFile(Texture texture, File textureFile) throws IOException;
 
     /**
+     * Indicates whether the output format can hold the cameras, image poses and observations of a
+     * structure-from-motion source ({@link SfMLoader}). By default it cannot, so a source with cameras reports
+     * {@link GeometryFeature#CAMERAS} as lost once for each writing. Writers of structure-from-motion formats
+     * override it.
+     *
+     * @return true if the output keeps the cameras, false (default) if they are lost.
+     */
+    protected boolean holdsCameras() {
+        return false;
+    }
+
+    /**
      * Gets internal listeners to be attached to loaders.
      *
      * @return internal listeners.
@@ -365,6 +377,10 @@ public abstract class GeometryWriter {
             // fails if the loader is being used elsewhere
             loader.setListener(getInternalListeners());
             loaderUsed = true;
+
+            if (!holdsCameras() && loader instanceof SfMLoader sfmLoader && !sfmLoader.getCameras().isEmpty()) {
+                reportLost(GeometryFeature.CAMERAS);
+            }
 
             operation.run();
             for (final var feature : loader.getRepairedFeatures()) {

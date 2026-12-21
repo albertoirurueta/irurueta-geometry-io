@@ -451,3 +451,18 @@ scratch folder and are not part of the repository: 53 LAS files of the PDAL `tes
 * *Bugs found and fixed.* `E57Document` rejected empty number elements, and `E57Writer` wrote a final index packet without entries that
   libE57Format rejects: no index packet is written now and the index offset is 0, as libE57Format does.
 * Not verified: opening the written files in CloudCompare (a manual check).
+
+=== Structure from Motion: checks with external tools
+
+The COLMAP, NVM, Bundler and Meshroom loaders and the COLMAP writer were compared with `pycolmap` 3.13.0 (COLMAP's C++ reader; 0.6.1 only to export NVM and Bundler) over the South Building
+sparse model (128 images, 61 514 points, 326 515 observations), a re-mapped model of it (61 126 points), the Kermit NVM and Bundler samples, a Bundler file with negative focal lengths and
+Meshroom `cameras.sfm` files of 16 to 147 views. Nothing was committed: the samples are in a scratch folder.
+
+* *Reading.* Camera, image and point counts equal those of `pycolmap` in every file, and the mean reprojection error of the tracks through `SfMImage.toPinholeCamera` and the distortion is
+  0.52 px (COLMAP and Bundler), 0.52 px (NVM), 0.29 px (Kermit NVM) and 0.21 to 0.30 px (Bundler samples), against 0.50 px stored by COLMAP.
+* *Writing.* The models that `COLMAPWriter` wrote (text and binary) from every source were read back by `pycolmap` with the same cameras, poses (centre difference below 1e-5) and
+  point positions (difference 0); the NVM inverse distortion becomes `RADIAL` and reports `LENS_DISTORTION`. Meshroom poses were checked through the camera centres and axes.
+* *Bugs found and fixed.* NVM absolute pixels, Bundler negative focal lengths, the column-major Meshroom rotation, an empty `distortionParams` string and an absolute principal point in a 1.2.12 file;
+  each has a unit test.
+* *Not verified:* the reprojection of a real Meshroom `structure` (no public sample; a synthetic one was used), the camera axes of the pinhole images of E57 and the import of the written
+  models in COLMAP's GUI or Blender (manual checks).

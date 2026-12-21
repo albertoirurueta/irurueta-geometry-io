@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, and USD: USDZ package, USDA and USDC layers written, USDA read) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer). Package:
+Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, and USD: USDZ package, USDA and USDC layers written, USDA read) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
 ## Build and analysis
@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 6851, line coverage 98.73%, branch coverage 94.57%.
+Keep them at 0. Tests: 7391, line coverage 98.62%, branch coverage 94.20%.
 
 ## Relaxed rules
 
@@ -96,7 +96,7 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFLoader`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFLoader`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`, `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomLoader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerLoader`, `MeshroomLoader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMLoader`, `MeshroomLoader`), `InverseDistortion` (`NVMLoader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomLoader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
 | `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, `GLTFLoader`, readers and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, `GLTFLoader`, readers) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |

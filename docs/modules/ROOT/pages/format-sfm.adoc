@@ -1,0 +1,266 @@
+= Structure from Motion: COLMAP, NVM, Bundler and Meshroom
+:description: Read the cameras, image poses, tracks and sparse points of COLMAP (text and binary), VisualSfM NVM, Bundler and Meshroom (AliceVision) reconstructions in Java with SfMLoader, and write a COLMAP model with COLMAPWriter: camera model mapping, pose and pixel conventions, ids and limits.
+:keywords: COLMAP, NVM, VisualSfM, Bundler, Meshroom, AliceVision, structure from motion, SfM, sparse reconstruction, camera pose, COLMAPLoader, NVMLoader, BundlerLoader, MeshroomLoader, SfMLoader, COLMAPWriter, lens distortion, Java
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+Structure-from-Motion (SfM) and photogrammetry tools output cameras, image poses, 2D observations and a sparse cloud of 3D
+points. The library reads four formats and writes one:
+
+[cols="2,2,3,2", options="header"]
+|===
+| Format | Loader | What it is | Writer
+
+| COLMAP sparse model (`cameras`, `images`, `points3D`, `.txt` or `.bin`)
+| `COLMAPLoader`
+| A directory, or any of its files.
+| `COLMAPWriter` (text and binary)
+
+| VisualSfM `.nvm`
+| `NVMLoader`
+| A text file (`NVM_V3`), with one or more models.
+| none
+
+| Bundler `bundle.out` (and `list.txt`)
+| `BundlerLoader`
+| A text file (`# Bundle file v0.3`).
+| none
+
+| Meshroom / AliceVision `.sfm` and `.json`
+| `MeshroomLoader`
+| A JSON file with `views`, `intrinsics`, `poses` and `structure`, read with the strict parser of `JsonLoader`.
+| none
+|===
+
+`E57Loader` also extends `SfMLoader` and gives the cameras of the `images2D` of an E57 file (see xref:format-e57.adoc[]). Only the JDK and the
+irurueta libraries of `pom.xml` are used.
+
+== The `SfMLoader` API
+
+The four loaders extend the public abstract class `SfMLoader`, which extends `PointCloudLoader`. The sparse points come through the
+usual `load()` and `GeometryLoaderIterator`, as points chunks with colour and the extra attributes `error` (the reprojection error,
+not set by NVM and Bundler) and `track_length` (constants `SfMLoader.ERROR_ATTRIBUTE` and `SfMLoader.TRACK_LENGTH_ATTRIBUTE`). Like
+the other point clouds, a far origin is subtracted from the coordinates (see xref:index.adoc#_point_clouds_and_the_origin[Point clouds and the origin]).
+
+Cameras, images and tracks have their own API, so that millions of observations never stay in the heap:
+
+* `getCameras()` and `getCamera(long id)`: a small list, read once and cached.
+* `images()` returns an `SfMImageIterator` and `tracks()` an `SfMTrackIterator`, streamed from the file. Each iterator opens its own reader, locks
+  the loader while it is open, and must be closed (it is `AutoCloseable`).
+* `getImageCount()`, `getPointCount()`, `hasImageObservations()` (COLMAP only: the 2D keypoints of each image) and `hasTracks()`.
+
+[source,java]
+----
+final var loader = new COLMAPLoader(new File("sparse/0"));
+
+for (final SfMCamera camera : loader.getCameras()) {
+    System.out.println(camera.getId() + " " + camera.getModelName() + " " + camera.getWidth() + "x" + camera.getHeight());
+}
+
+try (var images = loader.images()) {
+    while (images.hasNext()) {
+        final SfMImage image = images.next();
+        final SfMCamera camera = loader.getCamera(image.getCameraId());
+        if (camera.isRepresentable()) {
+            final PinholeCamera pinhole = image.toPinholeCamera(camera);   // project points with it
+        }
+        final Quaternion rotation = image.getRotation();                   // world to camera
+        final InhomogeneousPoint3D center = image.getCenter();
+    }
+}
+
+try (var tracks = loader.tracks()) {
+    while (tracks.hasNext()) {
+        final SfMTrack track = tracks.next();
+        final long[] imageIds = track.getImageIds();                       // images that see the point
+    }
+}
+
+final var points = loader.load();                                          // the sparse cloud, with colours
+----
+
+Methods throw `LockedException`, `NotReadyException`, `IOException` and `LoaderException` (omitted above). The data types are:
+
+* `SfMCamera`: id, model name, width and height (0 when unknown), `getIntrinsics()` (`PinholeCameraIntrinsicParameters`, `null` when not
+  representable), `getDistortion()` (a `com.irurueta.geometry.distortion.Distortion`, `null` when there is none or it is not
+  representable), `getRawParameters()` (always kept) and `isRepresentable()`.
+* `SfMImage`: id, name, camera id, `getRotation()` (`Quaternion`), `getCenter()` (`InhomogeneousPoint3D`), the observations (`getObservationX()`,
+  `getObservationY()`, `getObservationPointIds()`, with -1 for no point), `getObservation(int)` (`Point2D`) and `toPinholeCamera(SfMCamera)`.
+* `SfMTrack`: point id, coordinates (`hasCoordinates()`), colour, `getError()` (`NaN` when unknown), the ids of the images, the index of the keypoint in each image
+  (-1 when the format has none) and the pixels of each observation.
+
+The public API exposes the types of `irurueta-geometry` directly. A local class exists only for what it lacks: a record of an image sensor
+(size and model name), an image and a reconstruction reader.
+
+== Conventions
+
+*Pose.* An `SfMImage` always holds the world-to-camera rotation as a `Quaternion` and the camera centre, with the camera looking along +z,
+x to the right and y down (the convention of COLMAP: `X_cam = R X + t`, centre `-R^T t`). Bundler (camera looking along -z, y up) is
+multiplied by `diag(1, -1, -1)`; NVM already stores a rotation and a centre; Meshroom and E57 are converted as described below.
+
+*Pixels.* Pixels have the origin at the top-left corner of the image and y down. NVM and Bundler store observations relative to the centre of the image
+(Bundler with y up), so their loaders read the size of each image from its header (`javax.imageio`) when the file of the image is next to the model
+(`setImageSizeRead(boolean)`, true by default) and convert. When the size is unknown, `SfMCamera.getWidth()` is 0, the principal point is (0, 0) and the
+observations stay centred (y down).
+
+*Ids.* The ids of the file are kept (`long`). NVM and Bundler have none: images and points are numbered from 0 in file order (the camera of an NVM
+image has the id of the image, and the unregistered cameras of Bundler, with `f = 0`, are left out, so ids can have gaps).
+
+== Camera models
+
+The lens distortion is the one of `irurueta-geometry` (`com.irurueta.geometry.distortion`), in normalised coordinates, with no local class. A camera that
+cannot be represented keeps its raw parameters and `isRepresentable()` is false.
+
+[cols="3,2,3", options="header"]
+|===
+| Source model | Intrinsics | `Distortion`
+
+| COLMAP `SIMPLE_PINHOLE`, `PINHOLE`
+| `f` or `fx, fy`, `cx, cy`
+| none
+
+| COLMAP `SIMPLE_RADIAL`, `RADIAL`
+| `f`, `cx, cy`
+| `RadialDistortion(k1[, k2])`
+
+| COLMAP `OPENCV`
+| `fx, fy, cx, cy`
+| `BrownConradyDistortion(k1, k2, p1, p2, 0)`
+
+| COLMAP `FULL_OPENCV`
+| `fx, fy, cx, cy`
+| `RationalDistortion`
+
+| COLMAP `OPENCV_FISHEYE`, `SIMPLE_RADIAL_FISHEYE`, `RADIAL_FISHEYE`
+| as above
+| `KannalaBrandtDistortion` (missing terms are 0)
+
+| COLMAP `FOV`
+| `fx, fy, cx, cy`
+| `FieldOfViewDistortion`
+
+| COLMAP `THIN_PRISM_FISHEYE`
+| `fx, fy, cx, cy`
+| `ThinPrismFisheyeDistortion`
+
+| COLMAP `RAD_TAN_THIN_PRISM_FISHEYE`, unknown models
+| none
+| none (raw parameters)
+
+| NVM (`f`, radial `r`)
+| `f`, principal point
+| `InverseDistortion(BrownConradyDistortion(r, 0, 0, 0, 0))`
+
+| Bundler (`f`, `k1`, `k2`)
+| `f`, principal point
+| `RadialDistortion(k1, k2)`
+
+| Meshroom `pinhole`
+| from `pxFocalLength` or `focalLength`, `principalPoint`
+| none
+
+| Meshroom `radial1`
+| as above
+| `RadialDistortion(k1)`
+
+| Meshroom `radial3`, `brown`
+| as above
+| `BrownConradyDistortion` (AliceVision order `k1, k2, k3, t1, t2`; `radial3` has no tangential terms, because `RadialDistortion` only has two terms)
+
+| Meshroom `fisheye4`
+| as above
+| `KannalaBrandtDistortion`
+
+| Meshroom `equidistant`, `equidistant_r3`, `3deanamorphic4` and others
+| none
+| none (raw parameters)
+
+| E57 pinhole representation
+| `fx = focalLength / pixelWidth`, `fy = focalLength / pixelHeight`
+| none
+
+| E57 spherical and cylindrical representations
+| none
+| none (raw parameters)
+|===
+
+Each equation is checked against the definition of the tool in the unit tests (`COLMAPCameraModelTest` and the format tests).
+
+== COLMAP
+
+`COLMAPLoader` accepts the model directory or any of its files. `getStorageMode()` returns `COLMAPStorageMode.TEXT` or `BINARY`, detected from the files
+(binary wins when both exist) and changed with `setStorageMode`. `load()` streams `points3D` skipping the tracks; `images()` gives the keypoints of each image
+(`hasImageObservations()` is true) and `tracks()` the tracks of `points3D`. The rigs and frames of COLMAP 3.12 and later are ignored.
+
+An unknown model id cannot be skipped in a binary model (its number of parameters is not known) and is a `LoaderException`. In a text model, a model
+named `UNKNOWN_n`, and the known `RAD_TAN_THIN_PRISM_FISHEYE`, keep their raw parameters.
+
+=== Writing a COLMAP model
+
+`COLMAPWriter` takes any `SfMLoader`, so NVM, Bundler, Meshroom and E57 can be converted to COLMAP:
+
+[source,java]
+----
+final var source = new NVMLoader(new File("model.nvm"));
+final var writer = new COLMAPWriter(source, new File("sparse/0"));
+writer.setStorageMode(COLMAPStorageMode.TEXT);   // BINARY by default
+writer.setDefaultImageSize(1920, 1080);          // only for sources that do not know the size of the images
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored: " + feature);
+}
+----
+
+* *Ids.* Ids that fit COLMAP's types (a positive `int` camera id, an unsigned 32-bit image id and an unsigned 64-bit point id) are kept; otherwise all ids of that kind are
+  renumbered from 1 (Meshroom ids are random 32-bit values).
+* *Observations.* COLMAP stores them per image and NVM, Bundler and Meshroom per point. The writer does a counting sort on disk (three passes, a temporary
+  file, memory proportional to the number of images), so it runs in linear time with bounded memory.
+* *Size.* COLMAP needs the width and height of every camera. If the source does not know it and `setDefaultImageSize` was not called, `write()`
+  throws a `LoaderException` that names the image.
+* *Distortion.* A model that COLMAP cannot hold is written as the closest one and `GeometryFeature.LENS_DISTORTION` is reported: the inverse distortion of NVM is
+  fitted as `RADIAL` (`LMSERadialDistortionEstimator`, over a grid of normalised points that covers the image). A camera that is not representable, such as an
+  E57 spherical one, cannot be written and fails with a `LoaderException`.
+* *Lost data.* `COLMAPWriter` holds `CAMERAS`. Every other writer reports `CAMERAS` as lost when its source is an `SfMLoader` with cameras (see xref:conversion.adoc[]).
+  Strict mode throws `LostDataException`.
+
+== NVM and Bundler
+
+`NVMLoader` reads `NVM_V3`, optionally with `FixedK fx cx fy cy` (`getFixedIntrinsics()`). An NVM can hold several models:
+the loader reads model 0 by default, `getModelCount()` and `setModelIndex(int)` select another one. `BundlerLoader` reads `bundle.out` and the `list.txt`
+in its directory (`setImageListFile(File)` overrides it; without a list, images are named `image_<index>`).
+
+Neither has per-image observations (`hasImageObservations()` is false): they have the tracks, with coordinates.
+
+== Meshroom
+
+`MeshroomLoader` records the positions of `views`, `intrinsics`, `poses` and `structure` in one pass (any key order, numbers or strings) and streams `structure` from its
+position. A `cameras.sfm` without `structure` has cameras and images and no points. Views whose pose is missing are left out.
+
+== Findings with real data
+
+The loaders were run over real files in a scratch folder (nothing is committed): the COLMAP South Building sparse model (128 images, 61 514 points,
+326 515 observations), its export to NVM and Bundler with `pycolmap`, the Kermit NVM and Bundler samples and several Meshroom `cameras.sfm` files
+(from 16 to 147 views). Counts equal those of `pycolmap`, the mean reprojection error of the tracks is between 0.21 and 0.54 px for COLMAP, NVM and Bundler, and the models
+written by `COLMAPWriter` (text and binary) are read back by `pycolmap` (COLMAP's own reader) with the same cameras, poses and points. The real data
+showed these rules, which are now in the loaders and in a unit test each:
+
+* *NVM with absolute pixels.* VisualSfM stores the measurements relative to the centre, but the NVM exported by COLMAP stores absolute pixels. The loader inspects the first 100
+  measurements: a centred file always has negative values, so a file whose measurements are all non-negative is taken as absolute (it needs the size of the images).
+* *Bundler with a negative focal length.* Real files have `f < 0`, which mirrors the image through the principal point. It is read as `|f|` with the camera
+  turned 180 degrees around its optical axis.
+* *Meshroom rotation.* The 9 values of `pose.transform.rotation` are stored column-major (as Eigen does), so read row by row they form the camera-to-world rotation.
+* *Meshroom principal point.* In files of `version` 1.2 or later (or without version) `principalPoint` is an offset from the centre of the image, and an absolute position before that;
+  an offset that exceeds a quarter of the image cannot be one (a 1.2.12 file written by a third-party script has absolute pixels) and is taken as absolute. An empty `distortionParams` string is accepted.
+* *COLMAP unknown models.* See above: raw parameters in text, `LoaderException` in binary. The tracks of `COLMAPLoader` keep the coordinates in `double`.
+
+Two checks remain manual, because no public sample was found: the reprojection of the landmarks of a Meshroom `structure` (only a synthetic file was checked, and
+the poses of the real `cameras.sfm` files were verified through their camera axes and centres), and the camera axes of the pinhole images of an E57 file
+(the pose is converted as the ASTM E2807 text says).
+
+== Limits
+
+* No writers for NVM, Bundler, Meshroom or E57 images, no COLMAP databases (`database.db`), dense models or `project.ini`, no decoding of E57 image blobs and no undistortion of images.
+* Memory does not depend on the size of the model: cameras are in memory and images and tracks are streamed. A COLMAP binary model of over 2 GB and an NVM with millions of
+  observations written to COLMAP were measured with `-Xmx200m` with flat memory and linear time.
+* `GeometryLoader.create(File)` recognises a directory with `cameras.txt` or `cameras.bin` (or one of the six COLMAP files) as COLMAP before XYZ, `NVM_V3` as NVM,
+  `# Bundle file v0.3` as Bundler, and the `.sfm` extension or a JSON head with the keys `views`, `intrinsics` or `poses` as Meshroom (before JSON v2).

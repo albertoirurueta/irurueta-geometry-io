@@ -103,5 +103,15 @@ public enum GeometryFeature {
     /**
      * Faces of triangles, which point-cloud formats cannot hold.
      */
-    TRIANGLES
+    TRIANGLES,
+
+    /**
+     * Cameras, image poses and observations of a structure-from-motion source.
+     */
+    CAMERAS,
+
+    /**
+     * Lens distortion that had to be approximated or dropped.
+     */
+    LENS_DISTORTION
 }

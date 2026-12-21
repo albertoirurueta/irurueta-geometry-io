@@ -17,6 +17,9 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -26,6 +29,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.doReturn;
@@ -351,6 +355,61 @@ class GeometryLoaderTest {
             assertTrue(loader.isReady());
             assertTrue(loader.load().hasNext());
         }
+    }
+
+    /**
+     * Checks that each SfM format gets its loader.
+     *
+     * @param name   file name.
+     * @param text   file content.
+     * @param type   expected loader type.
+     * @param format expected format.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @ParameterizedTest
+    @MethodSource("sfmFiles")
+    void create_whenSfmContent_returnsMatchingLoader(final String name, final String text,
+                                                     final Class<?> type, final GeometryFormat format)
+            throws IOException, LoaderException {
+        final var f = tempDir.resolve(name);
+        Files.writeString(f, text, StandardCharsets.US_ASCII);
+
+        try (final var loader = GeometryLoader.create(f.toFile())) {
+            assertInstanceOf(type, loader);
+            assertEquals(format, loader.getGeometryFormat());
+        }
+    }
+
+    /**
+     * Checks that a directory with a COLMAP model gets a COLMAP loader.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the format cannot be determined.
+     */
+    @Test
+    void create_whenColmapDirectory_returnsColmapLoader() throws IOException, LoaderException {
+        Files.writeString(tempDir.resolve("cameras.txt"), "# cameras\n", StandardCharsets.US_ASCII);
+
+        try (final var loader = GeometryLoader.create(tempDir.toFile())) {
+            assertInstanceOf(COLMAPLoader.class, loader);
+        }
+    }
+
+    /**
+     * Provides SfM file names, contents, loader types and formats.
+     *
+     * @return arguments of the tests.
+     */
+    private static Stream<Arguments> sfmFiles() {
+        return Stream.of(
+                Arguments.of("points3D.txt", "# points\n", COLMAPLoader.class, GeometryFormat.COLMAP),
+                Arguments.of("cameras.txt", "# cameras\n", COLMAPLoader.class, GeometryFormat.COLMAP),
+                Arguments.of("model.nvm", "NVM_V3\n0\n", NVMLoader.class, GeometryFormat.NVM),
+                Arguments.of("bundle.out", "# Bundle file v0.3\n0 0\n", BundlerLoader.class,
+                        GeometryFormat.BUNDLER),
+                Arguments.of("sfm.dat", "{\"views\":[]}", MeshroomLoader.class, GeometryFormat.MESHROOM),
+                Arguments.of("cloud.txt", "1.0 2.0 3.0\n4.0 5.0 6.0\n", XYZLoader.class, GeometryFormat.XYZ));
     }
 
     /**

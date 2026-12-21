@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Quaternion;
 import java.io.File;
 import java.io.IOException;
@@ -23,6 +25,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 
 /**
@@ -61,8 +64,29 @@ import java.util.Set;
  * Memory does not depend on the number of points: records are decoded in batches. The iterator looks one chunk
  * ahead, so that {@link GeometryLoaderIterator#hasNext()} is exact even if the last records of a scan are invalid,
  * which means that an error in the file can be reported by the call that returns the previous chunk.
+ * <p>
+ * This loader is also an {@link SfMLoader}: the images of the {@code images2D} element give the cameras
+ * ({@link #getCameras()}) and the images ({@link #images()}), numbered from 0 in the order of the file (the
+ * identifier of an image is also the identifier of its camera). Image blobs (JPEG or PNG) are not decoded, and the
+ * size of an image is the {@code imageWidth} and {@code imageHeight} of its representation. There are no tracks
+ * and no observations.
+ * <ul>
+ *     <li>Pinhole representation: intrinsics {@code fx = focalLength / pixelWidth},
+ *     {@code fy = focalLength / pixelHeight} and the principal point, without distortion. The raw parameters are
+ *     {@code focalLength, pixelWidth, pixelHeight, principalPointX, principalPointY}. When a pixel size is not
+ *     positive the camera has no intrinsics.</li>
+ *     <li>Spherical and cylindrical representations have no pinhole equivalent, so the camera has no intrinsics and
+ *     {@link SfMCamera#isRepresentable()} is false. The raw parameters are {@code pixelWidth, pixelHeight} for the
+ *     spherical one and {@code pixelWidth, pixelHeight, principalPointY, radius} for the cylindrical one.</li>
+ *     <li>An image without a known representation gives a camera named {@code UNKNOWN} without parameters.</li>
+ * </ul>
+ * The pose of an image in the file is camera to world. As the E57 camera looks along -z, with x to the right and y
+ * up (assumed, as the OpenGL camera; it is not checked against a sample), it is converted to the convention of
+ * {@link SfMImage} (world to camera, looking along +z, y down) with the rotation {@code diag(1, -1, -1) R^T}, which
+ * is the quaternion {@code (x, w, z, -y)} of the file quaternion {@code (w, x, y, z)}. The center is the
+ * translation. An image without pose has the identity pose.
  */
-public class E57Loader extends PointCloudLoader {
+public class E57Loader extends SfMLoader {
 
     /**
      * Default value of whether the fields that are not coordinates, normals or colours are returned as attributes.
@@ -98,6 +122,36 @@ public class E57Loader extends PointCloudLoader {
      * Number of elements of a quaternion.
      */
     private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Name of the camera model of the pinhole representation.
+     */
+    private static final String MODEL_PINHOLE = "PINHOLE";
+
+    /**
+     * Name of the camera model of the spherical representation.
+     */
+    private static final String MODEL_SPHERICAL = "SPHERICAL";
+
+    /**
+     * Name of the camera model of the cylindrical representation.
+     */
+    private static final String MODEL_CYLINDRICAL = "CYLINDRICAL";
+
+    /**
+     * Name of the camera model of an image without a known representation.
+     */
+    private static final String MODEL_UNKNOWN = "UNKNOWN";
+
+    /**
+     * Name of the radius of the cylindrical representation.
+     */
+    private static final String RADIUS = "radius";
+
+    /**
+     * Prefix of the name of an image that has none.
+     */
+    private static final String DEFAULT_IMAGE_NAME = "image_";
 
     /**
      * Prefix of the names of the normal fields.
@@ -322,6 +376,237 @@ public class E57Loader extends PointCloudLoader {
     }
 
     /**
+     * Gets the number of images of the file ({@code images2D}).
+     *
+     * @return number of images.
+     * @throws LockedException   raised if this instance is locked.
+     * @throws NotReadyException raised if no file has been set.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    public long getImageCount()
+            throws LockedException, NotReadyException, IOException, LoaderException {
+        return readDocumentLocked().getImages().size();
+    }
+
+    /**
+     * Gets the number of records of the scans that give points, which is the number of points that {@link #load()}
+     * returns plus the ones that it skips because their invalid state is not 0 or their coordinates are not finite.
+     *
+     * @return number of records.
+     * @throws LockedException   raised if this instance is locked.
+     * @throws NotReadyException raised if no file has been set.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    public long getPointCount()
+            throws LockedException, NotReadyException, IOException, LoaderException {
+        var total = 0L;
+        for (final var scan : readDocumentLocked().getScans()) {
+            if (scan.recordCount() > 0 && !scan.fields().isEmpty()
+                    && E57ScanLayout.of(scan, extraAttributesEnabled) != null) {
+                total += scan.recordCount();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Indicates whether the images have observations.
+     *
+     * @return false, E57 images have no observations.
+     */
+    @Override
+    public boolean hasImageObservations() {
+        return false;
+    }
+
+    /**
+     * Indicates whether the file has tracks.
+     *
+     * @return false, E57 files have no tracks.
+     */
+    @Override
+    public boolean hasTracks() {
+        return false;
+    }
+
+    /**
+     * Reads the cameras from the images of the file, one per image.
+     *
+     * @return cameras of the file.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+        final var images = readCurrentDocument().getImages();
+        final var result = new ArrayList<SfMCamera>(images.size());
+        for (var i = 0; i < images.size(); i++) {
+            result.add(toCamera(i, images.get(i)));
+        }
+        return result;
+    }
+
+    /**
+     * Opens an iterator over the images of the file. The XML section is small and read at once.
+     *
+     * @return iterator over the images.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    protected SfMImageIterator openImages() throws IOException, LoaderException {
+        return new E57ImageIterator(readCurrentDocument().getImages());
+    }
+
+    /**
+     * Opens an iterator over the tracks, which is always empty.
+     *
+     * @return empty iterator.
+     */
+    @Override
+    protected SfMTrackIterator openTracks() {
+        return new SfMTrackIterator() {
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public boolean hasNext() {
+                return false;
+            }
+
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public SfMTrack next() {
+                throw new NoSuchElementException();
+            }
+
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public void close() {
+                // nothing to release
+            }
+        };
+    }
+
+    /**
+     * Reads the XML section of the file while this loader is not locked, and locks it meanwhile.
+     *
+     * @return document with the scans and the images.
+     * @throws LockedException   if this loader is locked.
+     * @throws NotReadyException if no file has been set.
+     * @throws IOException       if an I/O error occurs.
+     * @throws LoaderException   if the XML cannot be read or a page does not match its CRC.
+     */
+    private E57Document readDocumentLocked()
+            throws LockedException, NotReadyException, IOException, LoaderException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+        setLocked(true);
+        try {
+            return readCurrentDocument();
+        } finally {
+            setLocked(false);
+        }
+    }
+
+    /**
+     * Reads the XML section of the file and leaves the reader at the start. This loader must be locked.
+     *
+     * @return document with the scans and the images.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the XML cannot be read or a page does not match its CRC.
+     */
+    private E57Document readCurrentDocument() throws IOException, LoaderException {
+        try {
+            return readDocument(new E57PagedReader(reader));
+        } finally {
+            reader.seek(0);
+        }
+    }
+
+    /**
+     * Creates the camera of an image.
+     *
+     * @param index index of the image, which is the identifier of the camera.
+     * @param image image of the file.
+     * @return camera.
+     */
+    private static SfMCamera toCamera(final int index, final E57Image image) {
+        final var width = Math.max(0, image.width());
+        final var height = Math.max(0, image.height());
+        if (image.kind() == null) {
+            return new SfMCamera(index, MODEL_UNKNOWN, width, height, null, null, new double[0]);
+        }
+        return switch (image.kind()) {
+            case PINHOLE -> {
+                final PinholeCameraIntrinsicParameters intrinsics;
+                if (image.pixelWidth() > 0.0 && image.pixelHeight() > 0.0 && image.focalLength() > 0.0) {
+                    intrinsics = new PinholeCameraIntrinsicParameters(image.focalLength() / image.pixelWidth(),
+                            image.focalLength() / image.pixelHeight(), image.principalPointX(),
+                            image.principalPointY(), 0.0);
+                } else {
+                    intrinsics = null;
+                }
+                yield new SfMCamera(index, MODEL_PINHOLE, width, height, intrinsics, null,
+                        new double[]{image.focalLength(), image.pixelWidth(), image.pixelHeight(),
+                                image.principalPointX(), image.principalPointY()});
+            }
+            case SPHERICAL -> new SfMCamera(index, MODEL_SPHERICAL, width, height, null, null,
+                    new double[]{image.pixelWidth(), image.pixelHeight()});
+            case CYLINDRICAL -> new SfMCamera(index, MODEL_CYLINDRICAL, width, height, null, null,
+                    new double[]{image.pixelWidth(), image.pixelHeight(), image.principalPointY(),
+                            image.rawValues().getOrDefault(RADIUS, 0.0)});
+        };
+    }
+
+    /**
+     * Creates the image of the file, converting its pose to the convention of {@link SfMImage}.
+     *
+     * @param index index of the image, which is also the identifier of its camera.
+     * @param image image of the file.
+     * @return image without observations.
+     */
+    private static SfMImage toImage(final int index, final E57Image image) {
+        var w = 1.0;
+        var x = 0.0;
+        var y = 0.0;
+        var z = 0.0;
+        final var q = image.rotation();
+        if (q != null && q.length >= QUATERNION_LENGTH) {
+            var sum = 0.0;
+            for (var i = 0; i < QUATERNION_LENGTH; i++) {
+                sum += q[i] * q[i];
+            }
+            final var norm = Math.sqrt(sum);
+            if (norm > 0.0 && Double.isFinite(norm)) {
+                w = q[0] / norm;
+                x = q[1] / norm;
+                y = q[2] / norm;
+                z = q[QUATERNION_LENGTH - 1] / norm;
+            }
+        }
+        final var t = image.translation();
+        final var center = t != null && t.length >= AXES ? new InhomogeneousPoint3D(t[0], t[1], t[2])
+                : new InhomogeneousPoint3D();
+        final var name = image.name() != null ? image.name() : DEFAULT_IMAGE_NAME + index;
+        return new SfMImage.Builder().id(index).name(name).cameraId(index)
+                .pose(new Quaternion(x, w, z, -y), center)
+                .observations(new double[0], new double[0], new long[0]).build();
+    }
+
+    /**
      * Reads the XML section of the file.
      *
      * @param paged reader of the pages of the file.
@@ -337,6 +622,59 @@ public class E57Loader extends PointCloudLoader {
                 throw loaderException;
             }
             throw e;
+        }
+    }
+
+    /**
+     * Iterator over the images of the file, already read.
+     */
+    private static final class E57ImageIterator implements SfMImageIterator {
+
+        /**
+         * Images of the file.
+         */
+        private final List<E57Image> images;
+
+        /**
+         * Index of the next image.
+         */
+        private int next;
+
+        /**
+         * Constructor.
+         *
+         * @param images images of the file.
+         */
+        private E57ImageIterator(final List<E57Image> images) {
+            this.images = images;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+            return next < images.size();
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() {
+            if (!hasNext()) {
+                throw new NoSuchElementException();
+            }
+            final var index = next++;
+            return toImage(index, images.get(index));
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() {
+            // nothing to release
         }
     }
 

@@ -112,6 +112,11 @@ class GeometryWriterTest {
     private static final String REMOTE_ID = "remote-id";
 
     /**
+     * Identifier of cameras.
+     */
+    private static final long CAMERA_ID = 1L;
+
+    /**
      * Name of a converted texture file.
      */
     private static final String CONVERTED_FILE_NAME = "converted.jpg";
@@ -1094,6 +1099,91 @@ class GeometryWriterTest {
     }
 
     /**
+     * Checks that cameras of a structure-from-motion source are reported as lost once for each writing.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSourceHasCameras_reportsCamerasLostOnce() throws Exception {
+        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfmWriter = createWriter(sfm, stream, listener);
+
+        sfmWriter.runWriting(() -> {
+        });
+        sfmWriter.runWriting(() -> {
+        });
+
+        verify(listener, times(2)).onFeatureLost(sfmWriter, GeometryFeature.CAMERAS);
+        assertEquals(EnumSet.of(GeometryFeature.CAMERAS), sfmWriter.getLostFeatures());
+    }
+
+    /**
+     * Checks that cameras are not reported as lost when the writer holds them.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenWriterHoldsCameras_doesNotReportCameras() throws Exception {
+        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfmWriter = createWriter(sfm, stream, listener);
+        doReturn(true).when(sfmWriter).holdsCameras();
+
+        sfmWriter.runWriting(() -> {
+        });
+
+        verify(listener, never()).onFeatureLost(any(), any());
+        assertTrue(sfmWriter.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a structure-from-motion source without cameras does not report them as lost.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSourceHasNoCameras_doesNotReportCameras() throws Exception {
+        final var sfm = sfmLoaderWithCameras(List.of());
+        final var sfmWriter = createWriter(sfm, stream, listener);
+
+        sfmWriter.runWriting(() -> {
+        });
+
+        verify(listener, never()).onFeatureLost(any(), any());
+    }
+
+    /**
+     * Checks that a plain loader does not report cameras as lost.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenSourceIsPlainLoader_doesNotReportCameras() throws Exception {
+        writer.runWriting(() -> {
+        });
+
+        verify(listener, never()).onFeatureLost(any(), any());
+        assertTrue(writer.getLostFeatures().isEmpty());
+    }
+
+    /**
+     * Checks that a strict writer fails when the source has cameras that cannot be kept.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void runWriting_whenStrictAndSourceHasCameras_throwsLostDataException() throws Exception {
+        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfmWriter = createWriter(sfm, stream, listener);
+        sfmWriter.setStrict(true);
+
+        assertThrows(LostDataException.class, () -> sfmWriter.runWriting(() -> {
+        }));
+
+        verify(listener).onFeatureLost(sfmWriter, GeometryFeature.CAMERAS);
+        assertFalse(sfmWriter.isLocked());
+    }
+
+    /**
      * Checks that a writer without loader is not ready.
      */
     @Test
@@ -1607,6 +1697,28 @@ class GeometryWriterTest {
      */
     private static MaterialLoaderListener materialListener(final GeometryWriter target) {
         return assertInstanceOf(MaterialLoaderListener.class, target.getInternalListeners());
+    }
+
+    /**
+     * Creates a camera.
+     *
+     * @return a camera without intrinsics.
+     */
+    private static SfMCamera camera() {
+        return new SfMCamera(CAMERA_ID, "PINHOLE", 0, 0, null, null, new double[0]);
+    }
+
+    /**
+     * Creates a mocked structure-from-motion loader that returns the cameras.
+     *
+     * @param cameras cameras to be returned.
+     * @return mocked loader.
+     * @throws Exception never happens.
+     */
+    private static SfMLoader sfmLoaderWithCameras(final List<SfMCamera> cameras) throws Exception {
+        final var result = mock(SfMLoader.class);
+        doReturn(cameras).when(result).getCameras();
+        return result;
     }
 
     /**

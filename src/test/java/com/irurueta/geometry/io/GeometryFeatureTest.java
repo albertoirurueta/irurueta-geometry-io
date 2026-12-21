@@ -27,7 +27,7 @@ class GeometryFeatureTest {
     /**
      * Number of features that writers can report.
      */
-    private static final int FEATURE_COUNT = 17;
+    private static final int FEATURE_COUNT = 19;
 
     /**
      * Verifies the number of values.
@@ -35,6 +35,17 @@ class GeometryFeatureTest {
     @Test
     void values_whenCalled_returnsAllFeatures() {
         assertEquals(FEATURE_COUNT, GeometryFeature.values().length);
+    }
+
+    /**
+     * Verifies that the camera related features are the last ones, in order.
+     */
+    @Test
+    void values_whenCalled_endsWithCameraFeatures() {
+        final var values = GeometryFeature.values();
+
+        assertEquals(GeometryFeature.CAMERAS, values[FEATURE_COUNT - 2]);
+        assertEquals(GeometryFeature.LENS_DISTORTION, values[FEATURE_COUNT - 1]);
     }
 
     /**

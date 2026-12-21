@@ -723,6 +723,160 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that the six file names of a COLMAP model are detected, even when the file is empty or its binary content
+     * starts with the version byte of the binary format.
+     *
+     * @param name file name.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"cameras.txt", "images.txt", "points3D.txt", "cameras.bin", "images.bin", "points3D.bin",
+            "POINTS3D.TXT"})
+    void detect_whenColmapFileName_returnsColmap(final String name) throws IOException {
+        final var f = write(name, new byte[]{BINARY_VERSION, 0, 0, 0, 0, 0, 0, 0});
+
+        assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a points3D text file with a numeric table is detected as COLMAP and not as a point cloud.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenPoints3DTextWithNumbers_returnsColmap() throws IOException {
+        final var f = write("points3D.txt", "1 1.0 2.0 3.0 10 20 30 0.5 1 2\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a directory with a COLMAP model is detected as COLMAP.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenDirectoryWithColmapModel_returnsColmap() throws IOException {
+        write("cameras.txt", "# cameras\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.COLMAP, GeometryFormatDetector.detect(tempDir.toFile()));
+    }
+
+    /**
+     * Checks that a directory without a COLMAP model is not recognised.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenDirectoryWithoutColmapModel_returnsNull() throws IOException {
+        write("other.txt", "x".getBytes(StandardCharsets.US_ASCII));
+
+        assertNull(GeometryFormatDetector.detect(tempDir.toFile()));
+    }
+
+    /**
+     * Checks that an NVM file is detected by its magic, whatever its extension.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenNvmMagic_returnsNvm() throws IOException {
+        final var f = write("model.dat", "\nNVM_V3 FixedK 1 2 3\n0\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.NVM, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a Bundler file is detected by its first line, which would be a comment of a text point cloud.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBundlerMagic_returnsBundler() throws IOException {
+        final var f = write("bundle.out", "# Bundle file v0.3\n0 0\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.BUNDLER, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a first line that is another comment is not Bundler.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOtherCommentFirst_isNotBundler() throws IOException {
+        final var f = write("bundle.out", "# Bundle file v0.2\n1.0 2.0 3.0\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.XYZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a Meshroom JSON file is detected by content, whatever its extension, and not as JSON.
+     *
+     * @param key key with an array value.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"views", "intrinsics", "poses", "structure"})
+    void detect_whenMeshroomHead_returnsMeshroom(final String key) throws IOException {
+        final var f = write("scene.dat", ("  {\"version\":[\"1\",\"2\"],\"" + key + "\":[]}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.MESHROOM, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a Meshroom file longer than the JSON probe is still detected.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenLargeMeshroomHead_returnsMeshroom() throws IOException {
+        final var padding = "x".repeat(JsonLoader.HEAD_SIZE);
+        final var f = write("scene.dat", ("{\"padding\":\"" + padding + "\",\"views\":[]}")
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.MESHROOM, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a JSON object whose members named like Meshroom ones are not arrays is not Meshroom.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenJsonObjectWithoutMeshroomArrays_isNotMeshroom() throws IOException {
+        final var f = write("data.json", "{\"views\":1}".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.JSON, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a JSON v2 mesh is still detected as JSON.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenJsonV2_returnsJson() throws IOException {
+        final var f = write("mesh.dat", "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"chunks\":[]}"
+                .getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.JSON, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extension {@code .sfm} is Meshroom when the content is not recognised.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenSfmExtensionAndUnknownContent_returnsMeshroom() throws IOException {
+        final var f = write("scene.SFM", "unknown".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(GeometryFormat.MESHROOM, GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Checks that the extensions {@code .asc}, {@code .txt} and {@code .csv} are not used to detect a format.
      *
      * @param name file name.
