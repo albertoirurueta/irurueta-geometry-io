@@ -88,7 +88,7 @@ final class ThreeDSMesh {
     private int[] materials = new int[0];
 
     /**
-     * True when the mesh matrix mirrors the object and the winding of the faces has been reversed.
+     * True when the mesh matrix mirrors the object, whose points are reflected when it is read.
      */
     private boolean mirrored;
 
@@ -228,7 +228,7 @@ final class ThreeDSMesh {
     }
 
     /**
-     * Indicates whether the winding of the faces was reversed because of a mirroring mesh matrix.
+     * Indicates whether the mesh matrix mirrors the object (negative determinant).
      *
      * @return true if the object is mirrored.
      */
@@ -237,7 +237,7 @@ final class ThreeDSMesh {
     }
 
     /**
-     * Sets whether the winding of the faces was reversed because of a mirroring mesh matrix.
+     * Sets whether the mesh matrix mirrors the object (negative determinant).
      *
      * @param mirrored true if the object is mirrored.
      */

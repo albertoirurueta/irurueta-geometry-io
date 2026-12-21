@@ -25,7 +25,13 @@ import java.util.Map;
  * Reads the triangle mesh of an {@code N_TRI_OBJECT} chunk of a 3D Studio (3DS) file into a {@link ThreeDSMesh}.
  * Large arrays are read in blocks through a reused buffer, and every count is checked against the bytes left in its
  * chunk before reading, so a malformed file cannot request huge allocations. Coordinates are kept as stored (they are
- * already in world space); the mesh matrix is only used to reverse the winding of mirrored objects.
+ * already in world space), except those of a mirrored object: when the determinant of the mesh matrix is negative, the
+ * vertices are reflected through the plane of the local Y and Z axes of the object, as lib3ds (and so MeshLab) and
+ * Assimp do, and the order of the faces is kept.
+ * <p>
+ * The reflection is three products of 3-vectors computed here over {@code double} values, instead of building
+ * {@code Matrix} instances of {@code irurueta-algebra} and inverting them, because it is applied to every vertex of a
+ * {@code float} array in place.
  */
 final class ThreeDSMeshReader {
 
@@ -85,6 +91,16 @@ final class ThreeDSMeshReader {
     private static final int MATRIX_ROW = 3;
 
     /**
+     * Number of floats of the mesh matrix.
+     */
+    private static final int MATRIX_FLOATS = 12;
+
+    /**
+     * Factor of a reflection.
+     */
+    private static final double REFLECTION = 2.0;
+
+    /**
      * Reused buffer of bytes.
      */
     private final byte[] block = new byte[BLOCK_SIZE];
@@ -93,6 +109,22 @@ final class ThreeDSMeshReader {
      * Little endian view of {@link #block}.
      */
     private final ByteBuffer buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+
+    /**
+     * Local X axis (in world space) of the mirrored object being read.
+     */
+    private final double[] mirrorAxis = new double[MATRIX_ROW];
+
+    /**
+     * Normal of the mirror plane of the object being read, scaled so that its product by a point relative to
+     * {@link #mirrorOrigin} is the local X coordinate of the point.
+     */
+    private final double[] mirrorNormal = new double[MATRIX_ROW];
+
+    /**
+     * Origin (in world space) of the mirrored object being read.
+     */
+    private final double[] mirrorOrigin = new double[MATRIX_ROW];
 
     /**
      * Reads the children of a triangle mesh chunk. The reader must be right after the header of the chunk, and is left
@@ -105,9 +137,9 @@ final class ThreeDSMeshReader {
      * @param mesh            mesh where data is stored; it is reset first and its arrays are reused.
      * @return true if the object has points and faces, false otherwise.
      * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed, a coordinate is not finite, a face refers to a point that does
-     *                         not exist, a material group refers to a face that does not exist or the smoothing
-     *                         groups are fewer than the faces.
+     * @throws LoaderException if a chunk is malformed, a coordinate is not finite (also after reflecting a mirrored
+     *                         object), a face refers to a point that does not exist, a material group refers to a
+     *                         face that does not exist or the smoothing groups are fewer than the faces.
      */
     boolean read(final AbstractFileReaderAndWriter reader, final ThreeDSChunk triObject, final String name,
                  final Map<String, Integer> materialIndices, final ThreeDSMesh mesh)
@@ -149,11 +181,7 @@ final class ThreeDSMeshReader {
             }
         }
         if (mesh.isMirrored()) {
-            for (var i = 0; i < length; i += CORNERS) {
-                final var tmp = faces[i + 1];
-                faces[i + 1] = faces[i + 2];
-                faces[i + 2] = tmp;
-            }
+            reflect(mesh.getCoords(), vertexCount);
         }
         return true;
     }
@@ -207,7 +235,8 @@ final class ThreeDSMeshReader {
     }
 
     /**
-     * Reads a {@code MESH_MATRIX} chunk and tells whether it mirrors the object.
+     * Reads a {@code MESH_MATRIX} chunk and tells whether it mirrors the object, keeping the reflection to apply. The
+     * matrix has the local X, Y and Z axes of the object and then its origin, all in world space.
      *
      * @param reader reader to read from.
      * @param chunk  chunk being read.
@@ -219,7 +248,7 @@ final class ThreeDSMeshReader {
                             final ThreeDSMesh mesh) throws IOException, LoaderException {
         ThreeDSChunkReader.require(reader, chunk, MATRIX_BYTES);
         readBlock(reader, MATRIX_BYTES);
-        final var m = new float[MATRIX_ROW * MATRIX_ROW];
+        final var m = new float[MATRIX_FLOATS];
         for (var i = 0; i < m.length; i++) {
             m[i] = buffer.getFloat(i * Float.BYTES);
         }
@@ -233,7 +262,46 @@ final class ThreeDSMeshReader {
         final var h = (double) m[2 * MATRIX_ROW + 1];
         final var i = (double) m[2 * MATRIX_ROW + 2];
         final var det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-        mesh.setMirrored(det < 0.0);
+        // a matrix that is not finite gives a determinant that is not negative, or a reflection that is rejected later
+        final var mirrored = det < 0.0;
+        mesh.setMirrored(mirrored);
+        if (mirrored) {
+            // first row of the inverse of the matrix whose columns are the axes: (Y x Z) / det
+            mirrorAxis[0] = a;
+            mirrorAxis[1] = b;
+            mirrorAxis[2] = c;
+            mirrorNormal[0] = (e * i - f * h) / det;
+            mirrorNormal[1] = (f * g - d * i) / det;
+            mirrorNormal[2] = (d * h - e * g) / det;
+            for (var k = 0; k < MATRIX_ROW; k++) {
+                mirrorOrigin[k] = m[MATRIX_ROW * MATRIX_ROW + k];
+            }
+        }
+    }
+
+    /**
+     * Reflects the points of a mirrored object through the plane of its local Y and Z axes: the local X coordinate
+     * of each point changes its sign.
+     *
+     * @param coords      coordinates, three floats per point, modified in place.
+     * @param vertexCount number of points.
+     * @throws LoaderException if a reflected coordinate is not finite.
+     */
+    private void reflect(final float[] coords, final int vertexCount) throws LoaderException {
+        for (var v = 0; v < vertexCount; v++) {
+            final var pos = v * CORNERS;
+            var local = 0.0;
+            for (var k = 0; k < MATRIX_ROW; k++) {
+                local += mirrorNormal[k] * (coords[pos + k] - mirrorOrigin[k]);
+            }
+            for (var k = 0; k < MATRIX_ROW; k++) {
+                final var value = (float) (coords[pos + k] - REFLECTION * local * mirrorAxis[k]);
+                if (!Float.isFinite(value)) {
+                    throw new LoaderException("Non finite coordinate after reflecting a mirrored object");
+                }
+                coords[pos + k] = value;
+            }
+        }
     }
 
     /**

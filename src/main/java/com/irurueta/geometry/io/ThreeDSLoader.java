@@ -43,8 +43,8 @@ import java.util.Map;
  * <li>Normals are computed from the smoothing groups: each corner receives the area weighted sum of the normals of
  * the faces that share its position and a smoothing group with its face. A face without smoothing group is flat.</li>
  * <li>Coordinates are returned as stored (world space, Z up, in the units of the file): {@code MASTER_SCALE} is not
- * applied and the mesh matrix is only used to reverse the winding of the faces when its determinant is negative
- * (mirrored objects). Texture coordinates are not flipped, because 3DS has the origin at the bottom as this library.
+ * applied. When the determinant of the mesh matrix is negative (a mirrored object), its vertices are reflected through
+ * the plane of the local Y and Z axes of the object, as lib3ds, MeshLab and Assimp do. Texture coordinates are not flipped, because 3DS has the origin at the bottom as this library.
  * They are used only when there is one for each point.</li>
  * <li>Shininess {@code s} (0 to 1) is stored as the specular coefficient {@code 2^(10 s)} and transparency as the
  * percentage of the file (0 opaque, 100 transparent). Names are decoded as ISO-8859-1.</li>

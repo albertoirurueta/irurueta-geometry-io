@@ -28,6 +28,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link ThreeDSChunkReader}, with both the memory mapped and the random access file readers.
@@ -193,6 +194,43 @@ class ThreeDSChunkReaderTest {
         try (final var reader = open(file, mapped)) {
             assertEquals(name, ThreeDSChunkReader.readName(reader, bytes.length));
             assertEquals(bytes.length, reader.getPosition());
+        }
+    }
+
+    /**
+     * Checks that a name of the maximum length is read.
+     *
+     * @param mapped true to use the memory mapped reader.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the name is invalid.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readName_whenMaximumLength_returnsWholeName(final boolean mapped) throws IOException, LoaderException {
+        final var name = "a".repeat(ThreeDSChunkReader.MAX_NAME_LENGTH);
+        final var bytes = ThreeDSTestFileBuilder.name(name);
+        final var file = write(bytes);
+
+        try (final var reader = open(file, mapped)) {
+            assertEquals(name, ThreeDSChunkReader.readName(reader, bytes.length));
+        }
+    }
+
+    /**
+     * Checks that a zero-terminated name much longer than the maximum is rejected before reading all of it.
+     *
+     * @param mapped true to use the memory mapped reader.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readName_whenLongerThanMaximum_throwsLoaderException(final boolean mapped) throws IOException {
+        final var bytes = ThreeDSTestFileBuilder.name("a".repeat(2 * ThreeDSChunkReader.MAX_NAME_LENGTH));
+        final var file = write(bytes);
+
+        try (final var reader = open(file, mapped)) {
+            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(reader, bytes.length));
+            assertTrue(reader.getPosition() < bytes.length);
         }
     }
 

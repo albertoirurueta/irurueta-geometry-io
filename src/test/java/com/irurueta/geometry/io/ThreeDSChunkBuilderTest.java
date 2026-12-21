@@ -445,6 +445,32 @@ class ThreeDSChunkBuilderTest {
     }
 
     /**
+     * Checks that an object with texture coordinates is converted after an object without them made the arrays grow
+     * over their initial capacity.
+     *
+     * @throws LoaderException if conversion fails.
+     */
+    @Test
+    void next_whenTexturedAfterArraysGrewWithoutTextureCoordinates_returnsTextureCoordinates() throws LoaderException {
+        final var builder = new ThreeDSChunkBuilder(Integer.MAX_VALUE);
+        final var plain = new ThreeDSMesh();
+        fillTriangles(plain, LARGE_FACES);
+        builder.start(plain, List.of());
+        assertFalse(builder.next().isTextureCoordinatesDataAvailable());
+
+        final var textured = new ThreeDSMesh();
+        fillTriangles(textured, LARGE_FACES);
+        textured.setHasTexCoords(true);
+        textured.ensureTexCoordsCapacity(LARGE_VERTICES);
+        builder.start(textured, List.of());
+
+        final var chunk = builder.next();
+
+        assertFalse(builder.hasNext());
+        assertEquals(LARGE_VERTICES * 2, chunk.getTextureCoordinatesData().length);
+    }
+
+    /**
      * Checks that next when normals differ only in z does not share vertices.
      *
      * @throws LoaderException if conversion fails.

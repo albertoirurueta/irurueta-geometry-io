@@ -31,6 +31,13 @@ final class ThreeDSChunkReader {
     static final int HEADER_SIZE = 6;
 
     /**
+     * Maximum number of bytes of a name. Valid names are much shorter (10 bytes for objects, 16 for materials and 12
+     * for file names), so a longer one means that the file is corrupt, and reading stops instead of keeping in memory
+     * a name as long as its chunk.
+     */
+    static final int MAX_NAME_LENGTH = 1024;
+
+    /**
      * Start of the messages that refer to a chunk by its position.
      */
     private static final String CHUNK_AT_POSITION = "Chunk at position ";
@@ -81,7 +88,8 @@ final class ThreeDSChunkReader {
      * @param end    position where the enclosing chunk ends; the name cannot go beyond it.
      * @return the name, without the zero byte.
      * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if {@code end} is reached without finding a zero byte.
+     * @throws LoaderException if {@code end} is reached without finding a zero byte, or if the name is longer than
+     *                         {@link #MAX_NAME_LENGTH} bytes.
      */
     static String readName(final AbstractFileReaderAndWriter reader, final long end)
             throws IOException, LoaderException {
@@ -104,6 +112,10 @@ final class ThreeDSChunkReader {
             }
             builder.append(new String(buffer, 0, read, StandardCharsets.ISO_8859_1));
             position += read;
+            if (builder.length() > MAX_NAME_LENGTH) {
+                throw new LoaderException("Name longer than " + MAX_NAME_LENGTH + " bytes before position "
+                        + position);
+            }
         }
         throw new LoaderException("Unterminated name before position " + end);
     }

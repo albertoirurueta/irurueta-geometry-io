@@ -370,8 +370,9 @@ final class ThreeDSChunkBuilder {
             chunkCoords = new float[capacity * COORDS];
             chunkNormals = new float[capacity * COORDS];
         }
-        if (hasTex && chunkTexCoords.length < capacity * TEX_COORDS) {
-            chunkTexCoords = new float[capacity * TEX_COORDS];
+        // sized from the current capacity, which is kept (and may have grown) from objects without texture coordinates
+        if (hasTex && chunkTexCoords.length < originalVertex.length * TEX_COORDS) {
+            chunkTexCoords = new float[originalVertex.length * TEX_COORDS];
         }
         if (chunkIndices.length < CORNERS) {
             chunkIndices = new int[ChunkArrays.initialCapacity(Integer.MAX_VALUE)];

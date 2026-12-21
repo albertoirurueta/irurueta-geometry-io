@@ -54,7 +54,8 @@ be read. The value of the format is `GeometryFormat.THREE_DS`.
 == What is read
 
 Every chunk is an identifier (16 bits), a size (32 bits, header included) and its content, little endian. A chunk smaller than
-its header, that ends after its parent or that is cut by the end of the file is a `LoaderException`. Chunks that are not
+its header, that ends after its parent or that is cut by the end of the file is a `LoaderException`, and so is a name
+longer than 1024 bytes. Chunks that are not
 listed are skipped.
 
 [cols="2,3,3", options="header"]
@@ -64,7 +65,7 @@ listed are skipped.
 | `NAMED_OBJECT` | name, children | name of its chunks; only `N_TRI_OBJECT` is read
 | `POINT_ARRAY` | count, `x y z` | positions
 | `TEX_VERTS` | count, `u v` | texture coordinates, used only when there is one for each position
-| `MESH_MATRIX` | 12 floats | the winding is reversed when the determinant of the 3x3 part is negative
+| `MESH_MATRIX` | 12 floats | the vertices are reflected when the determinant of the 3x3 part is negative
 | `FACE_ARRAY` | count, `a b c flags` | triangles; an index out of range is a `LoaderException`
 | `MSH_MAT_GROUP` | material name, face indices | material of those faces (the last group wins)
 | `SMOOTH_GROUP` | one 32-bit mask for each face | smoothing groups of the normals
@@ -80,7 +81,7 @@ Colours are `COLOR_24` or `COLOR_F` when present, and the gamma corrected `LIN_C
 alone. Percentages are `INT_PERCENTAGE` (0 to 100) or `FLOAT_PERCENTAGE` (0 to 1); a float that is not finite is a
 `LoaderException`. Names are decoded as ISO-8859-1.
 
-== Chunks, normals and winding
+== Chunks, normals and mirrored objects
 
 * One `DataChunk` is returned for each object and material, in the order in which each material first appears in the object
   (faces without material give a chunk with a `null` material). A chunk that would exceed `maxVerticesInChunk` (65535 by
@@ -92,8 +93,10 @@ alone. Percentages are `INT_PERCENTAGE` (0 to 100) or `FLOAT_PERCENTAGE` (0 to 1
   (degenerate faces) gets the normal (0, 0, 1). No face is dropped, so triangle counts match those of other tools.
 * Corners that have the same vertex and the same normal share one vertex of the chunk, so a smoothed surface shares vertices
   and a flat one does not. Vertices that no face uses are not returned.
-* The vertices of a 3DS file are stored in world space. The mesh matrix is only used to reverse the winding of the faces (`a c b`)
-  when its determinant is negative (a mirrored object), as lib3ds and Assimp do. The chunks carry no transform.
+* The vertices of a 3DS file are stored in world space and the chunks carry no transform. The mesh matrix (the local axes and
+  the origin of the object) is only used when its determinant is negative (a mirrored object): the vertices are then reflected
+  through the plane of the local Y and Z axes of the object, and the order of the faces is kept, as lib3ds (and so MeshLab) and
+  Assimp do. The positions of a mirrored object were compared with those that MeshLab returns.
 
 == Materials and textures
 

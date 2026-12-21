@@ -140,6 +140,26 @@ class ThreeDSMeshReaderTest {
     private static final float[] MIRROR = {-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
 
     /**
+     * Positions of the quad reflected through the plane x = 0.
+     */
+    private static final float[] QUAD_MIRRORED = {0, 0, 0, -1, 0, 0, -1, 1, 0, 0, 1, 0};
+
+    /**
+     * Matrix with a negative determinant whose local X axis is the world Y axis and whose origin is (1, 2, 3).
+     */
+    private static final float[] ROTATED_MIRROR = {0, 1, 0, 1, 0, 0, 0, 0, 1, 1, 2, 3};
+
+    /**
+     * Positions that MeshLab (lib3ds) returns for the quad with {@link #ROTATED_MIRROR}.
+     */
+    private static final float[] QUAD_ROTATED_MIRRORED = {0, 4, 0, 1, 4, 0, 1, 3, 0, 0, 3, 0};
+
+    /**
+     * Mirroring matrix whose origin makes the reflected coordinates overflow.
+     */
+    private static final float[] OVERFLOWING_MIRROR = {-1, 0, 0, 0, 1, 0, 0, 0, 1, 3e38f, 0, 0};
+
+    /**
      * Materials by name.
      */
     private static final Map<String, Integer> MATERIALS = Map.of(RED, RED_INDEX, BLUE, BLUE_INDEX);
@@ -259,7 +279,8 @@ class ThreeDSMeshReaderTest {
     }
 
     /**
-     * Checks that a mirroring matrix reverses the winding of every face.
+     * Checks that a mirroring matrix reflects the points through the plane of the local Y and Z axes and keeps the
+     * order of the faces.
      *
      * @param mapped true to use the memory mapped reader.
      * @throws IOException     if an I/O error occurs.
@@ -267,16 +288,18 @@ class ThreeDSMeshReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void read_whenMirroredMatrix_reversesWinding(final boolean mapped) throws IOException, LoaderException {
+    void read_whenMirroredMatrix_reflectsPointsAndKeepsFaces(final boolean mapped)
+            throws IOException, LoaderException {
         final var mesh = readObject(new ThreeDSTestFileBuilder.ObjectSpec(OBJECT_NAME, QUAD, QUAD_FACES)
                 .matrix(MIRROR), mapped);
 
         assertTrue(mesh.isMirrored());
-        assertArrayEquals(new int[]{0, 2, 1, 0, 3, 2}, Arrays.copyOf(mesh.getFaces(), QUAD_FACES_LENGTH));
+        assertArrayEquals(QUAD_MIRRORED, Arrays.copyOf(mesh.getCoords(), QUAD_COORDS_LENGTH), DELTA);
+        assertArrayEquals(QUAD_FACES, Arrays.copyOf(mesh.getFaces(), QUAD_FACES_LENGTH));
     }
 
     /**
-     * Checks that a regular matrix keeps the winding.
+     * Checks that a mirroring matrix with rotated axes and an origin gives the positions that MeshLab returns.
      *
      * @param mapped true to use the memory mapped reader.
      * @throws IOException     if an I/O error occurs.
@@ -284,11 +307,54 @@ class ThreeDSMeshReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void read_whenRegularMatrix_keepsWinding(final boolean mapped) throws IOException, LoaderException {
+    void read_whenMirroredMatrixWithRotationAndOrigin_reflectsPointsAsMeshLab(final boolean mapped)
+            throws IOException, LoaderException {
+        final var mesh = readObject(new ThreeDSTestFileBuilder.ObjectSpec(OBJECT_NAME, QUAD, QUAD_FACES)
+                .matrix(ROTATED_MIRROR), mapped);
+
+        assertTrue(mesh.isMirrored());
+        assertArrayEquals(QUAD_ROTATED_MIRRORED, Arrays.copyOf(mesh.getCoords(), QUAD_COORDS_LENGTH), DELTA);
+        assertArrayEquals(QUAD_FACES, Arrays.copyOf(mesh.getFaces(), QUAD_FACES_LENGTH));
+    }
+
+    /**
+     * Checks that a mirrored object whose reflected coordinates are not finite is rejected.
+     *
+     * @param mapped true to use the memory mapped reader.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the chunk cannot be located.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenReflectedCoordinateIsNotFinite_throwsLoaderException(final boolean mapped)
+            throws IOException, LoaderException {
+        final var file = write(new ThreeDSTestFileBuilder()
+                .object(new ThreeDSTestFileBuilder.ObjectSpec(OBJECT_NAME, QUAD, QUAD_FACES)
+                        .matrix(OVERFLOWING_MIRROR)).build());
+        final var mesh = new ThreeDSMesh();
+
+        try (final var reader = open(file, mapped)) {
+            final var tri = locate(reader);
+            assertThrows(LoaderException.class,
+                    () -> new ThreeDSMeshReader().read(reader, tri, OBJECT_NAME, MATERIALS, mesh));
+        }
+    }
+
+    /**
+     * Checks that a regular matrix keeps the points and the faces.
+     *
+     * @param mapped true to use the memory mapped reader.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is invalid.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void read_whenRegularMatrix_keepsPointsAndFaces(final boolean mapped) throws IOException, LoaderException {
         final var mesh = readObject(new ThreeDSTestFileBuilder.ObjectSpec(OBJECT_NAME, QUAD, QUAD_FACES)
                 .matrix(IDENTITY), mapped);
 
         assertFalse(mesh.isMirrored());
+        assertArrayEquals(QUAD, Arrays.copyOf(mesh.getCoords(), QUAD_COORDS_LENGTH), DELTA);
         assertArrayEquals(QUAD_FACES, Arrays.copyOf(mesh.getFaces(), QUAD_FACES_LENGTH));
     }
 
