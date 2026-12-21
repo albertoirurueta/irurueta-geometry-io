@@ -17,11 +17,13 @@ package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -103,6 +105,26 @@ class PolygonTriangulatorTest {
      * Area factor of the L shape in the rotated plane.
      */
     private static final double ROTATED_AREA_FACTOR = Math.sqrt(3.0);
+
+    /**
+     * Number of corners of a polygon far above the limit of concave triangulation.
+     */
+    private static final int HUGE_CORNERS = 100000;
+
+    /**
+     * Radius of the outer corners of a star.
+     */
+    private static final double STAR_OUTER_RADIUS = 10.0;
+
+    /**
+     * Radius of the inner corners of a star.
+     */
+    private static final double STAR_INNER_RADIUS = 5.0;
+
+    /**
+     * Maximum time to triangulate a huge polygon.
+     */
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     /**
      * Planar L shape (counter-clockwise on the xy plane), as x, y pairs.
@@ -255,6 +277,36 @@ class PolygonTriangulatorTest {
     }
 
     /**
+     * Checks that a huge concave polygon becomes a fan without reaching the ear clipping.
+     */
+    @Test
+    void triangulate_whenConcavePolygonAboveLimit_returnsFanQuickly() {
+        final var coords = star(HUGE_CORNERS);
+        final var result = new int[(HUGE_CORNERS - 2) * TRIANGLE_CORNERS];
+
+        final int triangles = assertTimeoutPreemptively(TIMEOUT,
+                () -> new PolygonTriangulator().triangulate(coords, HUGE_CORNERS, result));
+
+        assertEquals(HUGE_CORNERS - 2, triangles);
+        assertEquals(HUGE_CORNERS - 2, fanCount(result));
+    }
+
+    /**
+     * Checks that a concave polygon at the limit is still triangulated as a concave one.
+     */
+    @Test
+    void triangulate_whenConcavePolygonAtLimit_returnsTrianglesCoveringPolygon() {
+        final var corners = PolygonTriangulator.MAX_CONCAVE_CORNERS;
+        final var coords = star(corners);
+        final var result = new int[(corners - 2) * TRIANGLE_CORNERS];
+
+        assertEquals(corners - 2, new PolygonTriangulator().triangulate(coords, corners, result));
+
+        assertTrue(fanCount(result) < corners - 2);
+        assertCovers(coords, result, corners - 2, starArea(corners));
+    }
+
+    /**
      * Checks that fewer than 3 corners are rejected.
      */
     @Test
@@ -302,6 +354,32 @@ class PolygonTriangulatorTest {
             }
         }
         return coords;
+    }
+
+    /**
+     * Builds a star shaped (concave) polygon on the xy plane, alternating outer and inner corners.
+     *
+     * @param corners even number of corners.
+     * @return coordinates.
+     */
+    private static float[] star(final int corners) {
+        final var coords = new float[corners * 3];
+        for (var i = 0; i < corners; i++) {
+            final var angle = 2.0 * Math.PI * i / corners;
+            final var radius = i % 2 == 0 ? STAR_OUTER_RADIUS : STAR_INNER_RADIUS;
+            set(coords, i, (float) (radius * Math.cos(angle)), (float) (radius * Math.sin(angle)), 0.0f);
+        }
+        return coords;
+    }
+
+    /**
+     * Area of a star shaped polygon.
+     *
+     * @param corners even number of corners.
+     * @return area.
+     */
+    private static double starArea(final int corners) {
+        return 0.5 * corners * STAR_OUTER_RADIUS * STAR_INNER_RADIUS * Math.sin(2.0 * Math.PI / corners);
     }
 
     /**

@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.Quaternion;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -774,6 +775,10 @@ final class X3DSceneReader implements X3DHandler, AutoCloseable {
 
     /**
      * Creates a translation.
+     * <p>
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) because matrices are
+     * composed as column-major {@code double[]} with {@link GLTFScene#multiply}, and setting three elements avoids
+     * building a transformation and copying its matrix out.
      *
      * @param t translation.
      * @return column-major matrix, or {@code null} if it is the identity.
@@ -791,6 +796,9 @@ final class X3DSceneReader implements X3DHandler, AutoCloseable {
 
     /**
      * Creates a scale.
+     * <p>
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) for the same reason
+     * as {@link #translated(double[])}; a different factor per axis would also need {@code AffineParameters3D}.
      *
      * @param s scale.
      * @return column-major matrix.
@@ -817,23 +825,8 @@ final class X3DSceneReader implements X3DHandler, AutoCloseable {
         if (length == 0.0 || angle == 0.0) {
             return null;
         }
-        final var x = axisAngle[0] / length;
-        final var y = axisAngle[1] / length;
-        final var z = axisAngle[2] / length;
-        final var c = Math.cos(angle);
-        final var s = Math.sin(angle);
-        final var t = 1.0 - c;
-        final var m = identity();
-        m[0] = t * x * x + c;
-        m[1] = t * x * y + s * z;
-        m[2] = t * x * z - s * y;
-        m[AXIS_ANGLE] = t * x * y - s * z;
-        m[AXIS_ANGLE + 1] = t * y * y + c;
-        m[AXIS_ANGLE + 2] = t * y * z + s * x;
-        m[2 * AXIS_ANGLE] = t * x * z + s * y;
-        m[2 * AXIS_ANGLE + 1] = t * y * z - s * x;
-        m[2 * AXIS_ANGLE + 2] = t * z * z + c;
-        return m;
+        final var axis = new double[]{axisAngle[0] / length, axisAngle[1] / length, axisAngle[2] / length};
+        return new Quaternion(axis, angle).asHomogeneousMatrix().toArray(true);
     }
 
     /**

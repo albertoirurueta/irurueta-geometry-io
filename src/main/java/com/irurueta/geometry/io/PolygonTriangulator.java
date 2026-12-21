@@ -32,8 +32,20 @@ import java.util.ArrayList;
  * {@link Point3D} for each corner of each face is too slow when millions of faces are staged, so points are only
  * created for the (rare) concave faces. The irurueta-geometry classes do not offer a convexity test over primitives
  * (it would belong in {@code Polygon3D}).
+ * <p>
+ * The time of the ear clipping of irurueta-geometry grows with the cube of the number of corners (measured on star
+ * shaped polygons: about 9 ms for 256 corners, 70 ms for 512, 0.5 s for 1024, 4 s for 2000 and 28 s for 4000), so
+ * one huge concave polygon could make a load appear to hang. Concave polygons with more than
+ * {@value #MAX_CONCAVE_CORNERS} corners are therefore not delegated: they become a fan around their first corner,
+ * which keeps the winding and takes linear time, although triangles of the fan can then overlap or fall outside the
+ * polygon. An {@code O(n log n)} triangulation over primitive coordinates is missing in irurueta-geometry.
  */
 final class PolygonTriangulator {
+
+    /**
+     * Maximum number of corners of a concave polygon delegated to {@link FaceTriangulator}; larger ones become a fan.
+     */
+    static final int MAX_CONCAVE_CORNERS = 512;
 
     /**
      * Number of coordinates of each corner.
@@ -64,7 +76,7 @@ final class PolygonTriangulator {
     }
 
     /**
-     * Triangulates a polygon.
+     * Triangulates a polygon. Concave polygons with more than {@value #MAX_CONCAVE_CORNERS} corners become a fan.
      *
      * @param coords  coordinates (x, y, z) of each corner, in boundary order.
      * @param corners number of corners of the polygon, at least 3.
@@ -87,6 +99,11 @@ final class PolygonTriangulator {
             result[1] = 1;
             result[2] = 2;
             return 1;
+        }
+        if (corners > MAX_CONCAVE_CORNERS) {
+            // too large for ear clipping: a fan is the result whether the polygon is convex or not
+            fan(corners, result);
+            return triangles;
         }
 
         // Newell's area vector of the polygon

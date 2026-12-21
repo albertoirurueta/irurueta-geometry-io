@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.io.COLLADAModel.Controller;
 import com.irurueta.geometry.io.COLLADAModel.Effect;
 import com.irurueta.geometry.io.COLLADAModel.Geometry;
@@ -1284,6 +1285,10 @@ final class COLLADASceneReader {
 
     /**
      * Creates a translation.
+     * <p>
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) because matrices are
+     * composed as column-major {@code double[]} with {@link GLTFScene#multiply}, and setting three elements avoids
+     * building a transformation and copying its matrix out.
      *
      * @param v x, y and z.
      * @return matrix in column-major order.
@@ -1298,6 +1303,9 @@ final class COLLADASceneReader {
 
     /**
      * Creates a scale.
+     * <p>
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) for the same reason
+     * as {@link #translation(double[])}; a different factor per axis would also need {@code AffineParameters3D}.
      *
      * @param v x, y and z factors.
      * @return matrix in column-major order.
@@ -1321,19 +1329,8 @@ final class COLLADASceneReader {
         if (length == 0.0) {
             return IDENTITY.clone();
         }
-        final var x = v[0] / length;
-        final var y = v[1] / length;
-        final var z = v[2] / length;
-        final var angle = Math.toRadians(v[VECTOR_VALUES]);
-        final var c = Math.cos(angle);
-        final var s = Math.sin(angle);
-        final var t = 1.0 - c;
-        final var rows = new double[]{
-            t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0,
-            t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0,
-            t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0,
-            0, 0, 0, 1};
-        return fromRows(rows);
+        final var axis = new double[]{v[0] / length, v[1] / length, v[2] / length};
+        return new Quaternion(axis, Math.toRadians(v[VECTOR_VALUES])).asHomogeneousMatrix().toArray(true);
     }
 
     /**

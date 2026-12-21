@@ -55,7 +55,16 @@ other than the diffuse one.
 
 == Limits
 
-Each geometry is staged in a temporary file when it is read, so the heap does not depend on the size of the file. See
+Each geometry is staged in a temporary file when it is read, so the arrays of the geometries are not held in the heap. The
+records of the document (nodes, materials and the other library entries) are in memory, and so is the list of instances of the
+flattened scene, one record for each mesh of each instance.
+
+So that a small file cannot expand without end, a document is rejected with a `LoaderException` when:
+
+* a node is more than 256 levels below its root node, counting nested nodes and nodes reached by `instance_node`;
+* flattening the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted together.
+
+See
 xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific and legacy formats: memory and speed].
 
 == Related classes

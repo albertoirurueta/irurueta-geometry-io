@@ -20,6 +20,10 @@ package com.irurueta.geometry.io;
  * and SPZ). The convention of the library is that of the 3DGS PLY: log scales, {@code f_dc} colours, logit opacities,
  * quaternions as {@code w, x, y, z} and harmonics as {@code f_rest} (all of red, then green, then blue).
  * All the methods work over primitives, because loaders and writers call them for every splat.
+ * <p>
+ * The quaternion helpers are written here instead of using {@code Quaternion} (irurueta-geometry): that class holds
+ * {@code double} values, so each splat would need an object and conversions from and to {@code float} in a hot path,
+ * and it has none of the byte encodings of {@code .splat} and SPZ (first three and smallest three components).
  */
 final class GaussianSplats {
 
@@ -367,6 +371,9 @@ final class GaussianSplats {
 
     /**
      * Normalises a quaternion in place. A quaternion of zero length (or not finite) becomes the identity.
+     * <p>
+     * {@code Quaternion.normalize()} (irurueta-geometry) is not used: it needs a {@code Quaternion} of
+     * {@code double} values for each splat and does not replace a degenerate quaternion with the identity.
      *
      * @param q quaternion as w, x, y, z. It must have 4 elements.
      */
@@ -460,7 +467,8 @@ final class GaussianSplats {
     }
 
     /**
-     * Decodes a SPZ rotation of version 3 (smallest three).
+     * Decodes a SPZ rotation of version 3 (smallest three). This packing is specific to SPZ, and irurueta-geometry
+     * has no equivalent.
      *
      * @param packed 32 bits: the index (x, y, z, w) of the largest component in the 2 high bits, then 3 components
      *               of a sign bit and 9 bits each, scaled by {@code sqrt(1/2)}; the last stored is in the low bits.
@@ -489,7 +497,8 @@ final class GaussianSplats {
 
     /**
      * Encodes a quaternion with the smallest three encoding of SPZ version 3. The quaternion is normalised (a copy),
-     * and negated when its largest component is negative.
+     * and negated when its largest component is negative. This packing is specific to SPZ, and irurueta-geometry has
+     * no equivalent.
      *
      * @param q quaternion as w, x, y, z.
      * @return the 32 bits, see {@link #decodeSmallestThree(int, float[])}.
@@ -523,7 +532,8 @@ final class GaussianSplats {
 
     /**
      * Changes a quaternion in place between RUB (SPZ) and RDF (3DGS PLY and {@code .splat}): y and z change sign.
-     * Applied twice it gives the original quaternion.
+     * Applied twice it gives the original quaternion. It works on the {@code float} array of the splat, so that no
+     * {@code Quaternion} (irurueta-geometry) is created in this hot path.
      *
      * @param q quaternion as w, x, y, z.
      */
