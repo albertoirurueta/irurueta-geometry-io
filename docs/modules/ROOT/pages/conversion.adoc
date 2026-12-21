@@ -46,7 +46,7 @@ A feature is *present* in a chunk as shown below, and is *lost* when it is prese
 | The colours have 4 components and any alpha is not 255.
 
 | `POINTS`, `LINES`, `TRIANGLES`
-| `getPrimitiveType()` of a chunk that has vertices. Only the writers of point cloud formats (XYZ, PCD, LAS and E57) report
+| `getPrimitiveType()` of a chunk that has vertices. Only the writers of point cloud formats (XYZ, PCD, LAS, E57, `.splat` and SPZ) report
 `TRIANGLES`, because every other format holds triangles. They write the vertices of a mesh and report `TRIANGLES` (and `LINES`)
 as lost.
 
@@ -74,9 +74,9 @@ as lost.
 
 == What each format holds
 
-[cols="2,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
+[cols="2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF | USD | XYZ | PCD | LAS | E57
+| Data | OBJ | PLY | STL | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF | 3MF | USD | XYZ | PCD | LAS | E57 | OFF | VTK | COLLADA (read) | DXF (read) | VRML / X3D (read) | `.splat` | SPZ
 
 | Positions and triangles
 | yes
@@ -91,6 +91,13 @@ as lost.
 | yes
 | points only (`TRIANGLES` is lost)
 | points only (`TRIANGLES` is lost)
+| points only (`TRIANGLES` is lost)
+| points only (`TRIANGLES` is lost)
+| yes
+| yes
+| yes
+| yes
+| yes
 | points only (`TRIANGLES` is lost)
 | points only (`TRIANGLES` is lost)
 
@@ -109,6 +116,13 @@ as lost.
 | yes
 | no
 | yes (`nor:` extension)
+| yes
+| yes
+| yes
+| no
+| yes
+| no
+| no
 
 | Texture coordinates (first set)
 | yes
@@ -125,6 +139,13 @@ as lost.
 | no
 | no
 | no
+| read (`ST`); not written
+| yes
+| yes
+| no
+| yes
+| no
+| no
 
 | Second texture coordinates
 | no
@@ -137,6 +158,13 @@ as lost.
 | yes (`TEXCOORD_1`)
 | yes, only if it is the written set
 | yes (`primvars:st1`)
+| no
+| no
+| no
+| no
+| no
+| no
+| no
 | no
 | no
 | no
@@ -157,6 +185,13 @@ as lost.
 | yes (`rgb`, and `rgba` with alpha)
 | yes (record formats 2, 3, 5, 7, 8 and 10; no alpha)
 | yes (no alpha)
+| yes, with alpha
+| yes, with alpha
+| yes, with alpha
+| no (the entity colour is a material)
+| yes, with alpha
+| yes (alpha is the opacity of the splat)
+| yes (alpha is the opacity of the splat)
 
 | Float colours
 | no
@@ -173,6 +208,13 @@ as lost.
 | no (written as 8-bit sRGB)
 | no (written as 8-bit sRGB)
 | no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
+| no
+| no
+| no
+| no (written as 8-bit sRGB)
+| no (written as 8-bit sRGB)
 
 | Points
 | yes (`p`)
@@ -186,6 +228,13 @@ as lost.
 | no
 | yes (`Points` prim)
 | yes
+| yes
+| yes
+| yes
+| yes, but written only when there is nothing else
+| yes
+| no
+| no
 | yes
 | yes
 | yes
@@ -205,6 +254,13 @@ as lost.
 | no (written as vertices)
 | no (written as vertices)
 | no (written as vertices)
+| yes
+| yes
+| yes
+| no
+| yes
+| no (written as vertices)
+| no (written as vertices)
 
 | Names of chunks
 | yes (`g`)
@@ -221,6 +277,13 @@ as lost.
 | no
 | no
 | read (name of the scan); not written
+| no
+| no
+| yes (node or geometry)
+| yes (layer)
+| yes (`DEF`)
+| no
+| no
 
 | Extra vertex attributes
 | no
@@ -237,6 +300,13 @@ as lost.
 | yes
 | yes (`LASAttribute` values)
 | `intensity` written; any numeric field read
+| no
+| yes
+| no
+| no
+| no
+| splat attributes without the harmonics `f_rest_*`
+| splat attributes, with the harmonics
 
 | Transforms
 | baked into the coordinates
@@ -251,6 +321,13 @@ as lost.
 | yes (`xformOp:transform`, or baked into the coordinates)
 | applied to the coordinates
 | applied to the coordinates
+| applied to the coordinates
+| applied to the coordinates
+| baked into the coordinates
+| baked into the coordinates
+| baked into the coordinates
+| baked into the coordinates
+| baked into the coordinates
 | applied to the coordinates
 | applied to the coordinates
 
@@ -269,6 +346,13 @@ as lost.
 | no
 | no
 | no
+| no
+| no
+| yes
+| diffuse colour only
+| yes
+| no
+| no
 
 | Names of materials
 | yes
@@ -281,6 +365,13 @@ as lost.
 | yes (`name` of the material)
 | yes (`name` of the `base`)
 | yes (name of the `Material` prim)
+| no
+| no
+| no
+| no
+| no
+| no
+| no
 | no
 | no
 | no
@@ -301,6 +392,13 @@ as lost.
 | no
 | no
 | no
+| no
+| no
+| emissive colour only
+| no
+| emissive colour only
+| no
+| no
 
 | Textures
 | files next to the OBJ, in the `.mtl`
@@ -317,6 +415,13 @@ as lost.
 | no
 | no
 | no
+| no
+| no
+| diffuse map, by file name
+| no
+| yes, by file name
+| no
+| no
 |===
 
 Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and STL, so the geometry is kept and
@@ -325,7 +430,7 @@ Transforms are applied to a copy of the coordinates and normals by OBJ, PLY and 
 applies them to the coordinates, so `TRANSFORMS` is not reported either. `GLTFLoader` applies the transforms of the nodes to
 the data, so its chunks have none. 3MF holds them as the `transform` of the component or item when it is affine, finite and has a
 positive determinant, and otherwise `ThreeMFWriter` applies them to the coordinates, so `TRANSFORMS` is not reported either;
-`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none. The loaders of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source loader back to the coordinates.
+`ThreeMFLoader` applies all of them, so its chunks have none. USD holds them as `xformOp:transform` under the same rule as 3MF, and otherwise `USDZWriter` applies them to the coordinates; `USDZLoader` applies those of every ancestor, so its chunks have none. `OFFWriter` and `VTKWriter` apply them to the coordinates, and `COLLADALoader`, `DXFLoader` and `X3DLoader` apply those of the scene, so their chunks have none. The loaders of XYZ, PCD, LAS and E57 return chunks without a transform (E57 applies the pose of each scan), and their writers add the origin of the source loader back to the coordinates.
 
 == Conversion matrix
 
@@ -338,9 +443,11 @@ The glTF row is the `.glb` that `GLTFLoader` reads, written from the binary v3 s
 with every kind of data that 3MF holds, and the 3MF column is a `.3mf` written by `ThreeMFWriter`. The 3DS row is a generated `.3ds` file with two named objects, smoothing groups, texture coordinates and two named materials, one with a texture map whose image is next to the file, read by `ThreeDSLoader` (see xref:format-3ds.adoc[]); there is no 3DS column, because there is no 3DS writer. The USD row is a `.usdz` package with a USDA layer that `USDZLoader` reads (USDC cannot be read), written from the binary v3 source too, and the two USD columns are a `.usdz` package with a USDC layer and another with a USDA layer, written by `USDZWriter`: both lose the same features, because they are written through the same code. The XYZ row is a text file, the PCD row a binary file with normals, colours with alpha and two attributes, the LAS row a LAS 1.2 file with colours and intensity and the E57 row an E57 file with normals, colours and intensity, all of them written from a binary v3 point cloud and read back by their loader (the lost features of each cell are those of a source that holds only what the format holds). The XYZ, PCD (`PCD_ASCII` and `PCD_BINARY`), LAS and E57 columns are the files that `XYZWriter`, `PCDWriter`, `LASWriter` and `E57Writer` write. The JSON v2 and JSON v1 columns are equal, because both versions hold the same data (v1 only replaces non-finite values
 by `Float.MAX_VALUE`, which is not a lost feature).
 
-[cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
+The OFF row is a `CNOFF` file with normals, colours with alpha, two triangles and a line, and the VTK (legacy) row a file with normals, texture coordinates, an extra attribute, two triangles and a line; the VTK (XML) row is the `.vtp` written from it. The COLLADA row has normals, texture coordinates, colours, a named node and a textured material; the DXF row two coloured `3DFACE` entities in a layer; and the VRML / X3D row a textured and coloured shape, a line set and a point set. The `.splat` and SPZ rows are committed samples (the SPZ one has harmonics) and the PLY (3DGS) row a 3DGS PLY of degree 0. COLLADA, DXF and VRML and X3D have no column, because they are read only (see xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[]). The VTK columns are the files that `VTKWriter` writes as legacy binary and as XML with raw data, and the SPZ column is version 3.
+
+[cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1", options="header"]
 |===
-| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF | USD (USDC) | USD (USDA package) | XYZ | PCD (ASCII) | PCD (binary) | LAS | E57
+| Source \ target | OBJ | PLY | STL (ASCII) | STL (binary) | Binary v3 | Binary v2 | JSON v2 | JSON v1 | glTF (GLB) | 3MF | USD (USDC) | USD (USDA package) | XYZ | PCD (ASCII) | PCD (binary) | LAS | E57 | OFF | VTK (legacy binary) | VTK (XML) | `.splat` | SPZ
 
 | OBJ
 | Lossy: `VERTEX_COLORS`
@@ -360,6 +467,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `POINTS`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `PBR_MATERIALS`, `TEXTURES`, `TRIANGLES`
 
 | PLY
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
@@ -379,6 +491,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `LINES`, `TEXTURES`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `COLOR_ALPHA`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`, `TEXTURES`
+| Lossy: `TEXTURES`
+| Lossy: `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TEXTURES`, `TRIANGLES`
 
 | STL (ASCII)
 | Full
@@ -398,6 +515,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NAMES`, `TRIANGLES`
 | Lossy: `NORMALS`, `NAMES`, `TRIANGLES`
 | Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NORMALS`, `NAMES`, `TRIANGLES`
+| Lossy: `NORMALS`, `NAMES`, `TRIANGLES`
 
 | STL (binary)
 | Lossy: `VERTEX_COLORS`
@@ -417,6 +539,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TRIANGLES`
 | Lossy: `NORMALS`, `TRIANGLES`
 | Lossy: `TRIANGLES`
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `TRIANGLES`
+| Lossy: `NORMALS`, `TRIANGLES`
 
 | Binary v3
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -436,6 +563,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | Binary v2
 | Lossy: `VERTEX_COLORS`, `TEXTURES`
@@ -455,6 +587,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
 
 | JSON v2
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -474,6 +611,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | JSON v1
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `VERTEX_COLORS`, `FLOAT_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`, `TEXTURES`
@@ -493,6 +635,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `COLOR_ALPHA`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `MATERIALS`, `PBR_MATERIALS`, `TEXTURES`, `TEXTURE_SAMPLING`, `TRIANGLES`
 
 | glTF
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -512,6 +659,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `PBR_MATERIALS`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `PBR_MATERIALS`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
 
 | 3MF
 | Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`
@@ -531,6 +683,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NAMES`, `TRIANGLES`
 | Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
 | Lossy: `COLOR_ALPHA`, `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`, `TRIANGLES`
+| Lossy: `NAMES`, `TRIANGLES`
 
 | 3DS (read from a `.3ds` file)
 | Full
@@ -550,6 +707,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `MATERIALS`, `MATERIAL_NAMES`, `TEXTURES`, `TRIANGLES`
 
 | USD (read from a USDA package)
 | Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
@@ -569,6 +731,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `PBR_MATERIALS`, `TRIANGLES`
 | Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
 | Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `POINTS`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `PBR_MATERIALS`
+| Lossy: `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `NAMES`, `PBR_MATERIALS`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `SECOND_TEXTURE_COORDINATES`, `FLOAT_COLORS`, `LINES`, `NAMES`, `EXTRA_ATTRIBUTES`, `PBR_MATERIALS`, `TRIANGLES`
 
 | XYZ
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
@@ -588,6 +755,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `NORMALS`
 | Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
 
 | PCD
 | Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
@@ -607,6 +779,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Lossy: `NORMALS`, `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
 | Lossy: `COLOR_ALPHA`, `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
 
 | LAS
 | Lossy: `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
@@ -625,6 +802,11 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Full
 | Full
 | Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
 | Lossy: `EXTRA_ATTRIBUTES`
 
 | E57
@@ -645,6 +827,227 @@ by `Float.MAX_VALUE`, which is not a lost feature).
 | Lossy: `NAMES`
 | Lossy: `NORMALS`, `NAMES`
 | Lossy: `NAMES`
+| Lossy: `NAMES`, `EXTRA_ATTRIBUTES`
+| Lossy: `NAMES`
+| Lossy: `NAMES`
+| Lossy: `NORMALS`, `NAMES`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`, `NAMES`, `EXTRA_ATTRIBUTES`
+
+| OFF
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `COLOR_ALPHA`
+| Full
+| Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`
+| Lossy: `VERTEX_COLORS`, `COLOR_ALPHA`, `LINES`
+| Full
+| Unsupported
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `LINES`
+| Lossy: `NORMALS`
+| Lossy: `NORMALS`
+| Lossy: `COLOR_ALPHA`, `LINES`, `TRIANGLES`
+| Lossy: `LINES`, `TRIANGLES`
+| Lossy: `LINES`, `TRIANGLES`
+| Lossy: `NORMALS`, `COLOR_ALPHA`, `LINES`, `TRIANGLES`
+| Lossy: `COLOR_ALPHA`, `LINES`, `TRIANGLES`
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
+| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
+
+| VTK (legacy)
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Full
+| Unsupported
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`
+| Lossy: `NORMALS`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+
+| VTK (XML)
+| Lossy: `NORMALS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Full
+| Unsupported
+| Full
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`
+| Lossy: `NORMALS`
+| Lossy: `NORMALS`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
+
+| COLLADA
+| Lossy: `VERTEX_COLORS`
+| Lossy: `NAMES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `NAMES`, `TEXTURES`
+| Full
+| Lossy: `NAMES`
+| Full
+| Full
+| Lossy: `MATERIALS`
+| Lossy: `NORMALS`, `VERTEX_COLORS`
+| Lossy: `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `TEXTURES`
+| Lossy: `NAMES`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
+
+| DXF
+| Full
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`
+| Full
+| Lossy: `NAMES`
+| Full
+| Full
+| Lossy: `MATERIALS`
+| Full
+| Lossy: `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
+
+| VRML / X3D
+| Lossy: `VERTEX_COLORS`
+| Lossy: `POINTS`, `NAMES`, `MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`, `TEXTURES`
+| Lossy: `TEXTURE_COORDINATES`, `VERTEX_COLORS`, `POINTS`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`
+| Full
+| Unsupported
+| Full
+| Full
+| Lossy: `MATERIALS`
+| Lossy: `NORMALS`, `VERTEX_COLORS`, `POINTS`, `LINES`, `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `MATERIALS`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `TEXTURE_COORDINATES`, `POINTS`, `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
+
+| `.splat`
+| Lossy: `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Full
+
+| SPZ
+| Lossy: `VERTEX_COLORS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+
+| PLY (3DGS)
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Lossy: `POINTS`, `EXTRA_ATTRIBUTES`
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Lossy: `POINTS`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Lossy: `EXTRA_ATTRIBUTES`
+| Full
+| Full
+| Full
+| Full
 
 |===
 
@@ -723,84 +1126,14 @@ IMPORTANT: Every later format issue of epic #41 must update both tables of this 
   images, which is existing behaviour. `OBJWriter`, `PLYWriter` and `STLWriter` find the `.mtl` and the images in the
   folder of the source OBJ or PLY. The external images of a glTF source are found in the same way by the writers that copy
   images, and keep their names.
-
-== Scientific and legacy formats
-
-The sources OFF, VTK, COLLADA, DXF, VRML and X3D, `.splat`, SPZ and 3DGS PLY (see xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[], xref:format-x3d.adoc[] and xref:format-splats.adoc[]) are converted to the new targets OFF, VTK (legacy binary and XML with raw data), `.splat` and SPZ (version 3). Each row is a file that has the features its format can hold, and each cell is the exact set of features that the writer reports as lost (`Full` when nothing is). COLLADA, DXF and VRML and X3D can be converted to every other writer too, with the rules of the matrix above.
-
-* `OFFWriter` holds triangles, lines, normals, colours with alpha and, when the source has nothing else, points. `VTKWriter` holds the same, points always, texture coordinates and extra attributes.
-* `SPLATWriter` and `SPZWriter` are point cloud writers: they hold colours and the splat attributes (`.splat` does not hold the harmonics `f_rest_*`) and nothing else, so a mesh loses its faces (`TRIANGLES`, and `LINES`) and is written as opaque round splats.
-* Names, materials and textures are held by none of the new targets. The emissive colour of a COLLADA or VRML material is a PBR field, so `PBR_MATERIALS` is lost only when it is not black (black is the default of VRML and is not stored). The colour of a DXF entity is the diffuse colour of a material, not a vertex colour.
-* An OFF file holds no texture coordinates or attributes and, when the source has faces, it does not hold its points.
-
-[cols="3,1,1,1,1,1", options="header"]
-|===
-| Source \ target | OFF | VTK (legacy binary) | VTK (XML) | `.splat` | SPZ
-
-| OFF (`CNOFF` file with normals, colours with alpha and a line)
-| Full
-| Full
-| Full
-| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
-| Lossy: `NORMALS`, `LINES`, `TRIANGLES`
-
-| VTK legacy (normals, texture coordinates, an attribute and a line)
-| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
-| Full
-| Full
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
-
-| VTK XML (`.vtp` written from the legacy source)
-| Lossy: `TEXTURE_COORDINATES`, `EXTRA_ATTRIBUTES`
-| Full
-| Full
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `EXTRA_ATTRIBUTES`, `TRIANGLES`
-
-| COLLADA (normals, texture coordinates, colours, a named node and a textured material)
-| Lossy: `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`
-| Lossy: `NAMES`, `TEXTURES`
-| Lossy: `NAMES`, `TEXTURES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `NAMES`, `TEXTURES`, `TRIANGLES`
-
-| DXF (two coloured faces in a layer)
-| Lossy: `NAMES`, `MATERIALS`
-| Lossy: `NAMES`, `MATERIALS`
-| Lossy: `NAMES`, `MATERIALS`
-| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
-| Lossy: `NAMES`, `MATERIALS`, `TRIANGLES`
-
-| VRML (a textured and coloured shape, a line set and a point set)
-| Lossy: `TEXTURE_COORDINATES`, `POINTS`, `NAMES`, `MATERIALS`, `TEXTURES`
-| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
-| Lossy: `NAMES`, `MATERIALS`, `TEXTURES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
-| Lossy: `NORMALS`, `TEXTURE_COORDINATES`, `LINES`, `NAMES`, `MATERIALS`, `TEXTURES`, `TRIANGLES`
-
-| `.splat` (committed sample)
-| Lossy: `EXTRA_ATTRIBUTES`
-| Full
-| Full
-| Full
-| Full
-
-| SPZ (committed sample, with harmonics)
-| Lossy: `EXTRA_ATTRIBUTES`
-| Full
-| Full
-| Lossy: `EXTRA_ATTRIBUTES`
-| Full
-
-| 3DGS PLY (degree 0)
-| Lossy: `EXTRA_ATTRIBUTES`
-| Full
-| Full
-| Full
-| Full
-
-|===
+* `OFFWriter` holds triangles, lines, normals, colours with alpha and, only when the source has nothing else, points, so a source
+  with faces loses its `POINTS`. It does not hold texture coordinates or attributes. `VTKWriter` holds the same, points always,
+  the first set of texture coordinates and the extra attributes. Neither holds names, materials or textures.
+* `SPLATWriter` and `SPZWriter` are point cloud writers: they hold colours and the splat attributes (`.splat` does not hold the
+  harmonics `f_rest_*`) and nothing else, so a mesh loses its faces (`TRIANGLES`, and `LINES`) and is written as opaque round
+  splats.
+* The emissive colour of a COLLADA or VRML material is a PBR field, so `PBR_MATERIALS` is lost only when it is not black (black
+  is the default of VRML and is not stored). The colour of a DXF entity is the diffuse colour of a material, not a vertex colour.
 
 == Structure-from-Motion sources
 
@@ -825,10 +1158,10 @@ Every SfM source holds the same kinds of data, so the row is the same for all of
 | 3MF
 | `POINTS`
 
-| Binary v2, XYZ, LAS, E57
+| Binary v2, XYZ, LAS, E57, OFF, `.splat`, SPZ
 | `EXTRA_ATTRIBUTES`
 
-| PLY, binary v3, JSON v2 and v1, glTF, USD (USDC and USDA), PCD (ASCII and binary)
+| PLY, binary v3, JSON v2 and v1, glTF, USD (USDC and USDA), PCD (ASCII and binary), VTK (legacy binary and XML)
 | nothing
 |===
 

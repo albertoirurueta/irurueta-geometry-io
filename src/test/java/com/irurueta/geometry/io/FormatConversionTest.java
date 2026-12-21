@@ -70,6 +70,11 @@ import static org.mockito.Mockito.mock;
  * the materials of a source without a listener, and then report only {@link GeometryFeature#MATERIALS}. Targets that
  * hold nothing about an unreadable texture map (an OBJ or PLY file written from a texture without file name) do not
  * report {@link GeometryFeature#TEXTURE_SAMPLING} for that map, because the whole map is lost.
+ * <p>
+ * The emissive colour of a COLLADA or VRML material is a PBR field of {@link Material}, so those sources lose
+ * {@link GeometryFeature#PBR_MATERIALS} only when that colour is not black (the default of VRML, which is not stored).
+ * The colour of a DXF entity is the diffuse colour of a material, not a vertex colour. An OFF file written by
+ * {@link OFFWriter} holds no texture coordinates or attributes and, when the source has faces, no points.
  */
 class FormatConversionTest {
 
@@ -272,6 +277,210 @@ class FormatConversionTest {
     private static final int WIDE_TRIANGLES = 22000;
 
     /**
+     * OFF source: normals, colours with alpha, two triangles and a line.
+     */
+    private static final String OFF_SOURCE = """
+            CNOFF
+            4 3 0
+            0 0 0 0 0 1 255 0 0 255
+            1 0 0 0 0 1 0 255 0 255
+            0 1 0 0 0 1 0 0 255 128
+            1 1 0 0 0 1 255 255 255 255
+            3 0 1 2
+            3 1 3 2
+            2 0 3
+            """;
+
+    /**
+     * Legacy VTK source: normals, texture coordinates, an extra attribute, triangles and a line.
+     */
+    private static final String VTK_SOURCE = """
+            # vtk DataFile Version 3.0
+            source
+            ASCII
+            DATASET POLYDATA
+            POINTS 4 float
+            0 0 0 1 0 0 0 1 0 1 1 0
+            POLYGONS 2 8
+            3 0 1 2
+            3 1 3 2
+            LINES 1 3
+            2 0 3
+            POINT_DATA 4
+            NORMALS normals float
+            0 0 1 0 0 1 0 0 1 0 0 1
+            TEXTURE_COORDINATES uv 2 float
+            0 0 1 0 0 1 1 1
+            SCALARS temperature float 1
+            LOOKUP_TABLE default
+            1 2 3 4
+            """;
+
+    /**
+     * COLLADA source: normals, texture coordinates, colours, a named node, a material with a texture.
+     */
+    private static final String COLLADA_SOURCE = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            + "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">"
+            + "<asset><up_axis>Z_UP</up_axis></asset>"
+            + "<library_images><image id=\"img\"><init_from>" + IMAGE_NAME + "</init_from></image></library_images>"
+            + "<library_effects><effect id=\"fx\"><profile_COMMON><newparam sid=\"s\"><sampler2D>"
+            + "<instance_image url=\"#img\"/></sampler2D></newparam><technique sid=\"t\"><lambert><diffuse>"
+            + "<texture texture=\"s\" texcoord=\"UV\"/></diffuse></lambert></technique></profile_COMMON>"
+            + "</effect></library_effects><library_materials><material id=\"mat\"><instance_effect url=\"#fx\"/>"
+            + "</material></library_materials>"
+            + "<library_geometries><geometry id=\"g\" name=\"Square\"><mesh>"
+            + colladaSource("pos", "0 0 0 1 0 0 1 1 0 0 1 0", 3, 4)
+            + colladaSource("nor", "0 0 1 0 0 1 0 0 1 0 0 1", 3, 4)
+            + colladaSource("uv", "0 0 1 0 1 1 0 1", 2, 4)
+            + colladaSource("col", "1 0 0 0 1 0 0 0 1 1 1 1", 3, 4)
+            + "<vertices id=\"vtx\"><input semantic=\"POSITION\" source=\"#pos\"/></vertices>"
+            + "<triangles count=\"2\" material=\"m\">"
+            + "<input semantic=\"VERTEX\" source=\"#vtx\" offset=\"0\"/>"
+            + "<input semantic=\"NORMAL\" source=\"#nor\" offset=\"0\"/>"
+            + "<input semantic=\"TEXCOORD\" source=\"#uv\" offset=\"0\" set=\"0\"/>"
+            + "<input semantic=\"COLOR\" source=\"#col\" offset=\"0\" set=\"0\"/>"
+            + "<p>0 1 2 0 2 3</p></triangles></mesh>"
+            + "</geometry></library_geometries><library_visual_scenes><visual_scene id=\"vs\">"
+            + "<node id=\"n\" name=\"N\"><instance_geometry url=\"#g\"><bind_material><technique_common>"
+            + "<instance_material symbol=\"m\" target=\"#mat\"/></technique_common></bind_material>"
+            + "</instance_geometry></node></visual_scene></library_visual_scenes>"
+            + "<scene><instance_visual_scene url=\"#vs\"/></scene></COLLADA>";
+
+    /**
+     * DXF source: two 3D faces in a layer, with the colour red.
+     */
+    private static final String DXF_SOURCE = """
+            0
+            SECTION
+            2
+            ENTITIES
+            0
+            3DFACE
+            8
+            Layer
+            62
+            1
+            10
+            0
+            20
+            0
+            30
+            0
+            11
+            1
+            21
+            0
+            31
+            0
+            12
+            1
+            22
+            1
+            32
+            0
+            13
+            1
+            23
+            1
+            33
+            0
+            0
+            3DFACE
+            8
+            Layer
+            62
+            1
+            10
+            0
+            20
+            0
+            30
+            1
+            11
+            1
+            21
+            0
+            31
+            1
+            12
+            1
+            22
+            1
+            32
+            1
+            13
+            1
+            23
+            1
+            33
+            1
+            0
+            ENDSEC
+            0
+            EOF
+            """;
+
+    /**
+     * VRML source: a named shape with normals, texture coordinates, colours, a material and a texture; a line set and
+     * a point set.
+     */
+    private static final String X3D_SOURCE = """
+            #VRML V2.0 utf8
+            DEF Face Shape {
+              appearance Appearance {
+                material Material { diffuseColor 1 0 0 }
+                texture ImageTexture { url "%s" }
+              }
+              geometry IndexedFaceSet {
+                coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0 ] }
+                normal Normal { vector [ 0 0 1, 0 0 1, 0 0 1 ] }
+                texCoord TextureCoordinate { point [ 0 0, 1 0, 0 1 ] }
+                color Color { color [ 1 0 0, 0 1 0, 0 0 1 ] }
+                coordIndex [ 0 1 2 -1 ]
+              }
+            }
+            Shape { geometry IndexedLineSet {
+              coord Coordinate { point [ 0 0 0, 1 1 1 ] } coordIndex [ 0 1 -1 ] } }
+            Shape { geometry PointSet { coord Coordinate { point [ 2 2 2, 3 3 3 ] } } }
+            """.formatted(IMAGE_NAME);
+
+    /**
+     * 3DGS PLY source of degree 0.
+     */
+    private static final String PLY_SOURCE = """
+            ply
+            format ascii 1.0
+            element vertex 2
+            property float x
+            property float y
+            property float z
+            property float f_dc_0
+            property float f_dc_1
+            property float f_dc_2
+            property float opacity
+            property float scale_0
+            property float scale_1
+            property float scale_2
+            property float rot_0
+            property float rot_1
+            property float rot_2
+            property float rot_3
+            end_header
+            0 0 0 0.5 -0.5 0.25 1 -3 -3 -3 1 0 0 0
+            1 2 3 -0.5 0.5 0.0 -1 -2 -2 -2 0.7071068 0.7071068 0 0
+            """;
+
+    /**
+     * Committed {@code .splat} sample.
+     */
+    private static final String SPLAT_FIXTURE = "spz-hornedlizard-150.splat";
+
+    /**
+     * Committed SPZ sample, with harmonics.
+     */
+    private static final String SPZ_FIXTURE = "spz-hornedlizard-150.spz";
+
+    /**
      * Marks a pair of formats that cannot be converted, because the target cannot hold lines.
      */
     private static final Set<GeometryFeature> UNSUPPORTED = EnumSet.noneOf(GeometryFeature.class);
@@ -317,6 +526,19 @@ class FormatConversionTest {
                             GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.NAMES,
                             GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
                             GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.PLY, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
@@ -347,6 +569,14 @@ class FormatConversionTest {
                             GeometryFeature.LINES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES,
                             GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.STL_ASCII, List.of(
                     lost(),
@@ -365,7 +595,12 @@ class FormatConversionTest {
                     lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.NORMALS, GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
-                    lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES))),
+                    lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.NAMES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.STL_BINARY, List.of(
                     lost(GeometryFeature.VERTEX_COLORS),
                     lost(),
@@ -383,7 +618,12 @@ class FormatConversionTest {
                     lost(GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.NORMALS, GeometryFeature.TRIANGLES),
-                    lost(GeometryFeature.TRIANGLES))),
+                    lost(GeometryFeature.TRIANGLES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TRIANGLES))),
             Map.entry(Source.BINARY_V3, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -438,6 +678,27 @@ class FormatConversionTest {
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES,
                             GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
                             GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
                             GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES))),
             Map.entry(Source.BINARY_V2, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.TEXTURES),
@@ -465,7 +726,14 @@ class FormatConversionTest {
                     lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS,
                             GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES,
-                            GeometryFeature.TRIANGLES))),
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.JSON_V2, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES,
@@ -520,6 +788,27 @@ class FormatConversionTest {
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES,
                             GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
                             GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
                             GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES))),
             Map.entry(Source.JSON_V1, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
@@ -575,6 +864,27 @@ class FormatConversionTest {
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES,
                             GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
                             GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.MATERIALS,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS,
+                            GeometryFeature.TEXTURES, GeometryFeature.TEXTURE_SAMPLING),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.MATERIALS, GeometryFeature.PBR_MATERIALS, GeometryFeature.TEXTURES,
                             GeometryFeature.TEXTURE_SAMPLING, GeometryFeature.TRIANGLES))),
             Map.entry(Source.GLTF, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
@@ -615,7 +925,22 @@ class FormatConversionTest {
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.LINES, GeometryFeature.NAMES,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS,
-                            GeometryFeature.TRIANGLES))),
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TRIANGLES))),
             Map.entry(Source.THREE_MF, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
                     lost(GeometryFeature.NAMES),
@@ -633,7 +958,12 @@ class FormatConversionTest {
                     lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
-                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES, GeometryFeature.TRIANGLES))),
+                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.TRIANGLES))),
             Map.entry(Source.THREE_DS, List.of(
                     lost(),
                     lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES),
@@ -665,7 +995,19 @@ class FormatConversionTest {
                             GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
                             GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
-                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
+                            GeometryFeature.MATERIAL_NAMES, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES))),
             Map.entry(Source.USDZ, List.of(
                     lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
@@ -705,7 +1047,22 @@ class FormatConversionTest {
                     lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
                             GeometryFeature.FLOAT_COLORS, GeometryFeature.LINES, GeometryFeature.NAMES,
                             GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS,
-                            GeometryFeature.TRIANGLES))),
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.SECOND_TEXTURE_COORDINATES,
+                            GeometryFeature.FLOAT_COLORS, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.NAMES, GeometryFeature.PBR_MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
+                            GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES,
+                            GeometryFeature.PBR_MATERIALS, GeometryFeature.TRIANGLES))),
             Map.entry(Source.XYZ, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES),
                     lost(),
@@ -723,7 +1080,12 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.NORMALS),
-                    lost())),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES))),
             Map.entry(Source.PCD, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
                             GeometryFeature.EXTRA_ATTRIBUTES),
@@ -742,7 +1104,12 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(GeometryFeature.NORMALS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES),
-                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES))),
+                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES))),
             Map.entry(Source.LAS, List.of(
                     lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES),
                     lost(),
@@ -760,6 +1127,11 @@ class FormatConversionTest {
                     lost(),
                     lost(),
                     lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
                     lost(GeometryFeature.EXTRA_ATTRIBUTES))),
             Map.entry(Source.E57, List.of(
                     lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES),
@@ -778,7 +1150,260 @@ class FormatConversionTest {
                     lost(GeometryFeature.NAMES),
                     lost(GeometryFeature.NAMES),
                     lost(GeometryFeature.NORMALS, GeometryFeature.NAMES),
-                    lost(GeometryFeature.NAMES)))));
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.NAMES, GeometryFeature.EXTRA_ATTRIBUTES))),
+            Map.entry(Source.OFF, List.of(
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA),
+                    lost(),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES),
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.LINES),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.COLOR_ALPHA, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.LINES, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.VTK_LEGACY, List.of(
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.VTK_XML, List.of(
+                    lost(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.NORMALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.COLLADA, List.of(
+                    lost(GeometryFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.NAMES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS,
+                            GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.NAMES,
+                            GeometryFeature.TEXTURES),
+                    lost(),
+                    lost(GeometryFeature.NAMES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.NAMES,
+                            GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.DXF, List.of(
+                    lost(),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(),
+                    lost(GeometryFeature.NAMES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TRIANGLES))),
+            Map.entry(Source.X3D, List.of(
+                    lost(GeometryFeature.VERTEX_COLORS),
+                    lost(GeometryFeature.POINTS, GeometryFeature.NAMES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.NAMES, GeometryFeature.MATERIALS,
+                            GeometryFeature.TEXTURES),
+                    lost(),
+                    UNSUPPORTED,
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.VERTEX_COLORS, GeometryFeature.POINTS,
+                            GeometryFeature.LINES, GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.MATERIALS),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.POINTS, GeometryFeature.NAMES,
+                            GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES),
+                    lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES, GeometryFeature.LINES,
+                            GeometryFeature.NAMES, GeometryFeature.MATERIALS, GeometryFeature.TEXTURES,
+                            GeometryFeature.TRIANGLES))),
+            Map.entry(Source.SPLAT, List.of(
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.POINTS),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost())),
+            Map.entry(Source.SPZ, List.of(
+                    lost(GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.POINTS),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost())),
+            Map.entry(Source.PLY_3DGS, List.of(
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.POINTS, GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.POINTS),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(GeometryFeature.EXTRA_ATTRIBUTES),
+                    lost(),
+                    lost(),
+                    lost(),
+                    lost()))));
 
     /**
      * Features lost when converting to binary version 2 a source without lines, which the pairs of
@@ -857,6 +1482,11 @@ class FormatConversionTest {
             lost(GeometryFeature.POINTS, GeometryFeature.CAMERAS),
             lost(GeometryFeature.CAMERAS),
             lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
+            lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
             lost(GeometryFeature.EXTRA_ATTRIBUTES, GeometryFeature.CAMERAS),
             lost(GeometryFeature.CAMERAS),
             lost(GeometryFeature.CAMERAS),
@@ -1040,7 +1670,52 @@ class FormatConversionTest {
         /**
          * E57 with normals, colours and intensity, written from a binary version 3 point cloud.
          */
-        E57
+        E57,
+
+        /**
+         * OFF with normals, colours with alpha, two triangles and a line.
+         */
+        OFF,
+
+        /**
+         * Legacy VTK with normals, texture coordinates, an extra attribute, two triangles and a line.
+         */
+        VTK_LEGACY,
+
+        /**
+         * XML VTK written from the legacy source.
+         */
+        VTK_XML,
+
+        /**
+         * COLLADA with normals, texture coordinates, colours, a named node and a textured material.
+         */
+        COLLADA,
+
+        /**
+         * DXF with two coloured faces in a layer.
+         */
+        DXF,
+
+        /**
+         * VRML with a textured and coloured shape, a line set and a point set.
+         */
+        X3D,
+
+        /**
+         * Committed {@code .splat} sample.
+         */
+        SPLAT,
+
+        /**
+         * Committed SPZ sample, with harmonics.
+         */
+        SPZ,
+
+        /**
+         * 3DGS PLY of degree 0.
+         */
+        PLY_3DGS
     }
 
     /**
@@ -1130,7 +1805,32 @@ class FormatConversionTest {
         /**
          * E57.
          */
-        E57
+        E57,
+
+        /**
+         * OFF.
+         */
+        OFF,
+
+        /**
+         * Legacy binary VTK.
+         */
+        VTK_LEGACY,
+
+        /**
+         * XML VTK with raw data.
+         */
+        VTK_XML,
+
+        /**
+         * {@code .splat}.
+         */
+        SPLAT,
+
+        /**
+         * SPZ version 3.
+         */
+        SPZ
     }
 
     /**
@@ -1303,7 +2003,7 @@ class FormatConversionTest {
     /**
      * Checks that the triangles of the source are read back from the output within a tolerance, with the normals,
      * colours and texture coordinates that the target holds. When the source or the target is a point cloud format,
-     * which holds no triangles, the vertices of all the chunks are compared instead.
+     * which holds no triangles (Gaussian splats included), the vertices of all the chunks are compared instead.
      *
      * @param source format that is read.
      * @param target format that is written.
@@ -1745,6 +2445,31 @@ class FormatConversionTest {
     }
 
     /**
+     * Checks that the texture of a VRML file reaches the glTF file written from it, because glTF holds the textures
+     * that the other targets lose.
+     *
+     * @throws Exception if something fails.
+     */
+    @Test
+    void write_whenTexturedVrmlToGltf_declaresTextureFileName() throws Exception {
+        final var source = createSource(folder, Source.X3D);
+        final var sourceFolder = source.getParentFile();
+        final var listener = listener(sourceFolder);
+        final var gltf = folder.resolve("out.gltf").toFile();
+
+        try (var loader = GeometryLoader.create(source)) {
+            final var writer = new GLTFWriter(loader, gltf, listener);
+            writer.write();
+
+            assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
+        }
+
+        final var json = Files.readString(gltf.toPath(), StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"images\""));
+        assertTrue(json.contains(IMAGE_NAME));
+    }
+
+    /**
      * Gets the name of a chunk.
      *
      * @param chunk chunk to be read.
@@ -2002,24 +2727,25 @@ class FormatConversionTest {
     }
 
     /**
-     * Indicates whether a source is a point cloud format.
+     * Indicates whether a source holds only points, as the point cloud and Gaussian splat formats.
      *
      * @param source source to check.
-     * @return true for the point cloud formats.
+     * @return true for the point cloud and Gaussian splat formats.
      */
     private static boolean isPointCloud(final Source source) {
-        return source == Source.XYZ || source == Source.PCD || source == Source.LAS || source == Source.E57;
+        return source == Source.XYZ || source == Source.PCD || source == Source.LAS || source == Source.E57
+                || source == Source.SPLAT || source == Source.SPZ || source == Source.PLY_3DGS;
     }
 
     /**
-     * Indicates whether a target is a point cloud format.
+     * Indicates whether a target holds only points, as the point cloud and Gaussian splat formats.
      *
      * @param target target to check.
-     * @return true for the point cloud formats.
+     * @return true for the point cloud and Gaussian splat formats.
      */
     private static boolean isPointCloud(final Target target) {
         return target == Target.XYZ || target == Target.PCD_ASCII || target == Target.PCD_BINARY
-                || target == Target.LAS || target == Target.E57;
+                || target == Target.LAS || target == Target.E57 || target == Target.SPLAT || target == Target.SPZ;
     }
 
     /**
@@ -2042,9 +2768,19 @@ class FormatConversionTest {
         }
         final var actualPoints = readPoints(result.output());
         assertEquals(expectedPoints.size(), actualPoints.size());
-        final var tolerance = target == Target.LAS ? POINT_ERROR : ABSOLUTE_ERROR;
-        for (var i = 0; i < expectedPoints.size(); i++) {
-            assertArrayEquals(expectedPoints.get(i).position(), actualPoints.get(i).position(), tolerance);
+        // LAS stores millimetres and SPZ fixed point numbers, so they do not keep the exact values
+        final var tolerance = target == Target.LAS || target == Target.SPZ ? POINT_ERROR : ABSOLUTE_ERROR;
+        // points are matched by distance, because rounding can change their order when they are sorted
+        final var remaining = new ArrayList<>(actualPoints);
+        for (final var expected : expectedPoints) {
+            var found = false;
+            for (var i = 0; i < remaining.size() && !found; i++) {
+                if (isNear(expected.position(), remaining.get(i).position(), tolerance)) {
+                    remaining.remove(i);
+                    found = true;
+                }
+            }
+            assertTrue(found);
         }
     }
 
@@ -2231,6 +2967,23 @@ class FormatConversionTest {
     }
 
     /**
+     * Indicates whether two positions are equal within a tolerance.
+     *
+     * @param first     first position.
+     * @param second    second position.
+     * @param tolerance maximum difference of each coordinate.
+     * @return true if every coordinate is within the tolerance.
+     */
+    private static boolean isNear(final float[] first, final float[] second, final float tolerance) {
+        for (var i = 0; i < XYZ; i++) {
+            if (Math.abs(first[i] - second[i]) > tolerance) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Creates a set of features.
      *
      * @param features features of the set.
@@ -2285,6 +3038,11 @@ class FormatConversionTest {
             case PCD_ASCII, PCD_BINARY -> "pcd";
             case LAS -> "las";
             case E57 -> "e57";
+            case OFF -> "off";
+            case VTK_LEGACY -> "vtk";
+            case VTK_XML -> "vtp";
+            case SPLAT -> "splat";
+            case SPZ -> "spz";
         }).toFile();
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
@@ -2322,6 +3080,15 @@ class FormatConversionTest {
                 }
                 case LAS -> writer = new LASWriter(loader, out, listener);
                 case E57 -> writer = new E57Writer(loader, out, listener);
+                case OFF -> writer = new OFFWriter(loader, out, listener);
+                case VTK_LEGACY, VTK_XML -> {
+                    final var vtk = new VTKWriter(loader, out, listener);
+                    vtk.setStorageMode(target == Target.VTK_XML ? VTKStorageMode.XML_RAW
+                            : VTKStorageMode.LEGACY_BINARY);
+                    writer = vtk;
+                }
+                case SPLAT -> writer = new SPLATWriter(loader, out, listener);
+                case SPZ -> writer = new SPZWriter(loader, out, listener);
                 default -> {
                     final var json = new JsonWriter(loader, stream, listener);
                     json.setVersion(JsonWriter.VERSION_1);
@@ -2460,6 +3227,15 @@ class FormatConversionTest {
             case PCD -> createPointCloud(dir, Target.PCD_BINARY);
             case LAS -> createPointCloud(dir, Target.LAS);
             case E57 -> createPointCloud(dir, Target.E57);
+            case OFF -> writeText(dir, "source.off", OFF_SOURCE);
+            case VTK_LEGACY -> writeText(dir, "source.vtk", VTK_SOURCE);
+            case VTK_XML -> createXmlVtk(dir);
+            case COLLADA -> createTextured(dir, "source.dae", COLLADA_SOURCE);
+            case DXF -> writeText(dir, "source.dxf", DXF_SOURCE);
+            case X3D -> createTextured(dir, "source.wrl", X3D_SOURCE);
+            case SPLAT -> copyFixture(dir, SPLAT_FIXTURE);
+            case SPZ -> copyFixture(dir, SPZ_FIXTURE);
+            case PLY_3DGS -> writeText(dir, "source-splats.ply", PLY_SOURCE);
         };
     }
 
@@ -2712,6 +3488,82 @@ class FormatConversionTest {
             writer.write();
         }
         return file;
+    }
+
+    /**
+     * Creates an XML VTK file from the legacy VTK source.
+     *
+     * @param dir folder of the files.
+     * @return created file.
+     * @throws Exception if any unexpected error occurs.
+     */
+    private static File createXmlVtk(final Path dir) throws Exception {
+        final var legacy = writeText(dir, "source-legacy.vtk", VTK_SOURCE);
+        final var file = dir.resolve("source.vtp").toFile();
+        try (var loader = openSource(legacy, true)) {
+            final var writer = new VTKWriter(loader, file);
+            writer.setStorageMode(VTKStorageMode.XML_RAW);
+            writer.write();
+        }
+        return file;
+    }
+
+    /**
+     * Creates a text source that refers to a texture, with its image next to it.
+     *
+     * @param dir     folder of the files.
+     * @param name    file name.
+     * @param content content of the file.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File createTextured(final Path dir, final String name, final String content) throws IOException {
+        createImage(dir);
+        return writeText(dir, name, content);
+    }
+
+    /**
+     * Writes a text file.
+     *
+     * @param dir     folder of the file.
+     * @param name    file name.
+     * @param content content of the file.
+     * @return created file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File writeText(final Path dir, final String name, final String content) throws IOException {
+        final var file = dir.resolve(name);
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file.toFile();
+    }
+
+    /**
+     * Copies a committed test file.
+     *
+     * @param dir  folder of the copy.
+     * @param name file name.
+     * @return copied file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static File copyFixture(final Path dir, final String name) throws IOException {
+        return Files.copy(Path.of(INPUT_FOLDER, name), dir.resolve(name), StandardCopyOption.REPLACE_EXISTING)
+                .toFile();
+    }
+
+    /**
+     * Creates the markup of a source element of COLLADA.
+     *
+     * @param id     id of the element.
+     * @param values values of the array.
+     * @param stride components of each element.
+     * @param count  number of elements.
+     * @return markup.
+     */
+    private static String colladaSource(final String id, final String values, final int stride, final int count) {
+        return "<source id=\"" + id + "\"><float_array id=\"" + id + "-array\" count=\"" + stride * count + "\">"
+                + values + "</float_array><technique_common><accessor source=\"#" + id + "-array\" count=\"" + count
+                + "\" stride=\"" + stride + "\">" + "<param name=\"A\" type=\"float\"/>".repeat(stride)
+                + "</accessor></technique_common></source>";
     }
 
     /**
