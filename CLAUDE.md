@@ -3,6 +3,20 @@
 Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written, USDA read, and 3DS, COLLADA, DXF and VRML/X3D, read only, and OFF and VTK, with loader and writer) and Gaussian splats (3DGS PLY, `.splat` and SPZ, with loader and writer) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
+## Packages
+
+`com.irurueta.geometry.io` has the public types, which are the API of the library. The helpers are in
+`com.irurueta.geometry.io.internal.<format>` (`binary`, `collada`, `dxf`, `e57`, `gltf`, `json`, `las`, `obj`, `off`,
+`pcd`, `sfm`, `splat`, `stl`, `threeds`, `threemf`, `usd`, `vtk`, `x3d`, `xyz`), and `internal.core` has those that
+several formats use. `internal` is not part of the public API. Where a new class goes:
+
+- A public type goes in `io`.
+- A helper goes in `internal.<format>`, or in `internal.core` if several formats use it.
+- A helper stays in `io` only if it needs a non-public member of a public type or is a superclass of one. Today:
+  `AbstractFileLoader`, `AbstractStagedLoader`, `AbstractStagedMeshWriter` and `AbstractSplatWriter` (superclasses), and
+  `GLTFChunkWriter`, `ThreeMFChunkWriter` and `USDChunkWriter` (they use `DataChunk.withTransformApplied`).
+- A helper type or member is `public` only if another package (main or tests) uses it.
+
 ## Build and analysis
 
 The default JDK on some machines is newer than 21; always use JDK 21:
@@ -33,6 +47,10 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 `-Dshow=private` is required because goals run from the command line do not use the `<reporting>` configuration of
 `pom.xml`. Errors (`error:`) break the build, warnings do not.
 
+This check covers all the code, `internal` included, and is not what is published: the `-javadoc.jar` (profile `extras`)
+and the site leave out the `internal` packages, and the site documents the main sources with `show` `protected` (the tests
+with `private`, because test classes are package-private).
+
 ## Quality baselines (`src/main`)
 
 | Tool | Findings |
@@ -43,7 +61,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 9408, line coverage 98.66%, branch coverage 94.25%.
+Keep them at 0. Tests: 9442, line coverage 98.66%, branch coverage 94.26%.
 
 ## Relaxed rules
 
@@ -66,7 +84,7 @@ algorithm, geometric type or utility, read the sources of those dependencies for
   it.
 - **A local implementation needs a reason**: write one only when the dependency lacks the feature, its behaviour
   does not fit, or it is measurably slower in a hot path (e.g. the loaders stream primitive `float` data). State the
-  reason in its Javadoc. Example: the package-private `BoundingBox` is kept instead of `Box3D` because it accumulates
+  reason in its Javadoc. Example: `BoundingBox` (`internal.core`) is kept instead of `Box3D` because it accumulates
   the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners (stated in its Javadoc).
 - **Report missing features**: when something had to be written here or worked around, tell the user which change
   belongs in which irurueta library, so an issue can be filed there.
@@ -96,9 +114,9 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`, `PolygonTriangulator`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFLoader`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`, `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `COLLADASceneReader`, `X3DSceneReader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomLoader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerLoader`, `MeshroomLoader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMLoader`, `MeshroomLoader`), `InverseDistortion` (`NVMLoader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomLoader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`, `PolygonTriangulator`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`, `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `COLLADASceneReader`, `X3DSceneReader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomLoader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerLoader`, `MeshroomLoader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMLoader`, `MeshroomLoader`), `InverseDistortion` (`NVMLoader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomLoader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
-| `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, `GLTFLoader`, readers and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, `GLTFLoader`, readers) |
+| `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, readers and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, readers) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
 | `irurueta-statistics` | direct | test (overrides the compile scope it gets through geometry) | `com.irurueta.statistics` | test only: `UniformRandomizer` |
 
@@ -138,9 +156,11 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
   `onTextureDataAvailable` return `boolean`, so stub them). Checks made inside a callback use `doAnswer`; counts use
   `verify`. Abstract classes are tested through
   `mock(X.class, withSettings().useConstructor(...).defaultAnswer(CALLS_REAL_METHODS))`.
-- **Temporary files** use JUnit `@TempDir`; a test run must not write anything under `src/test/java`.
-- **One `*Test` per public type** (interfaces excepted). Exception: test classes that use fixture files under
-  `src/test/java` keep the `*Test` suffix instead of `*IT`.
+- **Test files** are in `src/test/resources/<format>/` and are read with `TestFiles.get(...)` (e.g.
+  `TestFiles.get("ply/pilarAscii.ply")`), the only place that knows the folder.
+- **Temporary files** use JUnit `@TempDir`; a test run must not write anything under `src/test`.
+- **One `*Test` per public type** (interfaces excepted), in the package of the type. Exception: test classes that use
+  fixture files under `src/test/resources` keep the `*Test` suffix instead of `*IT`.
 
 ## Very large files
 
@@ -172,7 +192,8 @@ always UTF-8 (`JsonWriter` throws `LoaderException` for another charset); versio
 
 ## Conventions
 
-- No public API change without a deliberate decision; compare `javap -protected` against `develop`.
+- No public API change without a deliberate decision; compare `javap -protected` of the public types of
+  `com.irurueta.geometry.io` (not those of `internal`) against `develop`.
 - Parameters are `final` except on bodiless methods; Javadoc on every member.
 - Documentation lives in `docs/` (Antora): `cd docs && npm run build`.
 

@@ -161,7 +161,7 @@ The result is the same; only the opening is slower.
 The link:{attachmentsdir}/mesh-v2.schema.json[mesh-v2.schema.json] file is a JSON Schema (draft 2020-12) of version 2.
 It does not allow to say that members are not repeated, and it accepts additional members because the loader ignores them.
 It was validated with Ajv 8 (run from a scratch folder, no dependency of the project) against 13 files written by
-`JsonWriter` and `JsonV2Writer`: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
+`JsonWriter`: both encodings, the PLY, STL and OBJ fixtures, an empty mesh, lines, points, a chunk over
 65535 vertices (32-bit indices), every material field, sampling, embedded images, remote URL and id, `null` values, and
 the documents read and written again by `JsonLoader`. All of them are valid, and documents with another version,
 format, a missing member, a wrong primitive type, a malformed base64 string or a negative index are rejected.
@@ -198,7 +198,7 @@ before large allocations. Missing corners are computed from the positions.
 
 === Detection
 
-`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise a JSON mesh (`GeometryFormat.JSON`) by content, before
+`GeometryLoader.create(File)` recognises a JSON mesh (`GeometryFormat.JSON`) by content, before
 STL and OBJ, looking at the first 64 KB: after white space and an optional byte order mark, an object with the member
 `"format":"irurueta-geometry-io"` (version 2), or whose first key is `"textures"` followed by `"chunks"` or by an element
 that starts with `"id"` (version 1). Other files that start with `{` (glTF, Meshroom) are not taken as a mesh by content.

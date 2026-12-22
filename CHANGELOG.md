@@ -20,8 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ThreeDSLoader` and `GeometryFormat.THREE_DS`: read the meshes and materials of 3DS files (Autodesk 3D Studio): triangles,
   texture coordinates, material groups, smoothing groups (the normals are computed from them), colours, shininess,
   transparency, the two-sided flag and the diffuse texture by file name. The keyframer, cameras, lights and other maps are
-  skipped and there is no 3DS writer. 3DS is a source of every writer and `GeometryLoader.create(File)` and
-  `GeometryFormatDetector` recognise it by content and by the `.3ds` extension. Each object is processed in memory
+  skipped and there is no 3DS writer. 3DS is a source of every writer and `GeometryLoader.create(File)`
+  recognises it by content and by the `.3ds` extension. Each object is processed in memory
   (at most 65535 vertices), so the heap does not grow with the size of the file. No new dependency.
 - `XYZLoader`, `XYZWriter`, `XYZColumn`, `PCDLoader`, `PCDWriter`, `PCDStorageMode`, `LASLoader`, `LASWriter`, `LASAttribute`,
   `LASColorDepth`, `LASVersion`, `E57Loader`, `E57Writer` and `GeometryFormat.XYZ`, `PCD`, `E57` and `LAS`: read and write point
@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   and binary. LAS is read in versions 1.0 to 1.4 (record formats 0 to 10) and written as 1.2 (formats 0 to 3) or 1.4 (6 to 8);
   LAZ is rejected with a clear error. E57 is read with Cartesian and spherical coordinates, colour, intensity, normals and the
   pose of each scan (the CRC of every page is verified) and written as one scan. Every loader and writer works in chunks with
-  bounded memory and no quadratic time. `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise them by content
+  bounded memory and no quadratic time. `GeometryLoader.create(File)` recognises them by content
   (PCD, E57 and LAS after PLY, text tables after OBJ) and by extension. No new dependency.
 - `PointCloudLoader` and `PointCloudWriter`: the loaders subtract an origin from the `double` coordinates before converting them to
   `float` (automatic by default; `getOrigin()`, `setOrigin`, `clearOrigin` and `setOriginSubtracted`), so georeferenced clouds
@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   rotated), and `setWidth` sets the width of points and lines. `faceVertexIndices` is written compressed in USDC layers (up
   to 4M elements). A package over 4 GiB or 65535 files fails with a clear error (USD has no ZIP64); a plain layer has no
   limit. `USDZLoader` rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.
-  `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise USD by content and by the `.usdz`, `.usda`, `.usdc` and
+  `GeometryLoader.create(File)` recognises USD by content and by the `.usdz`, `.usda`, `.usdc` and
   `.usd` extensions. The files pass `usdchecker --arkit --strict` and import in `usd-core` and Blender; AR Quick Look was not
   checked (manual check pending). No new dependency.
 - USDA is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the USD row and the USDC
@@ -64,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the fastest ZIP level by default (`Deflater.BEST_SPEED`; ZIP64 for models over 4 GB). `ThreeMFLoader` reads the model and
   the parts it refers to (production extension), flattens components with their transforms, accepts multiproperties,
   rejects beam lattices and other unsupported required extensions with a clear error, and stages the data in temporary
-  files. `GeometryLoader.create(File)` and `GeometryFormatDetector` recognise 3MF by content and by the `.3mf` extension. No
+  files. `GeometryLoader.create(File)` recognises 3MF by content and by the `.3mf` extension. No
   new dependency.
 - 3MF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the 3MF row and column. New page
   `format-3mf.adoc`.
@@ -74,8 +74,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   before 1 GiB) or a `.gltf` with the buffer as a base64 data URI (`EMBEDDED`), to a `File` or an `OutputStream`, with
   bounded memory; a `.glb` over 4 GiB fails with a clear error. `GLTFLoader` reads both containers, flattens the node
   hierarchy (transforms applied), accessors of every component type, interleaved and sparse data, strips, fans and loops,
-  and buffers in the BIN chunk, external files or data URIs. `GeometryLoader.create(File)` and `GeometryFormatDetector`
-  recognise glTF by content and by the `.gltf` and `.glb` extensions. No new dependency.
+  and buffers in the BIN chunk, external files or data URIs. `GeometryLoader.create(File)`
+  recognises glTF by content and by the `.gltf` and `.glb` extensions. No new dependency.
 - Materials in glTF: PBR fields, texture sampling with `KHR_texture_transform` (rotation ignored) and
   `KHR_materials_emissive_strength`; `KHR_materials_unlit` and `KHR_materials_pbrSpecularGlossiness` are read, and the
   other `KHR_materials_*` are ignored. Draco and meshopt compressed files are rejected with a clear `LoaderException`.
@@ -88,7 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `JsonLoader`, `JsonLoaderListener` and `GeometryFormat.JSON`: read JSON versions 2 and 1, with a strict streaming
   parser (no new dependency, malformed UTF-8 is an error), bounded memory, optional division of chunks over
   `maxVerticesInChunk`, and remote textures reported to the listener but never downloaded. `GeometryLoader.create(File)`
-  and `GeometryFormatDetector` recognise JSON files by content and by the `.json` extension.
+  recognises JSON files by content and by the `.json` extension.
 - JSON version 2 in `JsonWriter` (`VERSION_1`, `VERSION_2`, `DEFAULT_VERSION`, `getVersion`, `setVersion`): same data
   model as binary v3, materials stored once, counts, global bounding box, `footerOffset`, non-finite values written as
   `null`, and `setBase64ArraysEnabled` for numeric arrays as base64 of little-endian values. No temporary file is used.
@@ -186,6 +186,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The helper classes are moved from `com.irurueta.geometry.io` to `com.irurueta.geometry.io.internal.*` (one package for
+  each format and `internal.core` for the shared ones), which is not part of the public API and can change without notice.
+  The public types, their imports and their behaviour do not change. The published Javadoc (the `-javadoc.jar` and the
+  site) shows only the public API.
 - `ThreeMFPackage.NoDtdReader` (package-private) is moved to `XmlReaders`, shared with the E57 reader.
 - **`JsonWriter` writes JSON version 2 by default.** The document has other keys (`positions` instead of
   `vertexPositions`, `materialIndex` and a `materials` array instead of one material in each chunk, counts, `format`,

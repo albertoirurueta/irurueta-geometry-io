@@ -58,7 +58,7 @@ data exceeds it, the partial file is deleted, and the message recommends `SEPARA
 | `SEPARATE`
 | `<name>.gltf` plus `<name>.bin`, `<name>_1.bin`... and the images next to it.
 | Default for a file that ends in `.gltf` (ignoring case). A new `.bin` is started before the current one would exceed 1 GiB,
-because viewers cannot load larger buffers, so any mesh can be written. The images are copied by `TextureOutput`, with
+because viewers cannot load larger buffers, so any mesh can be written. The images are copied with
 unique names, never over existing files, and referenced by percent-encoded relative URIs. The `.gltf` is written last.
 
 | `EMBEDDED`
@@ -241,7 +241,7 @@ is not supported (by name), a truncated or corrupted file, and any out-of-range 
 
 === Detection
 
-`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise glTF (`GeometryFormat.GLTF`, the last constant of the
+`GeometryLoader.create(File)` recognises glTF (`GeometryFormat.GLTF`, the last constant of the
 enum) by content: the `glTF` magic (`0x46546C67`) of a `.glb`, or a JSON object whose `asset` has a `version`, within the first
 64 KB. A JSON mesh of this library is recognised first, and the extensions `.gltf` and `.glb` (ignoring case) are the last
 resort.
@@ -337,7 +337,7 @@ meshes. A `.glb` over 2 GB works. The `.gltf` is not limited by it.
 A chunk larger than that goes alone in its own buffer.
 * A chunk of more than 65535 vertices uses 32-bit indices.
 * Positions, lengths and counts are `long` throughout. A single primitive over about 715 million vertices fails when it has to be
-divided (`ChunkSplitter` keeps its lengths in `int`, as `JsonLoader` does).
+divided (the division keeps its lengths in `int`, as `JsonLoader` does).
 * The reader of a sparse accessor takes one buffer: sparse data that lies in another buffer file than the base data is rejected.
 * Text is UTF-8 (the JSON of glTF always is), and malformed UTF-8 is an error, as in `JsonLoader`.
 
