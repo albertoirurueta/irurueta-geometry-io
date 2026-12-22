@@ -66,16 +66,6 @@ public class OFFLoader extends AbstractStagedLoader {
     private static final long MAX_BUFFERED_INTS = 1L << BUFFER_SHIFT;
 
     /**
-     * Keyword of the format.
-     */
-    private static final String KEYWORD = "OFF";
-
-    /**
-     * Prefix of the texture coordinates in the keyword.
-     */
-    private static final String TEXTURE_PREFIX = "ST";
-
-    /**
      * Word that follows the keyword of the binary encoding.
      */
     private static final String BINARY = "BINARY";
@@ -261,7 +251,7 @@ public class OFFLoader extends AbstractStagedLoader {
 
     /**
      * Determines if provided file is a valid file that can be read by this loader.
-     * A file is valid if it starts with the keyword of the format (see {@link #isOffHead(byte[], int)}) or, when its
+     * A file is valid if it starts with the keyword of the format (see {@link OFFFormat#isOffHead(byte[], int)}) or, when its
      * name has the extension {@code .off}, with a line of 2 or 3 counts. The reader is left at the start of the
      * file, so the file can be validated several times and loaded afterwards.
      *
@@ -276,45 +266,11 @@ public class OFFLoader extends AbstractStagedLoader {
             final var head = new byte[HEAD_SIZE];
             reader.seek(0);
             final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            return isOffHead(head, length)
+            return OFFFormat.isOffHead(head, length)
                     || (file.getName().toLowerCase(Locale.ROOT).endsWith(EXTENSION) && startsWithCounts(head, length));
         } finally {
             reader.seek(0);
         }
-    }
-
-    /**
-     * Indicates whether leading bytes of a file are those of an OFF file: after empty lines and comments, the keyword
-     * {@code [ST][C][N][4|n]OFF} followed by the end of the head, white space, a digit (the counts can be glued to
-     * the keyword) or a comment. The variants that are not supported ({@code 4OFF}, {@code nOFF} and
-     * {@code OFF BINARY}) are recognised too, so that loading them gives a clear error.
-     *
-     * @param head   leading bytes of the file.
-     * @param length number of valid bytes in {@code head}.
-     * @return true if the bytes are those of an OFF file, false otherwise.
-     */
-    static boolean isOffHead(final byte[] head, final int length) {
-        var p = skipBlank(head, length, 0);
-        if (p < 0) {
-            return false;
-        }
-        if (matches(head, length, p, TEXTURE_PREFIX)) {
-            p += TEXTURE_PREFIX.length();
-        }
-        if (p < length && head[p] == 'C') {
-            p++;
-        }
-        if (p < length && head[p] == 'N') {
-            p++;
-        }
-        if (p < length && (head[p] == '4' || head[p] == 'n')) {
-            p++;
-        }
-        if (!matches(head, length, p, KEYWORD)) {
-            return false;
-        }
-        p += KEYWORD.length();
-        return p >= length || head[p] <= ' ' || head[p] == '#' || (head[p] >= '0' && head[p] <= '9');
     }
 
     /**
@@ -348,51 +304,6 @@ public class OFFLoader extends AbstractStagedLoader {
     }
 
     /**
-     * Skips white space and comments.
-     *
-     * @param head   bytes.
-     * @param length number of valid bytes.
-     * @param start  position to start.
-     * @return position of the first byte of content, or -1 if there is none.
-     */
-    private static int skipBlank(final byte[] head, final int length, final int start) {
-        var p = start;
-        while (p < length) {
-            if (head[p] == '#') {
-                while (p < length && head[p] != '\n' && head[p] != '\r') {
-                    p++;
-                }
-            } else if (head[p] <= ' ') {
-                p++;
-            } else {
-                return p;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * Checks whether a text is at a position of the head.
-     *
-     * @param head   bytes.
-     * @param length number of valid bytes.
-     * @param p      position.
-     * @param text   ASCII text.
-     * @return true if the text is there.
-     */
-    private static boolean matches(final byte[] head, final int length, final int p, final String text) {
-        if (p + text.length() > length) {
-            return false;
-        }
-        for (var i = 0; i < text.length(); i++) {
-            if (head[p + i] != text.charAt(i)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * Checks whether the first line of content has 2 or 3 integers, as the counts of a file without keyword.
      *
      * @param head   bytes.
@@ -400,7 +311,7 @@ public class OFFLoader extends AbstractStagedLoader {
      * @return true if the line is made of 2 or 3 non-negative integers.
      */
     private static boolean startsWithCounts(final byte[] head, final int length) {
-        var p = skipBlank(head, length, 0);
+        var p = OFFFormat.skipBlank(head, length, 0);
         if (p < 0) {
             return false;
         }
@@ -689,9 +600,9 @@ public class OFFLoader extends AbstractStagedLoader {
             }
             final var line = new String(chars, 0, charCount).strip();
             var p = 0;
-            if (line.startsWith(TEXTURE_PREFIX)) {
+            if (line.startsWith(OFFFormat.TEXTURE_PREFIX)) {
                 hasTextures = true;
-                p += TEXTURE_PREFIX.length();
+                p += OFFFormat.TEXTURE_PREFIX.length();
             }
             if (line.startsWith("C", p)) {
                 hasColors = true;
@@ -701,11 +612,11 @@ public class OFFLoader extends AbstractStagedLoader {
                 hasNormals = true;
                 p++;
             }
-            if (line.startsWith(KEYWORD, p + 1) && (line.charAt(p) == '4' || line.charAt(p) == 'n')) {
+            if (line.startsWith(OFFFormat.KEYWORD, p + 1) && (line.charAt(p) == '4' || line.charAt(p) == 'n')) {
                 throw new LoaderException("4OFF and nOFF files are not supported");
             }
-            if (line.startsWith(KEYWORD, p)) {
-                final var rest = line.substring(p + KEYWORD.length()).strip();
+            if (line.startsWith(OFFFormat.KEYWORD, p)) {
+                final var rest = line.substring(p + OFFFormat.KEYWORD.length()).strip();
                 if (rest.regionMatches(true, 0, BINARY, 0, BINARY.length())) {
                     throw new LoaderException("Binary OFF files are not supported");
                 }

@@ -1213,7 +1213,7 @@ class COLLADASceneReaderTest {
                 chunk.setName(instance.name());
             }
             if (instance.transform() != null) {
-                final var transform = GLTFLoader.transformOf(instance.transform());
+                final var transform = GLTFScene.transformOf(instance.transform());
                 if (transform != null) {
                     chunk.setTransform(transform);
                     chunk.applyTransform();

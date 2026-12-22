@@ -804,7 +804,7 @@ public class JsonWriter extends GeometryWriter {
      * @throws IOException if an I/O error occurs.
      */
     private void writePbrMaterial(final Material material) throws IOException {
-        final var baseColor = material.getBaseColorToWrite();
+        final var baseColor = MaterialColors.baseColorToWrite(material);
         if (baseColor != null) {
             writer.write(",\"baseColor\":[");
             writeFloats(baseColor);
@@ -816,7 +816,7 @@ public class JsonWriter extends GeometryWriter {
         if (material.isRoughnessFactorAvailable()) {
             writer.write(",\"roughness\":" + finiteFloat(material.getRoughnessFactor()));
         }
-        final var emissiveColor = material.getEmissiveColorToWrite();
+        final var emissiveColor = MaterialColors.emissiveColorToWrite(material);
         if (emissiveColor != null) {
             writer.write(",\"emissiveColor\":[");
             writeFloats(emissiveColor);

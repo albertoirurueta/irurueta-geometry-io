@@ -357,7 +357,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
         final var result = new short[floats.length];
         for (var i = 0; i < floats.length; i++) {
             final var isAlpha = components == RGBA && i % RGBA == RGBA - 1;
-            result[i] = isAlpha ? toLevel(floats[i]) : MaterialConverter.toSrgb(floats[i]);
+            result[i] = isAlpha ? toLevel(floats[i]) : SRGBColors.toSrgb(floats[i]);
         }
         return result;
     }

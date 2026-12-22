@@ -238,19 +238,20 @@ final class TextureOutput {
      * Finds the image of a texture in the folder of the source file of a loader. The image is only returned if it is
      * a file that stays inside that folder, so a mesh cannot make a writer copy other files of the disk.
      *
-     * @param loader  loader of the source mesh.
+     * @param loader  loader of the source mesh, or null.
+     * @param source  source file of the loader, or null if it has none.
      * @param texture texture to be found.
      * @return image file, or null if not found or outside the folder of the source file.
      */
-    static File findImage(final GeometryLoader loader, final Texture texture) {
-        if (loader == null || loader.file == null || !texture.isFileNameAvailable()) {
+    static File findImage(final GeometryLoader loader, final File source, final Texture texture) {
+        if (source == null || !texture.isFileNameAvailable()) {
             return null;
         }
-        final var exact = resolveInside(loader.file, texture.getFileName());
+        final var exact = resolveInside(source, texture.getFileName());
         if (exact != null || !(loader instanceof ThreeDSLoader)) {
             return exact;
         }
-        return findIgnoringCase(loader.file, texture.getFileName());
+        return findIgnoringCase(source, texture.getFileName());
     }
 
     /**

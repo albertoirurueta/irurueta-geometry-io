@@ -95,11 +95,6 @@ public class BundlerLoader extends SfMLoader {
     public static final String IMAGE_LIST_NAME = "list.txt";
 
     /**
-     * First line of every Bundler file.
-     */
-    static final String MAGIC = "# Bundle file v0.3";
-
-    /**
      * Number of coordinates and colour components of a point, and of values of a row.
      */
     private static final int AXES = 3;
@@ -918,7 +913,7 @@ public class BundlerLoader extends SfMLoader {
          * @throws LoaderException if the header is malformed or the file is too short.
          */
         private void readHeader() throws IOException, LoaderException {
-            if (!MAGIC.equals(requireLine().strip())) {
+            if (!SfMFormat.BUNDLER_MAGIC.equals(requireLine().strip())) {
                 throw new LoaderException("Not a Bundler v0.3 file");
             }
             final var words = TextLines.split(requireLine());

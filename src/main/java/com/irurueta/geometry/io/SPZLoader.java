@@ -57,11 +57,6 @@ public class SPZLoader extends GeometryLoader {
     private static final int BLOCK_POINTS = 8192;
 
     /**
-     * Magic number of the files, as a little endian integer ({@code NGSP}).
-     */
-    private static final int MAGIC = 0x5053474E;
-
-    /**
      * Minimum version supported.
      */
     private static final int MIN_VERSION = 1;
@@ -300,7 +295,8 @@ public class SPZLoader extends GeometryLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         final var head = GzipFiles.readHead(file, HEADER_SIZE);
-        return head.length >= HEADER_SIZE && ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt() == MAGIC;
+        return head.length >= HEADER_SIZE
+                && ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC;
     }
 
     /**
@@ -355,17 +351,6 @@ public class SPZLoader extends GeometryLoader {
     }
 
     /**
-     * Indicates whether some leading bytes, decompressed, start with the SPZ magic number.
-     *
-     * @param head leading bytes of the decompressed content.
-     * @return true if the first 4 bytes are the magic number.
-     */
-    static boolean isSpzMagic(final byte[] head) {
-        return head != null && head.length >= Integer.BYTES
-                && ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).getInt() == MAGIC;
-    }
-
-    /**
      * Abandons the loading process, if any, deleting the temporary file.
      */
     @Override
@@ -417,7 +402,7 @@ public class SPZLoader extends GeometryLoader {
             done += n;
         }
         reader.seek(0);
-        if (done == magic.length && ByteBuffer.wrap(magic).order(ByteOrder.LITTLE_ENDIAN).getInt() == MAGIC) {
+        if (done == magic.length && ByteBuffer.wrap(magic).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC) {
             throw new LoaderException(VERSION_TEXT + ZSTD_VERSION + " is not supported: it uses ZSTD");
         }
     }
@@ -514,7 +499,7 @@ public class SPZLoader extends GeometryLoader {
             data.seek(0);
             data.readFully(header);
             final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
-            if (buffer.getInt() != MAGIC) {
+            if (buffer.getInt() != SPZFormat.MAGIC) {
                 throw new LoaderException("Not an SPZ file: invalid magic number");
             }
             version = buffer.getInt();

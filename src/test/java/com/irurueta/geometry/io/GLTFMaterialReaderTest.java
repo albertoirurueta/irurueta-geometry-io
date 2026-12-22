@@ -447,10 +447,10 @@ class GLTFMaterialReaderTest {
         assertEquals(IMAGE_B, material.getSpecularTextureMap().getFileName());
         assertEquals(MAX_COLOR, material.getDiffuseRedColor());
         assertEquals(0, material.getDiffuseGreenColor());
-        assertEquals(MaterialConverter.toSrgb(HALF), material.getDiffuseBlueColor());
+        assertEquals(SRGBColors.toSrgb(HALF), material.getDiffuseBlueColor());
         assertEquals(MAX_COLOR, material.getSpecularRedColor());
         assertEquals(0, material.getSpecularGreenColor());
-        assertEquals(MaterialConverter.toSrgb(DARK), material.getSpecularBlueColor());
+        assertEquals(SRGBColors.toSrgb(DARK), material.getSpecularBlueColor());
         final var roughness = 1.0f - GLOSSINESS;
         assertEquals(2.0f / (float) Math.pow(roughness, POWER) - 2.0f, material.getSpecularCoefficient(), TOLERANCE);
     }

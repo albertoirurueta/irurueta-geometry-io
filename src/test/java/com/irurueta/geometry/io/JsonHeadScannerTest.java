@@ -16,6 +16,8 @@
 package com.irurueta.geometry.io;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 
 import java.nio.charset.StandardCharsets;
 
@@ -37,6 +39,11 @@ class JsonHeadScannerTest {
      * Document used to find members.
      */
     private static final String DOCUMENT = "{ \"a\" : [1, {\"x\":\"}\"}], \"b\":\"text\\\"\" , \"c\":{\"d\":1} }";
+
+    /**
+     * Start of every document, without the footer.
+     */
+    private static final String HEAD = "{\"format\":\"irurueta-geometry-io\",\"version\":2,";
 
     /**
      * Checks the byte order mark.
@@ -90,5 +97,47 @@ class JsonHeadScannerTest {
 
         assertEquals(FOUR_WHITE_SPACES, JsonHeadScanner.skipWhiteSpace(bytes, 0, bytes.length));
         assertEquals(2, JsonHeadScanner.skipWhiteSpace(bytes, 2, 2));
+    }
+
+    /**
+     * Checks that the method used by the detector handles invalid lengths.
+     */
+    @Test
+    void isJsonHead_whenLengthIsShorterThanTheArray_ignoresTheRest() {
+        final var bytes = (HEAD + "\"chunks\":[]}").getBytes(StandardCharsets.UTF_8);
+
+        assertTrue(JsonHeadScanner.isJsonHead(bytes, bytes.length));
+        assertFalse(JsonHeadScanner.isJsonHead(bytes, 2));
+        assertFalse(JsonHeadScanner.isJsonHead(bytes, 0));
+        assertFalse(JsonHeadScanner.isJsonHead(bytes, HEAD.indexOf("irurueta") + 2));
+        assertFalse(JsonHeadScanner.isJsonHead(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
+                JsonHeadScanner.BOM_LENGTH));
+    }
+
+    /**
+     * Checks that heads that end before a decision can be taken are not recognised.
+     *
+     * @param head text of the head.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"a\":[1,2", "{\"a\":{\"b\":[", "{\"a\":1", "{\"a\"", "{\"a\":", "{\"a\":1,", "{\"a\":\"x",
+            "{\"textures\":[]", "{\"textures\":[],", "{\"textures\":[", "{\"textures\":[{", "{\"textures\":[{\"i",
+            "{\"textures\":[] ,\"chu", "{\"textures\":", "{"
+    })
+    void isJsonHead_whenTruncated_returnsFalse(final String head) {
+        final var bytes = head.getBytes(StandardCharsets.UTF_8);
+
+        assertFalse(JsonHeadScanner.isJsonHead(bytes, bytes.length));
+    }
+
+    /**
+     * Checks that a byte order mark that is not complete is not skipped.
+     */
+    @Test
+    void isJsonHead_whenByteOrderMarkIsIncomplete_returnsFalse() {
+        final var bytes = new byte[]{(byte) 0xEF, (byte) 0xBB, '{'};
+
+        assertFalse(JsonHeadScanner.isJsonHead(bytes, bytes.length));
     }
 }

@@ -865,9 +865,9 @@ class ThreeMFWriterTest {
     void defaultMaterialLoader_whenLibraryDoesNotExist_returnsNull() throws Exception {
         final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
         final var source = mock(OBJLoader.class);
-        doReturn(tempDir.resolve("none.mtl").toFile()).when(source).resolveMaterialLibrary("none.mtl");
+        final var path = tempDir.resolve("none.mtl").toAbsolutePath().toString();
 
-        assertNull(writer.defaultMaterialLoader(source, "none.mtl"));
+        assertNull(writer.defaultMaterialLoader(source, path));
     }
 
     /**

@@ -407,6 +407,36 @@ class GLTFSceneTest {
     }
 
     /**
+     * Checks that the identity has no transformation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void transformOf_whenMatrixIsIdentity_returnsNull() throws Exception {
+        assertNull(GLTFScene.transformOf(IDENTITY));
+    }
+
+    /**
+     * Checks that the values of the matrix are those of the transformation.
+     *
+     * @throws Exception never happens.
+     */
+    @Test
+    void transformOf_whenMatrixIsNotIdentity_returnsTransformation() throws Exception {
+        final var matrix = IDENTITY.clone();
+        matrix[0] = 2.0;
+
+        final var transform = GLTFScene.transformOf(matrix);
+
+        // transformations are homogeneous, so values are compared up to scale
+        final var result = transform.asMatrix().toArray(true);
+        final var scale = result[result.length - 1];
+        for (var i = 0; i < result.length; i++) {
+            assertEquals(matrix[i], result[i] / scale, ABSOLUTE_ERROR);
+        }
+    }
+
+    /**
      * Creates a node.
      *
      * @param name        name.

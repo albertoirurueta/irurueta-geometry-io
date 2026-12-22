@@ -431,7 +431,7 @@ class GLTFChunkWriterTest {
         for (var i = 0; i < LEVELS; i++) {
             for (var c = 0; c < RGB; c++) {
                 final var value = ushort(bin, start + i * 8 + c * 2);
-                assertEquals(i, MaterialConverter.toSrgb(value / MAX_UNSIGNED_SHORT));
+                assertEquals(i, SRGBColors.toSrgb(value / MAX_UNSIGNED_SHORT));
             }
         }
     }
@@ -922,6 +922,8 @@ class GLTFChunkWriterTest {
 
     /**
      * Verifies that the buffers without URIs, as in a glb, have nothing to write.
+     *
+     * @throws IOException never happens.
      */
     @Test
     void noUris_whenAsked_hasNoUri() throws IOException {
@@ -985,7 +987,7 @@ class GLTFChunkWriterTest {
      * @return value from 0 to 65535.
      */
     private static int linear(final int level) {
-        return Math.round(MaterialConverter.toLinear((short) level) * MAX_UNSIGNED_SHORT);
+        return Math.round(SRGBColors.toLinear((short) level) * MAX_UNSIGNED_SHORT);
     }
 
     /**

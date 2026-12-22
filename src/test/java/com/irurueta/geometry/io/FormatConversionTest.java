@@ -2647,9 +2647,9 @@ class FormatConversionTest {
             return result;
         }
         final var factor = new float[]{
-                MaterialConverter.toLinear(material.getDiffuseRedColor()),
-                MaterialConverter.toLinear(material.getDiffuseGreenColor()),
-                MaterialConverter.toLinear(material.getDiffuseBlueColor())
+                SRGBColors.toLinear(material.getDiffuseRedColor()),
+                SRGBColors.toLinear(material.getDiffuseGreenColor()),
+                SRGBColors.toLinear(material.getDiffuseBlueColor())
         };
         final var components = chunk.getColorComponents();
         for (var i = 0; i < result.length; i++) {

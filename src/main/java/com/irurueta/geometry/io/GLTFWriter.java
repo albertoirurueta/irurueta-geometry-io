@@ -391,7 +391,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader, path, (MaterialLoaderListener) getInternalListeners());
+        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
     }
 
     /**
@@ -402,7 +402,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     File defaultTextureFile(final Texture texture) {
-        return TextureOutput.findImage(loader, texture);
+        return findSourceImage(texture);
     }
 
     /**

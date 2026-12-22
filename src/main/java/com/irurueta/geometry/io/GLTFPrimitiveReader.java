@@ -368,7 +368,7 @@ final class GLTFPrimitiveReader {
             for (var i = 0; i < n * components; i++) {
                 converted[i] = components == RGBA && i % RGBA == XYZ
                         ? (short) Math.round(Math.min(Math.max(block[i], 0.0f), 1.0f) * MAX_BYTE)
-                        : MaterialConverter.toSrgb(block[i]);
+                        : SRGBColors.toSrgb(block[i]);
             }
             sink.accept(converted, n * components);
         }

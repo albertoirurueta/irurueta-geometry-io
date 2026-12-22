@@ -28,6 +28,11 @@ import java.nio.charset.StandardCharsets;
 final class JsonHeadScanner {
 
     /**
+     * Number of leading bytes of a file that are inspected to detect a JSON mesh.
+     */
+    static final int HEAD_SIZE = 64 * 1024;
+
+    /**
      * Length of the UTF-8 byte order mark.
      */
     static final int BOM_LENGTH = 3;
@@ -51,6 +56,26 @@ final class JsonHeadScanner {
      * Mask to get an unsigned byte.
      */
     private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Key of the format, whose value identifies the files of version 2.
+     */
+    private static final String FORMAT_KEY = JsonV2Format.KEY_FORMAT;
+
+    /**
+     * Key of the textures, which is the first key of the files of version 1.
+     */
+    private static final String TEXTURES_KEY = JsonV2Format.KEY_TEXTURES;
+
+    /**
+     * Key of the chunks.
+     */
+    private static final String CHUNKS_KEY = JsonV2Format.KEY_CHUNKS;
+
+    /**
+     * Key of the identifier of a texture.
+     */
+    private static final String ID_KEY = JsonV2Format.KEY_ID;
 
     /**
      * Not instantiable.
@@ -233,5 +258,118 @@ final class JsonHeadScanner {
             }
             pos++;
         }
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link JsonLoader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes look like the start of a JSON mesh, false otherwise.
+     */
+    static boolean isJsonHead(final byte[] head, final int length) {
+        return jsonVersion(head, length) != 0;
+    }
+
+    /**
+     * Gets the version of the JSON mesh that starts with some bytes. See {@link JsonLoader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return 2 if the bytes start a document of version 2, 1 if they start a document of version 1, or 0 if they
+     * are not the start of a JSON mesh.
+     */
+    static int jsonVersion(final byte[] head, final int length) {
+        var pos = hasBom(head, length) ? BOM_LENGTH : 0;
+        pos = skipWhiteSpace(head, pos, length);
+        if (pos >= length || head[pos] != '{') {
+            return 0;
+        }
+        pos++;
+
+        // version 1 is only a candidate: a later format member means that the document has version 2
+        var version = 0;
+        var first = true;
+        while (true) {
+            pos = skipWhiteSpace(head, pos, length);
+            if (pos >= length || head[pos] != '"') {
+                return version;
+            }
+            final var keyEnd = skipString(head, pos, length);
+            if (keyEnd < 0) {
+                return version;
+            }
+            final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);
+            pos = skipWhiteSpace(head, keyEnd, length);
+            if (pos >= length || head[pos] != ':') {
+                return version;
+            }
+            pos = skipWhiteSpace(head, pos + 1, length);
+            if (pos >= length) {
+                return version;
+            }
+
+            if (FORMAT_KEY.equals(key)) {
+                return isFormatName(head, pos, length) ? 2 : version;
+            }
+            if (first && TEXTURES_KEY.equals(key)) {
+                version = isVersion1Textures(head, pos, length) ? 1 : 0;
+            }
+            first = false;
+
+            final var valueEnd = skipValue(head, pos, length);
+            if (valueEnd < 0) {
+                return version;
+            }
+            pos = skipWhiteSpace(head, valueEnd, length);
+            if (pos >= length || head[pos] != ',') {
+                return version;
+            }
+            pos++;
+        }
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the name of the format of version 2.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the name of the format.
+     */
+    private static boolean isFormatName(final byte[] head, final int from, final int length) {
+        return startsWith(head, from, length, '"' + JsonV2Format.FORMAT_NAME + '"');
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the array of textures of a version 1 file: it is
+     * empty and followed by the chunks, or its first element starts with the id.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the array of textures of a version 1 file.
+     */
+    private static boolean isVersion1Textures(final byte[] head, final int from, final int length) {
+        if (head[from] != '[') {
+            return false;
+        }
+        var pos = skipWhiteSpace(head, from + 1, length);
+        if (pos >= length) {
+            return false;
+        }
+        if (head[pos] == ']') {
+            pos = skipWhiteSpace(head, pos + 1, length);
+            if (pos >= length || head[pos] != ',') {
+                return false;
+            }
+            pos = skipWhiteSpace(head, pos + 1, length);
+            return startsWith(head, pos, length, '"' + CHUNKS_KEY + '"');
+        }
+        if (head[pos] != '{') {
+            return false;
+        }
+        pos = skipWhiteSpace(head, pos + 1, length);
+        return startsWith(head, pos, length, '"' + ID_KEY + '"');
     }
 }

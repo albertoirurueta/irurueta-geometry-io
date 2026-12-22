@@ -305,7 +305,7 @@ final class OBJMaterialWriter {
         if (material.isRoughnessFactorAvailable()) {
             statements.add("Pr " + material.getRoughnessFactor());
         }
-        final var emissive = material.getEmissiveColorToWrite();
+        final var emissive = MaterialColors.emissiveColorToWrite(material);
         if (emissive != null) {
             statements.add("Ke " + emissive[0] + SPACE + emissive[1] + SPACE + emissive[2]);
         }
@@ -401,7 +401,7 @@ final class OBJMaterialWriter {
      * @param material material to be completed.
      */
     private static void prepare(final Material material) {
-        final var baseColor = material.getBaseColorToWrite() != null;
+        final var baseColor = MaterialColors.baseColorToWrite(material) != null;
         final var baseMap = material.isBaseColorTextureMapAvailable();
         if (baseColor && !material.isDiffuseColorAvailable() || baseMap && !material.isDiffuseTextureMapAvailable()) {
             MaterialConverter.fillPhong(material);

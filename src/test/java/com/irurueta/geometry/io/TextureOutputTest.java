@@ -410,9 +410,9 @@ class TextureOutputTest {
 
         try (var loader = new OBJLoader(source)) {
             assertEquals(image.getCanonicalFile(),
-                    TextureOutput.findImage(loader, new Texture("tex/wood.png", 1)).getCanonicalFile());
+                    TextureOutput.findImage(loader, source, new Texture("tex/wood.png", 1)).getCanonicalFile());
             assertEquals(image.getCanonicalFile(),
-                    TextureOutput.findImage(loader, new Texture("tex\\wood.png", 1)).getCanonicalFile());
+                    TextureOutput.findImage(loader, source, new Texture("tex\\wood.png", 1)).getCanonicalFile());
         }
     }
 
@@ -430,12 +430,12 @@ class TextureOutputTest {
         write(folder, "dir.png", CONTENT);
 
         try (var loader = new OBJLoader(source)) {
-            assertNull(TextureOutput.findImage(loader, new Texture("../secret.png", 1)));
-            assertNull(TextureOutput.findImage(loader, new Texture(secret.getAbsolutePath(), 2)));
-            assertNull(TextureOutput.findImage(loader, new Texture("C:\\textures\\a.png", ID)));
-            assertNull(TextureOutput.findImage(loader, new Texture("missing.png", OTHER_ID)));
-            assertNull(TextureOutput.findImage(loader, new Texture(ID)));
-            assertNull(TextureOutput.findImage(null, new Texture("dir.png", THIRD_ID)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("../secret.png", 1)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture(secret.getAbsolutePath(), 2)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("C:\\textures\\a.png", ID)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("missing.png", OTHER_ID)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture(ID)));
+            assertNull(TextureOutput.findImage(null, null, new Texture("dir.png", THIRD_ID)));
         }
     }
 
@@ -451,7 +451,7 @@ class TextureOutputTest {
         final var source = write(dir, "mesh.3ds", new byte[0]);
 
         try (var loader = new ThreeDSLoader(source)) {
-            final var found = TextureOutput.findImage(loader, new Texture(WOOD.toUpperCase(Locale.ROOT), 1));
+            final var found = TextureOutput.findImage(loader, source, new Texture(WOOD.toUpperCase(Locale.ROOT), 1));
 
             assertNotNull(found);
             assertTrue(Files.isSameFile(image.toPath(), found.toPath()));
@@ -470,8 +470,8 @@ class TextureOutputTest {
         final var source = write(dir, "mesh.3ds", new byte[0]);
 
         try (var loader = new ThreeDSLoader(source)) {
-            assertNull(TextureOutput.findImage(loader, new Texture("OTHER.PNG", 1)));
-            assertNull(TextureOutput.findImage(loader, new Texture("TEX/WOOD.PNG", 1)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("OTHER.PNG", 1)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("TEX/WOOD.PNG", 1)));
         }
     }
 
@@ -491,7 +491,7 @@ class TextureOutputTest {
         assumeTrue(names != null && names.length == FILES_WITH_TWO_CASES);
 
         try (var loader = new ThreeDSLoader(source)) {
-            assertNull(TextureOutput.findImage(loader, new Texture("WOOD.PNG", 1)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture("WOOD.PNG", 1)));
         }
     }
 
@@ -510,7 +510,7 @@ class TextureOutputTest {
         assumeFalse(new File(dir, WOOD.toUpperCase(Locale.ROOT)).exists());
 
         try (var loader = new OBJLoader(source)) {
-            assertNull(TextureOutput.findImage(loader, new Texture(WOOD.toUpperCase(Locale.ROOT), 1)));
+            assertNull(TextureOutput.findImage(loader, source, new Texture(WOOD.toUpperCase(Locale.ROOT), 1)));
         }
     }
 
@@ -526,7 +526,7 @@ class TextureOutputTest {
         final var source = write(dir, "mesh.obj", "v 0 0 0\n".getBytes());
 
         try (var loader = new OBJLoader(source)) {
-            assertEquals(image.getCanonicalFile(), TextureOutput.findImage(loader,
+            assertEquals(image.getCanonicalFile(), TextureOutput.findImage(loader, source,
                     new Texture(image.getCanonicalPath(), 1)).getCanonicalFile());
         }
     }

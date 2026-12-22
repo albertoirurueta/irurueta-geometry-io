@@ -17,7 +17,7 @@ package com.irurueta.geometry.io;
 
 /**
  * Constants of the glTF 2.0 and GLB formats shared by the writer and the reader: container layout, numeric tags of the
- * specification, JSON keys and extension names.
+ * specification, JSON keys and extension names. It also detects glTF and GLB files from their leading bytes.
  */
 final class GLTFFormat {
 
@@ -684,8 +684,58 @@ final class GLTFFormat {
     static final String KEY_OFFSET = "offset";
 
     /**
+     * Number of bytes of the magic of a GLB.
+     */
+    private static final int MAGIC_SIZE = 4;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
      * Prevents instantiation.
      */
     private GLTFFormat() {
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the magic of a {@code .glb}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes start with {@code glTF}.
+     */
+    static boolean isGlbHead(final byte[] head, final int length) {
+        if (length < MAGIC_SIZE) {
+            return false;
+        }
+        final var magic = GLB_MAGIC;
+        for (var i = 0; i < MAGIC_SIZE; i++) {
+            if ((head[i] & BYTE_MASK) != ((magic >>> (Byte.SIZE * i)) & BYTE_MASK)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the start of the JSON of a glTF file: after white space and an
+     * optional byte order mark there is an object with the member {@code asset}, which has a {@code version} that is a
+     * string. See {@link GLTFLoader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes look like the start of a glTF file.
+     */
+    static boolean isGltfHead(final byte[] head, final int length) {
+        var pos = JsonHeadScanner.hasBom(head, length) ? JsonHeadScanner.BOM_LENGTH : 0;
+        pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
+        final var asset = JsonHeadScanner.findMember(head, pos, length, KEY_ASSET);
+        if (asset < 0) {
+            return false;
+        }
+        final var version = JsonHeadScanner.findMember(head, asset, length, KEY_VERSION);
+        return version >= 0 && head[version] == '"';
     }
 }

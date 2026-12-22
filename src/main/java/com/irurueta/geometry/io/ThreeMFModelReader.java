@@ -315,7 +315,7 @@ final class ThreeMFModelReader {
     private void readUnit(final ThreeMFXml xml) throws LoaderException {
         final var name = xml.attribute(ThreeMFFormat.ATTR_UNIT);
         if (name != null) {
-            final var found = ThreeMFUnit.fromFileName(name.strip());
+            final var found = ThreeMFFormat.unitOf(name.strip());
             if (found == null) {
                 throw xml.fail("Unknown unit '" + name + "'");
             }

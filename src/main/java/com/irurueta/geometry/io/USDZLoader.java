@@ -650,7 +650,7 @@ public class USDZLoader extends GeometryLoader {
                 }
                 final var chunk = splitter.next();
                 if (primitive.transform() != null) {
-                    chunk.setTransform(GLTFLoader.transformOf(primitive.transform()));
+                    chunk.setTransform(GLTFScene.transformOf(primitive.transform()));
                     chunk.applyTransform();
                 }
                 final var units = unitsOf(primitive);

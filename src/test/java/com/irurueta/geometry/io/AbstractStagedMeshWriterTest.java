@@ -442,7 +442,7 @@ class AbstractStagedMeshWriterTest {
 
         assertEquals(RGB, written.get(0).getColorComponents());
         assertEquals(0, written.get(0).getColorData()[0]);
-        assertEquals(MaterialConverter.toSrgb(HALF), written.get(0).getColorData()[1]);
+        assertEquals(SRGBColors.toSrgb(HALF), written.get(0).getColorData()[1]);
         assertEquals(OPAQUE, written.get(0).getColorData()[2]);
     }
 

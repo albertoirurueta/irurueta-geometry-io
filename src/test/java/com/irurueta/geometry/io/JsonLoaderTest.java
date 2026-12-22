@@ -201,11 +201,6 @@ class JsonLoaderTest {
     private static final int SEVERAL_CHUNKS = 3;
 
     /**
-     * Length of the byte order mark.
-     */
-    private static final int BOM_LENGTH = 3;
-
-    /**
      * Size of the padding used to move the format out of the inspected head.
      */
     private static final int PADDING = 70_000;
@@ -630,47 +625,6 @@ class JsonLoaderTest {
         try (final var loader = new JsonLoader(write("mesh.json", content))) {
             assertTrue(loader.isValidFile());
         }
-    }
-
-    /**
-     * Checks that the method used by the detector handles invalid lengths.
-     */
-    @Test
-    void isJsonHead_whenLengthIsShorterThanTheArray_ignoresTheRest() {
-        final var bytes = (HEAD + "\"chunks\":[]}").getBytes(StandardCharsets.UTF_8);
-
-        assertTrue(JsonLoader.isJsonHead(bytes, bytes.length));
-        assertFalse(JsonLoader.isJsonHead(bytes, 2));
-        assertFalse(JsonLoader.isJsonHead(bytes, 0));
-        assertFalse(JsonLoader.isJsonHead(bytes, HEAD.indexOf("irurueta") + 2));
-        assertFalse(JsonLoader.isJsonHead(new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, BOM_LENGTH));
-    }
-
-    /**
-     * Checks that heads that end before a decision can be taken are not recognised.
-     *
-     * @param head text of the head.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "{\"a\":[1,2", "{\"a\":{\"b\":[", "{\"a\":1", "{\"a\"", "{\"a\":", "{\"a\":1,", "{\"a\":\"x",
-            "{\"textures\":[]", "{\"textures\":[],", "{\"textures\":[", "{\"textures\":[{", "{\"textures\":[{\"i",
-            "{\"textures\":[] ,\"chu", "{\"textures\":", "{"
-    })
-    void isJsonHead_whenTruncated_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.UTF_8);
-
-        assertFalse(JsonLoader.isJsonHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that a byte order mark that is not complete is not skipped.
-     */
-    @Test
-    void isJsonHead_whenByteOrderMarkIsIncomplete_returnsFalse() {
-        final var bytes = new byte[]{(byte) 0xEF, (byte) 0xBB, '{'};
-
-        assertFalse(JsonLoader.isJsonHead(bytes, bytes.length));
     }
 
     /**

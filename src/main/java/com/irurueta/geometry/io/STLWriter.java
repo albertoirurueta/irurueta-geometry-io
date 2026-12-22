@@ -376,7 +376,7 @@ public class STLWriter extends GeometryWriter {
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
         try {
-            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),
+            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
                     (MaterialLoaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;

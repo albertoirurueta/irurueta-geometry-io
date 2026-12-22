@@ -413,7 +413,7 @@ class GLTFMaterialWriter {
                             final List<String> written) {
         final var json = new StringBuilder(OPEN_BRACE);
         var first = true;
-        final var color = source.getBaseColorToWrite();
+        final var color = MaterialColors.baseColorToWrite(source);
         if (color != null) {
             final var factor = new StringBuilder(OPEN_BRACKET);
             for (var i = 0; i < BASE_COLOR_LENGTH; i++) {
@@ -473,7 +473,7 @@ class GLTFMaterialWriter {
      * @return JSON array, or null if there is nothing to write.
      */
     private static String buildEmissive(final Material source, final boolean hasMap) {
-        final var color = source.getEmissiveColorToWrite();
+        final var color = MaterialColors.emissiveColorToWrite(source);
         if (color == null) {
             return hasMap ? "[1.0,1.0,1.0]" : null;
         }
@@ -489,7 +489,7 @@ class GLTFMaterialWriter {
      * @return largest component, or 0 if the emissive color is not available.
      */
     private static float emissiveStrength(final Material source) {
-        final var color = source.getEmissiveColorToWrite();
+        final var color = MaterialColors.emissiveColorToWrite(source);
         if (color == null) {
             return 0.0f;
         }

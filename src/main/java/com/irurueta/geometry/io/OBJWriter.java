@@ -415,7 +415,7 @@ public class OBJWriter extends GeometryWriter {
      */
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        final var library = sourceLoader.resolveMaterialLibrary(path);
+        final var library = WriterHooks.resolveMaterialLibrary(sourceLoader.file, path);
         sourceLibraries.add(library);
         try {
             return new OBJMaterialLoader(library, (MaterialLoaderListener) getInternalListeners());
@@ -432,7 +432,7 @@ public class OBJWriter extends GeometryWriter {
      */
     @Override
     File defaultTextureFile(final Texture texture) {
-        return textureCopyEnabled ? TextureOutput.findImage(loader, texture) : null;
+        return textureCopyEnabled ? findSourceImage(texture) : null;
     }
 
     /**

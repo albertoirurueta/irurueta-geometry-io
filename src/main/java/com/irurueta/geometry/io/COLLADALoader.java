@@ -18,7 +18,6 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.Arrays;
 
 /**
  * Loads 3D meshes stored in COLLADA files ({@code .dae}, versions 1.4 and 1.5). Data is loaded in chunks containing a
@@ -52,11 +51,6 @@ public class COLLADALoader extends AbstractStagedLoader {
      * Limit of the memory of the staging of primitives, in integers.
      */
     private static final long MAX_BUFFERED_INTS = 1L << BUFFER_SHIFT;
-
-    /**
-     * Name of the root element of a COLLADA document.
-     */
-    private static final String ROOT = "COLLADA";
 
     /**
      * Size of a unit in meters that is assumed when the document does not say.
@@ -203,7 +197,7 @@ public class COLLADALoader extends AbstractStagedLoader {
             final var head = new byte[HEAD_SIZE];
             reader.seek(0);
             final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            return isColladaHead(head, length);
+            return COLLADAFormat.isColladaHead(head, length);
         } finally {
             reader.seek(0);
         }
@@ -225,18 +219,6 @@ public class COLLADALoader extends AbstractStagedLoader {
      */
     public COLLADAUpAxis getUpAxis() {
         return upAxis;
-    }
-
-    /**
-     * Indicates whether leading bytes of a file are those of a COLLADA document: an XML document whose root element is
-     * {@code COLLADA}.
-     *
-     * @param head   leading bytes of the file.
-     * @param length number of valid bytes in {@code head}.
-     * @return true if the bytes are those of a COLLADA document, false otherwise.
-     */
-    static boolean isColladaHead(final byte[] head, final int length) {
-        return ROOT.equals(XmlHeads.rootName(Arrays.copyOf(head, length)));
     }
 
     /**

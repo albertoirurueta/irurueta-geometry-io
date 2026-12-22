@@ -844,10 +844,10 @@ class JsonV2ReaderTest {
         assertEquals(HALF, material.getSpecularCoefficient(), DELTA);
         assertEquals(TRANSPARENCY, material.getTransparency());
         assertEquals(Illumination.HIGHLIGHT_ON, material.getIllumination());
-        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, 0.4f}, material.getBaseColorToWrite(), DELTA);
+        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, 0.4f}, MaterialColors.baseColorToWrite(material), DELTA);
         assertEquals(QUARTER, material.getMetallicFactor(), DELTA);
         assertEquals(THREE_QUARTERS, material.getRoughnessFactor(), DELTA);
-        assertArrayEquals(new float[]{0.5f, 0.25f, 0.125f}, material.getEmissiveColorToWrite(), DELTA);
+        assertArrayEquals(new float[]{0.5f, 0.25f, 0.125f}, MaterialColors.emissiveColorToWrite(material), DELTA);
         assertEquals(AlphaMode.MASK, material.getAlphaMode());
         assertEquals(HALF, material.getAlphaCutoff(), DELTA);
         assertTrue(material.isDoubleSided());
@@ -922,9 +922,9 @@ class JsonV2ReaderTest {
         assertTrue(Float.isNaN(material.getMetallicFactor()));
         assertTrue(Float.isNaN(material.getRoughnessFactor()));
         assertTrue(Float.isNaN(material.getAlphaCutoff()));
-        assertEquals(1.0f, material.getBaseColorToWrite()[0], DELTA);
-        assertEquals(HALF, material.getBaseColorToWrite()[1], DELTA);
-        assertNull(material.getEmissiveColorToWrite());
+        assertEquals(1.0f, MaterialColors.baseColorToWrite(material)[0], DELTA);
+        assertEquals(HALF, MaterialColors.baseColorToWrite(material)[1], DELTA);
+        assertNull(MaterialColors.emissiveColorToWrite(material));
         assertTrue(Float.isNaN(material.getDiffuseTextureMap().getScaleU()));
         assertTrue(Float.isNaN(material.getDiffuseTextureMap().getOffsetV()));
     }

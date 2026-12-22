@@ -478,6 +478,16 @@ public abstract class GeometryWriter {
     }
 
     /**
+     * Finds the image of a texture in the folder of the source file of the loader of this writer.
+     *
+     * @param texture texture to be found.
+     * @return image file, or null if not found or outside the folder of the source file.
+     */
+    File findSourceImage(final Texture texture) {
+        return TextureOutput.findImage(loader, loader != null ? loader.file : null, texture);
+    }
+
+    /**
      * Indicates if the output refers to textures by name even when their image is not available, so they are kept in
      * the material of a PLY file instead of being removed.
      *

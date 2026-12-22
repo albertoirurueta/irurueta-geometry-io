@@ -34,7 +34,7 @@ import javax.imageio.stream.ImageInputStreamImpl;
  * temporary file that is then read in the same way. Memory does not depend on the size of the data.
  * <p>
  * External URIs are percent-decoded and must stay inside the folder of the glTF file (the same check as
- * {@link TextureOutput#findImage(GeometryLoader, Texture)}, which is shared). A remote URI, a missing file or a path
+ * {@link TextureOutput#findImage(GeometryLoader, File, Texture)}, which is shared). A remote URI, a missing file or a path
  * outside the folder is an error for a buffer, and makes an image unavailable.
  * <p>
  * Temporary files are deleted by {@link #close()}, and the ones of images by {@link #releaseImages()}. The main

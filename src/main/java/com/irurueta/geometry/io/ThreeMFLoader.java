@@ -467,7 +467,7 @@ public class ThreeMFLoader extends GeometryLoader {
                 if (!chunk.isNameAvailable() && current.name() != null) {
                     chunk.setName(current.name());
                 }
-                chunk.setTransform(GLTFLoader.transformOf(current.transform()));
+                chunk.setTransform(GLTFScene.transformOf(current.transform()));
                 chunk.applyTransform();
                 returnedTriangles += chunk.isIndicesDataAvailable()
                         ? chunk.getIndicesData().length / (double) INDICES_PER_TRIANGLE : 0.0;

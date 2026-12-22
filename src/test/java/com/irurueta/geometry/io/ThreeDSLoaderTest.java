@@ -306,21 +306,6 @@ class ThreeDSLoaderTest {
     }
 
     /**
-     * Checks the detection of the head of a 3DS file.
-     */
-    @Test
-    void isThreeDSHead_whenHeads_detectsOnlyThreeDS() {
-        final var valid = new ThreeDSTestFileBuilder().build();
-        final var onlyHeader = ThreeDSTestFileBuilder.chunk(ThreeDSChunk.M3DMAGIC, new byte[0]);
-
-        assertTrue(ThreeDSLoader.isThreeDSHead(valid, valid.length, valid.length));
-        assertTrue(ThreeDSLoader.isThreeDSHead(onlyHeader, onlyHeader.length, onlyHeader.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, HEADER - 1, valid.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, HEADER, valid.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, valid.length, valid.length - 1));
-    }
-
-    /**
      * Checks that a file is loaded in chunks, one for each object and material, with names, materials, normals,
      * texture coordinates and bounds.
      *

@@ -58,6 +58,11 @@ class GeometryFormatDetectorTest {
     private static final int EMPTY_BINARY_STL_SIZE = STL_HEADER_SIZE + 4;
 
     /**
+     * Size in bytes of a triangle of a binary STL file.
+     */
+    private static final int STL_TRIANGLE_SIZE = 50;
+
+    /**
      * Size in bytes of a record of a {@code .splat} file.
      */
     private static final int SPLAT_RECORD = 32;
@@ -904,7 +909,7 @@ class GeometryFormatDetectorTest {
      */
     @Test
     void detect_whenLargeMeshroomHead_returnsMeshroom() throws IOException {
-        final var padding = "x".repeat(JsonLoader.HEAD_SIZE);
+        final var padding = "x".repeat(JsonHeadScanner.HEAD_SIZE);
         final var f = write("scene.dat", ("{\"padding\":\"" + padding + "\",\"views\":[]}")
                 .getBytes(StandardCharsets.UTF_8));
 
@@ -1117,6 +1122,71 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that a file of exactly the length of a binary STL header that starts with the version byte is STL.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenExactBinaryStlLength_returnsStl() throws IOException {
+        final var f = write("mesh.bin", binaryStlStartingWithVersion(0));
+
+        assertEquals(GeometryFormat.STL, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that one byte more than a binary STL file makes it a binary v2 file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOneByteMoreThanBinaryStl_returnsBinary2() throws IOException {
+        final var f = write("mesh.bin", binaryStlStartingWithVersion(1));
+
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that one byte less than a binary STL file makes it a binary v2 file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOneByteLessThanBinaryStl_returnsBinary2() throws IOException {
+        final var f = write("mesh.bin", binaryStlStartingWithVersion(-1));
+
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file shorter than a binary STL header is never taken as STL.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenShorterThanBinaryStlHeader_returnsBinary2() throws IOException {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE - 1];
+        content[0] = BINARY_VERSION;
+        final var f = write("mesh.bin", content);
+
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a triangle count over 2^31 is read as unsigned and does not match a short file.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenBinaryStlCountOverSignedInt_returnsBinary2() throws IOException {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE];
+        content[0] = BINARY_VERSION;
+        Arrays.fill(content, STL_HEADER_SIZE, EMPTY_BINARY_STL_SIZE, (byte) -1);
+        final var f = write("mesh.bin", content);
+
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(f));
+    }
+
+    /**
      * Provides the number of triangles of each flat mesh.
      *
      * @return numbers of triangles.
@@ -1186,5 +1256,18 @@ class GeometryFormatDetectorTest {
         doReturn(iterator).when(source).load();
 
         new ThreeMFWriter(source, target).write();
+    }
+
+    /**
+     * Builds a binary STL file of one triangle whose header starts with the version byte of binary v2.
+     *
+     * @param extra bytes to add to, or remove from, the exact length.
+     * @return content of the file.
+     */
+    private static byte[] binaryStlStartingWithVersion(final int extra) {
+        final var content = new byte[EMPTY_BINARY_STL_SIZE + STL_TRIANGLE_SIZE + extra];
+        content[0] = BINARY_VERSION;
+        content[STL_HEADER_SIZE] = 1;
+        return content;
     }
 }

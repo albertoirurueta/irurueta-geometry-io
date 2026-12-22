@@ -267,14 +267,14 @@ class GLTFMaterialReader {
         final var diffuseMap = textureOf(extension.diffuseTexture());
         material.setBaseColorTextureMap(diffuseMap);
 
-        material.setDiffuseColor(MaterialConverter.toSrgb(red), MaterialConverter.toSrgb(green),
-                MaterialConverter.toSrgb(blue));
+        material.setDiffuseColor(SRGBColors.toSrgb(red), SRGBColors.toSrgb(green),
+                SRGBColors.toSrgb(blue));
         material.setDiffuseTextureMap(textureOf(extension.diffuseTexture()));
 
         final var specular = extension.specularFactor();
-        material.setSpecularColor(MaterialConverter.toSrgb(specular != null ? specular.get(0) : 1.0f),
-                MaterialConverter.toSrgb(specular != null ? specular.get(1) : 1.0f),
-                MaterialConverter.toSrgb(specular != null ? specular.get(2) : 1.0f));
+        material.setSpecularColor(SRGBColors.toSrgb(specular != null ? specular.get(0) : 1.0f),
+                SRGBColors.toSrgb(specular != null ? specular.get(1) : 1.0f),
+                SRGBColors.toSrgb(specular != null ? specular.get(2) : 1.0f));
         material.setSpecularTextureMap(textureOf(extension.specularGlossinessTexture()));
         final var coefficient = roughness <= 0.0f ? MAX_SPECULAR_COEFFICIENT
                 : COEFFICIENT_OFFSET / (float) Math.pow(roughness, ROUGHNESS_POWER) - COEFFICIENT_OFFSET;

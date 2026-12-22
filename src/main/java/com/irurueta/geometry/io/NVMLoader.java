@@ -87,11 +87,6 @@ public class NVMLoader extends SfMLoader {
     public static final String MODEL_NAME = "NVM";
 
     /**
-     * First word of every NVM file.
-     */
-    static final String MAGIC = "NVM_V3";
-
-    /**
      * Second word of the header of a file with fixed intrinsic parameters.
      */
     private static final String FIXED_K = "FixedK";
@@ -749,7 +744,7 @@ public class NVMLoader extends SfMLoader {
      */
     private static double[] parseHeader(final String line) throws LoaderException {
         final var words = TextLines.split(line);
-        if (words.length == 0 || !MAGIC.equals(words[0])) {
+        if (words.length == 0 || !SfMFormat.NVM_MAGIC.equals(words[0])) {
             throw new LoaderException("Not an NVM_V3 file");
         }
         if (words.length == 1) {

@@ -365,7 +365,7 @@ class USDMaterialWriter {
      */
     private float[] addBaseColor(final Material source, final Scope scope, final Flags flags, final boolean phong,
                                  final List<Input> inputs) throws IOException, LoaderException {
-        final var color = source.getBaseColorToWrite();
+        final var color = MaterialColors.baseColorToWrite(source);
         final var map = source.getBaseColorTextureMap();
         final var visible = color != null && (color[0] > 0.0f || color[1] > 0.0f || color[2] > 0.0f);
         String shader = null;
@@ -533,7 +533,7 @@ class USDMaterialWriter {
      */
     private void addEmissive(final Material source, final Scope scope, final List<Input> inputs)
             throws IOException, LoaderException {
-        final var color = source.getEmissiveColorToWrite();
+        final var color = MaterialColors.emissiveColorToWrite(source);
         final var factor = color != null
                 ? new float[]{positive(color[0]), positive(color[1]), positive(color[2])}
                 : new float[]{1.0f, 1.0f, 1.0f};

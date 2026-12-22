@@ -539,4 +539,19 @@ final class ThreeMFFormat {
      */
     private ThreeMFFormat() {
     }
+
+    /**
+     * Finds a unit by the name used in a file.
+     *
+     * @param fileName name of the unit in a file. Names are lower case, as the specification defines them.
+     * @return the unit with that name, or {@code null} if the name is {@code null} or unknown.
+     */
+    static ThreeMFUnit unitOf(final String fileName) {
+        for (final var unit : ThreeMFUnit.values()) {
+            if (unit.getFileName().equals(fileName)) {
+                return unit;
+            }
+        }
+        return null;
+    }
 }

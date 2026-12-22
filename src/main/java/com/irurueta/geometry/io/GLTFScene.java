@@ -17,6 +17,7 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Quaternion;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -198,6 +199,30 @@ final class GLTFScene {
             return ma.multiplyAndReturnNew(mb).toArray(true);
         } catch (final WrongSizeException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Creates the transformation of a global matrix. Used by the loaders of formats with node hierarchies.
+     *
+     * @param matrix 16 values in column-major order.
+     * @return transformation, or null if the matrix is the identity.
+     * @throws LoaderException if the matrix cannot be a transformation.
+     */
+    static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
+        var identity = true;
+        for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
+            identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
+        }
+        if (identity) {
+            return null;
+        }
+        try {
+            final var result = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+            result.fromArray(matrix, true);
+            return new ProjectiveTransformation3D(result);
+        } catch (final WrongSizeException | IllegalArgumentException e) {
+            throw new LoaderException("The matrix is not a transformation", e);
         }
     }
 

@@ -224,45 +224,6 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks that the keywords of the format are detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"OFF\n", "COFF\n", "NOFF\n", "CNOFF\n", "STOFF\n", "STCNOFF\n", "OFF490 518 0\n",
-            "OFF", "OFF # comment\n", "  \n# comment\n\nOFF\n1 2 3\n", "4OFF\n", "nOFF\n", "OFF BINARY\n"})
-    void isOffHead_whenKeyword_returnsTrue(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertTrue(OFFLoader.isOffHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "# only a comment", "   \n", "OFFSET\n", "v 0 0 0\n", "3 1 0\n", "PLY\nOFF\n", "OF",
-            "COF", "STC"})
-    void isOffHead_whenNotKeyword_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(OFFLoader.isOffHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isOffHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = "OFF\n".getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(OFFLoader.isOffHead(bytes, 2));
-        assertFalse(OFFLoader.isOffHead(bytes, 0));
-    }
-
-    /**
      * Checks that a file with the keyword is valid and that it can be loaded after validating it.
      *
      * @throws Exception if something fails.

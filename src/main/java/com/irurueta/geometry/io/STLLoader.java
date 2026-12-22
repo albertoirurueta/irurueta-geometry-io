@@ -242,8 +242,8 @@ public class STLLoader extends GeometryLoader {
         checkCanValidateFile();
         try {
             return switch (detectVariant()) {
-                case BINARY -> declaredBinaryLength() > STLLoaderIterator.BINARY_HEADER_SIZE
-                        + STLLoaderIterator.BINARY_COUNT_SIZE || hasExactBinaryLength();
+                case BINARY -> declaredBinaryLength() > STLFormat.BINARY_HEADER_SIZE
+                        + STLFormat.BINARY_COUNT_SIZE || hasExactBinaryLength();
                 case ASCII -> true;
                 case NOT_STL -> false;
             };
@@ -301,7 +301,7 @@ public class STLLoader extends GeometryLoader {
      * @return true if the length matches exactly, false otherwise.
      * @throws IOException if an I/O error occurs.
      */
-    boolean hasExactBinaryLength() throws IOException {
+    private boolean hasExactBinaryLength() throws IOException {
         return file.length() == declaredBinaryLength();
     }
 
@@ -353,13 +353,12 @@ public class STLLoader extends GeometryLoader {
      */
     private long declaredBinaryLength() throws IOException {
         // never read past the end of short files
-        if (file.length() < STLLoaderIterator.BINARY_HEADER_SIZE + STLLoaderIterator.BINARY_COUNT_SIZE) {
+        if (file.length() < STLFormat.BINARY_HEADER_SIZE + STLFormat.BINARY_COUNT_SIZE) {
             return -1L;
         }
-        reader.seek(STLLoaderIterator.BINARY_HEADER_SIZE);
+        reader.seek(STLFormat.BINARY_HEADER_SIZE);
         final var triangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-        return STLLoaderIterator.BINARY_HEADER_SIZE + STLLoaderIterator.BINARY_COUNT_SIZE
-                + triangles * STLLoaderIterator.BINARY_TRIANGLE_SIZE;
+        return STLFormat.declaredBinaryLength(triangles);
     }
 
     /**
@@ -471,24 +470,9 @@ public class STLLoader extends GeometryLoader {
         public static final String ASCII_END_FACET = "endfacet";
 
         /**
-         * Header size for binary format.
-         */
-        public static final int BINARY_HEADER_SIZE = 80;
-
-        /**
          * Constant defining number of vertices in a triangle.
          */
         public static final int VERTICES_PER_TRIANGLE = 3;
-
-        /**
-         * Size in bytes of the number of triangles field in binary files.
-         */
-        private static final int BINARY_COUNT_SIZE = 4;
-
-        /**
-         * Size in bytes of each triangle (normal, 3 vertices and attribute).
-         */
-        private static final int BINARY_TRIANGLE_SIZE = 50;
 
         /**
          * Number of coordinates (x, y, z) of a vertex or normal.
@@ -1483,15 +1467,15 @@ public class STLLoader extends GeometryLoader {
 
                 // header can define the colour and material of the object
                 reader.seek(0);
-                final var header = new byte[BINARY_HEADER_SIZE];
-                if (reader.read(header) != BINARY_HEADER_SIZE) {
+                final var header = new byte[STLFormat.BINARY_HEADER_SIZE];
+                if (reader.read(header) != STLFormat.BINARY_HEADER_SIZE) {
                     throw new LoaderException();
                 }
                 parseHeader(header);
 
                 // read number of triangles after the 80 byte header (detection
                 // already checked that all declared triangles fit in the file)
-                reader.seek(BINARY_HEADER_SIZE);
+                reader.seek(STLFormat.BINARY_HEADER_SIZE);
                 numberOfTriangles = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
                 numberOfVertices = VERTICES_PER_TRIANGLE * numberOfTriangles;
             }

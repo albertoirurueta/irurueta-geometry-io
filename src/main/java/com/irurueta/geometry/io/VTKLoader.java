@@ -59,11 +59,6 @@ public class VTKLoader extends AbstractStagedLoader {
     private static final long MAX_BUFFERED_INTS = 1L << BUFFER_SHIFT;
 
     /**
-     * Start of the first line of a legacy file.
-     */
-    private static final String LEGACY_HEAD = "# vtk DataFile";
-
-    /**
      * Name of the root element of XML files.
      */
     private static final String XML_ROOT = "VTKFile";
@@ -180,29 +175,10 @@ public class VTKLoader extends AbstractStagedLoader {
             final var head = new byte[HEAD_SIZE];
             reader.seek(0);
             final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            return isLegacyHead(head, length) || isXmlHead(head, length);
+            return VTKFormat.isLegacyHead(head, length) || isXmlHead(head, length);
         } finally {
             reader.seek(0);
         }
-    }
-
-    /**
-     * Indicates whether the first bytes of a file are those of a legacy VTK file.
-     *
-     * @param head   first bytes of the file.
-     * @param length number of valid bytes of the head.
-     * @return true if the head starts with {@code # vtk DataFile}.
-     */
-    static boolean isLegacyHead(final byte[] head, final int length) {
-        if (length < LEGACY_HEAD.length() || head.length < LEGACY_HEAD.length()) {
-            return false;
-        }
-        for (var i = 0; i < LEGACY_HEAD.length(); i++) {
-            if (head[i] != LEGACY_HEAD.charAt(i)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
@@ -221,7 +197,7 @@ public class VTKLoader extends AbstractStagedLoader {
             reader.seek(0);
             final var headLength = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
             reader.seek(0);
-            if (isLegacyHead(head, headLength)) {
+            if (VTKFormat.isLegacyHead(head, headLength)) {
                 final var length = file.length();
                 try (var in = progress.wrap(Files.newInputStream(file.toPath()), length)) {
                     scene.add(new VTKLegacyReader(in, length).read(stager), null, null, null);

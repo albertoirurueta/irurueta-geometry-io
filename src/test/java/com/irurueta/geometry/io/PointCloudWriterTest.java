@@ -740,9 +740,9 @@ class PointCloudWriterTest {
         assertEquals(COLOR_VALUES, colors.length);
         assertEquals(0, colors[0]);
         assertEquals(OPAQUE, colors[1]);
-        assertEquals(MaterialConverter.toSrgb(HALF), colors[2]);
+        assertEquals(SRGBColors.toSrgb(HALF), colors[2]);
         assertEquals(OPAQUE, colors[3]);
-        assertEquals(MaterialConverter.toSrgb(DARK), colors[6]);
+        assertEquals(SRGBColors.toSrgb(DARK), colors[6]);
     }
 
     /**

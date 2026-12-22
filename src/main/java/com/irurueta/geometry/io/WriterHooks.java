@@ -36,18 +36,34 @@ final class WriterHooks {
     /**
      * Creates the loader of the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader OBJ loader requesting the library.
+     * @param objFile      OBJ file of the loader requesting the library.
      * @param path         path of the material library as found in the OBJ file.
      * @param listener     listener of the material loader.
      * @return material loader, or null if the library cannot be resolved.
      */
-    static OBJMaterialLoader materialLoader(final OBJLoader sourceLoader, final String path,
+    static OBJMaterialLoader materialLoader(final File objFile, final String path,
                                             final MaterialLoaderListener listener) {
         try {
-            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path), listener);
+            return new OBJMaterialLoader(resolveMaterialLibrary(objFile, path), listener);
         } catch (final IOException ex) {
             return null;
         }
+    }
+
+    /**
+     * Resolves the path of a material library found in an OBJ file. Absolute paths are used as they are, while
+     * relative ones are resolved against the folder containing the OBJ file.
+     *
+     * @param objFile OBJ file where the library is named. Only needed for relative paths.
+     * @param path    path of the material library as found in the file.
+     * @return file of the material library.
+     */
+    static File resolveMaterialLibrary(final File objFile, final String path) {
+        final var library = new File(path);
+        if (library.isAbsolute()) {
+            return library;
+        }
+        return new File(objFile.getAbsoluteFile().getParentFile(), path);
     }
 
     /**

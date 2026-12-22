@@ -1085,7 +1085,7 @@ class DXFEntityReaderTest {
         while (builder.hasNext()) {
             final var chunk = builder.next();
             if (instance.transform() != null) {
-                chunk.setTransform(GLTFLoader.transformOf(instance.transform()));
+                chunk.setTransform(GLTFScene.transformOf(instance.transform()));
                 chunk.applyTransform();
             }
             result.add(chunk);

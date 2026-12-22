@@ -523,7 +523,7 @@ final class BinaryV3Writer implements Closeable {
      * @param material   material to encode.
      */
     private void addPbrProperties(final List<byte[]> properties, final Material material) {
-        final var baseColor = material.getBaseColorToWrite();
+        final var baseColor = MaterialColors.baseColorToWrite(material);
         if (baseColor != null) {
             properties.add(floatProperty(BinaryV3Format.PROPERTY_BASE_COLOR, baseColor));
         }
@@ -533,7 +533,7 @@ final class BinaryV3Writer implements Closeable {
         if (material.isRoughnessFactorAvailable()) {
             properties.add(floatProperty(BinaryV3Format.PROPERTY_ROUGHNESS, material.getRoughnessFactor()));
         }
-        final var emissiveColor = material.getEmissiveColorToWrite();
+        final var emissiveColor = MaterialColors.emissiveColorToWrite(material);
         if (emissiveColor != null) {
             properties.add(floatProperty(BinaryV3Format.PROPERTY_EMISSIVE_COLOR, emissiveColor));
         }

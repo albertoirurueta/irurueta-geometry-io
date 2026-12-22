@@ -398,7 +398,7 @@ class USDChunkWriterTest {
 
         final var text = write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class));
 
-        final var mid = Float.toString(MaterialConverter.toLinear(MID_LEVEL));
+        final var mid = Float.toString(SRGBColors.toLinear(MID_LEVEL));
         assertTrue(text.contains("color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (" + mid + ", " + mid + ", "
                 + mid + ")] (interpolation = \"vertex\")"));
         assertTrue(!text.contains("displayOpacity"));

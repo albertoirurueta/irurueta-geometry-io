@@ -180,39 +180,6 @@ class VTKLoaderTest {
     }
 
     /**
-     * Checks that the head of legacy files is detected.
-     */
-    @Test
-    void isLegacyHead_whenLegacyHead_returnsTrue() {
-        final var bytes = LEGACY_TRIANGLE.getBytes(StandardCharsets.US_ASCII);
-
-        assertTrue(VTKLoader.isLegacyHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "# vtk", "# VTK DataFile", " # vtk DataFile", "<VTKFile>", "OFF\n"})
-    void isLegacyHead_whenOtherHead_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(VTKLoader.isLegacyHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isLegacyHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = LEGACY_TRIANGLE.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(VTKLoader.isLegacyHead(bytes, "# vtk DataFile".length() - 1));
-    }
-
-    /**
      * Checks that legacy and XML files are valid, and can be loaded after validating them.
      *
      * @throws Exception if something fails.

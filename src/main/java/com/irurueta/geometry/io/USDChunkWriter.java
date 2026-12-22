@@ -137,7 +137,7 @@ class USDChunkWriter {
 
     static {
         for (var i = 0; i < LEVELS; i++) {
-            SRGB_TO_LINEAR[i] = MaterialConverter.toLinear((short) i);
+            SRGB_TO_LINEAR[i] = SRGBColors.toLinear((short) i);
         }
     }
 

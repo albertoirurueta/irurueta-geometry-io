@@ -203,7 +203,7 @@ class GLTFChunkWriter {
 
     static {
         for (var i = 0; i < LEVELS; i++) {
-            SRGB_TO_LINEAR[i] = (short) Math.round(MaterialConverter.toLinear((short) i) * MAX_UNSIGNED_SHORT);
+            SRGB_TO_LINEAR[i] = (short) Math.round(SRGBColors.toLinear((short) i) * MAX_UNSIGNED_SHORT);
         }
     }
 

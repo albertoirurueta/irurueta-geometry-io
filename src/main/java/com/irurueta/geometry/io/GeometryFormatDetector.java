@@ -18,6 +18,8 @@ package com.irurueta.geometry.io;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -257,8 +259,8 @@ final class GeometryFormatDetector {
      * Keys of Meshroom files whose value is an array. Any of them identifies the format.
      */
     private static final String[] MESHROOM_KEYS = {
-        MeshroomLoader.KEY_VIEWS, MeshroomLoader.KEY_INTRINSICS, MeshroomLoader.KEY_POSES,
-        MeshroomLoader.KEY_STRUCTURE};
+        SfMFormat.KEY_VIEWS, SfMFormat.KEY_INTRINSICS, SfMFormat.KEY_POSES,
+        SfMFormat.KEY_STRUCTURE};
 
     /**
      * Regular expression of the white space that separates the words of a line.
@@ -286,8 +288,8 @@ final class GeometryFormatDetector {
      * the one declared by a binary STL header, which can start with any byte),
      * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), USD ({@code #usda} or
      * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), 3DS (see
-     * {@link ThreeDSLoader#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
-     * {@link GLTFLoader#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
+     * {@link ThreeDSFormat#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see {@link JsonHeadScanner#isJsonHead(byte[], int)}), glTF (see
+     * {@link GLTFFormat#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
      * {@link XYZLoader#isValidFile()}). A {@code .splat} file (extension and a length multiple of 32) is
      * detected right after PLY; SPZ (gzip with {@code NGSP}, or {@code NGSP}), OFF, VTK, COLLADA, VRML / X3D (also
      * gzipped) and DXF, right before binary v2. NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) are detected
@@ -330,7 +332,7 @@ final class GeometryFormatDetector {
         if (startsWithBinaryV3Magic(head)) {
             return GeometryFormat.BINARY3;
         }
-        if (GLTFLoader.isGlbHead(head, head.length)) {
+        if (GLTFFormat.isGlbHead(head, head.length)) {
             return GeometryFormat.GLTF;
         }
         if (ThreeMFPackage.isThreeMF(file)) {
@@ -339,7 +341,7 @@ final class GeometryFormatDetector {
         if (startsWithUsdMagic(head) || USDZPackage.isPackage(file)) {
             return GeometryFormat.USDZ;
         }
-        if (ThreeDSLoader.isThreeDSHead(head, head.length, file.length())) {
+        if (ThreeDSFormat.isThreeDSHead(head, head.length, file.length())) {
             return GeometryFormat.THREE_DS;
         }
         final var scientific = detectScientific(file);
@@ -353,10 +355,10 @@ final class GeometryFormatDetector {
         if (isMeshroomHead(file, jsonHead)) {
             return GeometryFormat.MESHROOM;
         }
-        if (JsonLoader.isJsonHead(jsonHead, jsonHead.length)) {
+        if (JsonHeadScanner.isJsonHead(jsonHead, jsonHead.length)) {
             return GeometryFormat.JSON;
         }
-        if (GLTFLoader.isGltfHead(jsonHead, jsonHead.length)) {
+        if (GLTFFormat.isGltfHead(jsonHead, jsonHead.length)) {
             return GeometryFormat.GLTF;
         }
         if (isValidStl(file)) {
@@ -396,32 +398,32 @@ final class GeometryFormatDetector {
     private static GeometryFormat detectScientific(final File file) throws IOException {
         final byte[] head;
         try (InputStream in = Files.newInputStream(file.toPath())) {
-            head = in.readNBytes(X3DLoader.HEAD_SIZE);
+            head = in.readNBytes(X3DFormat.HEAD_SIZE);
         }
         final var name = file.getName();
         if (GzipFiles.isGzip(head)) {
-            final var inner = GzipFiles.readHead(file, X3DLoader.HEAD_SIZE);
-            if (SPZLoader.isSpzMagic(inner)) {
+            final var inner = GzipFiles.readHead(file, X3DFormat.HEAD_SIZE);
+            if (SPZFormat.isSpzMagic(inner)) {
                 return GeometryFormat.SPZ;
             }
-            return X3DLoader.isX3DHead(inner, name) ? GeometryFormat.X3D : null;
+            return X3DFormat.isX3DHead(inner, name) ? GeometryFormat.X3D : null;
         }
-        if (SPZLoader.isSpzMagic(head)) {
+        if (SPZFormat.isSpzMagic(head)) {
             return GeometryFormat.SPZ;
         }
-        if (OFFLoader.isOffHead(head, head.length)) {
+        if (OFFFormat.isOffHead(head, head.length)) {
             return GeometryFormat.OFF;
         }
-        if (VTKLoader.isLegacyHead(head, head.length) || VTK_ROOT.equals(XmlHeads.rootName(head))) {
+        if (VTKFormat.isLegacyHead(head, head.length) || VTK_ROOT.equals(XmlHeads.rootName(head))) {
             return GeometryFormat.VTK;
         }
-        if (COLLADALoader.isColladaHead(head, head.length)) {
+        if (COLLADAFormat.isColladaHead(head, head.length)) {
             return GeometryFormat.COLLADA;
         }
-        if (X3DLoader.isX3DHead(head, name)) {
+        if (X3DFormat.isX3DHead(head, name)) {
             return GeometryFormat.X3D;
         }
-        if (DXFLoader.isDxfHead(head, head.length)) {
+        if (DXFFormat.isDxfHead(head, head.length)) {
             return GeometryFormat.DXF;
         }
         return name.toLowerCase(Locale.ROOT).endsWith(OFF_EXTENSION) ? GeometryFormat.OFF : null;
@@ -556,11 +558,11 @@ final class GeometryFormatDetector {
             return null;
         }
         final var trimmed = first.get();
-        if (trimmed.equals(BundlerLoader.MAGIC)) {
+        if (trimmed.equals(SfMFormat.BUNDLER_MAGIC)) {
             return GeometryFormat.BUNDLER;
         }
         final var words = trimmed.split(WHITE_SPACE);
-        return NVMLoader.MAGIC.equals(words[0]) ? GeometryFormat.NVM : null;
+        return SfMFormat.NVM_MAGIC.equals(words[0]) ? GeometryFormat.NVM : null;
     }
 
     /**
@@ -579,7 +581,7 @@ final class GeometryFormatDetector {
             return false;
         }
         final byte[] head;
-        if (jsonHead.length < JsonLoader.HEAD_SIZE) {
+        if (jsonHead.length < JsonHeadScanner.HEAD_SIZE) {
             head = jsonHead;
         } else {
             try (InputStream in = Files.newInputStream(file.toPath())) {
@@ -683,14 +685,22 @@ final class GeometryFormatDetector {
      * @throws IOException if an I/O error occurs.
      */
     private static boolean hasExactBinaryStlLength(final File file) throws IOException {
-        try (var loader = new STLLoader(file)) {
-            return loader.hasExactBinaryLength();
+        final var headerLength = STLFormat.BINARY_HEADER_SIZE + STLFormat.BINARY_COUNT_SIZE;
+        final byte[] header;
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            header = in.readNBytes(headerLength);
         }
+        if (header.length < headerLength) {
+            return false;
+        }
+        final var triangles = Integer.toUnsignedLong(ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(STLFormat.BINARY_HEADER_SIZE));
+        return file.length() == STLFormat.declaredBinaryLength(triangles);
     }
 
     /**
      * Reads the leading bytes of a file that are inspected to detect JSON documents (see
-     * {@link JsonLoader#HEAD_SIZE}).
+     * {@link JsonHeadScanner#HEAD_SIZE}).
      *
      * @param file file to be read.
      * @return read bytes.
@@ -698,7 +708,7 @@ final class GeometryFormatDetector {
      */
     private static byte[] readJsonHead(final File file) throws IOException {
         try (InputStream in = Files.newInputStream(file.toPath())) {
-            return in.readNBytes(JsonLoader.HEAD_SIZE);
+            return in.readNBytes(JsonHeadScanner.HEAD_SIZE);
         }
     }
 

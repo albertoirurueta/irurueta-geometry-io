@@ -215,45 +215,6 @@ class DXFLoaderTest {
     }
 
     /**
-     * Checks that the heads of DXF files are detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"0\nSECTION\n2\nHEADER\n", "  0\r\nSECTION\r\n", "999\ncomment\n0\nSECTION\n",
-            "999\nc1\n 999\nc2\n0\nSECTION", "0\nSECTION", "AutoCAD Binary DXF\r\n\u001a\0\u0000"})
-    void isDxfHead_whenDxf_returnsTrue(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertTrue(DXFLoader.isDxfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "0\n", "0", "SECTION\n", "0\nENDSEC\n", "999\ncomment\n", "999\n0\nENDSEC\n",
-            "OFF\n3 1 0\n", "AutoCAD Binary DX", "AutoCAD Binary DXG\r\n\u001a\0", "2\nSECTION\n"})
-    void isDxfHead_whenNotDxf_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertFalse(DXFLoader.isDxfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isDxfHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = "0\nSECTION\n".getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(DXFLoader.isDxfHead(bytes, 2));
-        assertFalse(DXFLoader.isDxfHead(bytes, 0));
-    }
-
-    /**
      * Checks that a file is valid, in each encoding, and can be loaded after validating it.
      *
      * @param encoding encoding.

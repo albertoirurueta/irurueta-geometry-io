@@ -496,7 +496,7 @@ final class JsonV2Writer {
      * @param material material to encode.
      */
     private static void appendPbr(final StringBuilder builder, final Material material) {
-        final var baseColor = material.getBaseColorToWrite();
+        final var baseColor = MaterialColors.baseColorToWrite(material);
         if (baseColor != null) {
             builder.append(nextKey(JsonV2Format.KEY_BASE_COLOR)).append('[')
                     .append(formatFloats(baseColor)).append(']');
@@ -507,7 +507,7 @@ final class JsonV2Writer {
         if (material.isRoughnessFactorAvailable()) {
             appendFloat(builder, JsonV2Format.KEY_ROUGHNESS, material.getRoughnessFactor());
         }
-        final var emissiveColor = material.getEmissiveColorToWrite();
+        final var emissiveColor = MaterialColors.emissiveColorToWrite(material);
         if (emissiveColor != null) {
             builder.append(nextKey(JsonV2Format.KEY_EMISSIVE_COLOR)).append('[')
                     .append(formatFloats(emissiveColor)).append(']');
