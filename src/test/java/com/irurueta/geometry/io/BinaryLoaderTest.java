@@ -16,25 +16,19 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.Chunk;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.ChunkField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.DescriptorField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.EntryField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.HeaderField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.MaterialField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.Property;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.PropertyField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.TextureField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.Chunk;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.ChunkField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.DescriptorField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.EntryField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.HeaderField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.MaterialField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.Property;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.PropertyField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.TextureField;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.statistics.UniformRandomizer;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
-
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -55,6 +49,15 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,7 +86,7 @@ import static org.mockito.Mockito.when;
 /**
  * Unit tests for {@link BinaryLoader}.
  */
-class BinaryLoaderTest {
+public class BinaryLoaderTest {
 
     /**
      * Number of vertices of a chunk of triangles without indices.
@@ -2514,7 +2517,7 @@ class BinaryLoaderTest {
     @Test
     void isValidFile_whenOnlyMagic_returnsFalse() throws Exception {
         final var f = tempDir.resolve("magic.bin").toFile();
-        Files.write(f.toPath(), BinaryV3Format.MAGIC);
+        Files.write(f.toPath(), BinaryV3Format.magic());
 
         try (final var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());

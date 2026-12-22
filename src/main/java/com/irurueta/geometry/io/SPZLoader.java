@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GzipFiles;
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import com.irurueta.geometry.io.internal.splat.SPZFormat;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;

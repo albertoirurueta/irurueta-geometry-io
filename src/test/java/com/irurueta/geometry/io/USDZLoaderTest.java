@@ -17,9 +17,8 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
+import com.irurueta.geometry.io.internal.core.GeometryFormatDetector;
+import com.irurueta.geometry.io.internal.usd.USDASceneReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +31,9 @@ import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;

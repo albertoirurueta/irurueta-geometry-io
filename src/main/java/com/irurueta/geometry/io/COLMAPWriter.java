@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.sfm.COLMAPCameraModel;
 import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.Closeable;

@@ -15,6 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.dxf.DXFEntityReader;
+import com.irurueta.geometry.io.internal.dxf.DXFFormat;
+import com.irurueta.geometry.io.internal.dxf.DXFGroupReader;
 import java.io.File;
 import java.io.IOException;
 

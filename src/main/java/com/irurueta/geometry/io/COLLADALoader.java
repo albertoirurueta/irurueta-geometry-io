@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.collada.COLLADAFormat;
+import com.irurueta.geometry.io.internal.collada.COLLADASceneReader;
+import com.irurueta.geometry.io.internal.core.StagedScene;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;

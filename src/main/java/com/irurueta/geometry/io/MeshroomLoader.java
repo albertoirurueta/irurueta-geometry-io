@@ -26,6 +26,8 @@ import com.irurueta.geometry.distortion.BrownConradyDistortion;
 import com.irurueta.geometry.distortion.Distortion;
 import com.irurueta.geometry.distortion.KannalaBrandtDistortion;
 import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.io.internal.json.JsonParser;
+import com.irurueta.geometry.io.internal.sfm.SfMFormat;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;

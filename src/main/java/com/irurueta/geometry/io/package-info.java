@@ -15,15 +15,23 @@
  */
 
 /**
- * This package contains classes to read and transcode 3D files in OBJ, STL or
- * PLY formats.
- * <p>
- * Support for custom binary and JSON formats is also provided
+ * This package contains classes to load, write and convert 3D files:
+ * <ul>
+ * <li>meshes in OBJ, PLY, STL, OFF, VTK, glTF and GLB, 3MF, USD (USDZ, USDA and USDC layers) and custom binary and JSON
+ * formats, and 3DS, COLLADA, DXF and VRML/X3D files, which are only read;</li>
+ * <li>Gaussian splats in 3DGS PLY, {@code .splat} and SPZ files;</li>
+ * <li>point clouds in XYZ and PTS, PCD, LAS and E57 files;</li>
+ * <li>structure-from-motion reconstructions in COLMAP, VisualSfM NVM, Bundler, Meshroom and E57 files.</li>
+ * </ul>
  * <p>
  * A file can be read in any of the supported formats using the required GeometryLoader implementation. A loader simply
  * allows reading a file iteratively in small chunks.
  * <p>
  * Writer implementations allow reading a 3D file using a GeometryLoader and write it to provided output stream using
  * the format implemented by the specific GeometryWriter being used (i.e. JSON, binary, etc.)
+ * <p>
+ * The public types of this package are the API of the library. The helpers they use are in the
+ * {@code com.irurueta.geometry.io.internal} packages, one for each format and {@code internal.core} for those shared by
+ * several formats, which are not part of the public API.
  */
 package com.irurueta.geometry.io;

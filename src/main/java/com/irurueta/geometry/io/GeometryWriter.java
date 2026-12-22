@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextureOutput;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;

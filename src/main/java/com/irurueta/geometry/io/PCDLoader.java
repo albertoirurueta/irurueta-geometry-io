@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.pcd.PCDDataKind;
+import com.irurueta.geometry.io.internal.pcd.PCDField;
+import com.irurueta.geometry.io.internal.pcd.PCDFormat;
+import com.irurueta.geometry.io.internal.pcd.PCDHeader;
+import com.irurueta.geometry.io.internal.pcd.PCDLzf;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;

@@ -15,6 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;

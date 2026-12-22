@@ -15,6 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.off.OFFFormat;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;

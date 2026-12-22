@@ -16,8 +16,10 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import org.junit.jupiter.api.Test;
-
+import com.irurueta.geometry.io.internal.core.TestTransformations;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -27,6 +29,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Set;
+import org.junit.jupiter.api.Test;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -620,7 +624,7 @@ class GLTFChunkWriterTest {
      */
     @Test
     void writeChunk_whenLargeTranslation_keepsDoublePrecision() throws Exception {
-        final var json = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var json = writeWithTransform(TestTransformations.transformation(new double[]{
                 1, 0, 0, EASTING,
                 0, 1, 0, NORTHING,
                 0, 0, 1, 0,
@@ -703,14 +707,14 @@ class GLTFChunkWriterTest {
      */
     @Test
     void writeChunk_whenOrthogonalTransforms_keepsMatrix() throws Exception {
-        final var rigid = writeWithTransform(ChunkTransformerTest.rotationZ());
-        final var scale = writeWithTransform(ChunkTransformerTest.scale());
-        final var reflection = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var rigid = writeWithTransform(TestTransformations.rotationZ());
+        final var scale = writeWithTransform(TestTransformations.scale());
+        final var reflection = writeWithTransform(TestTransformations.transformation(new double[]{
                 -1, 0, 0, 5,
                 0, 1, 0, 6,
                 0, 0, 1, 7,
                 0, 0, 0, 1}));
-        final var projective = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var projective = writeWithTransform(TestTransformations.transformation(new double[]{
                 0, -2, 0, 0,
                 2, 0, 0, 0,
                 0, 0, 2, 0,
@@ -734,9 +738,9 @@ class GLTFChunkWriterTest {
      */
     @Test
     void writeChunk_whenIdentityTransform_omitsMatrix() throws Exception {
-        final var identity = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var identity = writeWithTransform(TestTransformations.transformation(new double[]{
                 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}));
-        final var negated = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var negated = writeWithTransform(TestTransformations.transformation(new double[]{
                 -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1}));
 
         assertFalse(identity.contains("\"matrix\""), identity);
@@ -750,9 +754,9 @@ class GLTFChunkWriterTest {
      */
     @Test
     void writeChunk_whenShearOrPerspective_appliesTransform() throws Exception {
-        final var shear = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var shear = writeWithTransform(TestTransformations.transformation(new double[]{
                 1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}));
-        final var perspective = writeWithTransform(ChunkTransformerTest.transformation(new double[]{
+        final var perspective = writeWithTransform(TestTransformations.transformation(new double[]{
                 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.5, 1}));
 
         assertFalse(shear.contains("\"matrix\""), shear);
@@ -771,7 +775,7 @@ class GLTFChunkWriterTest {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(TRIANGLE);
         chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1});
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{
+        chunk.setTransform(TestTransformations.transformation(new double[]{
                 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}));
 
         final var lost = fixture.writer.writeChunk(chunk);
@@ -794,14 +798,14 @@ class GLTFChunkWriterTest {
         final var fixture = new Fixture();
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{2.0f, 4.0f, 2.0f});
-        chunk.setTransform(ChunkTransformerTest.transformation(transformation));
+        chunk.setTransform(TestTransformations.transformation(transformation));
 
         fixture.writer.writeChunk(chunk);
 
         assertFalse(fixture.json().contains("\"matrix\""));
         assertArrayEquals(new float[]{1.0f, 2.0f, 1.0f}, floats(fixture.bin(), 0, VERTEX_FLOATS), ERROR);
         assertThrows(LoaderException.class,
-                () -> writeWithTransform(ChunkTransformerTest.transformation(transformation)));
+                () -> writeWithTransform(TestTransformations.transformation(transformation)));
     }
 
     /**
@@ -815,7 +819,7 @@ class GLTFChunkWriterTest {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(TRIANGLE);
         chunk.setIndicesData(new int[]{0, 1, 2});
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{
+        chunk.setTransform(TestTransformations.transformation(new double[]{
                 -1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}));
 
         fixture.writer.writeChunk(chunk);

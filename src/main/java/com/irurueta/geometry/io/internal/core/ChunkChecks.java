@@ -1,0 +1,166 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.PrimitiveType;
+
+/**
+ * Checks that the arrays of a {@link DataChunk} are consistent, so that writers can trust their lengths and indices.
+ * Shared by the writers of the library.
+ */
+public final class ChunkChecks {
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Constructor.
+     */
+    private ChunkChecks() {
+    }
+
+    /**
+     * Runs every check on a chunk.
+     *
+     * @param chunk chunk to check.
+     * @return number of vertices of the chunk.
+     * @throws LoaderException if the length of any array does not match the number of vertices, or the indices are not
+     *                         valid for the primitive type.
+     */
+    public static int check(final DataChunk chunk) throws LoaderException {
+        final var indices = chunk.getIndicesData();
+        final var colorComponents = chunk.getColorComponents();
+        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
+                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;
+
+        final var vertexCount = checkVertexCount(chunk.getVerticesCoordinatesData());
+        checkLength(chunk.getNormalsData(), vertexCount, XYZ, "normals");
+        checkLength(chunk.getTextureCoordinatesData(), vertexCount, UV, "texture coordinates");
+        checkLength(chunk.getColorData(), vertexCount, colorComponents, "colors");
+        checkLength(chunk.getSecondTextureCoordinatesData(), vertexCount, UV, "second texture coordinates");
+        checkLength(chunk.getFloatColorData(), vertexCount, colorComponents, "float colors");
+        for (final var extra : chunk.getVertexAttributes()) {
+            requireLength(extra.getValues().length, vertexCount, extra.getComponents(),
+                    "vertex attribute " + extra.getName());
+        }
+        checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());
+        return vertexCount;
+    }
+
+    /**
+     * Checks the coordinates and gets the number of vertices.
+     *
+     * @param coords coordinates, which can be null.
+     * @return number of vertices.
+     * @throws LoaderException if the length is not a multiple of 3.
+     */
+    public static int checkVertexCount(final float[] coords) throws LoaderException {
+        if (coords == null) {
+            return 0;
+        }
+        if (coords.length % XYZ != 0) {
+            throw new LoaderException("The length of the coordinates is not a multiple of 3");
+        }
+        return coords.length / XYZ;
+    }
+
+    /**
+     * Checks that the length of an array is a number of values per vertex.
+     *
+     * @param length      length of the array.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    public static void requireLength(final int length, final int vertexCount, final int components,
+                                      final String name) throws LoaderException {
+        if (length != (long) vertexCount * components) {
+            throw new LoaderException("The length of the " + name + " is not " + components
+                    + " times the number of vertices");
+        }
+    }
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       float array or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final float[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+        if (array != null) {
+            requireLength(array.length, vertexCount, components, name);
+        }
+    }
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       colours or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws LoaderException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final short[] array, final int vertexCount, final int components,
+                                    final String name) throws LoaderException {
+        if (array != null) {
+            requireLength(array.length, vertexCount, components, name);
+        }
+    }
+
+    /**
+     * Checks the indices.
+     *
+     * @param indices              indices or null.
+     * @param vertexCount          number of vertices.
+     * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
+     * @throws LoaderException if the number of indices (or the number of vertices when there are no indices) is not a
+     *                         multiple of the vertices of a primitive, or an index is not lower than the number of
+     *                         vertices.
+     */
+    static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
+            throws LoaderException {
+        if (indices == null) {
+            if (vertexCount % verticesPerPrimitive != 0) {
+                throw new LoaderException("The number of vertices is not a multiple of " + verticesPerPrimitive);
+            }
+            return;
+        }
+        if (indices.length % verticesPerPrimitive != 0) {
+            throw new LoaderException("The number of indices is not a multiple of " + verticesPerPrimitive);
+        }
+        for (final var index : indices) {
+            if (index < 0 || index >= vertexCount) {
+                throw new LoaderException("Index " + index + " is not lower than the number of vertices "
+                        + vertexCount);
+            }
+        }
+    }
+}

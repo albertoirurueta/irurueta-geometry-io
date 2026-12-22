@@ -1,0 +1,847 @@
+/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Splits a chunk stored in a binary file (version 2 or 3) into several chunks
+ * having no more vertices than a limit.
+ * <p>
+ * The stored chunk is described by the position of each of its arrays in the
+ * file, so there is one implementation for both versions. Memory is bounded by
+ * the limit and not by the size of the stored chunk: indices are read through
+ * a reusable 64 KB buffer and, for each resulting chunk, only the attributes of
+ * its vertices are read, through windows of the same buffer placed at
+ * {@code array offset + index * element size}. Vertices are read in ascending
+ * order of their stored index, so runs of close vertices cost one read per
+ * window and not one per value. A window ends where the next vertex is far, so
+ * the bytes read depend on the vertices of the resulting chunk and not on the
+ * size of the stored one, even when triangles refer to vertices in any order.
+ * <p>
+ * A local implementation is needed because the geometry library has no
+ * equivalent for splitting meshes stored in a file, and because this class
+ * works with primitive data that is never held entirely in the heap.
+ */
+public final class ChunkSplitter {
+
+    /**
+     * Number of indices of a triangle.
+     */
+    public static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of components of a color with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Value of an empty slot of the map of vertices.
+     */
+    private static final int EMPTY = -1;
+
+    /**
+     * Maximum number of unused bytes between two vertices that are read in the
+     * same window. Reading them is cheaper than starting another window.
+     */
+    private static final int MAX_WINDOW_GAP = 1024;
+
+    /**
+     * Multiplier used to spread the keys of the map of vertices.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Number of bits of an integer.
+     */
+    private static final int INT_BITS = Integer.SIZE;
+
+    /**
+     * Minimum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MIN_MAP_BITS = 4;
+
+    /**
+     * Maximum number of bits of the capacity of the map of vertices.
+     */
+    private static final int MAX_MAP_BITS = 30;
+
+    /**
+     * Mask to obtain the lower 32 bits of a long.
+     */
+    private static final long LOW_MASK = 0xffffffffL;
+
+    /**
+     * Mask to obtain an unsigned byte.
+     */
+    private static final int UNSIGNED_BYTE_MASK = 0xff;
+
+    /**
+     * Mask to obtain an unsigned short.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Number of vertices of the average chunk that the initial capacity of the
+     * map of vertices is able to hold, as a multiple of the vertices.
+     */
+    private static final int MAP_LOAD_FACTOR_INVERSE = 2;
+
+    /**
+     * Reader of the file.
+     */
+    private final AbstractFileReaderAndWriter reader;
+
+    /**
+     * Stored chunk to be split.
+     */
+    private final StoredChunk stored;
+
+    /**
+     * Maximum number of vertices of the resulting chunks.
+     */
+    private final int maxVertices;
+
+    /**
+     * Reusable buffer to read from the file.
+     */
+    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];
+
+    /**
+     * View of the buffer, in the byte order of the file.
+     */
+    private final ByteBuffer byteBuffer;
+
+    /**
+     * Number of vertices of each primitive of the stored chunk.
+     */
+    private final int primitiveSize;
+
+    /**
+     * Number of indices (or vertices without indices) of the stored chunk.
+     */
+    private final long total;
+
+    /**
+     * Indicates that the stored chunk has indices.
+     */
+    private final boolean indexed;
+
+    /**
+     * Position (in indices or vertices) of the next element to be taken.
+     */
+    private long nextPosition;
+
+    /**
+     * Opacities of the vertices, which are returned as the fourth component of the float colors, or null.
+     */
+    private StoredArray opacities;
+
+    /**
+     * Stored index of each vertex of the chunk being built.
+     */
+    private long[] sortedVertices;
+
+    /**
+     * Stored index of each vertex of the chunk being built, in the order of
+     * their first use.
+     */
+    private int[] storedVertices;
+
+    /**
+     * Indices of the chunk being built.
+     */
+    private int[] newIndices;
+
+    /**
+     * Number of vertices of the chunk being built.
+     */
+    private int vertexCount;
+
+    /**
+     * Number of indices of the chunk being built.
+     */
+    private int indexCount;
+
+    /**
+     * Keys (stored vertices) of the map from stored to new vertices.
+     */
+    private int[] mapKeys;
+
+    /**
+     * Values (new vertices) of the map from stored to new vertices.
+     */
+    private int[] mapValues;
+
+    /**
+     * Shift used to obtain the slot of a key of the map.
+     */
+    private int mapShift;
+
+    /**
+     * File position of the start of the window of the buffer.
+     */
+    private long windowStart;
+
+    /**
+     * File position of the end of the window of the buffer.
+     */
+    private long windowEnd;
+
+    /**
+     * Constructor.
+     *
+     * @param reader      reader of the file.
+     * @param stored      stored chunk to be split.
+     * @param maxVertices maximum number of vertices of the resulting chunks.
+     * @throws LoaderException if the stored chunk has no positions, the number
+     *                         of indices is not a multiple of the size of the
+     *                         primitive, or a chunk of triangles cannot hold
+     *                         a single triangle.
+     */
+    public ChunkSplitter(final AbstractFileReaderAndWriter reader, final StoredChunk stored, final int maxVertices)
+            throws LoaderException {
+        this.reader = reader;
+        this.stored = stored;
+        this.maxVertices = maxVertices;
+        primitiveSize = stored.primitiveType().verticesPerPrimitive();
+        byteBuffer = ByteBuffer.wrap(buffer).order(stored.order());
+        indexed = stored.indices() != null && stored.indexCount() > 0;
+
+        if (stored.positions() == null) {
+            throw new LoaderException("Chunk without positions cannot be split");
+        }
+        if (indexed) {
+            if (stored.indexCount() % primitiveSize != 0) {
+                throw new LoaderException("Number of indices is not a multiple of the primitive size");
+            }
+            total = stored.indexCount();
+        } else {
+            total = stored.vertexCount();
+        }
+        if (maxVertices < primitiveSize) {
+            throw new LoaderException("The limit of vertices cannot hold a primitive");
+        }
+
+        final var capacity = ChunkArrays.initialCapacity(maxVertices);
+        storedVertices = new int[capacity];
+        sortedVertices = new long[capacity];
+        newIndices = new int[capacity];
+        resetMap(capacity);
+    }
+
+    /**
+     * Sets the opacities of the vertices, stored apart from the colors (as USD does). The chunks have float colors
+     * with 4 components: the stored colors (white if there are none) and the opacity.
+     *
+     * @param newOpacities array of floats with one component.
+     */
+    public void setOpacities(final StoredArray newOpacities) {
+        opacities = newOpacities;
+    }
+
+    /**
+     * Indicates if there are more chunks.
+     *
+     * @return true if there are more chunks, false otherwise.
+     */
+    public boolean hasNext() {
+        return nextPosition < total;
+    }
+
+    /**
+     * Gets the part of the stored chunk that has already been returned.
+     *
+     * @return value between 0 and 1.
+     */
+    public double getProgress() {
+        return (double) nextPosition / total;
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return next chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the file is corrupted.
+     */
+    public DataChunk next() throws IOException, LoaderException {
+        if (indexed) {
+            takeTriangles();
+        } else {
+            takeRange();
+        }
+        return buildChunk();
+    }
+
+    /**
+     * Takes the next consecutive range of vertices of a chunk without indices,
+     * made of whole primitives.
+     *
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void takeRange() throws LoaderException {
+        final var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,
+                total - nextPosition);
+        ensureVertexCapacity(count);
+        for (var i = 0; i < count; i++) {
+            storedVertices[i] = (int) (nextPosition + i);
+        }
+        vertexCount = count;
+        indexCount = 0;
+        nextPosition += count;
+    }
+
+    /**
+     * Takes the next whole primitives in order, while their new vertices fit.
+     *
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if an index is out of range.
+     */
+    private void takeTriangles() throws IOException, LoaderException {
+        final var indices = stored.indices();
+        final var size = indices.componentSize();
+        final var primitivesPerBlock = BinaryV3Reader.BUFFER_SIZE / size / primitiveSize;
+        final var group = new int[primitiveSize];
+
+        vertexCount = 0;
+        indexCount = 0;
+        clearMap();
+        var full = false;
+        while (nextPosition < total && !full) {
+            final var primitives = (int) Math.min(primitivesPerBlock, (total - nextPosition) / primitiveSize);
+            final var elements = primitives * primitiveSize;
+            reader.seek(indices.offset() + nextPosition * size);
+            readFully(elements * size);
+
+            for (var p = 0; p < primitives && !full; p++) {
+                for (var k = 0; k < primitiveSize; k++) {
+                    group[k] = indexAt(p * primitiveSize + k, size);
+                }
+                full = !addPrimitive(group);
+                if (!full) {
+                    nextPosition += primitiveSize;
+                }
+            }
+        }
+    }
+
+    /**
+     * Adds a primitive to the chunk being built, if it fits.
+     *
+     * @param group stored indices of the primitive.
+     * @return true if the primitive has been added, false if it does not fit.
+     * @throws LoaderException if an index is out of range.
+     */
+    private boolean addPrimitive(final int[] group) throws LoaderException {
+        var needed = 0;
+        for (var k = 0; k < group.length; k++) {
+            if (group[k] < 0 || group[k] >= stored.vertexCount()) {
+                throw new LoaderException("Index " + group[k] + " out of range");
+            }
+            if (lookup(group[k]) == EMPTY && !isRepeated(group, k)) {
+                needed++;
+            }
+        }
+        if (vertexCount + needed > maxVertices || indexCount + group.length > ChunkArrays.MAX_ARRAY_LENGTH) {
+            return false;
+        }
+
+        ensureIndexCapacity(indexCount + group.length);
+        for (final var index : group) {
+            var newIndex = lookup(index);
+            if (newIndex == EMPTY) {
+                newIndex = addVertex(index);
+            }
+            newIndices[indexCount++] = newIndex;
+        }
+        return true;
+    }
+
+    /**
+     * Indicates if a value of a group is repeated in a previous position.
+     *
+     * @param group stored indices of the primitive.
+     * @param k     position of the value to be checked.
+     * @return true if the value is repeated, false otherwise.
+     */
+    private static boolean isRepeated(final int[] group, final int k) {
+        for (var j = 0; j < k; j++) {
+            if (group[j] == group[k]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Adds a vertex to the chunk being built.
+     *
+     * @param storedVertex stored index of the vertex.
+     * @return new index of the vertex.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private int addVertex(final int storedVertex) throws LoaderException {
+        ensureVertexCapacity(vertexCount + 1);
+        final var newVertex = vertexCount++;
+        storedVertices[newVertex] = storedVertex;
+        if ((long) vertexCount * MAP_LOAD_FACTOR_INVERSE > mapKeys.length) {
+            resetMap(mapKeys.length * MAP_LOAD_FACTOR_INVERSE);
+            for (var i = 0; i < vertexCount; i++) {
+                put(storedVertices[i], i);
+            }
+        } else {
+            put(storedVertex, newVertex);
+        }
+        return newVertex;
+    }
+
+    /**
+     * Makes room for vertices.
+     *
+     * @param required number of vertices required.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void ensureVertexCapacity(final int required) throws LoaderException {
+        if (required > storedVertices.length) {
+            final var capacity = ChunkArrays.grow(storedVertices.length, required, maxVertices);
+            storedVertices = Arrays.copyOf(storedVertices, capacity);
+        }
+    }
+
+    /**
+     * Makes room for indices.
+     *
+     * @param required number of indices required.
+     * @throws LoaderException if the chunk is too large.
+     */
+    private void ensureIndexCapacity(final int required) throws LoaderException {
+        if (required > newIndices.length) {
+            final var capacity = ChunkArrays.grow(newIndices.length, required, ChunkArrays.MAX_ARRAY_LENGTH);
+            newIndices = Arrays.copyOf(newIndices, capacity);
+        }
+    }
+
+    /**
+     * Creates an empty map able to hold at least the given number of slots.
+     *
+     * @param minCapacity minimum number of slots.
+     */
+    private void resetMap(final int minCapacity) {
+        final var bits = Math.min(MAX_MAP_BITS,
+                Math.max(MIN_MAP_BITS, INT_BITS - Integer.numberOfLeadingZeros(minCapacity - 1)));
+        mapKeys = new int[1 << bits];
+        mapValues = new int[1 << bits];
+        mapShift = INT_BITS - bits;
+        Arrays.fill(mapKeys, EMPTY);
+    }
+
+    /**
+     * Empties the map of vertices.
+     */
+    private void clearMap() {
+        Arrays.fill(mapKeys, EMPTY);
+    }
+
+    /**
+     * Gets the slot where a key is or should be placed.
+     *
+     * @param key key of the map.
+     * @return slot of the key.
+     */
+    private int slot(final int key) {
+        var s = (key * HASH_MULTIPLIER) >>> mapShift;
+        while (mapKeys[s] != EMPTY && mapKeys[s] != key) {
+            s = (s + 1) & (mapKeys.length - 1);
+        }
+        return s;
+    }
+
+    /**
+     * Gets the new index of a stored vertex.
+     *
+     * @param key stored index.
+     * @return new index or {@link #EMPTY} if the vertex is not in the chunk.
+     */
+    private int lookup(final int key) {
+        final var s = slot(key);
+        return mapKeys[s] == EMPTY ? EMPTY : mapValues[s];
+    }
+
+    /**
+     * Stores the new index of a stored vertex.
+     *
+     * @param key   stored index.
+     * @param value new index.
+     */
+    private void put(final int key, final int value) {
+        final var s = slot(key);
+        mapKeys[s] = key;
+        mapValues[s] = value;
+    }
+
+    /**
+     * Reads the index at a position of the buffer.
+     *
+     * @param i    position in elements.
+     * @param size size of an index in bytes.
+     * @return index.
+     */
+    private int indexAt(final int i, final int size) {
+        return switch (size) {
+            case Byte.BYTES -> buffer[i] & UNSIGNED_BYTE_MASK;
+            case Short.BYTES -> byteBuffer.getShort(i * Short.BYTES) & UNSIGNED_SHORT_MASK;
+            default -> byteBuffer.getInt(i * Integer.BYTES);
+        };
+    }
+
+    /**
+     * Reads bytes into the buffer.
+     *
+     * @param length number of bytes to be read.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readFully(final int length) throws IOException, LoaderException {
+        var read = 0;
+        while (read < length) {
+            final var n = reader.read(buffer, read, length - read);
+            if (n <= 0) {
+                throw new LoaderException("Unexpected end of file");
+            }
+            read += n;
+        }
+    }
+
+    /**
+     * Gets the position of the buffer where the element of an array for a
+     * vertex of the chunk being built is, moving the window of the buffer when
+     * the element is not inside it. Elements of each array must be requested in
+     * ascending order.
+     *
+     * @param array array of the element.
+     * @param k     position of the vertex in the sorted vertices.
+     * @return position of the element in the buffer.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private int locate(final StoredArray array, final int k) throws IOException, LoaderException {
+        final var elementSize = array.components() * array.componentSize();
+        final var start = array.constant() ? array.offset()
+                : array.offset() + (sortedVertices[k] >>> Integer.SIZE) * elementSize;
+        if (start + elementSize > windowEnd) {
+            // extend the window while the next vertices are close and fit in the buffer
+            var end = start + elementSize;
+            for (var next = k + 1; next < vertexCount && !array.constant(); next++) {
+                final var nextStart = array.offset() + (sortedVertices[next] >>> Integer.SIZE) * elementSize;
+                final var nextEnd = nextStart + elementSize;
+                if (nextStart - end > MAX_WINDOW_GAP || nextEnd - start > buffer.length) {
+                    break;
+                }
+                end = nextEnd;
+            }
+            reader.seek(start);
+            readFully((int) (end - start));
+            windowStart = start;
+            windowEnd = end;
+        }
+        return (int) (start - windowStart);
+    }
+
+    /**
+     * Forgets the window of the buffer.
+     */
+    private void resetWindow() {
+        windowStart = 0;
+        windowEnd = 0;
+    }
+
+    /**
+     * Reads the arrays of the chunk being built.
+     *
+     * @return built chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private DataChunk buildChunk() throws IOException, LoaderException {
+        if (sortedVertices.length < vertexCount) {
+            sortedVertices = new long[storedVertices.length];
+        }
+        for (var i = 0; i < vertexCount; i++) {
+            sortedVertices[i] = ((long) storedVertices[i] << Integer.SIZE) | i;
+        }
+        Arrays.sort(sortedVertices, 0, vertexCount);
+
+        final var chunk = new DataChunk();
+        chunk.setMaterial(stored.material());
+        chunk.setPrimitiveType(stored.primitiveType());
+        if (stored.name() != null) {
+            chunk.setName(stored.name());
+        }
+        chunk.setTransform(stored.transform());
+        readPositions(chunk);
+        if (stored.colors() != null) {
+            chunk.setColorData(readColors(stored.colors()));
+            chunk.setColorComponents(stored.colors().components());
+        }
+        if (indexed) {
+            chunk.setIndicesData(Arrays.copyOf(newIndices, indexCount));
+        }
+        if (stored.texCoords() != null) {
+            chunk.setTextureCoordinatesData(readFloats(stored.texCoords()));
+        }
+        if (stored.normals() != null) {
+            chunk.setNormalsData(readFloats(stored.normals()));
+        }
+        readAdditionalArrays(chunk);
+        return chunk;
+    }
+
+    /**
+     * Reads the second texture coordinates, the float colours and the extra attributes of the chunk being built,
+     * when the stored chunk has them.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readAdditionalArrays(final DataChunk chunk) throws IOException, LoaderException {
+        if (stored.secondTexCoords() != null) {
+            chunk.setSecondTextureCoordinatesData(readFloats(stored.secondTexCoords()));
+        }
+        if (opacities != null) {
+            chunk.setFloatColorData(readColorsWithOpacities());
+            chunk.setColorComponents(RGBA_COMPONENTS);
+        } else if (stored.floatColors() != null) {
+            chunk.setFloatColorData(readFloats(stored.floatColors()));
+            chunk.setColorComponents(stored.floatColors().components());
+        }
+        for (final var extra : stored.extras()) {
+            final var array = extra.array();
+            chunk.addVertexAttribute(new VertexAttribute(extra.name(), array.components(), readFloats(array)));
+        }
+    }
+
+    /**
+     * Reads the colors of the chunk being built, with the opacities as the fourth component. Vertices of a chunk
+     * without colors are white.
+     *
+     * @return colors with 4 components for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private float[] readColorsWithOpacities() throws IOException, LoaderException {
+        final var result = new float[vertexCount * RGBA_COMPONENTS];
+        final var colors = stored.floatColors();
+        if (colors != null) {
+            resetWindow();
+            for (var k = 0; k < vertexCount; k++) {
+                final var position = locate(colors, k);
+                final var target = (int) (sortedVertices[k] & LOW_MASK) * RGBA_COMPONENTS;
+                for (var c = 0; c < XYZ_COMPONENTS; c++) {
+                    result[target + c] = byteBuffer.getFloat(position + c * Float.BYTES);
+                }
+            }
+        } else {
+            for (var i = 0; i < vertexCount; i++) {
+                for (var c = 0; c < XYZ_COMPONENTS; c++) {
+                    result[i * RGBA_COMPONENTS + c] = 1.0f;
+                }
+            }
+        }
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var position = locate(opacities, k);
+            result[(int) (sortedVertices[k] & LOW_MASK) * RGBA_COMPONENTS + XYZ_COMPONENTS] =
+                    byteBuffer.getFloat(position);
+        }
+        return result;
+    }
+
+    /**
+     * Reads the positions of the chunk being built and computes its bounding
+     * box.
+     *
+     * @param chunk chunk to be updated.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
+        final var array = stored.positions();
+        final var result = new float[vertexCount * XYZ_COMPONENTS];
+        var minX = Float.POSITIVE_INFINITY;
+        var minY = Float.POSITIVE_INFINITY;
+        var minZ = Float.POSITIVE_INFINITY;
+        var maxX = Float.NEGATIVE_INFINITY;
+        var maxY = Float.NEGATIVE_INFINITY;
+        var maxZ = Float.NEGATIVE_INFINITY;
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var key = sortedVertices[k];
+            final var position = locate(array, k);
+            final var target = (int) (key & LOW_MASK) * XYZ_COMPONENTS;
+            final var x = byteBuffer.getFloat(position);
+            final var y = byteBuffer.getFloat(position + Float.BYTES);
+            final var z = byteBuffer.getFloat(position + 2 * Float.BYTES);
+            result[target] = x;
+            result[target + 1] = y;
+            result[target + 2] = z;
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            minZ = Math.min(minZ, z);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+            maxZ = Math.max(maxZ, z);
+        }
+        chunk.setVerticesCoordinatesData(result);
+        chunk.setMinX(minX);
+        chunk.setMinY(minY);
+        chunk.setMinZ(minZ);
+        chunk.setMaxX(maxX);
+        chunk.setMaxY(maxY);
+        chunk.setMaxZ(maxZ);
+    }
+
+    /**
+     * Reads an array of floats for the vertices of the chunk being built.
+     *
+     * @param array array to be read.
+     * @return values for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private float[] readFloats(final StoredArray array) throws IOException, LoaderException {
+        final var components = array.components();
+        final var result = new float[vertexCount * components];
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var key = sortedVertices[k];
+            final var position = locate(array, k);
+            final var target = (int) (key & LOW_MASK) * components;
+            for (var c = 0; c < components; c++) {
+                result[target + c] = byteBuffer.getFloat(position + c * Float.BYTES);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Reads the colors for the vertices of the chunk being built.
+     *
+     * @param array array of colors, stored as unsigned bytes.
+     * @return colors for the vertices of the chunk.
+     * @throws IOException     if an I/O error occurs.
+     * @throws LoaderException if the end of the file is reached.
+     */
+    private short[] readColors(final StoredArray array) throws IOException, LoaderException {
+        final var components = array.components();
+        final var result = new short[vertexCount * components];
+        resetWindow();
+        for (var k = 0; k < vertexCount; k++) {
+            final var key = sortedVertices[k];
+            final var position = locate(array, k);
+            final var target = (int) (key & LOW_MASK) * components;
+            for (var c = 0; c < components; c++) {
+                result[target + c] = (short) (buffer[position + c] & UNSIGNED_BYTE_MASK);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Location of an array of a stored chunk.
+     *
+     * @param offset        position of the first byte of the array in the file.
+     * @param componentSize size in bytes of each component.
+     * @param components    number of components of each element.
+     * @param length        total number of values of the array.
+     * @param constant      true if the array has a single element that all the vertices share (it is never advanced).
+     */
+    public record StoredArray(long offset, int componentSize, int components, int length, boolean constant) {
+
+        /**
+         * Constructor of an array that has an element for each vertex.
+         *
+         * @param offset        position of the first byte of the array in the file.
+         * @param componentSize size in bytes of each component.
+         * @param components    number of components of each element.
+         * @param length        total number of values of the array.
+         */
+        public StoredArray(final long offset, final int componentSize, final int components, final int length) {
+            this(offset, componentSize, components, length, false);
+        }
+    }
+
+    /**
+     * Location of a named array of floats of a stored chunk, which is an extra attribute.
+     *
+     * @param name  name of the attribute.
+     * @param array location of its values.
+     */
+    public record StoredAttribute(String name, StoredArray array) {
+    }
+
+    /**
+     * Description of a chunk stored in a file, without its data.
+     *
+     * @param material        material of the chunk, or null.
+     * @param box             stored bounding box (min x, y, z, max x, y, z), or null if unknown.
+     * @param primitiveType   type of the primitives of the chunk.
+     * @param vertexCount     number of vertices.
+     * @param indexCount      number of indices.
+     * @param order           byte order of the file.
+     * @param positions       positions array.
+     * @param colors          colors array, or null.
+     * @param indices         indices array, or null.
+     * @param texCoords       texture coordinates array, or null.
+     * @param normals         normals array, or null.
+     * @param name            name of the chunk, or null.
+     * @param transform       node transformation of the chunk, or null.
+     * @param secondTexCoords second texture coordinates array, or null.
+     * @param floatColors     float colors array, or null.
+     * @param extras          extra attributes, in the order of the file (never null).
+     */
+    public record StoredChunk(Material material, float[] box, PrimitiveType primitiveType, long vertexCount,
+                       long indexCount, ByteOrder order, StoredArray positions, StoredArray colors,
+                       StoredArray indices, StoredArray texCoords, StoredArray normals, String name,
+                       ProjectiveTransformation3D transform, StoredArray secondTexCoords, StoredArray floatColors,
+                       List<StoredAttribute> extras) {
+
+        /**
+         * Compact constructor that keeps an unmodifiable copy of the extra attributes.
+         */
+        public StoredChunk {
+            extras = List.copyOf(extras);
+        }
+    }
+}

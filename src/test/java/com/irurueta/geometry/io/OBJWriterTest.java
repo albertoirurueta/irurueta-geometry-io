@@ -15,11 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
+import com.irurueta.geometry.io.internal.core.TestTransformations;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -32,6 +28,11 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -530,7 +531,7 @@ class OBJWriterTest {
     @Test
     void write_whenTransform_writesTransformedCoordinatesWithoutChangingChunk() throws Exception {
         final var chunk = triangle();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, TRANSLATION,
+        chunk.setTransform(TestTransformations.transformation(new double[]{1, 0, 0, TRANSLATION,
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1}));
@@ -1160,7 +1161,7 @@ class OBJWriterTest {
     @Test
     void write_whenReflection_writesReversedWinding() throws Exception {
         final var chunk = triangle();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{-1, 0, 0, 0,
+        chunk.setTransform(TestTransformations.transformation(new double[]{-1, 0, 0, 0,
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1}));

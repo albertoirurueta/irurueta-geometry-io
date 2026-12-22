@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.json.JsonGeometryReader;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
+import com.irurueta.geometry.io.internal.json.JsonV1Reader;
+import com.irurueta.geometry.io.internal.json.JsonV2Reader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,7 +28,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@link JsonV2Format}) or in the
+ * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@code JsonV2Format}) or in the
  * version 1 that it writes with {@link JsonWriter#VERSION_1}. The version is detected from the start of the file.
  * <p>
  * The structure of the document is read when {@link #load()} is called: textures are delivered to the listener (when

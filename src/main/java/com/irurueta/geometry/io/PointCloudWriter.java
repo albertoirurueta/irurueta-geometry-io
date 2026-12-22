@@ -15,6 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.StagedWriting;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;

@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkBuilder;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSFormat;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMaterialReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMesh;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMeshReader;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;

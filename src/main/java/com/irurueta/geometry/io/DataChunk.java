@@ -16,6 +16,7 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkTransformer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

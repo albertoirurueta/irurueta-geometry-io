@@ -15,6 +15,13 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GzipFiles;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.x3d.X3DClassicParser;
+import com.irurueta.geometry.io.internal.x3d.X3DFormat;
+import com.irurueta.geometry.io.internal.x3d.X3DSceneReader;
+import com.irurueta.geometry.io.internal.x3d.X3DXmlParser;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;

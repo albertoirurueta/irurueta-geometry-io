@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.core.XmlHeads;
+import com.irurueta.geometry.io.internal.vtk.VTKFormat;
+import com.irurueta.geometry.io.internal.vtk.VTKLegacyReader;
+import com.irurueta.geometry.io.internal.vtk.VTKXmlReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;

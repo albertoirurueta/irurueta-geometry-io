@@ -16,6 +16,14 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkTransforms;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;

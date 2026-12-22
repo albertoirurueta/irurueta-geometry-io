@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.xyz.XYZLayout;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;

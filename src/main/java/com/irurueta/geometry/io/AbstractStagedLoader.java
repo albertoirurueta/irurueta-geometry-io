@@ -15,6 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;

@@ -15,6 +15,13 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFChunkBuilder;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModelReader;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFPackage;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;

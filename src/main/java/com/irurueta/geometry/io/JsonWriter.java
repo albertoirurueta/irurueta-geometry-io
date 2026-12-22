@@ -16,6 +16,11 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.BoundingBox;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.json.JsonText;
+import com.irurueta.geometry.io.internal.json.JsonV2Writer;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;

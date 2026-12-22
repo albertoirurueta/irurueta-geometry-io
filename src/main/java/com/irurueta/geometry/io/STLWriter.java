@@ -15,6 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
 import java.io.BufferedOutputStream;
 import java.io.BufferedWriter;
 import java.io.File;

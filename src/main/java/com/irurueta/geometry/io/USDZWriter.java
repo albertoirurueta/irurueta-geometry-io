@@ -15,6 +15,17 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.usd.USDALayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDCLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDMaterialWriter;
+import com.irurueta.geometry.io.internal.usd.USDNames;
+import com.irurueta.geometry.io.internal.usd.USDZPackageWriter;
 import java.io.BufferedOutputStream;
 import java.io.Closeable;
 import java.io.File;

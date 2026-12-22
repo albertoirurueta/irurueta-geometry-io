@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+
 /**
  * Converts between Phong and physically based rendering (PBR) materials.
  * <p>

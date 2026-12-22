@@ -15,6 +15,16 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
+import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
