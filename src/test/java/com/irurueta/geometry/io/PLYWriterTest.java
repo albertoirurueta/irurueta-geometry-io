@@ -66,7 +66,7 @@ class PLYWriterTest {
     /**
      * Image used as texture.
      */
-    private static final String SOURCE_IMAGE = "images/hierronegro.jpg";
+    private static final String SOURCE_IMAGE = "obj/hierronegro.jpg";
 
     /**
      * Name of the texture image of tests.

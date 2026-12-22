@@ -861,7 +861,7 @@ class GLTFWriterTest {
         }
         final var glb = Glb.of(out.toByteArray());
         final var json = glb.jsonText();
-        final var image = Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath());
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
 
         parse(glb.json);
         assertTrue(json.contains("\"images\":[{\"bufferView\":"), json);
@@ -906,7 +906,7 @@ class GLTFWriterTest {
 
         parse(json.getBytes(StandardCharsets.UTF_8));
         assertTrue(json.contains("\"images\":[{\"uri\":\"" + JPEG_IMAGE + "\",\"mimeType\":\"image/jpeg\"}]"), json);
-        assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath()),
                 Files.readAllBytes(target.resolve(JPEG_IMAGE)));
         assertTrue(json.contains("\"uri\":\"out%20model.bin\""));
     }
@@ -1038,7 +1038,7 @@ class GLTFWriterTest {
             writer.write();
         }
 
-        assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath()),
                 images.get(JPEG_IMAGE).toByteArray());
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"uri\":\"" + JPEG_IMAGE + "\""));
 
@@ -1072,7 +1072,7 @@ class GLTFWriterTest {
         doAnswer(invocation -> {
             final var texture = invocation.<Texture>getArgument(1);
             texture.setValid(true);
-            return TestFiles.get("images/" + JPEG_IMAGE);
+            return TestFiles.get("obj/" + JPEG_IMAGE);
         }).when(listener).onValidateTexture(any(), any());
         final var out = new ByteArrayOutputStream();
 
@@ -1174,7 +1174,7 @@ class GLTFWriterTest {
 
         try (var loader = new OBJLoader(obj)) {
             final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
-            writer.setMaxGlbLength(Files.size(TestFiles.get("images/" + JPEG_IMAGE).toPath()) / 2);
+            writer.setMaxGlbLength(Files.size(TestFiles.get("obj/" + JPEG_IMAGE).toPath()) / 2);
             writer.setTemporaryFolder(staging.toFile());
 
             assertThrows(LoaderException.class, writer::write);
@@ -1426,7 +1426,7 @@ class GLTFWriterTest {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
         Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
                 StandardCopyOption.REPLACE_EXISTING);
         return Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();

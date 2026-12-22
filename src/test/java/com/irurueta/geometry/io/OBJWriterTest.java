@@ -945,7 +945,7 @@ class OBJWriterTest {
     @Test
     void write_whenTextureIsUnused_deletesCopiedImage() throws Exception {
         final var image = folder.resolve(TEXTURE_IMAGE);
-        Files.copy(TestFiles.get("images/" + TEXTURE_IMAGE).toPath(), image);
+        Files.copy(TestFiles.get("obj/" + TEXTURE_IMAGE).toPath(), image);
         final var target = Files.createDirectory(folder.resolve("target"));
         final var out = target.resolve(OUT_OBJ).toFile();
         final var listener = mock(GeometryWriterListener.class);
@@ -1001,7 +1001,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenStreamAndListener_writesLibraryAndTexturesToListenerStreams() throws Exception {
-        final var image = TestFiles.get("images/" + TEXTURE_IMAGE);
+        final var image = TestFiles.get("obj/" + TEXTURE_IMAGE);
         final var obj = new ByteArrayOutputStream();
         final var library = spy(new ByteArrayOutputStream());
         final var textureStream = spy(new ByteArrayOutputStream());
@@ -1066,7 +1066,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenListenerReturnsNullTextureStream_keepsReference() throws Exception {
-        final var image = TestFiles.get("images/" + TEXTURE_IMAGE);
+        final var image = TestFiles.get("obj/" + TEXTURE_IMAGE);
         final var library = new ByteArrayOutputStream();
         final var listener = mock(OBJWriterListener.class);
         doReturn(library).when(listener).onMaterialLibraryRequested(any(), anyString());
@@ -1218,7 +1218,7 @@ class OBJWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     private File copySourceFiles() throws IOException {
-        for (final var name : List.of("obj/" + TEXTURED_MTL, "images/" + TEXTURE_IMAGE)) {
+        for (final var name : List.of("obj/" + TEXTURED_MTL, "obj/" + TEXTURE_IMAGE)) {
             final var source = TestFiles.get(name);
             Files.copy(source.toPath(), folder.resolve(source.getName()), StandardCopyOption.REPLACE_EXISTING);
         }

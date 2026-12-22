@@ -90,7 +90,7 @@ public class BinaryWriterTest {
     /**
      * Name of the image copied as the texture of generated materials.
      */
-    private static final String SOURCE_TEXTURE_NAME = "images/hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "obj/hierronegro.jpg";
 
     /**
      * Name of the listener method notified when a texture is validated.

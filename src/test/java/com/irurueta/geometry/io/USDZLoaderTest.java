@@ -574,7 +574,7 @@ class USDZLoaderTest {
                 assertEquals(1, names.size());
                 assertNotNull(names.get(0));
                 assertNull(loader.getTextureFileName());
-                assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
+                assertArrayEquals(Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath()),
                         Files.readAllBytes(delivered.toPath()));
                 final var material = chunks.stream().map(DataChunk::getMaterial).filter(m -> m != null
                         && m.isBaseColorTextureMapAvailable()).findFirst().orElseThrow();
@@ -601,7 +601,7 @@ class USDZLoaderTest {
         final var missing = mock(USDZLoaderListener.class);
         final var textured = textured("missing.usda", "missing.jpg");
         final var outside = textured("sub/outside.usda", "../" + JPEG_IMAGE);
-        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), tempDir.resolve(JPEG_IMAGE),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), tempDir.resolve(JPEG_IMAGE),
                 StandardCopyOption.REPLACE_EXISTING);
 
         try (var withoutImages = new USDZLoader(file, plain);
@@ -908,7 +908,7 @@ class USDZLoaderTest {
         final var folder = Files.createDirectories(tempDir.resolve("textured" + packaged));
         Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
                 StandardCopyOption.REPLACE_EXISTING);
         final var obj = Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();

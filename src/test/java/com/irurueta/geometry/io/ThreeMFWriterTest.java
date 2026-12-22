@@ -383,7 +383,7 @@ class ThreeMFWriterTest {
         try (var loader = GeometryLoader.create(texturedGlb())) {
             new ThreeMFWriter(loader, source).write();
         }
-        final var image = Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath());
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
         final var folder = Files.createDirectories(tempDir.resolve("targets"));
 
         final var ply = folder.resolve("t.ply").toFile();
@@ -564,7 +564,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void write_whenSourceEmbedsImages_storesImage() throws Exception {
-        final var image = Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath());
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
         final var sources = new LinkedHashMap<String, File>();
         sources.put("binary", convertTextured(true));
         sources.put("json", convertTextured(false));
@@ -602,7 +602,7 @@ class ThreeMFWriterTest {
 
         assertEquals("3D/Textures/image_0.jpeg", names.get(0));
         assertEquals(Arrays.asList(MODEL, MODEL_RELS, ROOT_RELS, CONTENT_TYPES), names.subList(1, names.size()));
-        assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath()),
                 entries.get("3D/Textures/image_0.jpeg"));
         assertTrue(text(entries, MODEL).contains("texture2d"));
         assertTrue(text(entries, MODEL).contains("/3D/Textures/image_0.jpeg"));
@@ -1003,7 +1003,7 @@ class ThreeMFWriterTest {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
         Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
                 StandardCopyOption.REPLACE_EXISTING);
         return Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();

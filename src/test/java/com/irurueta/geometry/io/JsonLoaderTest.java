@@ -182,7 +182,7 @@ class JsonLoaderTest {
     /**
      * Name of the image used as texture.
      */
-    private static final String SOURCE_TEXTURE_NAME = "images/hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "obj/hierronegro.jpg";
 
     /**
      * Lines of a textured mesh.

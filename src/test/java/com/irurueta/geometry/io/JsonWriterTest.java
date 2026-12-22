@@ -109,7 +109,7 @@ class JsonWriterTest {
     /**
      * Name of the image copied as the texture of generated materials.
      */
-    private static final String SOURCE_TEXTURE_NAME = "images/hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "obj/hierronegro.jpg";
 
     /**
      * Name of the listener method notified when a texture is validated.
@@ -420,7 +420,7 @@ class JsonWriterTest {
         doAnswer(invocation -> {
             final Texture texture = invocation.getArgument(1);
             texture.setValid(true);
-            return findTexture(source.getParentFile(), new File(texture.getFileName()).getName());
+            return new File(source.getParentFile(), new File(texture.getFileName()).getName());
         }).when(listener).onValidateTexture(any(), any());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
@@ -2111,18 +2111,6 @@ class JsonWriterTest {
         doAnswer(invocation -> Integer.toString(invocation.<Texture>getArgument(1).getId()))
                 .when(listener).onRemoteTextureIdRequested(any(), any(), any());
         return listener;
-    }
-
-    /**
-     * Finds a texture next to the mesh that names it or, if it is not there, among the images.
-     *
-     * @param folder folder of the mesh file.
-     * @param name   name of the texture file.
-     * @return texture file.
-     */
-    private static File findTexture(final File folder, final String name) {
-        final var file = new File(folder, name);
-        return file.exists() ? file : TestFiles.get("images/" + name);
     }
 
     /**
