@@ -114,40 +114,6 @@ public abstract class GLTFBufferOutput implements Closeable {
     }
 
     /**
-     * Writes an array of integers in little-endian order.
-     *
-     * @param values array to write.
-     * @param offset index of the first value to write.
-     * @param length number of values to write.
-     * @return location of the written data.
-     * @throws IOException              if the data cannot be written.
-     * @throws IllegalArgumentException if offset and length are not within the array.
-     */
-    public Location writeInts(final int[] values, final int offset, final int length) throws IOException {
-        checkRange(values.length, offset, length);
-        final var start = beginArray((long) length * WORD_BYTES);
-        appendInts(values, offset, length);
-        return endArray(start, (long) length * WORD_BYTES);
-    }
-
-    /**
-     * Writes an array of shorts in little-endian order.
-     *
-     * @param values array to write.
-     * @param offset index of the first value to write.
-     * @param length number of values to write.
-     * @return location of the written data.
-     * @throws IOException              if the data cannot be written.
-     * @throws IllegalArgumentException if offset and length are not within the array.
-     */
-    public Location writeShorts(final short[] values, final int offset, final int length) throws IOException {
-        checkRange(values.length, offset, length);
-        final var start = beginArray((long) length * SHORT_BYTES);
-        appendShorts(values, offset, length);
-        return endArray(start, (long) length * SHORT_BYTES);
-    }
-
-    /**
      * Writes raw bytes, such as the content of an image.
      *
      * @param values array to write.
@@ -304,24 +270,6 @@ public abstract class GLTFBufferOutput implements Closeable {
     }
 
     /**
-     * Gets the index of the buffer being written.
-     *
-     * @return index of the buffer, starting at 0.
-     */
-    public int getBufferIndex() {
-        return bufferIndex;
-    }
-
-    /**
-     * Gets the number of buffers started so far.
-     *
-     * @return number of buffers.
-     */
-    public int getBufferCount() {
-        return bufferIndex + 1;
-    }
-
-    /**
      * Writes bytes to the destination.
      *
      * @param bytes  array containing the bytes.
@@ -340,6 +288,58 @@ public abstract class GLTFBufferOutput implements Closeable {
      */
     protected void nextBuffer(final int newIndex) throws IOException {
         throw new IOException("This destination holds a single buffer");
+    }
+
+    /**
+     * Writes an array of integers in little-endian order.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    Location writeInts(final int[] values, final int offset, final int length) throws IOException {
+        checkRange(values.length, offset, length);
+        final var start = beginArray((long) length * WORD_BYTES);
+        appendInts(values, offset, length);
+        return endArray(start, (long) length * WORD_BYTES);
+    }
+
+    /**
+     * Writes an array of shorts in little-endian order.
+     *
+     * @param values array to write.
+     * @param offset index of the first value to write.
+     * @param length number of values to write.
+     * @return location of the written data.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if offset and length are not within the array.
+     */
+    Location writeShorts(final short[] values, final int offset, final int length) throws IOException {
+        checkRange(values.length, offset, length);
+        final var start = beginArray((long) length * SHORT_BYTES);
+        appendShorts(values, offset, length);
+        return endArray(start, (long) length * SHORT_BYTES);
+    }
+
+    /**
+     * Gets the index of the buffer being written.
+     *
+     * @return index of the buffer, starting at 0.
+     */
+    int getBufferIndex() {
+        return bufferIndex;
+    }
+
+    /**
+     * Gets the number of buffers started so far.
+     *
+     * @return number of buffers.
+     */
+    int getBufferCount() {
+        return bufferIndex + 1;
     }
 
     /**
