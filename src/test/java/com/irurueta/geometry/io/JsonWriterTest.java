@@ -416,12 +416,6 @@ class JsonWriterTest {
         final var outF = tempDir.resolve(source.getName() + ".json").toFile();
         final var loader = createLoader(source);
         final var listener = createListener(source.getParentFile().toPath());
-        // M1112.mtl names a texture shared by several formats, which is stored with the other images
-        doAnswer(invocation -> {
-            final Texture texture = invocation.getArgument(1);
-            texture.setValid(true);
-            return new File(source.getParentFile(), new File(texture.getFileName()).getName());
-        }).when(listener).onValidateTexture(any(), any());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
