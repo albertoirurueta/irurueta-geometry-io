@@ -346,6 +346,10 @@ with the file. Measured with JDK 21 and `-Xmx200m` on a generated file of 1100 o
 32-bit size of the root chunk does not allow more), the peak heap stayed between 131 and 139 MB, the time was linear (6.0 s for the whole file and 3.1 to 3.7 s for
 half of it) and the loader returned 9 to 12 million triangles per second, against 31 to 33 million for `STLLoader` on a binary STL of similar size.
 
+=== Scientific and legacy formats: memory and speed
+
+The loaders of OFF, VTK, COLLADA, DXF and VRML and X3D (see xref:format-off.adoc[], xref:format-vtk.adoc[], xref:format-collada.adoc[], xref:format-dxf.adoc[] and xref:format-x3d.adoc[]) stage the arrays of each file in a temporary file (deleted when loading ends, fails or the loader is closed) and build the chunks from it, because those formats refer to vertices in any order and some give the indices before the coordinates. The writers of OFF and VTK stage the source once for the same reason. `SPLATLoader` reads records of 32 bytes in blocks, `SPZLoader` decompresses to a temporary file and `SPZWriter` keeps each array in a temporary file while writing. Measured with JDK 21 and `-Xmx200m` on generated files (over 2 GB for OFF, VTK, DXF and `.splat`), the heap stayed flat in every case, and the time was linear for faces in sequential order, for `.splat`, DXF, SPZ, VTP, X3D, COLLADA and PLY. Counts, positions and lengths are `long`, so files over 2 GB are handled, but vertex indices are 32-bit, so a mesh has at most 2^31 - 1 vertices. The public API only grows and `pom.xml` does not change.
+
 === Point clouds: memory and speed
 
 The loaders and writers of the point cloud formats (`XYZLoader`, `PCDLoader`, `LASLoader`, `E57Loader`, `XYZWriter`, `PCDWriter`,

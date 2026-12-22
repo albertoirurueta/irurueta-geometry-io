@@ -15,8 +15,6 @@
  */
 package com.irurueta.geometry.io;
 
-import com.irurueta.geometry.io.ThreeMFModel.ObjectKey;
-import com.irurueta.geometry.io.ThreeMFStagedModel.TriangleGroup;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,22 +23,20 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Distributes the triangles of a mesh by material while they are read, so that no pass over all the triangles is needed
- * for each material afterwards. Each material (a base material, or a group of colors, or of texture coordinates, or of
- * multiproperties, or none) has a block of triangles that is written to the staging when it is full. The positions of
- * the blocks of each material are kept, so the memory is that of the blocks (limited, and shared by all the materials
+ * Distributes the triangles of a mesh by key (for example a material) while they are read, so that no pass over all
+ * the triangles is needed for each key afterwards. Each triangle is a fixed number of integers (the indices of its
+ * corners and any other value that the user needs), and each key has a block of triangles that is written to the
+ * staging when it is full. The positions of
+ * the blocks of each key are kept, so the memory is that of the blocks (limited, and shared by all the keys
  * of the mesh) plus 12 bytes for each block.
  * <p>
  * A block grows, doubling, from {@link #INITIAL_TRIANGLES} triangles to {@link #MAX_BLOCK_TRIANGLES}. When the sum of
- * the blocks would exceed the limit, all of them are written and released, so with many materials the blocks are
+ * the blocks would exceed the limit, all of them are written and released, so with many keys the blocks are
  * small, but the memory never grows with the number of triangles. Instances are not thread safe.
+ *
+ * @param <K> type of the keys.
  */
-final class ThreeMFTriangleBlocks {
-
-    /**
-     * Number of integers of a triangle: 3 vertices and 3 properties.
-     */
-    static final int TRIANGLE_INTS = ThreeMFStagedModel.TRIANGLE_INTS;
+final class TriangleBlocks<K> {
 
     /**
      * Number of triangles that a block has when it is created.
@@ -53,19 +49,14 @@ final class ThreeMFTriangleBlocks {
     static final int MAX_BLOCK_TRIANGLES = 4096;
 
     /**
-     * Maximum number of integers of a block.
-     */
-    private static final int MAX_BLOCK_INTS = MAX_BLOCK_TRIANGLES * TRIANGLE_INTS;
-
-    /**
      * Number of blocks that the lists of positions have when they are created.
      */
     private static final int INITIAL_BLOCKS = 4;
 
     /**
-     * Blocks by material, in order of appearance.
+     * Blocks by key, in order of appearance.
      */
-    private final Map<GroupKey, Block> blocks = new LinkedHashMap<>();
+    private final Map<K, Block> blocks = new LinkedHashMap<>();
 
     /**
      * Blocks that hold triangles in memory.
@@ -76,6 +67,16 @@ final class ThreeMFTriangleBlocks {
      * Staging where the blocks are written.
      */
     private final ChunkStaging staging;
+
+    /**
+     * Number of integers of each triangle.
+     */
+    private final int triangleInts;
+
+    /**
+     * Maximum number of integers of a block.
+     */
+    private final int maxBlockInts;
 
     /**
      * Limit of the sum of the sizes of the blocks in memory, in integers.
@@ -91,50 +92,54 @@ final class ThreeMFTriangleBlocks {
      * Constructor.
      *
      * @param staging         staging in which blocks are written; it must have been started.
+     * @param triangleInts    number of integers of each triangle.
      * @param maxBufferedInts limit of the memory of all the blocks, in integers of 4 bytes.
-     * @throws IllegalArgumentException if the limit is not positive.
+     * @throws IllegalArgumentException if the limit or the number of integers of a triangle is not positive.
      */
-    ThreeMFTriangleBlocks(final ChunkStaging staging, final long maxBufferedInts) {
+    TriangleBlocks(final ChunkStaging staging, final int triangleInts, final long maxBufferedInts) {
         if (maxBufferedInts <= 0) {
             throw new IllegalArgumentException("the limit of memory must be positive");
         }
+        if (triangleInts <= 0) {
+            throw new IllegalArgumentException("the number of integers of a triangle must be positive");
+        }
+        this.triangleInts = triangleInts;
+        maxBlockInts = MAX_BLOCK_TRIANGLES * triangleInts;
         this.staging = staging;
         this.maxBufferedInts = maxBufferedInts;
     }
 
     /**
-     * Adds a triangle to the block of its material.
+     * Adds a triangle to the block of its key.
      *
-     * @param property  key of the property resource that defines the material, or {@code null} if there is none.
-     * @param baseIndex index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
-     * @param triangle  the {@link #TRIANGLE_INTS} values of the triangle: 3 vertices and 3 properties.
+     * @param key      key of the group of the triangle. It must implement {@code equals} and {@code hashCode}.
+     * @param triangle the integers of the triangle; only the first ones, as many as the constructor said, are used.
      * @throws IOException if a block cannot be written.
      */
-    void add(final ObjectKey property, final int baseIndex, final int[] triangle) throws IOException {
-        final var key = new GroupKey(property, baseIndex);
+    void add(final K key, final int[] triangle) throws IOException {
         var block = blocks.get(key);
         if (block == null) {
             block = new Block();
             blocks.put(key, block);
         }
         prepare(block);
-        System.arraycopy(triangle, 0, block.data, block.count * TRIANGLE_INTS, TRIANGLE_INTS);
+        System.arraycopy(triangle, 0, block.data, block.count * triangleInts, triangleInts);
         block.count++;
     }
 
     /**
      * Writes the pending triangles and returns the groups of the mesh. The instance can then be used for another mesh.
      *
-     * @return groups, one for each material, in order of appearance.
+     * @return groups, one for each key, in order of appearance.
      * @throws IOException if a block cannot be written.
      */
-    List<TriangleGroup> finish() throws IOException {
+    List<Group<K>> finish() throws IOException {
         flushAll();
-        final var result = new ArrayList<TriangleGroup>(blocks.size());
+        final var result = new ArrayList<Group<K>>(blocks.size());
         for (final var entry : blocks.entrySet()) {
             final var block = entry.getValue();
-            result.add(new TriangleGroup(entry.getKey().property(), entry.getKey().baseIndex(),
-                    Arrays.copyOf(block.positions, block.blockCount), Arrays.copyOf(block.counts, block.blockCount)));
+            result.add(new Group<>(entry.getKey(), Arrays.copyOf(block.positions, block.blockCount),
+                    Arrays.copyOf(block.counts, block.blockCount)));
         }
         blocks.clear();
         return result;
@@ -148,19 +153,19 @@ final class ThreeMFTriangleBlocks {
      */
     private void prepare(final Block block) throws IOException {
         final var oldLength = block.data == null ? 0 : block.data.length;
-        if (oldLength > 0 && block.count * TRIANGLE_INTS < oldLength) {
+        if (oldLength > 0 && block.count * triangleInts < oldLength) {
             return;
         }
-        if (oldLength == MAX_BLOCK_INTS) {
+        if (oldLength == maxBlockInts) {
             flush(block);
             return;
         }
         var from = oldLength;
-        var to = from == 0 ? INITIAL_TRIANGLES * TRIANGLE_INTS : Math.min(from * 2, MAX_BLOCK_INTS);
+        var to = from == 0 ? INITIAL_TRIANGLES * triangleInts : Math.min(from * 2, maxBlockInts);
         if (buffered + to - from > maxBufferedInts && !active.isEmpty()) {
             flushAll();
             from = 0;
-            to = INITIAL_TRIANGLES * TRIANGLE_INTS;
+            to = INITIAL_TRIANGLES * triangleInts;
         }
         block.data = from == 0 ? new int[to] : Arrays.copyOf(block.data, to);
         buffered += to - from;
@@ -202,7 +207,7 @@ final class ThreeMFTriangleBlocks {
         block.positions[block.blockCount] = staging.position();
         block.counts[block.blockCount] = block.count;
         block.blockCount++;
-        final var length = block.count * TRIANGLE_INTS;
+        final var length = block.count * triangleInts;
         for (var i = 0; i < length; i++) {
             staging.putInt(block.data[i]);
         }
@@ -210,16 +215,18 @@ final class ThreeMFTriangleBlocks {
     }
 
     /**
-     * Material of a group of triangles.
+     * Blocks of the triangles of a key, in the staging.
      *
-     * @param property  key of the property resource, or {@code null}.
-     * @param baseIndex index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @param key       key of the group.
+     * @param positions position of each written block in the staging, in bytes.
+     * @param counts    number of triangles of each block.
+     * @param <K>       type of the key.
      */
-    private record GroupKey(ObjectKey property, int baseIndex) {
+    record Group<K>(K key, long[] positions, int[] counts) {
     }
 
     /**
-     * Triangles of a material: the ones in memory, and the position of the ones already written.
+     * Triangles of a key: the ones in memory, and the position of the ones already written.
      */
     private static final class Block {
 

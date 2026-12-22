@@ -63,6 +63,52 @@ final class GeometryFormatDetector {
     private static final String THREE_DS_EXTENSION = ".3ds";
 
     /**
+     * Extension of OFF files, in lower case and including the dot.
+     */
+    private static final String OFF_EXTENSION = ".off";
+
+    /**
+     * Extension of legacy VTK files, in lower case and including the dot.
+     */
+    private static final String VTK_EXTENSION = ".vtk";
+
+    /**
+     * Extension of XML VTK PolyData files, in lower case and including the dot.
+     */
+    private static final String VTP_EXTENSION = ".vtp";
+
+    /**
+     * Extension of COLLADA files, in lower case and including the dot.
+     */
+    private static final String COLLADA_EXTENSION = ".dae";
+
+    /**
+     * Extension of DXF files, in lower case and including the dot.
+     */
+    private static final String DXF_EXTENSION = ".dxf";
+
+    /**
+     * Extensions of VRML and X3D files, in lower case and including the dot. {@code .x3db} is the binary encoding,
+     * which is recognised so that loading it gives a clear error.
+     */
+    private static final String[] X3D_EXTENSIONS = {".wrl", ".wrz", ".x3d", ".x3dv", ".x3db"};
+
+    /**
+     * Extension of {@code .splat} files, in lower case and including the dot.
+     */
+    private static final String SPLAT_EXTENSION = ".splat";
+
+    /**
+     * Extension of SPZ files, in lower case and including the dot.
+     */
+    private static final String SPZ_EXTENSION = ".spz";
+
+    /**
+     * Root element of XML VTK files.
+     */
+    private static final String VTK_ROOT = "VTKFile";
+
+    /**
      * Extension of JSON files, in lower case and including the dot.
      */
     private static final String JSON_EXTENSION = ".json";
@@ -242,7 +288,9 @@ final class GeometryFormatDetector {
      * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), 3DS (see
      * {@link ThreeDSLoader#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see {@link JsonLoader#isJsonHead(byte[], int)}), glTF (see
      * {@link GLTFLoader#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
-     * {@link XYZLoader#isValidFile()}). NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) are detected
+     * {@link XYZLoader#isValidFile()}). A {@code .splat} file (extension and a length multiple of 32) is
+     * detected right after PLY; SPZ (gzip with {@code NGSP}, or {@code NGSP}), OFF, VTK, COLLADA, VRML / X3D (also
+     * gzipped) and DXF, right before binary v2. NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) are detected
      * by their first line before PCD and text point clouds, and Meshroom by a top-level JSON object with an array
      * member {@code views}, {@code intrinsics}, {@code poses} or {@code structure} before JSON. If the content is not recognised, the file extension is used,
      * ignoring case.
@@ -262,6 +310,9 @@ final class GeometryFormatDetector {
 
         if (startsWithPlyMagic(head)) {
             return GeometryFormat.PLY;
+        }
+        if (isSplatFile(file)) {
+            return GeometryFormat.SPLAT;
         }
         final var sfmFormat = detectSfmText(file);
         if (sfmFormat != null) {
@@ -291,6 +342,10 @@ final class GeometryFormatDetector {
         if (ThreeDSLoader.isThreeDSHead(head, head.length, file.length())) {
             return GeometryFormat.THREE_DS;
         }
+        final var scientific = detectScientific(file);
+        if (scientific != null) {
+            return scientific;
+        }
         if (head.length > 0 && head[0] == BINARY_VERSION && !hasExactBinaryStlLength(file)) {
             return GeometryFormat.BINARY2;
         }
@@ -314,6 +369,62 @@ final class GeometryFormatDetector {
             return GeometryFormat.XYZ;
         }
         return detectByExtension(file.getName());
+    }
+
+    /**
+     * Indicates whether a file is a {@code .splat} file: it has no magic number, so its extension and a length that
+     * is a non-zero multiple of the size of a record are required.
+     *
+     * @param file file to be inspected.
+     * @return true if the file can be a {@code .splat} file.
+     */
+    private static boolean isSplatFile(final File file) {
+        final var length = file.length();
+        return file.getName().toLowerCase(Locale.ROOT).endsWith(SPLAT_EXTENSION) && length > 0
+                && length % SPLATLoader.RECORD_BYTES == 0;
+    }
+
+    /**
+     * Detects SPZ, OFF, VTK, COLLADA, VRML / X3D and DXF files by content. Gzip files are decompressed to inspect
+     * their leading bytes, because SPZ and gzipped VRML / X3D are gzip files. A file with extension {@code .off}
+     * is OFF even if it has no keyword, because the keyword is optional.
+     *
+     * @param file file to be inspected.
+     * @return detected format, or null if the file is none of them.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static GeometryFormat detectScientific(final File file) throws IOException {
+        final byte[] head;
+        try (InputStream in = Files.newInputStream(file.toPath())) {
+            head = in.readNBytes(X3DLoader.HEAD_SIZE);
+        }
+        final var name = file.getName();
+        if (GzipFiles.isGzip(head)) {
+            final var inner = GzipFiles.readHead(file, X3DLoader.HEAD_SIZE);
+            if (SPZLoader.isSpzMagic(inner)) {
+                return GeometryFormat.SPZ;
+            }
+            return X3DLoader.isX3DHead(inner, name) ? GeometryFormat.X3D : null;
+        }
+        if (SPZLoader.isSpzMagic(head)) {
+            return GeometryFormat.SPZ;
+        }
+        if (OFFLoader.isOffHead(head, head.length)) {
+            return GeometryFormat.OFF;
+        }
+        if (VTKLoader.isLegacyHead(head, head.length) || VTK_ROOT.equals(XmlHeads.rootName(head))) {
+            return GeometryFormat.VTK;
+        }
+        if (COLLADALoader.isColladaHead(head, head.length)) {
+            return GeometryFormat.COLLADA;
+        }
+        if (X3DLoader.isX3DHead(head, name)) {
+            return GeometryFormat.X3D;
+        }
+        if (DXFLoader.isDxfHead(head, head.length)) {
+            return GeometryFormat.DXF;
+        }
+        return name.toLowerCase(Locale.ROOT).endsWith(OFF_EXTENSION) ? GeometryFormat.OFF : null;
     }
 
     /**
@@ -681,6 +792,36 @@ final class GeometryFormatDetector {
     }
 
     /**
+     * Detects OFF, VTK, COLLADA, DXF, VRML / X3D, {@code .splat} and SPZ from a lower case file name.
+     *
+     * @param lower file name in lower case.
+     * @return detected format, or null if the extension is none of them.
+     */
+    private static GeometryFormat detectScientificByExtension(final String lower) {
+        if (lower.endsWith(OFF_EXTENSION)) {
+            return GeometryFormat.OFF;
+        }
+        if (lower.endsWith(VTK_EXTENSION) || lower.endsWith(VTP_EXTENSION)) {
+            return GeometryFormat.VTK;
+        }
+        if (lower.endsWith(COLLADA_EXTENSION)) {
+            return GeometryFormat.COLLADA;
+        }
+        if (lower.endsWith(DXF_EXTENSION)) {
+            return GeometryFormat.DXF;
+        }
+        for (final var extension : X3D_EXTENSIONS) {
+            if (lower.endsWith(extension)) {
+                return GeometryFormat.X3D;
+            }
+        }
+        if (lower.endsWith(SPLAT_EXTENSION)) {
+            return GeometryFormat.SPLAT;
+        }
+        return lower.endsWith(SPZ_EXTENSION) ? GeometryFormat.SPZ : null;
+    }
+
+    /**
      * Detects a format from a file name extension, ignoring case.
      *
      * @param name file name.
@@ -699,6 +840,10 @@ final class GeometryFormatDetector {
         }
         if (lower.endsWith(OBJ_EXTENSION)) {
             return GeometryFormat.OBJ;
+        }
+        final var scientific = detectScientificByExtension(lower);
+        if (scientific != null) {
+            return scientific;
         }
         if (lower.endsWith(JSON_EXTENSION)) {
             return GeometryFormat.JSON;

@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `OFFLoader`, `OFFWriter`, `VTKLoader`, `VTKWriter`, `VTKStorageMode`, `COLLADALoader`, `COLLADAUpAxis`, `DXFLoader`, `X3DLoader`,
+  `SPLATLoader`, `SPLATWriter`, `SPZLoader`, `SPZWriter` and `GeometryFormat.OFF`, `VTK`, `COLLADA`, `DXF`, `X3D`, `SPLAT` and `SPZ`
+  (appended after `THREE_DS`): read OFF, VTK (legacy ASCII and binary, XML `.vtp` with ASCII, base64, raw and zlib data),
+  COLLADA 1.4 and 1.5 (scene graph flattened, `getMetersPerUnit()` and `getUpAxis()`), DXF (text and binary: `3DFACE`, polyface
+  `POLYLINE`, `MESH`, `INSERT`), VRML 2.0 and X3D (`.wrl`, `.x3dv`, `.x3d` and gzipped) and Gaussian splats (`.splat` and SPZ versions
+  1 to 3, with the values of the 3DGS PLY convention), and write OFF, VTK, `.splat` and SPZ (versions 2 and 3). Polygons are
+  triangulated and `GeometryLoader.create(File)` recognises the formats by content and extension (a `.splat` file by its extension
+  and a length multiple of 32). Data is staged in temporary files, so the heap does not grow with the size of the file. No new dependency.
 - `ThreeDSLoader` and `GeometryFormat.THREE_DS`: read the meshes and materials of 3DS files (Autodesk 3D Studio): triangles,
   texture coordinates, material groups, smoothing groups (the normals are computed from them), colours, shininess,
   transparency, the two-sided flag and the diffuse texture by file name. The keyframer, cameras, lights and other maps are

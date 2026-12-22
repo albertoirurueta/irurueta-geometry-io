@@ -141,7 +141,7 @@ class ThreeMFModelReaderTest {
     /**
      * Triangles of the test with many blocks.
      */
-    private static final int MANY_TRIANGLES = ThreeMFTriangleBlocks.MAX_BLOCK_TRIANGLES * 3 + 5;
+    private static final int MANY_TRIANGLES = TriangleBlocks.MAX_BLOCK_TRIANGLES * 3 + 5;
 
     /**
      * Number of base materials of some tests.
@@ -820,7 +820,7 @@ class ThreeMFModelReaderTest {
             assertEquals(MANY_TRIANGLES, group.getTriangleCount());
             assertTrue(group.getBlockCount() >= MIN_BLOCKS);
             for (var b = 0; b < group.getBlockCount(); b++) {
-                assertTrue(group.getBlockTriangles(b) <= ThreeMFTriangleBlocks.MAX_BLOCK_TRIANGLES);
+                assertTrue(group.getBlockTriangles(b) <= TriangleBlocks.MAX_BLOCK_TRIANGLES);
                 if (b > 0) {
                     assertEquals(group.getBlockPosition(b - 1) + (long) group.getBlockTriangles(b - 1)
                             * ThreeMFStagedModel.TRIANGLE_BYTES, group.getBlockPosition(b));

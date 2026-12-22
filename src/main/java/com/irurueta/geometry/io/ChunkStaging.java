@@ -22,6 +22,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 /**
  * Temporary file where the arrays of a chunk of a JSON document are copied, in little-endian, when the chunk has more
@@ -30,9 +31,16 @@ import java.nio.file.Path;
  * (or, when the chunk turns out to fit in the limit, read back by this class).
  * <p>
  * The same file is reused by every chunk, it is created when first needed and it is deleted by {@link #close()}.
- * Instances are not thread safe.
+ * The block used to write grows from {@link #INITIAL_BUFFER_SIZE} bytes and it is released by {@link #end()},
+ * {@link #releaseBuffer()} and {@link #close()}, and reading uses temporary blocks, so finished stagings do not
+ * retain memory. Instances are not thread safe.
  */
 final class ChunkStaging {
+
+    /**
+     * Number of bytes of the block used to write when it is allocated.
+     */
+    static final int INITIAL_BUFFER_SIZE = 256;
 
     /**
      * Prefix of the name of the temporary file.
@@ -55,14 +63,19 @@ final class ChunkStaging {
     private static final int SHORT_MASK = 0xFFFF;
 
     /**
-     * Block used to write and to read the file.
+     * Block of a staging that has nothing buffered.
      */
-    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];
+    private static final byte[] EMPTY = new byte[0];
+
+    /**
+     * Block used to write the file, empty if nothing is buffered.
+     */
+    private byte[] buffer = EMPTY;
 
     /**
      * Little-endian view of the block.
      */
-    private final ByteBuffer view = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);
+    private ByteBuffer view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
 
     /**
      * Temporary file, or null if it has not been needed yet.
@@ -164,6 +177,27 @@ final class ChunkStaging {
     }
 
     /**
+     * Gets the memory used by the block that holds bytes not yet written to the file.
+     *
+     * @return size of the block in bytes, 0 if there is none.
+     */
+    int bufferLength() {
+        return buffer.length;
+    }
+
+    /**
+     * Writes the buffered bytes to the file and releases the block, which is allocated again by the next value. The
+     * file can still be written afterwards.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void releaseBuffer() throws IOException {
+        flushBlock();
+        buffer = EMPTY;
+        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    /**
      * Finishes writing the file, so that it can be read.
      *
      * @throws IOException if an I/O error occurs.
@@ -173,7 +207,7 @@ final class ChunkStaging {
             return;
         }
         try {
-            flushBlock();
+            releaseBuffer();
         } finally {
             closeOutput();
         }
@@ -203,14 +237,16 @@ final class ChunkStaging {
      */
     float[] readFloats(final long offset, final int count) throws IOException, LoaderException {
         final var result = new float[count];
-        final var perBlock = buffer.length / Float.BYTES;
+        final var perBlock = BinaryV3Reader.BUFFER_SIZE / Float.BYTES;
+        final var block = new byte[Math.min(perBlock, count) * Float.BYTES];
+        final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
         reader.seek(offset);
         while (done < count) {
             final var n = Math.min(perBlock, count - done);
-            readBlock(n * Float.BYTES);
+            readBlock(block, n * Float.BYTES);
             for (var i = 0; i < n; i++) {
-                result[done + i] = view.getFloat(i * Float.BYTES);
+                result[done + i] = values.getFloat(i * Float.BYTES);
             }
             done += n;
         }
@@ -230,17 +266,19 @@ final class ChunkStaging {
      */
     int[] readInts(final long offset, final int size, final int count) throws IOException, LoaderException {
         final var result = new int[count];
-        final var perBlock = buffer.length / size;
+        final var perBlock = BinaryV3Reader.BUFFER_SIZE / size;
+        final var block = new byte[Math.min(perBlock, count) * size];
+        final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
         reader.seek(offset);
         while (done < count) {
             final var n = Math.min(perBlock, count - done);
-            readBlock(n * size);
+            readBlock(block, n * size);
             for (var i = 0; i < n; i++) {
                 result[done + i] = switch (size) {
-                    case Byte.BYTES -> buffer[i] & BYTE_MASK;
-                    case Short.BYTES -> view.getShort(i * Short.BYTES) & SHORT_MASK;
-                    default -> view.getInt(i * Integer.BYTES);
+                    case Byte.BYTES -> block[i] & BYTE_MASK;
+                    case Short.BYTES -> values.getShort(i * Short.BYTES) & SHORT_MASK;
+                    default -> values.getInt(i * Integer.BYTES);
                 };
             }
             done += n;
@@ -259,13 +297,14 @@ final class ChunkStaging {
      */
     short[] readBytes(final long offset, final int count) throws IOException, LoaderException {
         final var result = new short[count];
+        final var block = new byte[Math.min(BinaryV3Reader.BUFFER_SIZE, count)];
         var done = 0;
         reader.seek(offset);
         while (done < count) {
-            final var n = Math.min(buffer.length, count - done);
-            readBlock(n);
+            final var n = Math.min(block.length, count - done);
+            readBlock(block, n);
             for (var i = 0; i < n; i++) {
-                result[done + i] = (short) (buffer[i] & BYTE_MASK);
+                result[done + i] = (short) (block[i] & BYTE_MASK);
             }
             done += n;
         }
@@ -302,6 +341,9 @@ final class ChunkStaging {
     void close() {
         closeReader();
         closeOutput();
+        buffer = EMPTY;
+        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
+        length = 0;
         if (path != null) {
             try {
                 Files.deleteIfExists(path);
@@ -320,8 +362,23 @@ final class ChunkStaging {
      */
     private void reserve(final int bytes) throws IOException {
         if (length + bytes > buffer.length) {
-            flushBlock();
+            grow();
         }
+    }
+
+    /**
+     * Allocates the block, doubles it up to {@link BinaryV3Reader#BUFFER_SIZE} bytes, or writes it when it cannot
+     * grow.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void grow() throws IOException {
+        if (buffer.length >= BinaryV3Reader.BUFFER_SIZE) {
+            flushBlock();
+            return;
+        }
+        buffer = Arrays.copyOf(buffer, Math.max(INITIAL_BUFFER_SIZE, buffer.length * 2));
+        view = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);
     }
 
     /**
@@ -347,16 +404,17 @@ final class ChunkStaging {
     }
 
     /**
-     * Reads bytes from the reader into the block.
+     * Reads bytes from the reader into a block.
      *
+     * @param block block that receives the bytes.
      * @param bytes number of bytes to be read.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if the end of the file is reached.
      */
-    private void readBlock(final int bytes) throws IOException, LoaderException {
+    private void readBlock(final byte[] block, final int bytes) throws IOException, LoaderException {
         var read = 0;
         while (read < bytes) {
-            final var n = reader.read(buffer, read, bytes - read);
+            final var n = reader.read(block, read, bytes - read);
             if (n <= 0) {
                 throw new LoaderException("Unexpected end of the temporary file");
             }

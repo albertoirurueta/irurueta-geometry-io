@@ -66,7 +66,7 @@ Latest snapshot:
 ## How It Works
 
 irurueta-geometry-io reads, writes and converts 3D mesh files between different formats. It reads and writes the OBJ,
-STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
+STL and PLY formats and a custom binary format (binary v3, which also loads v2), JSON (version 2, which also loads version 1) glTF 2.0 (`.glb` and `.gltf`) 3MF (`.3mf`) and writes USD (`.usdz`, `.usda` and `.usdc`; it reads back USDA), reads 3DS (`.3ds` of Autodesk 3D Studio, meshes and materials), reads and writes OFF and VTK (legacy and XML PolyData), reads COLLADA, DXF and VRML and X3D, reads and writes Gaussian splats in `.splat` and SPZ (3DGS PLY goes through PLY), and reads and writes point clouds in XYZ (also PTS, ASC and TXT), PCD, LAS (1.0 to 1.4, not LAZ) and E57, and reads structure-from-motion reconstructions (cameras, image poses, tracks and sparse points) in COLMAP (text and binary, also written), VisualSfM NVM, Bundler and Meshroom, and is built so that a large 3D file can
 be processed a small chunk at a time instead of being held entirely in memory.
 
 Two abstractions carry the whole library:
@@ -130,6 +130,16 @@ every writer, and `GeometryLoader.create(File)` recognises it by content.
 
 ```java
 final var writer = new GLTFWriter(GeometryLoader.create(new File("input.3ds")), new File("output.glb"));
+writer.write();
+```
+
+`OFFLoader`, `VTKLoader`, `COLLADALoader`, `DXFLoader` and `X3DLoader` read the scientific and legacy mesh formats (OFF, VTK, COLLADA,
+DXF and VRML / X3D, with polygons triangulated and scene graphs flattened), and `OFFWriter` and `VTKWriter` write OFF and VTK.
+Gaussian splats are read and written as 3DGS PLY (`PLYLoader`, `PLYWriter`), `.splat` (`SPLATLoader`, `SPLATWriter`) and SPZ
+(`SPZLoader` for versions 1 to 3, `SPZWriter` for versions 2 and 3), all with the values of the 3DGS PLY convention.
+
+```java
+final var writer = new SPZWriter(GeometryLoader.create(new File("scene.ply")), new File("scene.spz"));
 writer.write();
 ```
 

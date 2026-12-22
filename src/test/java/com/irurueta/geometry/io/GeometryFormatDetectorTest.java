@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteOrder;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.stream.IntStream;
+import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -59,6 +61,11 @@ class GeometryFormatDetectorTest {
      * Size in bytes of a binary STL file without facets (header and facet count).
      */
     private static final int EMPTY_BINARY_STL_SIZE = STL_HEADER_SIZE + 4;
+
+    /**
+     * Size in bytes of a record of a {@code .splat} file.
+     */
+    private static final int SPLAT_RECORD = 32;
 
     /**
      * Size in bytes of a file full of zeros.
@@ -999,6 +1006,121 @@ class GeometryFormatDetectorTest {
     }
 
     /**
+     * Checks that the new scientific and legacy formats are detected by content, whatever the file name.
+     *
+     * @param fixture fixture file.
+     * @param format  expected format.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"assimp-Cube.off,OFF", "authored-cube.off,OFF", "vtk-sphere-ascii.vtk,VTK",
+            "vtk-sphere-binary.vtk,VTK", "vtk-sphere-ascii.vtp,VTK", "vtk-sphere-base64-zlib.vtp,VTK",
+            "assimp-cube_triangulate.dae,COLLADA", "assimp-PinkEggFromLW.dxf,DXF", "authored-cube.wrl,X3D",
+            "authored-cube.x3d,X3D", "assimp-IndexedLineSet.x3d,X3D", "spz-hornedlizard-150.spz,SPZ",
+            "spz-racoonfamily-150.spz,SPZ"})
+    void detect_whenScientificContent_returnsFormat(final String fixture, final GeometryFormat format)
+            throws IOException {
+        final var f = copyFixture(fixture, "mesh.dat");
+
+        assertEquals(format, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a gzipped VRML file is detected as X3D, and that other gzip content is not.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenGzippedVrml_returnsX3d() throws IOException {
+        final var wrl = Files.readAllBytes(new File(INPUT_FOLDER + "authored-cube.wrl").toPath());
+        final var f = write("mesh.dat", gzip(wrl));
+        final var other = write("other.dat", gzip("hello".getBytes(StandardCharsets.US_ASCII)));
+
+        assertEquals(GeometryFormat.X3D, GeometryFormatDetector.detect(f));
+        assertNull(GeometryFormatDetector.detect(other));
+    }
+
+    /**
+     * Checks that a SPZ file that is not compressed is detected, so that the loader reports version 4 clearly.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenUncompressedSpzMagic_returnsSpz() throws IOException {
+        final var f = write("mesh.dat", new byte[]{'N', 'G', 'S', 'P', 4, 0, 0, 0});
+
+        assertEquals(GeometryFormat.SPZ, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that a file with extension {@code .splat} and a length multiple of 32 is a splat file even if its first
+     * byte is the version byte of the binary format; with another length, content wins and it is binary v2.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenSplatThatStartsWithByteTwo_returnsSplat() throws IOException {
+        final var bytes = new byte[SPLAT_RECORD];
+        bytes[0] = BINARY_VERSION;
+        final var f = write("a.splat", bytes);
+        final var truncated = write("b.splat", Arrays.copyOf(bytes, SPLAT_RECORD - 1));
+        final var binary = write("c.dat", Arrays.copyOf(bytes, SPLAT_RECORD));
+
+        assertEquals(GeometryFormat.SPLAT, GeometryFormatDetector.detect(f));
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(truncated));
+        assertEquals(GeometryFormat.BINARY2, GeometryFormatDetector.detect(binary));
+    }
+
+    /**
+     * Checks that an OFF file without keyword is detected by its extension, before text point clouds.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenOffWithoutKeyword_returnsOffByExtension() throws IOException {
+        final var f = write("a.off", "3 1 0\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.OFF, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that the extensions of the new formats are used, ignoring case, when content is not recognised.
+     *
+     * @param name   file name.
+     * @param format expected format.
+     * @throws IOException if an I/O error occurs.
+     */
+    @ParameterizedTest
+    @CsvSource({"a.off,OFF", "a.OFF,OFF", "a.vtk,VTK", "a.vtp,VTK", "a.dae,COLLADA", "a.DAE,COLLADA", "a.dxf,DXF",
+            "a.wrl,X3D", "a.wrz,X3D", "a.x3d,X3D", "a.x3dv,X3D", "a.x3db,X3D", "a.splat,SPLAT", "a.spz,SPZ",
+            "a.SPZ,SPZ"})
+    void detect_whenUnrecognisedContentAndNewExtension_usesExtension(final String name, final GeometryFormat format)
+            throws IOException {
+        final var f = write(name, "not a mesh\n".getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(format, GeometryFormatDetector.detect(f));
+    }
+
+    /**
+     * Checks that text point clouds, OBJ and ASCII STL are not taken by the new detectors.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Test
+    void detect_whenNeighbourTextFormats_areUnchanged() throws IOException {
+        final var xyz = write("a.dat", "0 0 0\n1 0 0\n0 1 0\n".getBytes(StandardCharsets.US_ASCII));
+        final var obj = write("b.dat", OBJ_CONTENT.getBytes(StandardCharsets.US_ASCII));
+        final var stl = write("c.dat", ("solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\n"
+                + "vertex 0 1 0\nendloop\nendfacet\nendsolid x\n").getBytes(StandardCharsets.US_ASCII));
+        final var json = write("d.dat", V1_EMPTY_TEXTURES.getBytes(StandardCharsets.US_ASCII));
+
+        assertEquals(GeometryFormat.XYZ, GeometryFormatDetector.detect(xyz));
+        assertEquals(GeometryFormat.OBJ, GeometryFormatDetector.detect(obj));
+        assertEquals(GeometryFormat.STL, GeometryFormatDetector.detect(stl));
+        assertEquals(GeometryFormat.JSON, GeometryFormatDetector.detect(json));
+    }
+
+    /**
      * Provides the number of triangles of each flat mesh.
      *
      * @return numbers of triangles.
@@ -1019,6 +1141,21 @@ class GeometryFormatDetectorTest {
         final var target = tempDir.resolve(name);
         Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
         return target.toFile();
+    }
+
+    /**
+     * Compresses some bytes with gzip.
+     *
+     * @param content bytes to be compressed.
+     * @return gzip data.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static byte[] gzip(final byte[] content) throws IOException {
+        final var out = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(out)) {
+            gzip.write(content);
+        }
+        return out.toByteArray();
     }
 
     /**
