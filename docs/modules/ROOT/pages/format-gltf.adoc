@@ -233,6 +233,9 @@ abandoned, and `load()` can be called again.
 * *Large primitives.* A primitive with more vertices than `getMaxVerticesInChunk()` is copied by blocks to a temporary file
 and divided with the same algorithm as `BinaryLoader`, whatever its mode, so the pieces are equal to those of the binary
 loader for the same mesh and limit.
+* *Memory.* With the default `UNLIMITED_VERTICES` a primitive is returned in one chunk, so all of it must fit in the heap. Set
+`setMaxVerticesInChunk` (e.g. to `MAX_VERTICES_16_BIT_INDICES`) to read large primitives with bounded memory: a file of 324 MB with
+one primitive of 18 million triangles fails with `OutOfMemoryError` at `-Xmx200m` without a limit, and needs about 8 MB with it.
 * *Errors.* `LoaderException` with a clear message: version 1 or a `minVersion` over 2.0, an entry of `extensionsRequired` that
 is not supported (by name), a truncated or corrupted file, and any out-of-range index.
 

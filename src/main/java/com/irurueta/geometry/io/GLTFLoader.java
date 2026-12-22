@@ -40,8 +40,9 @@ import java.util.TreeSet;
  * The structure of the document (not its data) is read when {@link #load()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
  * is a {@link GLTFLoaderListener}). Each call to {@link GeometryLoaderIterator#next()} returns a chunk for a primitive
- * of a mesh placed by a node, in depth-first order, so memory does not depend on the size of the file. Progress is
- * notified with the vertices returned over the total.
+ * of a mesh placed by a node, in depth-first order, so memory depends on the largest primitive and not on the size of
+ * the file (by default chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the
+ * memory of large primitives). Progress is notified with the vertices returned over the total.
  * <p>
  * Chunks follow the conventions of the library: V of the texture coordinates is flipped, normalised integer colours
  * become sRGB from 0 to 255 and float colours stay linear, attributes that start with an underscore lose it, strips, fans

@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -280,6 +282,16 @@ class OBJLoaderTest {
      * Expected indices of a quad and a pentagon once triangulated.
      */
     private static final int[] EXPECTED_QUAD_AND_PENTAGON_INDICES = {0, 1, 2, 2, 3, 0, 4, 1, 2, 4, 2, 3, 3, 0, 4};
+
+    /**
+     * Number of vertices of a huge concave face.
+     */
+    private static final int HUGE_FACE_VERTICES = 100_000;
+
+    /**
+     * Maximum time in seconds to load a file with a huge concave face. Ear clipping would need days.
+     */
+    private static final int HUGE_FACE_SECONDS = 30;
 
     /**
      * Number of triangles of a triangulated L-shaped face.
@@ -1528,6 +1540,33 @@ class OBJLoaderTest {
             assertEquals(L_SHAPE_AREA, area, ERROR);
             assertEquals(0L, loader.getSkippedFaces());
         }
+    }
+
+    /**
+     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is loaded in a short time.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHugeConcaveFace_loadsQuickly() throws Exception {
+        final var lines = new String[HUGE_FACE_VERTICES + 1];
+        final var face = new StringBuilder("f");
+        for (var i = 0; i < HUGE_FACE_VERTICES; i++) {
+            final var angle = 2.0 * Math.PI * i / HUGE_FACE_VERTICES;
+            final var radius = 1.0 + i % 2;
+            lines[i] = "v " + radius * Math.cos(angle) + " " + radius * Math.sin(angle) + " 0";
+            face.append(' ').append(i + 1);
+        }
+        lines[HUGE_FACE_VERTICES] = face.toString();
+        final var file = writeObj(lines);
+
+        final var chunks = assertTimeoutPreemptively(Duration.ofSeconds(HUGE_FACE_SECONDS),
+                () -> loadChunks(file, GeometryLoader.UNLIMITED_VERTICES, false));
+
+        assertEquals(1, chunks.size());
+        assertEquals((HUGE_FACE_VERTICES - 2) * TRIANGLE_INDICES, chunks.getFirst().getIndicesData().length);
+        assertEquals(HUGE_FACE_VERTICES * COORDS_PER_VERTEX,
+                chunks.getFirst().getVerticesCoordinatesData().length);
     }
 
     /**

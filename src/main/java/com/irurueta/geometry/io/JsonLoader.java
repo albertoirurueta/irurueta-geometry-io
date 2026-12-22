@@ -29,8 +29,9 @@ import java.util.Arrays;
  * The structure of the document is read when {@link #load()} is called: textures are delivered to the listener (when
  * it is a {@link JsonLoaderListener}) and materials are read, so that chunks share their material instances (in
  * version 1 each chunk has its own material). Each
- * call to {@link GeometryLoaderIterator#next()} reads a chunk, so memory does not depend on the size of the file. Progress
- * is notified with the position reached in the file, and the end of the document (number of chunks and position of
+ * call to {@link GeometryLoaderIterator#next()} reads a chunk, so memory depends on the largest chunk and not on the size of the file (by default
+ * chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the memory of large
+ * chunks). Progress is notified with the position reached in the file, and the end of the document (number of chunks and position of
  * the materials in version 2, and the members that follow the chunks in version 1) is checked when the last chunk has
  * been read.
  * <p>

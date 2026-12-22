@@ -35,6 +35,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -310,6 +312,16 @@ class PLYLoaderTest {
      */
     private static final float[][] GENERATED_COORDINATES = {
             {0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}, {5, 5, 10}};
+
+    /**
+     * Number of vertices of a huge concave face.
+     */
+    private static final int HUGE_FACE_VERTICES = 100_000;
+
+    /**
+     * Maximum time in seconds to load a file with a huge concave face. Ear clipping would need days.
+     */
+    private static final int HUGE_FACE_SECONDS = 30;
 
     /**
      * Existing file used in tests.
@@ -872,6 +884,35 @@ class PLYLoaderTest {
                 previous = progress;
             }
         }
+    }
+
+    /**
+     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is loaded in a short time.
+     *
+     * @param dir temporary directory.
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void next_whenHugeConcaveFace_loadsQuickly(@TempDir final Path dir) throws Exception {
+        final var text = new StringBuilder("ply\nformat ascii 1.0\nelement vertex ").append(HUGE_FACE_VERTICES)
+                .append("\nproperty float x\nproperty float y\nproperty float z\nelement face 1\n")
+                .append("property list int int vertex_indices\nend_header\n");
+        final var face = new StringBuilder().append(HUGE_FACE_VERTICES);
+        for (var i = 0; i < HUGE_FACE_VERTICES; i++) {
+            final var angle = 2.0 * Math.PI * i / HUGE_FACE_VERTICES;
+            final var radius = 1.0 + i % 2;
+            text.append(radius * Math.cos(angle)).append(' ').append(radius * Math.sin(angle)).append(" 0\n");
+            face.append(' ').append(i);
+        }
+        final var file = PLYTestFileBuilder.writeText(dir, "huge-face.ply", text.append(face).append('\n').toString());
+
+        final var chunks = assertTimeoutPreemptively(Duration.ofSeconds(HUGE_FACE_SECONDS),
+                () -> loadChunks(file, GeometryLoader.UNLIMITED_VERTICES));
+
+        assertEquals(1, chunks.size());
+        assertEquals((HUGE_FACE_VERTICES - 2) * FACE_VERTICES, chunks.getFirst().getIndicesData().length);
+        assertEquals(HUGE_FACE_VERTICES * COORDINATES_PER_VERTEX,
+                chunks.getFirst().getVerticesCoordinatesData().length);
     }
 
     /**
