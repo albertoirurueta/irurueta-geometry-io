@@ -63,14 +63,19 @@ final class ChunkStaging {
     private static final int SHORT_MASK = 0xFFFF;
 
     /**
-     * Block used to write the file, or null if nothing is buffered.
+     * Block of a staging that has nothing buffered.
      */
-    private byte[] buffer;
+    private static final byte[] EMPTY = new byte[0];
 
     /**
-     * Little-endian view of the block, or null if there is no block.
+     * Block used to write the file, empty if nothing is buffered.
      */
-    private ByteBuffer view;
+    private byte[] buffer = EMPTY;
+
+    /**
+     * Little-endian view of the block.
+     */
+    private ByteBuffer view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
 
     /**
      * Temporary file, or null if it has not been needed yet.
@@ -177,7 +182,7 @@ final class ChunkStaging {
      * @return size of the block in bytes, 0 if there is none.
      */
     int bufferLength() {
-        return buffer == null ? 0 : buffer.length;
+        return buffer.length;
     }
 
     /**
@@ -188,8 +193,8 @@ final class ChunkStaging {
      */
     void releaseBuffer() throws IOException {
         flushBlock();
-        buffer = null;
-        view = null;
+        buffer = EMPTY;
+        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
     }
 
     /**
@@ -336,8 +341,8 @@ final class ChunkStaging {
     void close() {
         closeReader();
         closeOutput();
-        buffer = null;
-        view = null;
+        buffer = EMPTY;
+        view = ByteBuffer.wrap(EMPTY).order(ByteOrder.LITTLE_ENDIAN);
         length = 0;
         if (path != null) {
             try {
@@ -350,22 +355,29 @@ final class ChunkStaging {
     }
 
     /**
-     * Makes room in the block, allocating it, growing it up to {@link BinaryV3Reader#BUFFER_SIZE} bytes or writing
-     * it.
+     * Makes room in the block.
      *
      * @param bytes number of bytes that are going to be written.
      * @throws IOException if an I/O error occurs.
      */
     private void reserve(final int bytes) throws IOException {
-        if (buffer != null && length + bytes <= buffer.length) {
-            return;
+        if (length + bytes > buffer.length) {
+            grow();
         }
-        if (buffer != null && buffer.length >= BinaryV3Reader.BUFFER_SIZE) {
+    }
+
+    /**
+     * Allocates the block, doubles it up to {@link BinaryV3Reader#BUFFER_SIZE} bytes, or writes it when it cannot
+     * grow.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void grow() throws IOException {
+        if (buffer.length >= BinaryV3Reader.BUFFER_SIZE) {
             flushBlock();
             return;
         }
-        final var size = buffer == null ? INITIAL_BUFFER_SIZE : buffer.length * 2;
-        buffer = buffer == null ? new byte[size] : Arrays.copyOf(buffer, size);
+        buffer = Arrays.copyOf(buffer, Math.max(INITIAL_BUFFER_SIZE, buffer.length * 2));
         view = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN);
     }
 
