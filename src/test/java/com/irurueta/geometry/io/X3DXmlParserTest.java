@@ -93,7 +93,7 @@ class X3DXmlParserTest {
      */
     @Test
     void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, LoaderException {
-        final var text = X3DEvents.read("authored-cube.x3d");
+        final var text = X3DEvents.read("x3d/authored-cube.x3d");
         final var expected = xml(text, BUFFER);
         for (var size = 1; size <= MAX_BUFFER; size++) {
             assertEquals(expected, xml(text, size), "buffer " + size);
@@ -109,7 +109,7 @@ class X3DXmlParserTest {
      */
     @Test
     void parse_whenSampleWithDoctype_skipsTheDoctype() throws IOException, LoaderException {
-        final var log = xml(X3DEvents.read("assimp-IndexedLineSet.x3d"), 1);
+        final var log = xml(X3DEvents.read("x3d/assimp-IndexedLineSet.x3d"), 1);
         assertTrue(log.contains("beginNode(IndexedLineSet)"));
         assertTrue(log.contains("string(EXAMINE)"));
         assertFalse(log.contains("beginNode(head)"));

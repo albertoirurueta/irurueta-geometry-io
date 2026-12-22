@@ -175,19 +175,14 @@ class JsonLoaderTest {
             + IMAGE_BASE64 + "\"}";
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the PLY file used as the source of written documents.
      */
-    private static final String PLY_FILE = "booksBinary.ply";
+    private static final String PLY_FILE = "ply/booksBinary.ply";
 
     /**
      * Name of the image used as texture.
      */
-    private static final String SOURCE_TEXTURE_NAME = "hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "images/hierronegro.jpg";
 
     /**
      * Lines of a textured mesh.
@@ -1154,7 +1149,7 @@ class JsonLoaderTest {
         Files.write(json, writeJson(base64).toByteArray());
 
         final List<DataChunk> expected;
-        try (final var source = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (final var source = new PLYLoader(TestFiles.get(PLY_FILE))) {
             expected = readAll(source);
         }
 
@@ -1213,7 +1208,7 @@ class JsonLoaderTest {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(OBJ_LINES));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve("texture.jpg"),
+        Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve("texture.jpg"),
                 StandardCopyOption.REPLACE_EXISTING);
 
         final var writerListener = mock(JsonWriterListener.class);
@@ -1267,7 +1262,7 @@ class JsonLoaderTest {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(OBJ_LINES));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve("texture.jpg"),
+        Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve("texture.jpg"),
                 StandardCopyOption.REPLACE_EXISTING);
 
         final var writerListener = mock(JsonWriterListener.class);
@@ -1307,7 +1302,7 @@ class JsonLoaderTest {
             verify(listener, times(1)).onRemoteTexture(eq(loader), anyInt(), anyInt(), anyInt(),
                     eq("http://example.com/texture"), any());
         }
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get(SOURCE_TEXTURE_NAME).toPath()),
                 Files.readAllBytes(image.toPath()));
     }
 
@@ -1401,7 +1396,7 @@ class JsonLoaderTest {
     void load_whenVersion1WrittenByJsonWriter_readsChunksEqualToSource(final boolean streamed) throws Exception {
         final var json = tempDir.resolve("books1.json");
         final var out = new ByteArrayOutputStream();
-        try (final var source = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (final var source = new PLYLoader(TestFiles.get(PLY_FILE))) {
             final var writer = new JsonWriter(source, out);
             writer.setVersion(JsonWriter.VERSION_1);
             writer.write();
@@ -1409,7 +1404,7 @@ class JsonLoaderTest {
         Files.write(json, out.toByteArray());
 
         final List<DataChunk> expected;
-        try (final var source = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (final var source = new PLYLoader(TestFiles.get(PLY_FILE))) {
             expected = readAll(source);
         }
 
@@ -1510,7 +1505,7 @@ class JsonLoaderTest {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(OBJ_LINES));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve("texture.jpg"),
+        Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve("texture.jpg"),
                 StandardCopyOption.REPLACE_EXISTING);
 
         final var writerListener = mock(JsonWriterListener.class);
@@ -1549,7 +1544,7 @@ class JsonLoaderTest {
             final var texture = chunks.getFirst().getMaterial().getDiffuseTextureMap();
             assertEquals(captor.getValue(), texture.getId());
         }
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get(SOURCE_TEXTURE_NAME).toPath()),
                 Files.readAllBytes(image.toPath()));
     }
 
@@ -1980,7 +1975,7 @@ class JsonLoaderTest {
      */
     private static ByteArrayOutputStream writeJson(final boolean base64) throws Exception {
         final var out = new ByteArrayOutputStream();
-        try (final var source = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (final var source = new PLYLoader(TestFiles.get(PLY_FILE))) {
             final var writer = new JsonWriter(source, out);
             writer.setBase64ArraysEnabled(base64);
             writer.write();

@@ -67,49 +67,44 @@ import static org.mockito.Mockito.verify;
 class PLYLoaderIteratorTest {
 
     /**
-     * Folder containing the files used in tests.
-     */
-    private static final String FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Big endian file of a real object.
      */
-    private static final File PILAR_BIG = new File(FOLDER + "pilarBigEndian.ply");
+    private static final File PILAR_BIG = TestFiles.get("ply/pilarBigEndian.ply");
 
     /**
      * Little endian file of a real object.
      */
-    private static final File PILAR_LITTLE = new File(FOLDER + "pilarLittleEndian.ply");
+    private static final File PILAR_LITTLE = TestFiles.get("ply/pilarLittleEndian.ply");
 
     /**
      * ASCII file of a real object.
      */
-    private static final File PILAR_ASCII = new File(FOLDER + "pilarAscii.ply");
+    private static final File PILAR_ASCII = TestFiles.get("ply/pilarAscii.ply");
 
     /**
      * Big endian file with random vertices.
      */
-    private static final File RANDOM_BIG = new File(FOLDER + "randomBig.ply");
+    private static final File RANDOM_BIG = TestFiles.get("ply/randomBig.ply");
 
     /**
      * Little endian file with random vertices.
      */
-    private static final File RANDOM_LITTLE = new File(FOLDER + "randomLittle.ply");
+    private static final File RANDOM_LITTLE = TestFiles.get("ply/randomLittle.ply");
 
     /**
      * ASCII file with random vertices.
      */
-    private static final File RANDOM_ASCII = new File(FOLDER + "randomAscii.ply");
+    private static final File RANDOM_ASCII = TestFiles.get("ply/randomAscii.ply");
 
     /**
      * ASCII file containing vertices, colors and normals.
      */
-    private static final File BOOKS_ASCII = new File(FOLDER + "booksAscii.ply");
+    private static final File BOOKS_ASCII = TestFiles.get("ply/booksAscii.ply");
 
     /**
      * Binary file containing vertices, colors and normals.
      */
-    private static final File BOOKS_BINARY = new File(FOLDER + "booksBinary.ply");
+    private static final File BOOKS_BINARY = TestFiles.get("ply/booksBinary.ply");
 
     /**
      * Tolerance used to compare values.

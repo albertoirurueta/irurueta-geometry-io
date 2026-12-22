@@ -26,7 +26,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -43,11 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link COLLADASceneReader}.
  */
 class COLLADASceneReaderTest {
-
-    /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Tolerance used to compare floats.
@@ -688,7 +682,7 @@ class COLLADASceneReaderTest {
     @Test
     void read_whenCubeSample_readsTwelveTriangles() throws Exception {
         final var reader = new COLLADASceneReader(BUFFERED_INTS);
-        try (var in = new FileInputStream(INPUT_FOLDER + "assimp-cube_triangulate.dae");
+        try (var in = new FileInputStream(TestFiles.get("collada/assimp-cube_triangulate.dae"));
              var scene = reader.read(in)) {
             var indices = 0;
             for (final var chunk : chunksOf(scene)) {
@@ -709,7 +703,7 @@ class COLLADASceneReaderTest {
     @Test
     void read_whenSampleWithTextures_reportsThreeTextureMaterials() throws Exception {
         final var reader = new COLLADASceneReader(BUFFERED_INTS);
-        try (var in = new FileInputStream(INPUT_FOLDER + "assimp-kwxport_test_vcolors.dae");
+        try (var in = new FileInputStream(TestFiles.get("collada/assimp-kwxport_test_vcolors.dae"));
              var scene = reader.read(in)) {
             assertEquals(SAMPLE_TEXTURES, scene.getTextureMaterials().size());
             var indices = 0;
@@ -733,9 +727,9 @@ class COLLADASceneReaderTest {
      * @throws Exception if reading fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"assimp-cube_triangulate.dae", "assimp-kwxport_test_vcolors.dae"})
+    @ValueSource(strings = {"collada/assimp-cube_triangulate.dae", "collada/assimp-kwxport_test_vcolors.dae"})
     void read_whenUnknownElementsAreEverywhere_givesTheSameResult(final String name) throws Exception {
-        final var original = Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.UTF_8);
+        final var original = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
         final var modified = original.replaceAll("<([A-Za-z][^<>/]*)>",
                 "<$1><unknown_element a=\"1\">text<deep/></unknown_element>");
         assertTrue(modified.length() > original.length());
@@ -752,9 +746,9 @@ class COLLADASceneReaderTest {
      * @throws Exception if reading fails with another exception.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"assimp-cube_triangulate.dae", "assimp-kwxport_test_vcolors.dae"})
+    @ValueSource(strings = {"collada/assimp-cube_triangulate.dae", "collada/assimp-kwxport_test_vcolors.dae"})
     void read_whenSampleIsCut_readsItOrThrowsLoaderException(final String name) throws Exception {
-        final var text = Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.UTF_8);
+        final var text = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
         var failures = 0;
         for (var length = 0; length < text.length(); length += CUT_STEP) {
             try {

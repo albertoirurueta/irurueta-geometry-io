@@ -48,11 +48,6 @@ import static org.mockito.Mockito.mock;
 class GeometryFormatDetectorTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Size in bytes of a binary STL header.
      */
     private static final int STL_HEADER_SIZE = 80;
@@ -134,7 +129,7 @@ class GeometryFormatDetectorTest {
     @ParameterizedTest
     @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
     void detect_whenPlyContent_returnsPly(final String name) throws IOException {
-        final var f = copyFixture("pilarAscii.ply", name);
+        final var f = copyFixture("ply/pilarAscii.ply", name);
 
         assertEquals(GeometryFormat.PLY, GeometryFormatDetector.detect(f));
     }
@@ -196,7 +191,7 @@ class GeometryFormatDetectorTest {
     @ParameterizedTest
     @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
     void detect_whenAsciiStlContent_returnsStl(final String name) throws IOException {
-        final var f = copyFixture("pitcher-ascii.stl", name);
+        final var f = copyFixture("stl/pitcher-ascii.stl", name);
 
         assertEquals(GeometryFormat.STL, GeometryFormatDetector.detect(f));
     }
@@ -210,7 +205,7 @@ class GeometryFormatDetectorTest {
     @ParameterizedTest
     @CsvSource({"mesh.obj", "mesh.dat", "mesh"})
     void detect_whenBinaryStlContent_returnsStl(final String name) throws IOException {
-        final var f = copyFixture("pitcher-bin.stl", name);
+        final var f = copyFixture("stl/pitcher-bin.stl", name);
 
         assertEquals(GeometryFormat.STL, GeometryFormatDetector.detect(f));
     }
@@ -1013,11 +1008,12 @@ class GeometryFormatDetectorTest {
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
-    @CsvSource({"assimp-Cube.off,OFF", "authored-cube.off,OFF", "vtk-sphere-ascii.vtk,VTK",
-            "vtk-sphere-binary.vtk,VTK", "vtk-sphere-ascii.vtp,VTK", "vtk-sphere-base64-zlib.vtp,VTK",
-            "assimp-cube_triangulate.dae,COLLADA", "assimp-PinkEggFromLW.dxf,DXF", "authored-cube.wrl,X3D",
-            "authored-cube.x3d,X3D", "assimp-IndexedLineSet.x3d,X3D", "spz-hornedlizard-150.spz,SPZ",
-            "spz-racoonfamily-150.spz,SPZ"})
+    @CsvSource({"off/assimp-Cube.off,OFF", "off/authored-cube.off,OFF", "vtk/vtk-sphere-ascii.vtk,VTK",
+            "vtk/vtk-sphere-binary.vtk,VTK", "vtk/vtk-sphere-ascii.vtp,VTK", "vtk/vtk-sphere-base64-zlib.vtp,VTK",
+            "collada/assimp-cube_triangulate.dae,COLLADA", "dxf/assimp-PinkEggFromLW.dxf,DXF",
+            "x3d/authored-cube.wrl,X3D",
+            "x3d/authored-cube.x3d,X3D", "x3d/assimp-IndexedLineSet.x3d,X3D", "splat/spz-hornedlizard-150.spz,SPZ",
+            "splat/spz-racoonfamily-150.spz,SPZ"})
     void detect_whenScientificContent_returnsFormat(final String fixture, final GeometryFormat format)
             throws IOException {
         final var f = copyFixture(fixture, "mesh.dat");
@@ -1032,7 +1028,7 @@ class GeometryFormatDetectorTest {
      */
     @Test
     void detect_whenGzippedVrml_returnsX3d() throws IOException {
-        final var wrl = Files.readAllBytes(new File(INPUT_FOLDER + "authored-cube.wrl").toPath());
+        final var wrl = Files.readAllBytes(TestFiles.get("x3d/authored-cube.wrl").toPath());
         final var f = write("mesh.dat", gzip(wrl));
         final var other = write("other.dat", gzip("hello".getBytes(StandardCharsets.US_ASCII)));
 
@@ -1139,7 +1135,7 @@ class GeometryFormatDetectorTest {
      */
     private File copyFixture(final String fixture, final String name) throws IOException {
         final var target = tempDir.resolve(name);
-        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
+        Files.copy(TestFiles.get(fixture).toPath(), target);
         return target.toFile();
     }
 

@@ -64,14 +64,9 @@ class PLYWriterTest {
     private static final long SEED = 20260101L;
 
     /**
-     * Folder containing the images used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Image used as texture.
      */
-    private static final String SOURCE_IMAGE = "hierronegro.jpg";
+    private static final String SOURCE_IMAGE = "images/hierronegro.jpg";
 
     /**
      * Name of the texture image of tests.
@@ -944,7 +939,7 @@ class PLYWriterTest {
         final var target = tempDir.resolve("target");
         Files.createDirectories(source);
         Files.createDirectories(target);
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_IMAGE), source.resolve(TEXTURE_NAME));
+        Files.copy(TestFiles.get(SOURCE_IMAGE).toPath(), source.resolve(TEXTURE_NAME));
         final var ply = new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).comment("TextureFile " + TEXTURE_NAME)
                 .write(source, "textured.ply");
         final var output = target.resolve("out.ply").toFile();
@@ -957,7 +952,7 @@ class PLYWriterTest {
         }
 
         assertTrue(headerOf(Files.readAllBytes(output.toPath())).contains("comment TextureFile texture.jpg\n"));
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, SOURCE_IMAGE)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get(SOURCE_IMAGE).toPath()),
                 Files.readAllBytes(target.resolve(TEXTURE_NAME)));
     }
 
@@ -972,7 +967,7 @@ class PLYWriterTest {
         final var target = tempDir.resolve("target");
         Files.createDirectories(source);
         Files.createDirectories(target);
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_IMAGE), source.resolve(TEXTURE_NAME));
+        Files.copy(TestFiles.get(SOURCE_IMAGE).toPath(), source.resolve(TEXTURE_NAME));
         final var ply = new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).comment("TextureFile " + TEXTURE_NAME)
                 .write(source, "textured.ply");
         final var output = target.resolve("out.ply").toFile();
@@ -1007,7 +1002,7 @@ class PLYWriterTest {
         Files.createDirectories(target);
         Files.write(source.resolve("mesh.obj"), Arrays.asList(OBJ_LINES));
         Files.write(source.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_IMAGE), source.resolve(TEXTURE_NAME),
+        Files.copy(TestFiles.get(SOURCE_IMAGE).toPath(), source.resolve(TEXTURE_NAME),
                 StandardCopyOption.REPLACE_EXISTING);
         final var output = target.resolve("out.ply").toFile();
 

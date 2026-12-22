@@ -89,7 +89,7 @@ class X3DClassicParserTest {
      */
     @Test
     void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, LoaderException {
-        final var text = X3DEvents.read("authored-cube.wrl");
+        final var text = X3DEvents.read("x3d/authored-cube.wrl");
         final var expected = classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE);
         for (var size = 1; size <= MAX_BUFFER; size++) {
             assertEquals(expected, classic(text, size), "buffer " + size);

@@ -254,8 +254,8 @@ class X3DSceneReaderTest {
      */
     @Test
     void read_whenCubeSamples_givesTwoInstancesOf12Triangles() throws IOException, LoaderException {
-        final var wrl = readClassic(X3DEvents.read("authored-cube.wrl")).chunks();
-        final var x3d = readXml(X3DEvents.read("authored-cube.x3d")).chunks();
+        final var wrl = readClassic(X3DEvents.read("x3d/authored-cube.wrl")).chunks();
+        final var x3d = readXml(X3DEvents.read("x3d/authored-cube.x3d")).chunks();
         assertEquals(summaries(wrl), summaries(x3d));
         assertEquals(2, wrl.size());
         assertEquals(CUBE_INDICES, wrl.get(0).getIndicesData().length + wrl.get(1).getIndicesData().length);
@@ -274,7 +274,7 @@ class X3DSceneReaderTest {
      * @throws LoaderException if the scene cannot be read.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"authored-cube.x3d", "assimp-IndexedLineSet.x3d"})
+    @ValueSource(strings = {"x3d/authored-cube.x3d", "x3d/assimp-IndexedLineSet.x3d"})
     void read_whenUnknownNodesAreInContainers_givesTheSameResult(final String name)
             throws IOException, LoaderException {
         final var original = X3DEvents.read(name);
@@ -293,7 +293,7 @@ class X3DSceneReaderTest {
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"authored-cube.x3d", "authored-cube.wrl", "assimp-IndexedLineSet.x3d"})
+    @ValueSource(strings = {"x3d/authored-cube.x3d", "x3d/authored-cube.wrl", "x3d/assimp-IndexedLineSet.x3d"})
     void read_whenSampleIsCutAtAnyCharacter_readsItOrThrowsLoaderException(final String name) throws IOException {
         final var text = X3DEvents.read(name);
         var failures = 0;
@@ -330,7 +330,7 @@ class X3DSceneReaderTest {
      */
     @Test
     void read_whenLineSetSample_givesLines() throws IOException, LoaderException {
-        final var chunks = readXml(X3DEvents.read("assimp-IndexedLineSet.x3d")).chunks();
+        final var chunks = readXml(X3DEvents.read("x3d/assimp-IndexedLineSet.x3d")).chunks();
         assertEquals(1, chunks.size());
         assertEquals(PrimitiveType.LINES, chunks.get(0).getPrimitiveType());
         assertEquals(SEGMENT_INDICES, chunks.get(0).getIndicesData().length);

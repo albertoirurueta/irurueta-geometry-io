@@ -49,12 +49,12 @@ class SPLATLoaderTest {
     /**
      * Name of the sample with 150 splats of the SPZ sample {@code hornedlizard}.
      */
-    private static final String SAMPLE = "spz-hornedlizard-150.splat";
+    private static final String SAMPLE = "splat/spz-hornedlizard-150.splat";
 
     /**
      * Name of the 3DGS PLY with the same splats as the sample.
      */
-    private static final String SAMPLE_PLY = "spz-hornedlizard-150.ply";
+    private static final String SAMPLE_PLY = "splat/spz-hornedlizard-150.ply";
 
     /**
      * Number of splats of the sample.
@@ -231,7 +231,7 @@ class SPLATLoaderTest {
      */
     @Test
     void isValidFile_whenSample_returnsTrue() throws Exception {
-        assertTrue(new SPLATLoader(sample(SAMPLE)).isValidFile());
+        assertTrue(new SPLATLoader(TestFiles.get(SAMPLE)).isValidFile());
     }
 
     /**
@@ -459,9 +459,9 @@ class SPLATLoaderTest {
      */
     @Test
     void load_whenSample_matchesCountsBoundsAndPly() throws Exception {
-        final var chunk = loadAll(new SPLATLoader(sample(SAMPLE))).get(0);
+        final var chunk = loadAll(new SPLATLoader(TestFiles.get(SAMPLE))).get(0);
         final var ply = new ArrayList<DataChunk>();
-        final var plyIterator = new PLYLoader(sample(SAMPLE_PLY)).load();
+        final var plyIterator = new PLYLoader(TestFiles.get(SAMPLE_PLY)).load();
         while (plyIterator.hasNext()) {
             ply.add(plyIterator.next());
         }
@@ -507,16 +507,6 @@ class SPLATLoaderTest {
      */
     private static float value(final DataChunk chunk, final String name, final int index) {
         return chunk.getVertexAttribute(name).getValues()[index];
-    }
-
-    /**
-     * Gets a sample of the tests.
-     *
-     * @param name name of the file.
-     * @return file.
-     */
-    private static File sample(final String name) {
-        return new File("src/test/java/com/irurueta/geometry/io/" + name);
     }
 
     /**

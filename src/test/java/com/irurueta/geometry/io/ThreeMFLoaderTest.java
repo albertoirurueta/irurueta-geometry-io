@@ -58,11 +58,6 @@ import static org.mockito.Mockito.verify;
 class ThreeMFLoaderTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -480,7 +475,7 @@ class ThreeMFLoaderTest {
 
             assertEquals(List.of(JPEG_PART), names);
             assertNull(loader.getTextureFileName());
-            assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)),
+            assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
                     Files.readAllBytes(delivered.toPath()));
             final var material = chunks.stream().map(DataChunk::getMaterial).filter(m -> m != null
                     && m.isDiffuseTextureMapAvailable()).findFirst().orElseThrow();
@@ -748,10 +743,11 @@ class ThreeMFLoaderTest {
      */
     private File texturedPackage() throws Exception {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+        Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
-        final var obj = Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
+        final var obj = Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
         final var target = tempDir.resolve("textured.3mf").toFile();
         try (var loader = new OBJLoader(obj)) {

@@ -89,14 +89,9 @@ class OBJLoaderTest {
     private static final float TEXTURE_ERROR = 1e-6f;
 
     /**
-     * Folder containing test resources.
-     */
-    private static final String FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Path of an existing OBJ file.
      */
-    private static final String BOOKS_OBJ = FOLDER + "books.obj";
+    private static final String BOOKS_OBJ = "obj/books.obj";
 
     /**
      * Maximum number of vertices in a chunk used by most tests.
@@ -1192,8 +1187,8 @@ class OBJLoaderTest {
                                                      final boolean compareNormals, final boolean hasTexture,
                                                      final boolean hasColors)
             throws LockedException, NotReadyException, IOException, LoaderException, NotAvailableException {
-        final var fileObj = new File(FOLDER + objFileName);
-        final var filePly = new File(FOLDER + plyFileName);
+        final var fileObj = TestFiles.get(objFileName);
+        final var filePly = TestFiles.get(plyFileName);
 
         try (final var plyLoader = new PLYLoader(filePly, maxVertices, allowDuplicates);
              final var objLoader = new OBJLoader(fileObj, maxVertices, allowDuplicates)) {
@@ -1306,10 +1301,10 @@ class OBJLoaderTest {
      * @throws NotAvailableException if a chunk is unexpectedly not available.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"camera.obj", "potro.obj"})
+    @ValueSource(strings = {"obj/camera.obj", "obj/potro.obj"})
     void load_whenTexturedMesh_chunksAreConsistent(final String objFileName) throws LockedException,
             NotReadyException, IOException, LoaderException, NotAvailableException {
-        final var fileObj = new File(FOLDER + objFileName);
+        final var fileObj = TestFiles.get(objFileName);
 
         // enable vertex duplicates
         try (final var objLoader = new OBJLoader(fileObj, LARGE_MAX_VERTICES, true)) {
@@ -3288,7 +3283,7 @@ class OBJLoaderTest {
      * @return existing file.
      */
     private static File existingFile() {
-        final var f = new File(BOOKS_OBJ);
+        final var f = TestFiles.get(BOOKS_OBJ);
         assertTrue(f.exists());
         assertTrue(f.isFile());
         return f;
@@ -3314,7 +3309,7 @@ class OBJLoaderTest {
      */
     private static Stream<Arguments> invalidConstructorCalls() {
         final var listener = mock(GeometryLoaderListener.class);
-        final var f = new File(BOOKS_OBJ);
+        final var f = TestFiles.get(BOOKS_OBJ);
         return Stream.of(
                 Arguments.of(Named.<Executable>of("(0)", () -> new OBJLoader(0))),
                 Arguments.of(Named.<Executable>of("(0, true)", () -> new OBJLoader(0, true))),
@@ -3376,13 +3371,13 @@ class OBJLoaderTest {
     private static Stream<Arguments> meshesWithPlyEquivalent() {
         return Stream.of(
                 // books: vertex duplicates disabled
-                Arguments.of("books.obj", "booksBinary.ply", BOOKS_MAX_VERTICES, false, true, false, false),
+                Arguments.of("obj/books.obj", "ply/booksBinary.ply", BOOKS_MAX_VERTICES, false, true, false, false),
                 // macbook: vertex duplicates enabled
-                Arguments.of("macbook.obj", "macbook.ply", LARGE_MAX_VERTICES, true, false, false, false),
+                Arguments.of("obj/macbook.obj", "ply/macbook.ply", LARGE_MAX_VERTICES, true, false, false, false),
                 // macbook2: vertex duplicates disabled
-                Arguments.of("macbook2.obj", "macbook.ply", LARGE_MAX_VERTICES, false, true, false, true),
+                Arguments.of("obj/macbook2.obj", "ply/macbook.ply", LARGE_MAX_VERTICES, false, true, false, true),
                 // pitcher: vertex duplicates enabled
-                Arguments.of("pitcher.obj", "pitcher.ply", LARGE_MAX_VERTICES, true, false, true, true));
+                Arguments.of("obj/pitcher.obj", "ply/pitcher.ply", LARGE_MAX_VERTICES, true, false, true, true));
     }
 
     /**
@@ -3671,7 +3666,7 @@ class OBJLoaderTest {
         doAnswer(invocation -> {
             final var path = invocation.<String>getArgument(1);
             final var origF = new File(path);
-            final var f = new File(FOLDER, origF.getName());
+            final var f = new File(TestFiles.get("obj"), origF.getName());
             // we don't have mtl file for pitcher or camera
             final var hasToFail = path.contains("pitcher") || path.contains("Camara fotos");
             try {

@@ -65,11 +65,6 @@ class VTKXmlReaderTest {
     private static final long LARGE_OFFSET = 3_000_000_000L;
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Shift that gives the limit of the memory of the stager.
      */
     private static final int LIMIT_SHIFT = 20;
@@ -258,10 +253,11 @@ class VTKXmlReaderTest {
      * @throws LoaderException if the test fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"vtk-sphere-ascii.vtp", "vtk-sphere-raw-uncompressed.vtp", "vtk-sphere-base64-zlib.vtp",
-            "vtk-sphere-appended-raw.vtp"})
+    @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-raw-uncompressed.vtp",
+            "vtk/vtk-sphere-base64-zlib.vtp",
+            "vtk/vtk-sphere-appended-raw.vtp"})
     void read_whenSampleOfVtk_readsSphere(final String name) throws IOException, LoaderException {
-        final var meshes = read(new File(INPUT_FOLDER + name));
+        final var meshes = read(TestFiles.get(name));
         assertEquals(1, meshes.size());
         final var mesh = meshes.get(0);
         assertEquals(SPHERE_POINTS, mesh.getPositions().count());
@@ -279,10 +275,11 @@ class VTKXmlReaderTest {
      * @throws LoaderException if the test fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"vtk-sphere-ascii.vtp", "vtk-sphere-base64-zlib.vtp", "vtk-sphere-appended-raw.vtp"})
+    @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-base64-zlib.vtp",
+            "vtk/vtk-sphere-appended-raw.vtp"})
     void read_whenUnknownElementsAreInContainers_readsSphere(final String name)
             throws IOException, LoaderException {
-        final var original = Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.ISO_8859_1);
+        final var original = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.ISO_8859_1);
         final var modified = original.replaceAll(
                 "<(VTKFile|PolyData|Piece|PointData|CellData|Points|Verts|Lines|Strips|Polys)(\\s[^<>]*[^/<>])?>",
                 "$0<Unknown a=\"1\">text<Deep/></Unknown>");
@@ -302,10 +299,11 @@ class VTKXmlReaderTest {
      * @throws IOException if the test fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"vtk-sphere-ascii.vtp", "vtk-sphere-base64-zlib.vtp", "vtk-sphere-appended-raw.vtp",
-            "vtk-sphere-raw-uncompressed.vtp"})
+    @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-base64-zlib.vtp",
+            "vtk/vtk-sphere-appended-raw.vtp",
+            "vtk/vtk-sphere-raw-uncompressed.vtp"})
     void read_whenSampleIsCut_readsItOrThrowsLoaderException(final String name) throws IOException {
-        final var data = Files.readAllBytes(Path.of(INPUT_FOLDER + name));
+        final var data = Files.readAllBytes(TestFiles.get(name).toPath());
         var failures = 0;
         for (var length = 0; length < data.length; length += length < CUT_MARKUP ? 1 : CUT_STEP) {
             try {
@@ -325,9 +323,9 @@ class VTKXmlReaderTest {
      */
     @Test
     void read_whenSamplesOfVtk_givesSamePositions() throws IOException, LoaderException {
-        final var ascii = floats(read(new File(INPUT_FOLDER + "vtk-sphere-ascii.vtp")).get(0).getPositions());
-        final var zlib = floats(read(new File(INPUT_FOLDER + "vtk-sphere-base64-zlib.vtp")).get(0).getPositions());
-        final var raw = floats(read(new File(INPUT_FOLDER + "vtk-sphere-appended-raw.vtp")).get(0).getPositions());
+        final var ascii = floats(read(TestFiles.get("vtk/vtk-sphere-ascii.vtp")).get(0).getPositions());
+        final var zlib = floats(read(TestFiles.get("vtk/vtk-sphere-base64-zlib.vtp")).get(0).getPositions());
+        final var raw = floats(read(TestFiles.get("vtk/vtk-sphere-appended-raw.vtp")).get(0).getPositions());
         assertArrayEquals(ascii, zlib, TOLERANCE);
         assertArrayEquals(ascii, raw, TOLERANCE);
     }

@@ -67,7 +67,7 @@ class PLYLoaderTest {
     /**
      * Path of a binary PLY file used in tests.
      */
-    private static final String BOOKS_BINARY_PATH = "./src/test/java/com/irurueta/geometry/io/booksBinary.ply";
+    private static final String BOOKS_BINARY_PATH = "ply/booksBinary.ply";
 
     /**
      * Path of a file that does not exist.
@@ -326,7 +326,7 @@ class PLYLoaderTest {
     /**
      * Existing file used in tests.
      */
-    private static final File BOOKS_BINARY = new File(BOOKS_BINARY_PATH);
+    private static final File BOOKS_BINARY = TestFiles.get(BOOKS_BINARY_PATH);
 
     /**
      * Checks that the file used in tests exists.

@@ -51,11 +51,6 @@ import static org.mockito.Mockito.verify;
 class ThreeDSLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -650,7 +645,7 @@ class ThreeDSLoaderTest {
     @MethodSource("samples")
     void load_whenSample_matchesMeshLab(final String fileName, final int triangles, final String[] textures)
             throws Exception {
-        try (final var loader = new ThreeDSLoader(new File(INPUT_FOLDER + fileName))) {
+        try (final var loader = new ThreeDSLoader(TestFiles.get(fileName))) {
             assertTrue(loader.isValidFile());
             final var chunks = loadAll(loader);
 
@@ -714,13 +709,13 @@ class ThreeDSLoaderTest {
      */
     private static Stream<Arguments> samples() {
         return Stream.of(
-                Arguments.of("assimp-cube_with_diffuse_texture.3DS", DIFFUSE_CUBE_TRIANGLES,
+                Arguments.of("3ds/assimp-cube_with_diffuse_texture.3DS", DIFFUSE_CUBE_TRIANGLES,
                         new String[]{"TEST.PNG"}),
-                Arguments.of("assimp-cube_with_specular_texture.3DS", SPECULAR_CUBE_TRIANGLES, new String[0]),
-                Arguments.of("assimp-cubes_with_alpha.3DS", ALPHA_CUBES_TRIANGLES,
+                Arguments.of("3ds/assimp-cube_with_specular_texture.3DS", SPECULAR_CUBE_TRIANGLES, new String[0]),
+                Arguments.of("3ds/assimp-cubes_with_alpha.3DS", ALPHA_CUBES_TRIANGLES,
                         new String[]{"BERETTA_.JPG"}),
-                Arguments.of("assimp-RotatingCube.3DS", ROTATING_CUBE_TRIANGLES, new String[0]),
-                Arguments.of("assimp-test1.3ds", TEST1_TRIANGLES,
+                Arguments.of("3ds/assimp-RotatingCube.3DS", ROTATING_CUBE_TRIANGLES, new String[0]),
+                Arguments.of("3ds/assimp-test1.3ds", TEST1_TRIANGLES,
                         new String[]{"IMAGE1.JPG", "CWALL02.JPG", "IMAGE2.JPG"}));
     }
 

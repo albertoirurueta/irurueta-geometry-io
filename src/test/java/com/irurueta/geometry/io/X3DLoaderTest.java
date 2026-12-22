@@ -50,11 +50,6 @@ import static org.mockito.Mockito.verify;
 class X3DLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -316,10 +311,11 @@ class X3DLoaderTest {
      * @throws Exception if something fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"authored-cube.wrl", "authored-cube.x3d"})
+    @ValueSource(strings = {"x3d/authored-cube.wrl", "x3d/authored-cube.x3d"})
     void load_whenAuthoredCube_returnsReferenceCounts(final String name) throws Exception {
-        final var plain = load(new File(INPUT_FOLDER + name));
-        final var gzipped = load(gzip(Files.readString(Path.of(INPUT_FOLDER + name)), "copy-" + name + ".gz"));
+        final var source = TestFiles.get(name);
+        final var plain = load(source);
+        final var gzipped = load(gzip(Files.readString(source.toPath()), "copy-" + source.getName() + ".gz"));
 
         for (final var chunks : List.of(plain, gzipped)) {
             assertEquals(CUBE_TRIANGLES, countIndices(chunks) / CORNERS);
@@ -341,7 +337,7 @@ class X3DLoaderTest {
      */
     @Test
     void load_whenAssimpLineSet_returnsSegments() throws Exception {
-        final var chunks = load(new File(INPUT_FOLDER + "assimp-IndexedLineSet.x3d"));
+        final var chunks = load(TestFiles.get("x3d/assimp-IndexedLineSet.x3d"));
 
         assertEquals(1, chunks.size());
         assertEquals(PrimitiveType.LINES, chunks.get(0).getPrimitiveType());
@@ -360,7 +356,7 @@ class X3DLoaderTest {
      */
     @Test
     void load_whenChunkIsTooBig_splitsIt() throws Exception {
-        try (var loader = new X3DLoader(new File(INPUT_FOLDER + "authored-cube.wrl"), SMALL_CHUNK)) {
+        try (var loader = new X3DLoader(TestFiles.get("x3d/authored-cube.wrl"), SMALL_CHUNK)) {
             final var chunks = loadAll(loader);
 
             assertTrue(chunks.size() > 2);
@@ -437,7 +433,7 @@ class X3DLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        try (var loader = new X3DLoader(new File(INPUT_FOLDER + "authored-cube.x3d"), listener)) {
+        try (var loader = new X3DLoader(TestFiles.get("x3d/authored-cube.x3d"), listener)) {
             loadAll(loader);
         }
 

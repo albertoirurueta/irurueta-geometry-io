@@ -77,11 +77,6 @@ import static org.mockito.Mockito.when;
 class BinaryWriterTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the texture image used by generated materials.
      */
     private static final String TEXTURE_NAME = "texture.jpg";
@@ -89,12 +84,12 @@ class BinaryWriterTest {
     /**
      * Name of the PLY file used when the mesh content is irrelevant.
      */
-    private static final String PLY_FILE = "booksBinary.ply";
+    private static final String PLY_FILE = "ply/booksBinary.ply";
 
     /**
      * Name of the image copied as the texture of generated materials.
      */
-    private static final String SOURCE_TEXTURE_NAME = "hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "images/hierronegro.jpg";
 
     /**
      * Name of the listener method notified when a texture is validated.
@@ -772,7 +767,7 @@ class BinaryWriterTest {
     @Test
     void constructor_whenLoaderAndFile_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         final var writer = new BinaryWriter(loader, outF);
 
@@ -795,7 +790,7 @@ class BinaryWriterTest {
     @Test
     void constructor_whenLoaderFileAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
         final var listener = mock(GeometryWriterListener.class);
 
         final var writer = new BinaryWriter(loader, outF, listener);
@@ -816,7 +811,7 @@ class BinaryWriterTest {
     @Test
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
         final var listener = mock(GeometryWriterListener.class);
 
         final var writer = new BinaryWriter(loader, outF);
@@ -835,7 +830,7 @@ class BinaryWriterTest {
      */
     @Test
     void setters_whenNotLocked_setValues() throws IOException, LockedException {
-        final var writer = new BinaryWriter(new PLYLoader(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
         writer.setVersion(BinaryWriter.VERSION_2);
@@ -854,7 +849,7 @@ class BinaryWriterTest {
      */
     @Test
     void setVersion_whenUnsupported_throwsIllegalArgumentException() throws IOException {
-        final var writer = new BinaryWriter(new PLYLoader(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(UNSUPPORTED_VERSION));
@@ -874,7 +869,7 @@ class BinaryWriterTest {
             NotReadyException {
         final var listener = mock(GeometryWriterListener.class);
         final var failures = new ArrayList<AssertionError>();
-        final var writer = new BinaryWriter(new PLYLoader(new File(INPUT_FOLDER, PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile(), listener);
         doAnswer(invocation -> {
             try {
@@ -905,14 +900,16 @@ class BinaryWriterTest {
      * @throws NotReadyException if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
-    @ValueSource(strings = {"randomAscii.ply", "randomLittle.ply", "randomBig.ply", "booksBinary.ply",
-            "booksAscii.ply", "pilarAscii.ply", "pilarLittleEndian.ply", "pilarBigEndian.ply", "books.obj",
-            "pitcher.obj", "potro.obj", "booksBinary.stl", "booksAscii.stl"})
+    @ValueSource(strings = {"ply/randomAscii.ply", "ply/randomLittle.ply", "ply/randomBig.ply", "ply/booksBinary.ply",
+            "ply/booksAscii.ply", "ply/pilarAscii.ply", "ply/pilarLittleEndian.ply", "ply/pilarBigEndian.ply",
+            "obj/books.obj",
+            "obj/pitcher.obj", "obj/potro.obj", "stl/booksBinary.stl", "stl/booksAscii.stl"})
     void write_whenMeshFileIsSupported_notifiesListenerWhileLocked(final String inputFile) throws IOException,
             LockedException, LoaderException, NotReadyException {
-        final var outF = tempDir.resolve(inputFile + ".bin").toFile();
-        final var loader = createLoader(new File(INPUT_FOLDER, inputFile));
-        final var listener = createListener(Path.of(INPUT_FOLDER));
+        final var source = TestFiles.get(inputFile);
+        final var outF = tempDir.resolve(source.getName() + ".bin").toFile();
+        final var loader = createLoader(source);
+        final var listener = createListener(source.getParentFile().toPath());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
@@ -940,7 +937,7 @@ class BinaryWriterTest {
      */
     @Test
     void write_whenFileIsNull_throwsNotReadyException() throws IOException {
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         final var writer = new BinaryWriter(loader, (File) null);
 
@@ -2535,7 +2532,7 @@ class BinaryWriterTest {
     @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
     void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
-        final var image = Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME));
+        final var image = Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve(TEXTURE_NAME));
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(out, List.of(chunk), w -> {
             assertThrows(LockedException.class, w::write);
@@ -2814,7 +2811,7 @@ class BinaryWriterTest {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(lines));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME),
+        Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve(TEXTURE_NAME),
                 StandardCopyOption.REPLACE_EXISTING);
         return objFile.toFile();
     }

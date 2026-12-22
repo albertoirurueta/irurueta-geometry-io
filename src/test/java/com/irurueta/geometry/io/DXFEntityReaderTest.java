@@ -47,11 +47,6 @@ import static org.mockito.Mockito.verify;
 class DXFEntityReaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare coordinates.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -814,7 +809,7 @@ class DXFEntityReaderTest {
      */
     @Test
     void read_whenLineTestSample_returnsItsThreeTriangles() throws IOException, LoaderException {
-        final var file = new File(INPUT_FOLDER + "assimp-lineTest.dxf");
+        final var file = TestFiles.get("dxf/assimp-lineTest.dxf");
 
         assertEquals(THREE_TRIANGLES, triangles(readFile(file, false)));
         assertEquals(THREE_TRIANGLES, triangles(readFile(file, true)));
@@ -828,7 +823,7 @@ class DXFEntityReaderTest {
      */
     @Test
     void read_whenPinkEggSample_returnsItsTriangles() throws IOException, LoaderException {
-        final var chunks = readFile(new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf"), true);
+        final var chunks = readFile(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"), true);
 
         assertEquals(PINK_EGG_TRIANGLES, triangles(chunks));
         var vertices = 0;

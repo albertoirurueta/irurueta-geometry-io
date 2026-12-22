@@ -64,11 +64,6 @@ import static org.mockito.Mockito.verify;
 class GLTFWriterTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -91,17 +86,17 @@ class GLTFWriterTest {
     /**
      * Name of the binary STL file.
      */
-    private static final String STL_FILE = "booksBinary.stl";
+    private static final String STL_FILE = "stl/booksBinary.stl";
 
     /**
      * Name of the PLY file.
      */
-    private static final String PLY_FILE = "booksAscii.ply";
+    private static final String PLY_FILE = "ply/booksAscii.ply";
 
     /**
      * Name of the OBJ file without materials.
      */
-    private static final String PLAIN_OBJ = "books.obj";
+    private static final String PLAIN_OBJ = "obj/books.obj";
 
     /**
      * Maximum number of bytes of the JSON that tests need to read.
@@ -559,7 +554,7 @@ class GLTFWriterTest {
     void write_whenBufferWouldOverwriteOutputOrSource_throwsIoException() throws Exception {
         final var writer = new GLTFWriter(createLoader(triangle(0.0f)), tempDir.resolve("same.bin").toFile());
         writer.setStorageMode(GLTFStorageMode.SEPARATE);
-        final var original = Files.readAllBytes(Path.of(INPUT_FOLDER, STL_FILE));
+        final var original = Files.readAllBytes(TestFiles.get(STL_FILE).toPath());
         final var second = tempDir.resolve("big_1.bin");
         Files.write(second, original);
 
@@ -596,9 +591,9 @@ class GLTFWriterTest {
     @Test
     void write_whenSourcesAreOfEveryFormat_writesValidDocuments() throws Exception {
         final var sources = new HashMap<String, File>();
-        sources.put("ply", Path.of(INPUT_FOLDER, PLY_FILE).toFile());
-        sources.put("obj", Path.of(INPUT_FOLDER, PLAIN_OBJ).toFile());
-        sources.put("stl", Path.of(INPUT_FOLDER, STL_FILE).toFile());
+        sources.put("ply", TestFiles.get(PLY_FILE));
+        sources.put("obj", TestFiles.get(PLAIN_OBJ));
+        sources.put("stl", TestFiles.get(STL_FILE));
         sources.put("binary", convertTextured(true));
         sources.put("json", convertTextured(false));
 
@@ -863,7 +858,7 @@ class GLTFWriterTest {
         }
         final var glb = Glb.of(out.toByteArray());
         final var json = glb.jsonText();
-        final var image = Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE));
+        final var image = Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath());
 
         parse(glb.json);
         assertTrue(json.contains("\"images\":[{\"bufferView\":"), json);
@@ -908,7 +903,7 @@ class GLTFWriterTest {
 
         parse(json.getBytes(StandardCharsets.UTF_8));
         assertTrue(json.contains("\"images\":[{\"uri\":\"" + JPEG_IMAGE + "\",\"mimeType\":\"image/jpeg\"}]"), json);
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
                 Files.readAllBytes(target.resolve(JPEG_IMAGE)));
         assertTrue(json.contains("\"uri\":\"out%20model.bin\""));
     }
@@ -921,7 +916,7 @@ class GLTFWriterTest {
     @Test
     void write_whenImageIsBmp_losesTextures() throws Exception {
         final var obj = writeObj("bmp", BMP_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, BMP_IMAGE), tempDir.resolve(BMP_IMAGE));
+        Files.copy(TestFiles.get("obj/" + BMP_IMAGE).toPath(), tempDir.resolve(BMP_IMAGE));
         final var out = new ByteArrayOutputStream();
 
         try (var loader = new OBJLoader(obj)) {
@@ -1040,7 +1035,8 @@ class GLTFWriterTest {
             writer.write();
         }
 
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)), images.get(JPEG_IMAGE).toByteArray());
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
+                images.get(JPEG_IMAGE).toByteArray());
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("\"uri\":\"" + JPEG_IMAGE + "\""));
 
         final var skipping = mock(GLTFWriterListener.class);
@@ -1073,7 +1069,7 @@ class GLTFWriterTest {
         doAnswer(invocation -> {
             final var texture = invocation.<Texture>getArgument(1);
             texture.setValid(true);
-            return Path.of(INPUT_FOLDER, JPEG_IMAGE).toFile();
+            return TestFiles.get("images/" + JPEG_IMAGE);
         }).when(listener).onValidateTexture(any(), any());
         final var out = new ByteArrayOutputStream();
 
@@ -1175,7 +1171,7 @@ class GLTFWriterTest {
 
         try (var loader = new OBJLoader(obj)) {
             final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
-            writer.setMaxGlbLength(Files.size(Path.of(INPUT_FOLDER, JPEG_IMAGE)) / 2);
+            writer.setMaxGlbLength(Files.size(TestFiles.get("images/" + JPEG_IMAGE).toPath()) / 2);
             writer.setTemporaryFolder(staging.toFile());
 
             assertThrows(LoaderException.class, writer::write);
@@ -1193,7 +1189,7 @@ class GLTFWriterTest {
      */
     @Test
     void write_whenOutputIsTheSource_failsWithoutChangingIt() throws Exception {
-        final var original = Files.readAllBytes(Path.of(INPUT_FOLDER, STL_FILE));
+        final var original = Files.readAllBytes(TestFiles.get(STL_FILE).toPath());
         final var glb = tempDir.resolve("source.glb");
         final var bin = tempDir.resolve("source.bin");
         final var gltf = tempDir.resolve("source.gltf");
@@ -1425,10 +1421,11 @@ class GLTFWriterTest {
      */
     private File copyTexturedObj() throws IOException {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+        Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
-        return Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
+        return Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
     }
 

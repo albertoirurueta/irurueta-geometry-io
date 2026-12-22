@@ -19,7 +19,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -30,11 +29,6 @@ import static org.mockito.Mockito.mock;
  * Support of the tests of the parsers of X3D: a handler that records its events as text, and the fixture files.
  */
 final class X3DEvents {
-
-    /**
-     * Folder containing the fixture files.
-     */
-    static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Constructor. Not instantiable.
@@ -64,7 +58,7 @@ final class X3DEvents {
      * @throws IOException if the file cannot be read.
      */
     static String read(final String name) throws IOException {
-        return Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.UTF_8);
+        return Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
     }
 
     /**

@@ -58,11 +58,6 @@ import static org.mockito.Mockito.verify;
 class OBJWriterTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -949,7 +944,7 @@ class OBJWriterTest {
     @Test
     void write_whenTextureIsUnused_deletesCopiedImage() throws Exception {
         final var image = folder.resolve(TEXTURE_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURE_IMAGE), image);
+        Files.copy(TestFiles.get("images/" + TEXTURE_IMAGE).toPath(), image);
         final var target = Files.createDirectory(folder.resolve("target"));
         final var out = target.resolve(OUT_OBJ).toFile();
         final var listener = mock(GeometryWriterListener.class);
@@ -1005,7 +1000,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenStreamAndListener_writesLibraryAndTexturesToListenerStreams() throws Exception {
-        final var image = Path.of(INPUT_FOLDER, TEXTURE_IMAGE).toFile();
+        final var image = TestFiles.get("images/" + TEXTURE_IMAGE);
         final var obj = new ByteArrayOutputStream();
         final var library = spy(new ByteArrayOutputStream());
         final var textureStream = spy(new ByteArrayOutputStream());
@@ -1070,7 +1065,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenListenerReturnsNullTextureStream_keepsReference() throws Exception {
-        final var image = Path.of(INPUT_FOLDER, TEXTURE_IMAGE).toFile();
+        final var image = TestFiles.get("images/" + TEXTURE_IMAGE);
         final var library = new ByteArrayOutputStream();
         final var listener = mock(OBJWriterListener.class);
         doReturn(library).when(listener).onMaterialLibraryRequested(any(), anyString());
@@ -1222,11 +1217,12 @@ class OBJWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     private File copySourceFiles() throws IOException {
-        for (final var name : List.of(TEXTURED_MTL, TEXTURE_IMAGE)) {
-            Files.copy(Path.of(INPUT_FOLDER, name), folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        for (final var name : List.of("obj/" + TEXTURED_MTL, "images/" + TEXTURE_IMAGE)) {
+            final var source = TestFiles.get(name);
+            Files.copy(source.toPath(), folder.resolve(source.getName()), StandardCopyOption.REPLACE_EXISTING);
         }
         final var obj = folder.resolve(TEXTURED_OBJ);
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), obj, StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), obj, StandardCopyOption.REPLACE_EXISTING);
         return obj.toFile();
     }
 

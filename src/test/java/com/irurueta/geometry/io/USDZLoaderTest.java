@@ -57,11 +57,6 @@ import static org.mockito.Mockito.verify;
 class USDZLoaderTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -577,7 +572,7 @@ class USDZLoaderTest {
                 assertEquals(1, names.size());
                 assertNotNull(names.get(0));
                 assertNull(loader.getTextureFileName());
-                assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)),
+                assertArrayEquals(Files.readAllBytes(TestFiles.get("images/" + JPEG_IMAGE).toPath()),
                         Files.readAllBytes(delivered.toPath()));
                 final var material = chunks.stream().map(DataChunk::getMaterial).filter(m -> m != null
                         && m.isBaseColorTextureMapAvailable()).findFirst().orElseThrow();
@@ -604,7 +599,8 @@ class USDZLoaderTest {
         final var missing = mock(USDZLoaderListener.class);
         final var textured = textured("missing.usda", "missing.jpg");
         final var outside = textured("sub/outside.usda", "../" + JPEG_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), tempDir.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), tempDir.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
 
         try (var withoutImages = new USDZLoader(file, plain);
              var skip = new USDZLoader(file, skipping);
@@ -908,10 +904,11 @@ class USDZLoaderTest {
      */
     private File texturedFile(final boolean packaged) throws Exception {
         final var folder = Files.createDirectories(tempDir.resolve("textured" + packaged));
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+        Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
-        final var obj = Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+        Files.copy(TestFiles.get("images/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
+        final var obj = Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
         final var out = Files.createDirectories(tempDir.resolve("out" + packaged));
         final var target = out.resolve(packaged ? "textured.usdz" : "textured.usda").toFile();

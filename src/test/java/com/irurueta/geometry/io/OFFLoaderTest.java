@@ -51,11 +51,6 @@ import static org.mockito.Mockito.verify;
 class OFFLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -413,7 +408,7 @@ class OFFLoaderTest {
      */
     @Test
     void load_whenSampleIsCutAtAnyCharacter_readsItOrThrowsLoaderException() throws Exception {
-        final var text = read("authored-cube.off");
+        final var text = read("off/authored-cube.off");
         var failures = 0;
         for (var length = 0; length < text.length(); length++) {
             try {
@@ -796,7 +791,7 @@ class OFFLoaderTest {
      */
     @Test
     void load_whenChunkIsTooBig_splitsIt() throws Exception {
-        final var file = write(read("assimp-Cube.off"));
+        final var file = write(read("off/assimp-Cube.off"));
         try (var loader = new OFFLoader(file, SMALL_CHUNK)) {
             final var chunks = loadAll(loader);
 
@@ -817,7 +812,7 @@ class OFFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenAssimpCube_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-Cube.off"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("off/assimp-Cube.off"), limit);
 
         assertEquals(1, chunks.size());
         assertEquals(CUBE_TRIANGLES, countTriangles(chunks));
@@ -835,7 +830,7 @@ class OFFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenAuthoredColorCube_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "authored-cube.off"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("off/authored-cube.off"), limit);
 
         assertEquals(1, chunks.size());
         final var chunk = chunks.get(0);
@@ -879,7 +874,7 @@ class OFFLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        final var file = write(read("authored-cube.off"));
+        final var file = write(read("off/authored-cube.off"));
         try (var loader = new OFFLoader(file, listener)) {
             loadAll(loader);
         }
@@ -1016,7 +1011,7 @@ class OFFLoaderTest {
      * @throws IOException if the file cannot be read.
      */
     private static String read(final String name) throws IOException {
-        return Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.UTF_8);
+        return Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
     }
 
     /**

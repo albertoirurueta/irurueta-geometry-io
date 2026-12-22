@@ -51,11 +51,6 @@ import static org.mockito.Mockito.verify;
 class DXFLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -282,10 +277,10 @@ class DXFLoaderTest {
      */
     @Test
     void isValidFile_whenSamples_returnsTrue() throws Exception {
-        try (var loader = new DXFLoader(new File(INPUT_FOLDER + "assimp-lineTest.dxf"))) {
+        try (var loader = new DXFLoader(TestFiles.get("dxf/assimp-lineTest.dxf"))) {
             assertTrue(loader.isValidFile());
         }
-        try (var loader = new DXFLoader(new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf"))) {
+        try (var loader = new DXFLoader(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"))) {
             assertTrue(loader.isValidFile());
         }
     }
@@ -429,7 +424,7 @@ class DXFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenLineSample_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-lineTest.dxf"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("dxf/assimp-lineTest.dxf"), limit);
 
         assertEquals(LINE_SAMPLE_TRIANGLES, countTriangles(chunks));
         var min = Float.MAX_VALUE;
@@ -457,7 +452,7 @@ class DXFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenEggSample_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"), limit);
 
         assertEquals(EGG_TRIANGLES, countTriangles(chunks));
         var minZ = Float.MAX_VALUE;
@@ -483,7 +478,7 @@ class DXFLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        final var file = new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf");
+        final var file = TestFiles.get("dxf/assimp-PinkEggFromLW.dxf");
         try (var loader = new DXFLoader(file, listener)) {
             loadAll(loader);
         }
@@ -546,7 +541,7 @@ class DXFLoaderTest {
      */
     @Test
     void load_whenSampleIsCutAtAnyByte_readsItOrThrowsLoaderException() throws Exception {
-        final var data = Files.readAllBytes(Path.of(INPUT_FOLDER + "assimp-lineTest.dxf"));
+        final var data = Files.readAllBytes(TestFiles.get("dxf/assimp-lineTest.dxf").toPath());
         final var cut = folder.resolve("cut.dxf").toFile();
         var failures = 0;
         for (var length = 0; length < data.length; length++) {

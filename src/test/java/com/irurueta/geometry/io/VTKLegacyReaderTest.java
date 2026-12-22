@@ -30,7 +30,6 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -637,9 +636,9 @@ class VTKLegacyReaderTest {
      * @throws Exception if the test fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"vtk-sphere-ascii.vtk", "vtk-sphere-binary.vtk", "vtk-strings-binary.vtk"})
+    @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtk", "vtk/vtk-sphere-binary.vtk", "vtk/vtk-strings-binary.vtk"})
     void read_whenSampleIsCutAtAnyByte_readsItOrThrowsLoaderException(final String name) throws Exception {
-        final var data = Files.readAllBytes(Path.of("src/test/java/com/irurueta/geometry/io/" + name));
+        final var data = Files.readAllBytes(TestFiles.get(name).toPath());
         var failures = 0;
         for (var length = 0; length < data.length; length++) {
             try {
@@ -679,7 +678,7 @@ class VTKLegacyReaderTest {
      */
     @Test
     void read_whenBinaryFileWrittenByVtkWithStrings_readsTheNumericArrays() throws Exception {
-        final var data = Files.readAllBytes(Path.of("src/test/java/com/irurueta/geometry/io/vtk-strings-binary.vtk"));
+        final var data = Files.readAllBytes(TestFiles.get("vtk/vtk-strings-binary.vtk").toPath());
         final var mesh = read(data);
 
         assertEquals(2, mesh.getAttributes().size());
