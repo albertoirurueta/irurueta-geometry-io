@@ -26,11 +26,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -67,6 +70,37 @@ class FaceTriangulatorTest {
      * Index of the reflex vertex of {@link #CONCAVE_QUAD}.
      */
     private static final int REFLEX_VERTEX = 2;
+
+    /**
+     * Number of vertices of a face that is too large for ear clipping.
+     */
+    private static final int LARGE_VERTICES = FaceTriangulator.MAX_EAR_CLIPPING_VERTICES + 2;
+
+    /**
+     * Number of vertices of a face that is too large for any method of the geometry library.
+     */
+    private static final int HUGE_VERTICES = 100_000;
+
+    /**
+     * Maximum time in seconds to triangulate a face with {@link #HUGE_VERTICES} vertices. Ear clipping would need
+     * days.
+     */
+    private static final int MAX_SECONDS = 10;
+
+    /**
+     * Outer radius of the star-shaped faces.
+     */
+    private static final double OUTER_RADIUS = 10.0;
+
+    /**
+     * Inner radius of the star-shaped faces.
+     */
+    private static final double INNER_RADIUS = 5.0;
+
+    /**
+     * Maximum relative error of the area of large faces.
+     */
+    private static final double RELATIVE_ERROR = 1e-9;
 
     /**
      * Area of {@link #L_HEXAGON}.
@@ -396,6 +430,91 @@ class FaceTriangulatorTest {
     }
 
     /**
+     * Checks that a concave face with one star tip more than the limit of ear clipping is still covered exactly.
+     *
+     * @param method triangulation method.
+     * @throws TriangulatorException if triangulation fails.
+     */
+    @ParameterizedTest
+    @EnumSource(value = TriangulatorMethod.class, names = {"VAN_GOGH_TRIANGULATOR",
+            "CONSTRAINED_DELAUNAY_TRIANGULATOR", "AUTOMATIC_TRIANGULATOR"})
+    void triangulate_whenConcaveFaceAboveEarClippingLimit_returnsTrianglesCoveringPolygon(
+            final TriangulatorMethod method) throws TriangulatorException {
+        final var data = star(LARGE_VERTICES);
+        final var expectedArea = LARGE_VERTICES * OUTER_RADIUS * INNER_RADIUS
+                * Math.sin(2.0 * Math.PI / LARGE_VERTICES) / 2.0;
+
+        final var triangles = new FaceTriangulator(method).triangulate(toPoints(data));
+
+        assertEquals(LARGE_VERTICES - 2, triangles.size());
+        assertEquals(expectedArea, area(data, triangles), expectedArea * RELATIVE_ERROR);
+    }
+
+    /**
+     * Checks that the triangulator of large faces can be used again, and that the method does not change.
+     *
+     * @throws TriangulatorException if triangulation fails.
+     */
+    @Test
+    void triangulate_whenSeveralFacesAboveEarClippingLimit_returnsSameTriangles() throws TriangulatorException {
+        final var triangulator = new FaceTriangulator(TriangulatorMethod.VAN_GOGH_TRIANGULATOR);
+        final var points = toPoints(star(LARGE_VERTICES));
+
+        final var first = triangulator.triangulate(points);
+        final var second = triangulator.triangulate(points);
+
+        assertArrayEquals(first.toArray(), second.toArray());
+        assertEquals(TriangulatorMethod.VAN_GOGH_TRIANGULATOR, triangulator.getMethod());
+    }
+
+    /**
+     * Checks that a huge concave face becomes a fan in a short time with every method.
+     *
+     * @param method triangulation method.
+     */
+    @ParameterizedTest
+    @EnumSource(TriangulatorMethod.class)
+    void triangulate_whenHugeConcaveFace_returnsFanQuickly(final TriangulatorMethod method) {
+        final var points = toPoints(star(HUGE_VERTICES));
+
+        final var triangles = assertTimeoutPreemptively(Duration.ofSeconds(MAX_SECONDS),
+                () -> new FaceTriangulator(method).triangulate(points));
+
+        assertEquals(HUGE_VERTICES - 2, triangles.size());
+        for (var i = 0; i < triangles.size(); i++) {
+            assertArrayEquals(new int[]{0, i + 1, i + 2}, triangles.get(i));
+        }
+    }
+
+    /**
+     * Checks that a huge face without area cannot be triangulated.
+     */
+    @Test
+    void triangulate_whenHugeColinearFace_throwsTriangulatorException() {
+        final var data = new double[HUGE_VERTICES][];
+        for (var i = 0; i < HUGE_VERTICES; i++) {
+            data[i] = new double[]{i, 0.0};
+        }
+        final var triangulator = new FaceTriangulator(TriangulatorMethod.VAN_GOGH_TRIANGULATOR);
+        final var points = toPoints(data);
+
+        assertThrows(TriangulatorException.class, () -> triangulator.triangulate(points));
+    }
+
+    /**
+     * Checks that a huge face with a coordinate that is not finite cannot be triangulated.
+     */
+    @Test
+    void triangulate_whenHugeFaceWithNaN_throwsTriangulatorException() {
+        final var data = star(HUGE_VERTICES);
+        data[1][0] = Double.NaN;
+        final var triangulator = new FaceTriangulator(TriangulatorMethod.VAN_GOGH_TRIANGULATOR);
+        final var points = toPoints(data);
+
+        assertThrows(TriangulatorException.class, () -> triangulator.triangulate(points));
+    }
+
+    /**
      * Triangulates a polygon and checks the number of triangles and the covered area.
      *
      * @param method        triangulation method.
@@ -470,6 +589,40 @@ class FaceTriangulatorTest {
         final var result = new ArrayList<Point3D>();
         for (final var coordinates : data) {
             result.add(new InhomogeneousPoint3D(coordinates[0], coordinates[1], 0.0));
+        }
+        return result;
+    }
+
+    /**
+     * Creates a star-shaped concave polygon.
+     *
+     * @param count number of vertices, which must be even.
+     * @return coordinates of the vertices.
+     */
+    private static double[][] star(final int count) {
+        final var result = new double[count][];
+        for (var i = 0; i < count; i++) {
+            final var angle = 2.0 * Math.PI * i / count;
+            final var radius = i % 2 == 0 ? OUTER_RADIUS : INNER_RADIUS;
+            result[i] = new double[]{radius * Math.cos(angle), radius * Math.sin(angle)};
+        }
+        return result;
+    }
+
+    /**
+     * Computes the sum of the areas of some triangles.
+     *
+     * @param data      coordinates of the vertices.
+     * @param triangles indices of the triangles.
+     * @return sum of the areas.
+     */
+    private static double area(final double[][] data, final List<int[]> triangles) {
+        var result = 0.0;
+        for (final var triangle : triangles) {
+            final var a = data[triangle[0]];
+            final var b = data[triangle[1]];
+            final var c = data[triangle[2]];
+            result += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0;
         }
         return result;
     }

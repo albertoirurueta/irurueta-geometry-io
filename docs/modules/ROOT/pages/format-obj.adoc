@@ -170,12 +170,16 @@ these options, which can only be changed while it is not loading (otherwise `Loc
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
   and the rest of the file loads.
 * `triangulatorMethod` (default `TriangulatorMethod.VAN_GOGH_TRIANGULATOR`, ear clipping). Any
-  `TriangulatorMethod` of `irurueta-geometry` is accepted. The face boundary is always kept, so concave faces do not
-  produce triangles outside the face. `DELAUNAY_TRIANGULATOR` and `CONSTRAINED_DELAUNAY_TRIANGULATOR` work well on
+  `TriangulatorMethod` of `irurueta-geometry` is accepted. The face boundary is kept (except in huge faces, see below), so concave
+  faces do not produce triangles outside the face. `DELAUNAY_TRIANGULATOR` and `CONSTRAINED_DELAUNAY_TRIANGULATOR` work well on
   faces, and `AUTOMATIC_TRIANGULATOR` picks a method per face (the triangle itself, the best diagonal of a quad,
   Delaunay for convex faces, constrained Delaunay for concave ones, and ear clipping as a fallback). The point-cloud
   methods (`CONVEX_HULL_TRIANGULATOR`, `ALPHA_SHAPE_TRIANGULATOR` and `COCONE_TRIANGULATOR`) are accepted, but for a
   face they behave as constrained Delaunay.
+* *Large faces.* The time of ear clipping grows with the cube of the number of vertices, so with
+  `VAN_GOGH_TRIANGULATOR` a face with more than 512 vertices is divided with `CONSTRAINED_DELAUNAY_TRIANGULATOR`, which
+  keeps the boundary too. A face with more than 8192 vertices becomes a fan around its first vertex whatever the
+  method: it is immediate, but the triangles of a concave face can then overlap or fall outside the face.
 * `continueIfTriangulationError` (default `true`). A face that cannot be triangulated, or that is skipped because
   triangulation is disabled, is skipped when it is `true`; the load fails with `LoaderException` when it is `false`.
 * `getSkippedFaces()` returns how many polygon faces were skipped during the last `load()`. It is reset by each
