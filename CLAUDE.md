@@ -43,7 +43,7 @@ mvn clean test-compile javadoc:javadoc-no-fork javadoc:test-javadoc-no-fork -Dsh
 | CPD | 0 |
 | SpotBugs | 0 |
 
-Keep them at 0. Tests: 9393, line coverage 98.66%, branch coverage 94.25%.
+Keep them at 0. Tests: 9408, line coverage 98.66%, branch coverage 94.25%.
 
 ## Relaxed rules
 

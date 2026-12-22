@@ -263,6 +263,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `OBJLoader` and `PLYLoader` appeared to hang with a face of thousands of vertices, because the time of ear clipping grows with
+  the cube of the number of vertices. Faces with more than 512 vertices use constrained Delaunay instead of ear clipping, and
+  those with more than 8192 become a fan.
 - `JsonWriter` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
   and so did the loader when there were chunks left to read. The loader can then load its file again from the start.
 - OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
