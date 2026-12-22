@@ -15,6 +15,10 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
 import java.io.BufferedOutputStream;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -376,7 +380,7 @@ public class STLWriter extends GeometryWriter {
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
         try {
-            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),
+            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
                     (MaterialLoaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;

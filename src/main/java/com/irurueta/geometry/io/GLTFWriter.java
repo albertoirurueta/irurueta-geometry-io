@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
 import java.io.BufferedOutputStream;
 import java.io.Closeable;
 import java.io.File;
@@ -391,7 +397,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader, path, (MaterialLoaderListener) getInternalListeners());
+        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
     }
 
     /**
@@ -402,7 +408,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     File defaultTextureFile(final Texture texture) {
-        return TextureOutput.findImage(loader, texture);
+        return findSourceImage(texture);
     }
 
     /**

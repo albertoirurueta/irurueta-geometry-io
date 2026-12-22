@@ -18,13 +18,7 @@ package com.irurueta.geometry.io;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.invocation.InvocationOnMock;
-
+import com.irurueta.geometry.io.internal.json.JsonText;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -40,6 +34,13 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.invocation.InvocationOnMock;
+
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -96,11 +97,6 @@ class JsonWriterTest {
     private static final int MATERIAL_ID = 5;
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the texture image used by generated materials.
      */
     private static final String TEXTURE_NAME = "texture.jpg";
@@ -108,12 +104,12 @@ class JsonWriterTest {
     /**
      * Name of the PLY file used when the mesh content is irrelevant.
      */
-    private static final String PLY_FILE = "booksBinary.ply";
+    private static final String PLY_FILE = "ply/booksBinary.ply";
 
     /**
      * Name of the image copied as the texture of generated materials.
      */
-    private static final String SOURCE_TEXTURE_NAME = "hierronegro.jpg";
+    private static final String SOURCE_TEXTURE_NAME = "obj/hierronegro.jpg";
 
     /**
      * Name of the listener method notified when a texture is validated.
@@ -229,7 +225,7 @@ class JsonWriterTest {
     @Test
     void constructor_whenLoaderAndStream_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
             final var writer = new JsonWriter(loader, outStream);
@@ -257,7 +253,7 @@ class JsonWriterTest {
     @Test
     void constructor_whenLoaderStreamAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
         final var listener = mock(JsonWriterListener.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
@@ -284,7 +280,7 @@ class JsonWriterTest {
     @Test
     void setCharset_whenNotLocked_setsCharset() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
             final var writer = new JsonWriter(loader, outStream);
@@ -310,7 +306,7 @@ class JsonWriterTest {
     @Test
     void setEmbedTexturedEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
             final var writer = new JsonWriter(loader, outStream);
@@ -334,7 +330,7 @@ class JsonWriterTest {
     @Test
     void setRemoteTextureUrlEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
             final var writer = new JsonWriter(loader, outStream);
@@ -358,7 +354,7 @@ class JsonWriterTest {
     @Test
     void setRemoteTextureIdEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
             final var writer = new JsonWriter(loader, outStream);
@@ -382,7 +378,7 @@ class JsonWriterTest {
     @Test
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
         final var listener = mock(JsonWriterListener.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
@@ -409,14 +405,17 @@ class JsonWriterTest {
      * @throws NotReadyException if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
-    @ValueSource(strings = {"randomAscii.ply", "randomLittle.ply", "randomBig.ply", "booksBinary.ply",
-            "booksAscii.ply", "pilarAscii.ply", "pilarLittleEndian.ply", "pilarBigEndian.ply", "books.obj",
-            "pitcher.obj", "potro.obj", "M1112.obj", "newObject.obj", "booksBinary.stl", "booksAscii.stl"})
+    @ValueSource(strings = {"ply/randomAscii.ply", "ply/randomLittle.ply", "ply/randomBig.ply", "ply/booksBinary.ply",
+            "ply/booksAscii.ply", "ply/pilarAscii.ply", "ply/pilarLittleEndian.ply", "ply/pilarBigEndian.ply",
+            "obj/books.obj",
+            "obj/pitcher.obj", "obj/potro.obj", "obj/M1112.obj", "obj/newObject.obj", "stl/booksBinary.stl",
+            "stl/booksAscii.stl"})
     void write_whenMeshFileIsSupported_notifiesListenerWhileLocked(final String inputFile) throws IOException,
             LockedException, LoaderException, NotReadyException {
-        final var outF = tempDir.resolve(inputFile + ".json").toFile();
-        final var loader = createLoader(new File(INPUT_FOLDER, inputFile));
-        final var listener = createListener(Path.of(INPUT_FOLDER));
+        final var source = TestFiles.get(inputFile);
+        final var outF = tempDir.resolve(source.getName() + ".json").toFile();
+        final var loader = createLoader(source);
+        final var listener = createListener(source.getParentFile().toPath());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
@@ -449,7 +448,7 @@ class JsonWriterTest {
      */
     @Test
     void write_whenStreamIsNull_throwsNotReadyException() throws IOException {
-        final var loader = new PLYLoader(new File(INPUT_FOLDER, PLY_FILE));
+        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
 
         final var writer = new JsonWriter(loader, null);
 
@@ -2208,7 +2207,7 @@ class JsonWriterTest {
         final var objFile = tempDir.resolve("mesh.obj");
         Files.write(objFile, Arrays.asList(lines));
         Files.write(tempDir.resolve("mesh.mtl"), Arrays.asList(MTL_LINES));
-        Files.copy(Path.of(INPUT_FOLDER, SOURCE_TEXTURE_NAME), tempDir.resolve(TEXTURE_NAME),
+        Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve(TEXTURE_NAME),
                 StandardCopyOption.REPLACE_EXISTING);
         return objFile.toFile();
     }

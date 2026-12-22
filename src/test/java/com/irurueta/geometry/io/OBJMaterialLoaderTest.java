@@ -82,7 +82,7 @@ class OBJMaterialLoaderTest {
     /**
      * Path of an existing material file.
      */
-    private static final String POTRO_MTL = "./src/test/java/com/irurueta/geometry/io/potro.mtl";
+    private static final String POTRO_MTL = "obj/potro.mtl";
 
     /**
      * Path of a non-existing material file.
@@ -203,7 +203,7 @@ class OBJMaterialLoaderTest {
      */
     @Test
     void constructor_whenFile_createsReadyLoader() throws IOException {
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL))) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL))) {
             assertTrue(loader.isReady());
             assertFalse(loader.areMaterialsAvailable());
             assertNotNull(loader.getMaterials());
@@ -260,7 +260,7 @@ class OBJMaterialLoaderTest {
     void constructor_whenFileAndListener_createsReadyLoader() throws IOException {
         final var listener = mock(MaterialLoaderListener.class);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             assertTrue(loader.isReady());
             assertFalse(loader.areMaterialsAvailable());
             assertNotNull(loader.getMaterials());
@@ -299,7 +299,7 @@ class OBJMaterialLoaderTest {
             LoaderException {
         final var listener = createListener(true);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             assertFalse(loader.areMaterialsAvailable());
             assertTrue(loader.getMaterials().isEmpty());
 
@@ -325,7 +325,7 @@ class OBJMaterialLoaderTest {
     void load_whenTexturesAreInvalid_throwsLoaderException() throws IOException {
         final var listener = createListener(false);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             assertThrows(LoaderException.class, loader::load);
         }
     }
@@ -357,7 +357,7 @@ class OBJMaterialLoaderTest {
             LoaderException {
         final var listener = createListener(true);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             assertFalse(loader.areMaterialsAvailable());
             assertTrue(loader.getMaterials().isEmpty());
 
@@ -386,7 +386,7 @@ class OBJMaterialLoaderTest {
             LoaderException {
         final var listener = createListener(true);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             loader.load();
 
             assertNull(loader.getMaterialByName(""));
@@ -407,7 +407,7 @@ class OBJMaterialLoaderTest {
             NotReadyException, LoaderException {
         final var listener = createListener(true);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             assertFalse(loader.areMaterialsAvailable());
             assertTrue(loader.getMaterials().isEmpty());
 
@@ -441,7 +441,7 @@ class OBJMaterialLoaderTest {
             NotReadyException, LoaderException {
         final var listener = createListener(true);
 
-        try (final var loader = new OBJMaterialLoader(new File(POTRO_MTL), listener)) {
+        try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
             loader.load();
 
             assertNull(loader.getMaterialByTextureMapName(""));
@@ -510,7 +510,7 @@ class OBJMaterialLoaderTest {
      */
     @Test
     void setFile_whenCalledTwice_hasFile() throws LockedException, IOException {
-        final var file = new File(POTRO_MTL);
+        final var file = TestFiles.get(POTRO_MTL);
 
         try (final var loader = new OBJMaterialLoader()) {
             assertFalse(loader.hasFile());
@@ -532,7 +532,7 @@ class OBJMaterialLoaderTest {
     @Test
     void close_whenFileIsSet_releasesFile() throws LockedException, IOException {
         final var loader = new OBJMaterialLoader();
-        loader.setFile(new File(POTRO_MTL));
+        loader.setFile(TestFiles.get(POTRO_MTL));
         assertTrue(loader.hasFile());
 
         loader.close();

@@ -203,9 +203,9 @@ if (loader.isValidFile()) {
 }
 ----
 
-`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise USD by its content (the `#usda` header, the `PXR-USDC`
+`GeometryLoader.create(File)` recognises USD by its content (the `#usda` header, the `PXR-USDC`
 magic and a ZIP whose first entry is a USD layer, checked before STL) and by the extensions `.usdz`, `.usda`, `.usdc` and `.usd`,
-and return a `USDZLoader` (`GeometryFormat.USDZ`). `USDZLoader` has the four constructors of `GLTFLoader`, and
+and returns a `USDZLoader` (`GeometryFormat.USDZ`). `USDZLoader` has the four constructors of `GLTFLoader`, and
 `USDZLoaderListener` (which extends `GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived`
 and `onTextureDataAvailable`, once for each image. Images are found in the package, or next to the file without leaving its
 folder. `getMetersPerUnit()` and `getUpAxis()` give the declaration of the layer (`null` before loading). Coordinates are

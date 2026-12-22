@@ -17,10 +17,8 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +31,10 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -442,7 +444,7 @@ class AbstractStagedMeshWriterTest {
 
         assertEquals(RGB, written.get(0).getColorComponents());
         assertEquals(0, written.get(0).getColorData()[0]);
-        assertEquals(MaterialConverter.toSrgb(HALF), written.get(0).getColorData()[1]);
+        assertEquals(SRGBColors.toSrgb(HALF), written.get(0).getColorData()[1]);
         assertEquals(OPAQUE, written.get(0).getColorData()[2]);
     }
 

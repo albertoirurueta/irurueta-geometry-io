@@ -17,9 +17,10 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.TestTransformations;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -512,7 +513,7 @@ class DataChunkTest {
     @Test
     void setTransform_whenSet_keepsReferenceAndIsAvailable() throws AlgebraException {
         final var chunk = new DataChunk();
-        final var transformation = ChunkTransformerTest.rotationZ();
+        final var transformation = TestTransformations.rotationZ();
 
         chunk.setTransform(transformation);
 
@@ -528,7 +529,7 @@ class DataChunkTest {
     @Test
     void setTransform_whenCleared_isNotAvailable() throws AlgebraException {
         final var chunk = new DataChunk();
-        chunk.setTransform(ChunkTransformerTest.rotationZ());
+        chunk.setTransform(TestTransformations.rotationZ());
 
         chunk.setTransform(null);
 
@@ -558,7 +559,7 @@ class DataChunkTest {
     @Test
     void applyTransform_whenTranslation_movesCoordinatesAndBox() throws AlgebraException {
         final var chunk = triangleChunk();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, 10,
+        chunk.setTransform(TestTransformations.transformation(new double[]{1, 0, 0, 10,
                 0, 1, 0, 20,
                 0, 0, 1, 30,
                 0, 0, 0, 1}));
@@ -583,7 +584,7 @@ class DataChunkTest {
     void applyTransform_whenRotation_rotatesNormals() throws AlgebraException {
         final var chunk = triangleChunk();
         chunk.setNormalsData(new float[]{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f});
-        chunk.setTransform(ChunkTransformerTest.rotationZ());
+        chunk.setTransform(TestTransformations.rotationZ());
 
         chunk.applyTransform();
 
@@ -601,7 +602,7 @@ class DataChunkTest {
     @Test
     void applyTransform_whenScaleAndLargeOffset_transformsCoordinates() throws AlgebraException {
         final var chunk = triangleChunk();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{2, 0, 0, 4_500_000,
+        chunk.setTransform(TestTransformations.transformation(new double[]{2, 0, 0, 4_500_000,
                 0, 3, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1}));
@@ -686,7 +687,7 @@ class DataChunkTest {
     @Test
     void applyTransform_whenDegenerate_removesNormals() throws AlgebraException {
         final var chunk = triangleChunk();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, 0,
+        chunk.setTransform(TestTransformations.transformation(new double[]{1, 0, 0, 0,
                 0, 1, 0, 0,
                 0, 0, 0, 0,
                 0, 0, 0, 1}));
@@ -706,7 +707,7 @@ class DataChunkTest {
     @Test
     void applyTransform_whenNoCoordinates_onlyClearsTransform() throws AlgebraException {
         final var chunk = new DataChunk();
-        chunk.setTransform(ChunkTransformerTest.rotationZ());
+        chunk.setTransform(TestTransformations.rotationZ());
 
         chunk.applyTransform();
 
@@ -735,7 +736,7 @@ class DataChunkTest {
         final var chunk = triangleChunk();
         chunk.setName(CHUNK_NAME);
         chunk.setTextureCoordinatesData(new float[]{0.0f, 0.1f, 1.0f, 1.1f, 2.0f, 2.1f});
-        final var transform = ChunkTransformerTest.transformation(new double[]{1, 0, 0, 10,
+        final var transform = TestTransformations.transformation(new double[]{1, 0, 0, 10,
                 0, 1, 0, 20,
                 0, 0, 1, 30,
                 0, 0, 0, 1});
@@ -853,7 +854,7 @@ class DataChunkTest {
      * @throws AlgebraException never happens.
      */
     private static ProjectiveTransformation3D reflection() throws AlgebraException {
-        return ChunkTransformerTest.transformation(new double[]{-1, 0, 0, 0,
+        return TestTransformations.transformation(new double[]{-1, 0, 0, 0,
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1});

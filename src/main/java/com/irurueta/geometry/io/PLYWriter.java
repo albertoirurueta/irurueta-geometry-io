@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -486,7 +492,7 @@ public class PLYWriter extends GeometryWriter {
      */
     @Override
     File defaultTextureFile(final Texture texture) {
-        return file != null && textureCopyEnabled ? TextureOutput.findImage(loader, texture) : null;
+        return file != null && textureCopyEnabled ? findSourceImage(texture) : null;
     }
 
     /**
@@ -511,7 +517,7 @@ public class PLYWriter extends GeometryWriter {
     @Override
     OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
         try {
-            return new OBJMaterialLoader(sourceLoader.resolveMaterialLibrary(path),
+            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
                     (MaterialLoaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;

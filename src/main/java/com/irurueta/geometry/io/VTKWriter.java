@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.PlanarOutput;
 import java.io.File;
 import java.io.FilterOutputStream;
 import java.io.IOException;

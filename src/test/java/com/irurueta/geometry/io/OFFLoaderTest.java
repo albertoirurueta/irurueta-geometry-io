@@ -51,11 +51,6 @@ import static org.mockito.Mockito.verify;
 class OFFLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -229,45 +224,6 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks that the keywords of the format are detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"OFF\n", "COFF\n", "NOFF\n", "CNOFF\n", "STOFF\n", "STCNOFF\n", "OFF490 518 0\n",
-            "OFF", "OFF # comment\n", "  \n# comment\n\nOFF\n1 2 3\n", "4OFF\n", "nOFF\n", "OFF BINARY\n"})
-    void isOffHead_whenKeyword_returnsTrue(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertTrue(OFFLoader.isOffHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "# only a comment", "   \n", "OFFSET\n", "v 0 0 0\n", "3 1 0\n", "PLY\nOFF\n", "OF",
-            "COF", "STC"})
-    void isOffHead_whenNotKeyword_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(OFFLoader.isOffHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isOffHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = "OFF\n".getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(OFFLoader.isOffHead(bytes, 2));
-        assertFalse(OFFLoader.isOffHead(bytes, 0));
-    }
-
-    /**
      * Checks that a file with the keyword is valid and that it can be loaded after validating it.
      *
      * @throws Exception if something fails.
@@ -413,7 +369,7 @@ class OFFLoaderTest {
      */
     @Test
     void load_whenSampleIsCutAtAnyCharacter_readsItOrThrowsLoaderException() throws Exception {
-        final var text = read("authored-cube.off");
+        final var text = read("off/authored-cube.off");
         var failures = 0;
         for (var length = 0; length < text.length(); length++) {
             try {
@@ -796,7 +752,7 @@ class OFFLoaderTest {
      */
     @Test
     void load_whenChunkIsTooBig_splitsIt() throws Exception {
-        final var file = write(read("assimp-Cube.off"));
+        final var file = write(read("off/assimp-Cube.off"));
         try (var loader = new OFFLoader(file, SMALL_CHUNK)) {
             final var chunks = loadAll(loader);
 
@@ -817,7 +773,7 @@ class OFFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenAssimpCube_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-Cube.off"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("off/assimp-Cube.off"), limit);
 
         assertEquals(1, chunks.size());
         assertEquals(CUBE_TRIANGLES, countTriangles(chunks));
@@ -835,7 +791,7 @@ class OFFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenAuthoredColorCube_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "authored-cube.off"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("off/authored-cube.off"), limit);
 
         assertEquals(1, chunks.size());
         final var chunk = chunks.get(0);
@@ -879,7 +835,7 @@ class OFFLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        final var file = write(read("authored-cube.off"));
+        final var file = write(read("off/authored-cube.off"));
         try (var loader = new OFFLoader(file, listener)) {
             loadAll(loader);
         }
@@ -1016,7 +972,7 @@ class OFFLoaderTest {
      * @throws IOException if the file cannot be read.
      */
     private static String read(final String name) throws IOException {
-        return Files.readString(Path.of(INPUT_FOLDER + name), StandardCharsets.UTF_8);
+        return Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
     }
 
     /**

@@ -15,15 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
-
-import javax.imageio.ImageIO;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSTestFileBuilder;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -44,6 +38,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -144,15 +147,11 @@ class FormatConversionTest {
     private static final String LIBRARY_NAME = "source.mtl";
 
     /**
-     * Folder of the test files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Files that the fixture {@code potro.obj} needs.
      */
-    private static final String[] POTRO_FILES = {"potro.obj", "potro.mtl", "projection1-pCube1.jpg",
-            "projection2-pCube2.jpg", "projection2-pCube3.jpg", "projection2-pCube4.jpg", "projection2-pCube5.jpg"};
+    private static final String[] POTRO_FILES = {"obj/potro.obj", "obj/potro.mtl", "obj/projection1-pCube1.jpg",
+            "obj/projection2-pCube2.jpg", "obj/projection2-pCube3.jpg", "obj/projection2-pCube4.jpg",
+            "obj/projection2-pCube5.jpg"};
 
     /**
      * Size of an STL header and facet count.
@@ -473,12 +472,12 @@ class FormatConversionTest {
     /**
      * Committed {@code .splat} sample.
      */
-    private static final String SPLAT_FIXTURE = "spz-hornedlizard-150.splat";
+    private static final String SPLAT_FIXTURE = "splat/spz-hornedlizard-150.splat";
 
     /**
      * Committed SPZ sample, with harmonics.
      */
-    private static final String SPZ_FIXTURE = "spz-hornedlizard-150.spz";
+    private static final String SPZ_FIXTURE = "splat/spz-hornedlizard-150.spz";
 
     /**
      * Marks a pair of formats that cannot be converted, because the target cannot hold lines.
@@ -1891,17 +1890,17 @@ class FormatConversionTest {
         /**
          * OBJ with several materials.
          */
-        POTRO("potro.obj"),
+        POTRO("obj/potro.obj"),
 
         /**
          * PLY with colours.
          */
-        PILAR("pilarLittleEndian.ply"),
+        PILAR("ply/pilarLittleEndian.ply"),
 
         /**
          * Binary STL.
          */
-        PITCHER("pitcher-bin.stl");
+        PITCHER("stl/pitcher-bin.stl");
 
         /**
          * Name of the file.
@@ -2041,11 +2040,13 @@ class FormatConversionTest {
     void write_whenFixture_keepsTriangleCountAndBoundingBox(final Fixture fixture, final Target target)
             throws Exception {
         for (final var name : POTRO_FILES) {
-            Files.copy(Path.of(INPUT_FOLDER, name), folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            final var source = TestFiles.get(name);
+            Files.copy(source.toPath(), folder.resolve(source.getName()), StandardCopyOption.REPLACE_EXISTING);
         }
-        final var file = fixture == Fixture.POTRO ? folder.resolve(fixture.fileName)
-                : Files.copy(Path.of(INPUT_FOLDER, fixture.fileName), folder.resolve(fixture.fileName),
-                StandardCopyOption.REPLACE_EXISTING);
+        final var source = TestFiles.get(fixture.fileName);
+        final var copy = folder.resolve(source.getName());
+        final var file = fixture == Fixture.POTRO ? copy
+                : Files.copy(source.toPath(), copy, StandardCopyOption.REPLACE_EXISTING);
         final var expected = Summary.of(file.toFile());
 
         final var result = convert(file.toFile(), target, true);
@@ -2649,9 +2650,9 @@ class FormatConversionTest {
             return result;
         }
         final var factor = new float[]{
-                MaterialConverter.toLinear(material.getDiffuseRedColor()),
-                MaterialConverter.toLinear(material.getDiffuseGreenColor()),
-                MaterialConverter.toLinear(material.getDiffuseBlueColor())
+                SRGBColors.toLinear(material.getDiffuseRedColor()),
+                SRGBColors.toLinear(material.getDiffuseGreenColor()),
+                SRGBColors.toLinear(material.getDiffuseBlueColor())
         };
         final var components = chunk.getColorComponents();
         for (var i = 0; i < result.length; i++) {
@@ -3546,7 +3547,8 @@ class FormatConversionTest {
      * @throws IOException if an I/O error occurs.
      */
     private static File copyFixture(final Path dir, final String name) throws IOException {
-        return Files.copy(Path.of(INPUT_FOLDER, name), dir.resolve(name), StandardCopyOption.REPLACE_EXISTING)
+        final var source = TestFiles.get(name);
+        return Files.copy(source.toPath(), dir.resolve(source.getName()), StandardCopyOption.REPLACE_EXISTING)
                 .toFile();
     }
 

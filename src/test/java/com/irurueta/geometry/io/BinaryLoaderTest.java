@@ -16,25 +16,19 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.Chunk;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.ChunkField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.DescriptorField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.EntryField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.HeaderField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.MaterialField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.Property;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.PropertyField;
-import com.irurueta.geometry.io.BinaryV3TestFileBuilder.TextureField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.Chunk;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.ChunkField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.DescriptorField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.EntryField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.HeaderField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.MaterialField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.Property;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.PropertyField;
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder.TextureField;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.statistics.UniformRandomizer;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
-
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
@@ -55,6 +49,15 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,7 +86,7 @@ import static org.mockito.Mockito.when;
 /**
  * Unit tests for {@link BinaryLoader}.
  */
-class BinaryLoaderTest {
+public class BinaryLoaderTest {
 
     /**
      * Number of vertices of a chunk of triangles without indices.
@@ -101,14 +104,9 @@ class BinaryLoaderTest {
     private static final int BUFFER_SIZE = 1024;
 
     /**
-     * Folder containing the input meshes used by the tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the PLY file converted to binary format by several tests.
      */
-    private static final String RANDOM_BIG_PLY = "randomBig.ply";
+    private static final String RANDOM_BIG_PLY = "ply/randomBig.ply";
 
     /**
      * Name of the binary file generated from {@link #RANDOM_BIG_PLY}.
@@ -1240,11 +1238,11 @@ class BinaryLoaderTest {
      */
     @ParameterizedTest(name = "{index} => inputFile={0}, binFile={1}")
     @CsvSource({RANDOM_BIG_PLY + "," + RANDOM_BIG_BIN,
-            "pilarBigEndian.ply,pilarBigEndian.bin",
-            "booksBinary.ply,booksBinary.bin"})
+            "ply/pilarBigEndian.ply,pilarBigEndian.bin",
+            "ply/booksBinary.ply,booksBinary.bin"})
     void next_whenConvertedFromPly_returnsSameChunksAsPlyLoader(final String inputFile, final String binFile)
             throws Exception {
-        final var filePly = new File(INPUT_FOLDER, inputFile);
+        final var filePly = TestFiles.get(inputFile);
         final var fileBin = tempDir.resolve(binFile).toFile();
         convertToBin(filePly, fileBin, GeometryFormat.PLY);
         final var listener = createObservingListener();
@@ -1276,7 +1274,7 @@ class BinaryLoaderTest {
      */
     @Test
     void next_whenConvertedFromObjWithNormals_returnsSameChunksAsObjLoader() throws Exception {
-        final var fileObj = new File(INPUT_FOLDER, "pitcher.obj");
+        final var fileObj = TestFiles.get("obj/pitcher.obj");
         final var fileBin = tempDir.resolve("pitcherObj.bin").toFile();
         convertToBin(fileObj, fileBin, GeometryFormat.OBJ);
         final var listener = createObservingListener();
@@ -1314,7 +1312,7 @@ class BinaryLoaderTest {
         // triangulation algorithm, for that reason the original chunks loaded when doing the conversion to binary are
         // stored
         final var savedChunks = new ArrayList<DataChunk>();
-        final var fileObj = new File(INPUT_FOLDER, "potro.obj");
+        final var fileObj = TestFiles.get("obj/potro.obj");
         final var fileBin = tempDir.resolve("potroObj.bin").toFile();
         convertToBin(fileObj, fileBin, GeometryFormat.OBJ, savedChunks);
         final var listener = createObservingListener();
@@ -2519,7 +2517,7 @@ class BinaryLoaderTest {
     @Test
     void isValidFile_whenOnlyMagic_returnsFalse() throws Exception {
         final var f = tempDir.resolve("magic.bin").toFile();
-        Files.write(f.toPath(), BinaryV3Format.MAGIC);
+        Files.write(f.toPath(), BinaryV3Format.magic());
 
         try (final var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());
@@ -3163,7 +3161,7 @@ class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     private File convertRandomBigToBin() throws Exception {
-        final var inputFile = new File(INPUT_FOLDER, RANDOM_BIG_PLY);
+        final var inputFile = TestFiles.get(RANDOM_BIG_PLY);
         final var outputFile = tempDir.resolve(RANDOM_BIG_BIN).toFile();
         convertToBin(inputFile, outputFile, GeometryFormat.PLY);
 
@@ -3220,7 +3218,7 @@ class BinaryLoaderTest {
     }
 
     /**
-     * Creates a mesh writer listener that provides materials and textures from the input folder.
+     * Creates a mesh writer listener that provides materials and textures from the folder of the OBJ files.
      *
      * @param savedChunks list where chunks notified by the writer are added.
      * @return mocked listener.
@@ -3232,12 +3230,12 @@ class BinaryLoaderTest {
         doAnswer(invocation -> savedChunks.add(invocation.getArgument(1, DataChunk.class)))
                 .when(listener).onChunkAvailable(any(), any());
         when(listener.onMaterialFileRequested(any(), anyString())).thenAnswer(invocation -> {
-            final var materialFile = new File(INPUT_FOLDER, invocation.getArgument(1, String.class));
+            final var materialFile = new File(TestFiles.get("obj"), invocation.getArgument(1, String.class));
             return materialFile.isFile() ? materialFile : null;
         });
         when(listener.onValidateTexture(any(), any())).thenAnswer(invocation -> {
             final var texture = invocation.getArgument(1, Texture.class);
-            final var inputTextureFile = new File(INPUT_FOLDER, new File(texture.getFileName()).getName());
+            final var inputTextureFile = new File(TestFiles.get("obj"), new File(texture.getFileName()).getName());
             // images must be in jpg format, otherwise this would be the place to convert them
             texture.setValid(true);
             return inputTextureFile.isFile() ? inputTextureFile : null;
@@ -3293,8 +3291,8 @@ class BinaryLoaderTest {
     }
 
     /**
-     * Creates an OBJ loader listener that loads materials from the input folder and records the textures they
-     * declare.
+     * Creates an OBJ loader listener that loads materials from the folder of the OBJ files and records the
+     * textures they declare.
      *
      * @return mocked listener.
      */
@@ -3304,11 +3302,11 @@ class BinaryLoaderTest {
 
         doAnswer(invocation -> {
             final var texture = invocation.getArgument(1, Texture.class);
-            objTextures.put(texture.getId(), new File(INPUT_FOLDER, texture.getFileName()));
+            objTextures.put(texture.getId(), new File(TestFiles.get("obj"), texture.getFileName()));
             return true;
         }).when(materialListener).onValidateTexture(any(), any());
         when(listener.onMaterialLoaderRequested(any(), anyString())).thenAnswer(invocation -> {
-            final var materialFile = new File(INPUT_FOLDER, invocation.getArgument(1, String.class));
+            final var materialFile = new File(TestFiles.get("obj"), invocation.getArgument(1, String.class));
             if (!materialFile.isFile()) {
                 return null;
             }

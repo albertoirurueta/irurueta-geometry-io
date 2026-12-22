@@ -15,6 +15,11 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.StagedWriting;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -357,7 +362,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
         final var result = new short[floats.length];
         for (var i = 0; i < floats.length; i++) {
             final var isAlpha = components == RGBA && i % RGBA == RGBA - 1;
-            result[i] = isAlpha ? toLevel(floats[i]) : MaterialConverter.toSrgb(floats[i]);
+            result[i] = isAlpha ? toLevel(floats[i]) : SRGBColors.toSrgb(floats[i]);
         }
         return result;
     }

@@ -1034,6 +1034,7 @@ class GeometryWriterTest {
     /**
      * Checks that a recorded loss is not thrown when the writer is not strict.
      *
+     * @throws IOException       never happens.
      * @throws LostDataException never happens.
      */
     @Test
@@ -1710,7 +1711,7 @@ class GeometryWriterTest {
             }
         }) {
             final var other = createWriter(threeDSLoader, stream, null);
-            doAnswer(invocation -> TextureOutput.findImage(threeDSLoader, invocation.getArgument(0)))
+            doAnswer(invocation -> other.findSourceImage(invocation.getArgument(0)))
                     .when(other).defaultTextureFile(any());
 
             other.writeDeclaredTextures();

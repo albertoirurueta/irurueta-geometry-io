@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.sfm.COLMAPCameraModel;
 import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.Closeable;
@@ -962,7 +965,7 @@ public class COLMAPWriter extends GeometryWriter {
                 final var floats = chunk.getFloatColorData();
                 levels = new short[floats.length];
                 for (var i = 0; i < floats.length; i++) {
-                    levels[i] = MaterialConverter.toSrgb(floats[i]);
+                    levels[i] = SRGBColors.toSrgb(floats[i]);
                 }
             } else {
                 return null;

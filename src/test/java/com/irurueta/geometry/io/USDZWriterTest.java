@@ -15,12 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-
-import javax.imageio.ImageIO;
+import com.irurueta.geometry.io.internal.usd.USDCTestReader;
+import com.irurueta.geometry.io.internal.usd.USDZPackageWriter;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -39,6 +35,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipFile;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,11 +74,6 @@ class USDZWriterTest {
     private static final float COPY_DELTA = 1e-6f;
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -99,12 +96,12 @@ class USDZWriterTest {
     /**
      * Name of a binary STL file.
      */
-    private static final String STL_FILE = "booksBinary.stl";
+    private static final String STL_FILE = "stl/booksBinary.stl";
 
     /**
      * Name of an ASCII PLY file.
      */
-    private static final String PLY_FILE = "booksAscii.ply";
+    private static final String PLY_FILE = "ply/booksAscii.ply";
 
     /**
      * Header of a USDA layer.
@@ -164,7 +161,7 @@ class USDZWriterTest {
     /**
      * Golden file of a triangle with normals, written as a plain USDC layer.
      */
-    private static final String GOLDEN_TRIANGLE = "usdz-triangle.usdc";
+    private static final String GOLDEN_TRIANGLE = "usd/usdz-triangle.usdc";
 
     /**
      * Golden file of a triangle with a textured material, written as a USDZ package with a USDC layer.
@@ -174,7 +171,7 @@ class USDZWriterTest {
     /**
      * Golden file of points and lines, written as a plain USDC layer.
      */
-    private static final String GOLDEN_POINTS_LINES = "usdz-points-lines.usdc";
+    private static final String GOLDEN_POINTS_LINES = "usd/usdz-points-lines.usdc";
 
     /**
      * Image of 1x1 pixels used by the golden package, in Base64.
@@ -385,7 +382,7 @@ class USDZWriterTest {
      */
     @Test
     void write_whenPlySource_writesPackage() throws Exception {
-        assertPackageOfSource(new File(INPUT_FOLDER, PLY_FILE));
+        assertPackageOfSource(TestFiles.get(PLY_FILE));
     }
 
     /**
@@ -417,7 +414,7 @@ class USDZWriterTest {
      */
     @Test
     void write_whenStlSource_writesPackage() throws Exception {
-        assertPackageOfSource(new File(INPUT_FOLDER, STL_FILE));
+        assertPackageOfSource(TestFiles.get(STL_FILE));
     }
 
     /**
@@ -428,7 +425,7 @@ class USDZWriterTest {
     @Test
     void write_whenBinarySource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.bin3").toFile();
-        try (var loader = GeometryLoader.create(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
             new BinaryWriter(loader, source).write();
         }
 
@@ -443,7 +440,7 @@ class USDZWriterTest {
     @Test
     void write_whenJsonSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.json").toFile();
-        try (var loader = GeometryLoader.create(new File(INPUT_FOLDER, PLY_FILE));
+        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE));
              OutputStream out = Files.newOutputStream(source.toPath())) {
             new JsonWriter(loader, out).write();
         }
@@ -459,7 +456,7 @@ class USDZWriterTest {
     @Test
     void write_whenGltfSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.glb").toFile();
-        try (var loader = GeometryLoader.create(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
             new GLTFWriter(loader, source).write();
         }
 
@@ -474,7 +471,7 @@ class USDZWriterTest {
     @Test
     void write_whenThreeMfSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.3mf").toFile();
-        try (var loader = GeometryLoader.create(new File(INPUT_FOLDER, PLY_FILE))) {
+        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
             new ThreeMFWriter(loader, source).write();
         }
 
@@ -613,7 +610,7 @@ class USDZWriterTest {
      */
     @Test
     void write_whenEveryCombination_writesTheSamePrims() throws Exception {
-        final var source = new File(INPUT_FOLDER, PLY_FILE);
+        final var source = TestFiles.get(PLY_FILE);
         final var packagedUsdc = write(source, "pc.usdz", USDLayerEncoding.USDC, true);
         final var packagedUsda = write(source, "pa.usdz", USDLayerEncoding.USDA, true);
         final var plainUsdc = write(source, "c.usdc", USDLayerEncoding.USDC, false);
@@ -752,7 +749,7 @@ class USDZWriterTest {
 
         new USDZWriter(createLoader(chunk), file).write();
 
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, GOLDEN_TRIANGLE)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get(GOLDEN_TRIANGLE).toPath()),
                 Files.readAllBytes(file.toPath()));
     }
 
@@ -776,7 +773,7 @@ class USDZWriterTest {
             new USDZWriter(loader, file).write();
         }
 
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, GOLDEN_MATERIAL)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("usd/" + GOLDEN_MATERIAL).toPath()),
                 Files.readAllBytes(file.toPath()));
     }
 
@@ -801,7 +798,7 @@ class USDZWriterTest {
 
         writer.write();
 
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, GOLDEN_POINTS_LINES)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get(GOLDEN_POINTS_LINES).toPath()),
                 Files.readAllBytes(file.toPath()));
     }
 
@@ -1094,7 +1091,7 @@ class USDZWriterTest {
      */
     @Test
     void write_whenOutputIsSourceFile_throwsIOExceptionAndKeepsFile() throws Exception {
-        final var source = Files.copy(Path.of(INPUT_FOLDER, PLY_FILE), tempDir.resolve("source.ply"),
+        final var source = Files.copy(TestFiles.get(PLY_FILE).toPath(), tempDir.resolve("source.ply"),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
         final var original = Files.readAllBytes(source.toPath());
 
@@ -1218,7 +1215,7 @@ class USDZWriterTest {
     @Test
     void write_whenImageIsBmp_reportsTexturesAsLost() throws Exception {
         final var obj = writeObj("bmp", BMP_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, BMP_IMAGE), obj.toPath().resolveSibling(BMP_IMAGE));
+        Files.copy(TestFiles.get("obj/" + BMP_IMAGE).toPath(), obj.toPath().resolveSibling(BMP_IMAGE));
         final var file = output("bmp.usdz");
 
         try (var loader = GeometryLoader.create(obj)) {
@@ -1460,10 +1457,11 @@ class USDZWriterTest {
      */
     private File copyTexturedObj() throws IOException {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+        Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
-        return Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
+        return Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
     }
 

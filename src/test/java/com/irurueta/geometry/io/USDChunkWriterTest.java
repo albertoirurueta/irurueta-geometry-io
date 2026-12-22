@@ -17,13 +17,17 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import org.junit.jupiter.api.Test;
-
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.usd.USDALayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDLayerWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.Set;
+import org.junit.jupiter.api.Test;
+
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -398,7 +402,7 @@ class USDChunkWriterTest {
 
         final var text = write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class));
 
-        final var mid = Float.toString(MaterialConverter.toLinear(MID_LEVEL));
+        final var mid = Float.toString(SRGBColors.toLinear(MID_LEVEL));
         assertTrue(text.contains("color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (" + mid + ", " + mid + ", "
                 + mid + ")] (interpolation = \"vertex\")"));
         assertTrue(!text.contains("displayOpacity"));

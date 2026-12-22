@@ -15,13 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
-import com.irurueta.geometry.io.DXFTestFile.Encoding;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
-
+import com.irurueta.geometry.io.internal.dxf.DXFTestFile;
+import com.irurueta.geometry.io.internal.dxf.DXFTestFile.Encoding;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +25,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,11 +50,6 @@ import static org.mockito.Mockito.verify;
  * Tests for {@link DXFLoader}.
  */
 class DXFLoaderTest {
-
-    /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Tolerance used to compare floats.
@@ -220,45 +216,6 @@ class DXFLoaderTest {
     }
 
     /**
-     * Checks that the heads of DXF files are detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"0\nSECTION\n2\nHEADER\n", "  0\r\nSECTION\r\n", "999\ncomment\n0\nSECTION\n",
-            "999\nc1\n 999\nc2\n0\nSECTION", "0\nSECTION", "AutoCAD Binary DXF\r\n\u001a\0\u0000"})
-    void isDxfHead_whenDxf_returnsTrue(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertTrue(DXFLoader.isDxfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "0\n", "0", "SECTION\n", "0\nENDSEC\n", "999\ncomment\n", "999\n0\nENDSEC\n",
-            "OFF\n3 1 0\n", "AutoCAD Binary DX", "AutoCAD Binary DXG\r\n\u001a\0", "2\nSECTION\n"})
-    void isDxfHead_whenNotDxf_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertFalse(DXFLoader.isDxfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isDxfHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = "0\nSECTION\n".getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(DXFLoader.isDxfHead(bytes, 2));
-        assertFalse(DXFLoader.isDxfHead(bytes, 0));
-    }
-
-    /**
      * Checks that a file is valid, in each encoding, and can be loaded after validating it.
      *
      * @param encoding encoding.
@@ -282,10 +239,10 @@ class DXFLoaderTest {
      */
     @Test
     void isValidFile_whenSamples_returnsTrue() throws Exception {
-        try (var loader = new DXFLoader(new File(INPUT_FOLDER + "assimp-lineTest.dxf"))) {
+        try (var loader = new DXFLoader(TestFiles.get("dxf/assimp-lineTest.dxf"))) {
             assertTrue(loader.isValidFile());
         }
-        try (var loader = new DXFLoader(new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf"))) {
+        try (var loader = new DXFLoader(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"))) {
             assertTrue(loader.isValidFile());
         }
     }
@@ -429,7 +386,7 @@ class DXFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenLineSample_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-lineTest.dxf"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("dxf/assimp-lineTest.dxf"), limit);
 
         assertEquals(LINE_SAMPLE_TRIANGLES, countTriangles(chunks));
         var min = Float.MAX_VALUE;
@@ -457,7 +414,7 @@ class DXFLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {STREAMED_LIMIT, MAPPED_LIMIT})
     void load_whenEggSample_returnsReferenceCounts(final long limit) throws Exception {
-        final var chunks = loadWithLimit(new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf"), limit);
+        final var chunks = loadWithLimit(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"), limit);
 
         assertEquals(EGG_TRIANGLES, countTriangles(chunks));
         var minZ = Float.MAX_VALUE;
@@ -483,7 +440,7 @@ class DXFLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        final var file = new File(INPUT_FOLDER + "assimp-PinkEggFromLW.dxf");
+        final var file = TestFiles.get("dxf/assimp-PinkEggFromLW.dxf");
         try (var loader = new DXFLoader(file, listener)) {
             loadAll(loader);
         }
@@ -546,7 +503,7 @@ class DXFLoaderTest {
      */
     @Test
     void load_whenSampleIsCutAtAnyByte_readsItOrThrowsLoaderException() throws Exception {
-        final var data = Files.readAllBytes(Path.of(INPUT_FOLDER + "assimp-lineTest.dxf"));
+        final var data = Files.readAllBytes(TestFiles.get("dxf/assimp-lineTest.dxf").toPath());
         final var cut = folder.resolve("cut.dxf").toFile();
         var failures = 0;
         for (var length = 0; length < data.length; length++) {

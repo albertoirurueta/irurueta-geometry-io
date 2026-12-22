@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.e57.E57Document;
+import com.irurueta.geometry.io.internal.e57.E57Field;
+import com.irurueta.geometry.io.internal.e57.E57Format;
+import com.irurueta.geometry.io.internal.e57.E57PagedOutput;
+import com.irurueta.geometry.io.internal.e57.E57Scan;
+import com.irurueta.geometry.io.internal.e57.E57VectorEncoder;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;

@@ -156,8 +156,8 @@ if (loader.isValidFile()) {
 }
 ----
 
-`GeometryLoader.create(File)` and `GeometryFormatDetector` recognise a 3MF file by its content (a ZIP package with a relationship
-of the 3D model type, checked before STL) and by the `.3mf` extension, and return a `ThreeMFLoader` (`GeometryFormat.THREE_MF`).
+`GeometryLoader.create(File)` recognises a 3MF file by its content (a ZIP package with a relationship
+of the 3D model type, checked before STL) and by the `.3mf` extension, and returns a `ThreeMFLoader` (`GeometryFormat.THREE_MF`).
 `ThreeMFLoader` has the four constructors of `GLTFLoader`, and `ThreeMFLoaderListener` (which extends
 `GeometryLoaderListener`) receives the images used by the textures with `onTextureReceived` and `onTextureDataAvailable`,
 once for each image. An image that is not in the package is not delivered, and the `Texture` of a chunk has the name of the part of

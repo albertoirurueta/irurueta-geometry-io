@@ -15,6 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -314,7 +317,7 @@ public class BinaryLoader extends GeometryLoader {
         final var head = new byte[BinaryV3Format.MAGIC_LENGTH];
         reader.seek(0);
         final var n = reader.read(head, 0, head.length);
-        if (n == head.length && Arrays.equals(head, BinaryV3Format.MAGIC)) {
+        if (n == head.length && Arrays.equals(head, BinaryV3Format.magic())) {
             version = VERSION_3;
         } else if (n >= 1 && head[0] == SUPPORTED_VERSION) {
             version = SUPPORTED_VERSION;

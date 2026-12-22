@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;

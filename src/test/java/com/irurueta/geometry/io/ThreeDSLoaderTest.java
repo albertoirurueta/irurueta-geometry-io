@@ -15,12 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
-
+import com.irurueta.geometry.io.internal.threeds.ThreeDSTestFileBuilder;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,6 +24,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,11 +50,6 @@ import static org.mockito.Mockito.verify;
  * Tests for {@link ThreeDSLoader}.
  */
 class ThreeDSLoaderTest {
-
-    /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Tolerance used to compare floats.
@@ -308,21 +304,6 @@ class ThreeDSLoaderTest {
 
             assertThrows(LockedException.class, loader::isValidFile);
         }
-    }
-
-    /**
-     * Checks the detection of the head of a 3DS file.
-     */
-    @Test
-    void isThreeDSHead_whenHeads_detectsOnlyThreeDS() {
-        final var valid = new ThreeDSTestFileBuilder().build();
-        final var onlyHeader = ThreeDSTestFileBuilder.chunk(ThreeDSChunk.M3DMAGIC, new byte[0]);
-
-        assertTrue(ThreeDSLoader.isThreeDSHead(valid, valid.length, valid.length));
-        assertTrue(ThreeDSLoader.isThreeDSHead(onlyHeader, onlyHeader.length, onlyHeader.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, HEADER - 1, valid.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, HEADER, valid.length));
-        assertFalse(ThreeDSLoader.isThreeDSHead(valid, valid.length, valid.length - 1));
     }
 
     /**
@@ -650,7 +631,7 @@ class ThreeDSLoaderTest {
     @MethodSource("samples")
     void load_whenSample_matchesMeshLab(final String fileName, final int triangles, final String[] textures)
             throws Exception {
-        try (final var loader = new ThreeDSLoader(new File(INPUT_FOLDER + fileName))) {
+        try (final var loader = new ThreeDSLoader(TestFiles.get(fileName))) {
             assertTrue(loader.isValidFile());
             final var chunks = loadAll(loader);
 
@@ -714,13 +695,13 @@ class ThreeDSLoaderTest {
      */
     private static Stream<Arguments> samples() {
         return Stream.of(
-                Arguments.of("assimp-cube_with_diffuse_texture.3DS", DIFFUSE_CUBE_TRIANGLES,
+                Arguments.of("3ds/assimp-cube_with_diffuse_texture.3DS", DIFFUSE_CUBE_TRIANGLES,
                         new String[]{"TEST.PNG"}),
-                Arguments.of("assimp-cube_with_specular_texture.3DS", SPECULAR_CUBE_TRIANGLES, new String[0]),
-                Arguments.of("assimp-cubes_with_alpha.3DS", ALPHA_CUBES_TRIANGLES,
+                Arguments.of("3ds/assimp-cube_with_specular_texture.3DS", SPECULAR_CUBE_TRIANGLES, new String[0]),
+                Arguments.of("3ds/assimp-cubes_with_alpha.3DS", ALPHA_CUBES_TRIANGLES,
                         new String[]{"BERETTA_.JPG"}),
-                Arguments.of("assimp-RotatingCube.3DS", ROTATING_CUBE_TRIANGLES, new String[0]),
-                Arguments.of("assimp-test1.3ds", TEST1_TRIANGLES,
+                Arguments.of("3ds/assimp-RotatingCube.3DS", ROTATING_CUBE_TRIANGLES, new String[0]),
+                Arguments.of("3ds/assimp-test1.3ds", TEST1_TRIANGLES,
                         new String[]{"IMAGE1.JPG", "CWALL02.JPG", "IMAGE2.JPG"}));
     }
 

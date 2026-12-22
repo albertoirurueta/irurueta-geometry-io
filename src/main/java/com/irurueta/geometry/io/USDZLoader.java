@@ -15,6 +15,14 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.usd.USDAModel;
+import com.irurueta.geometry.io.internal.usd.USDASceneReader;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDZPackage;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FilterInputStream;
@@ -650,7 +658,7 @@ public class USDZLoader extends GeometryLoader {
                 }
                 final var chunk = splitter.next();
                 if (primitive.transform() != null) {
-                    chunk.setTransform(GLTFLoader.transformOf(primitive.transform()));
+                    chunk.setTransform(GLTFScene.transformOf(primitive.transform()));
                     chunk.applyTransform();
                 }
                 final var units = unitsOf(primitive);

@@ -15,6 +15,13 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFChunkBuilder;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModelReader;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFPackage;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -467,7 +474,7 @@ public class ThreeMFLoader extends GeometryLoader {
                 if (!chunk.isNameAvailable() && current.name() != null) {
                     chunk.setName(current.name());
                 }
-                chunk.setTransform(GLTFLoader.transformOf(current.transform()));
+                chunk.setTransform(GLTFScene.transformOf(current.transform()));
                 chunk.applyTransform();
                 returnedTriangles += chunk.isIndicesDataAvailable()
                         ? chunk.getIndicesData().length / (double) INDICES_PER_TRIANGLE : 0.0;

@@ -15,9 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.dxf.DXFEntityReader;
+import com.irurueta.geometry.io.internal.dxf.DXFFormat;
+import com.irurueta.geometry.io.internal.dxf.DXFGroupReader;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Loads 3D meshes stored in DXF files (Drawing Exchange Format of AutoCAD), in their text and binary encodings. Data
@@ -38,21 +41,6 @@ public class DXFLoader extends AbstractStagedLoader {
      * Number of bytes of the head of a file that are needed to detect the format.
      */
     static final int HEAD_SIZE = 4096;
-
-    /**
-     * Group code of a comment.
-     */
-    private static final String COMMENT_CODE = "999";
-
-    /**
-     * Group code of the start of an entity or a section.
-     */
-    private static final String START_CODE = "0";
-
-    /**
-     * Value of the group that starts a section.
-     */
-    private static final String SECTION = "SECTION";
 
     /**
      * Constructor.
@@ -170,7 +158,7 @@ public class DXFLoader extends AbstractStagedLoader {
 
     /**
      * Determines if provided file is a valid file that can be read by this loader.
-     * A file is valid if it starts as a DXF file (see {@link #isDxfHead(byte[], int)}). The reader is left at the
+     * A file is valid if it starts as a DXF file (see {@link DXFFormat#isDxfHead(byte[], int)}). The reader is left at the
      * start of the file, so the file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -184,43 +172,10 @@ public class DXFLoader extends AbstractStagedLoader {
             final var head = new byte[HEAD_SIZE];
             reader.seek(0);
             final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            return isDxfHead(head, length);
+            return DXFFormat.isDxfHead(head, length);
         } finally {
             reader.seek(0);
         }
-    }
-
-    /**
-     * Indicates whether leading bytes of a file are those of a DXF file: the sentinel of the binary encoding, or the
-     * group {@code 0} with the value {@code SECTION} (as pairs of lines), after optional comments (group 999).
-     *
-     * @param head   leading bytes of the file.
-     * @param length number of valid bytes in {@code head}.
-     * @return true if the bytes are those of a DXF file, false otherwise.
-     */
-    static boolean isDxfHead(final byte[] head, final int length) {
-        final var sentinel = DXFGroupReader.SENTINEL;
-        if (length >= sentinel.length) {
-            var same = true;
-            for (var i = 0; i < sentinel.length && same; i++) {
-                same = head[i] == sentinel[i];
-            }
-            if (same) {
-                return true;
-            }
-        }
-        final var lines = new String(head, 0, length, StandardCharsets.ISO_8859_1).split("\\R", -1);
-        var i = 0;
-        // the last line may be cut by the end of the head
-        while (i + 1 < lines.length) {
-            final var code = lines[i].strip();
-            if (COMMENT_CODE.equals(code)) {
-                i += 2;
-            } else {
-                return START_CODE.equals(code) && SECTION.equals(lines[i + 1].strip());
-            }
-        }
-        return false;
     }
 
     /**

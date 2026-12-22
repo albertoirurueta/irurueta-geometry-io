@@ -15,15 +15,20 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.json.JsonGeometryReader;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
+import com.irurueta.geometry.io.internal.json.JsonV1Reader;
+import com.irurueta.geometry.io.internal.json.JsonV2Reader;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@link JsonV2Format}) or in the
+ * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@code JsonV2Format}) or in the
  * version 1 that it writes with {@link JsonWriter#VERSION_1}. The version is detected from the start of the file.
  * <p>
  * The structure of the document is read when {@link #load()} is called: textures are delivered to the listener (when
@@ -47,31 +52,6 @@ import java.util.Arrays;
  * again afterwards.
  */
 public class JsonLoader extends GeometryLoader {
-
-    /**
-     * Number of leading bytes of a file that are inspected to detect a JSON mesh.
-     */
-    static final int HEAD_SIZE = 64 * 1024;
-
-    /**
-     * Key of the format, whose value identifies the files of version 2.
-     */
-    private static final String FORMAT_KEY = JsonV2Format.KEY_FORMAT;
-
-    /**
-     * Key of the textures, which is the first key of the files of version 1.
-     */
-    private static final String TEXTURES_KEY = JsonV2Format.KEY_TEXTURES;
-
-    /**
-     * Key of the chunks.
-     */
-    private static final String CHUNKS_KEY = JsonV2Format.KEY_CHUNKS;
-
-    /**
-     * Key of the identifier of a texture.
-     */
-    private static final String ID_KEY = JsonV2Format.KEY_ID;
 
     /**
      * Last progress notified while loading. Progress never goes back.
@@ -167,7 +147,7 @@ public class JsonLoader extends GeometryLoader {
      * Determines if the file looks like a JSON mesh written by this library: after white space and an optional byte
      * order mark, there is an object with the member {@code "format":"irurueta-geometry-io"} (version 2), or whose
      * first key is {@code "textures"} with an empty array followed by {@code "chunks"} or with a first element that
-     * starts with {@code "id"} (version 1). Only the first {@value #HEAD_SIZE} bytes are inspected, so the rest of the
+     * starts with {@code "id"} (version 1). Only the first {@value JsonHeadScanner#HEAD_SIZE} bytes are inspected, so the rest of the
      * document is not validated until {@link #load()}.
      * Reading starts at the beginning of the file, so this method can be followed by {@link #load()}.
      *
@@ -180,7 +160,7 @@ public class JsonLoader extends GeometryLoader {
         checkCanValidateFile();
 
         final var head = readHead();
-        return jsonVersion(head, head.length) != 0;
+        return JsonHeadScanner.jsonVersion(head, head.length) != 0;
     }
 
     /**
@@ -217,17 +197,6 @@ public class JsonLoader extends GeometryLoader {
     public void close() throws IOException {
         releaseStaging();
         super.close();
-    }
-
-    /**
-     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link #isValidFile()}.
-     *
-     * @param head   leading bytes of a file.
-     * @param length number of valid bytes of {@code head}.
-     * @return true if the bytes look like the start of a JSON mesh, false otherwise.
-     */
-    static boolean isJsonHead(final byte[] head, final int length) {
-        return jsonVersion(head, length) != 0;
     }
 
     /**
@@ -270,72 +239,14 @@ public class JsonLoader extends GeometryLoader {
     }
 
     /**
-     * Gets the version of the JSON mesh that starts with some bytes. See {@link #isValidFile()}.
-     *
-     * @param head   leading bytes of a file.
-     * @param length number of valid bytes of {@code head}.
-     * @return 2 if the bytes start a document of version 2, 1 if they start a document of version 1, or 0 if they
-     * are not the start of a JSON mesh.
-     */
-    static int jsonVersion(final byte[] head, final int length) {
-        var pos = JsonHeadScanner.hasBom(head, length) ? JsonHeadScanner.BOM_LENGTH : 0;
-        pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
-        if (pos >= length || head[pos] != '{') {
-            return 0;
-        }
-        pos++;
-
-        // version 1 is only a candidate: a later format member means that the document has version 2
-        var version = 0;
-        var first = true;
-        while (true) {
-            pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
-            if (pos >= length || head[pos] != '"') {
-                return version;
-            }
-            final var keyEnd = JsonHeadScanner.skipString(head, pos, length);
-            if (keyEnd < 0) {
-                return version;
-            }
-            final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);
-            pos = JsonHeadScanner.skipWhiteSpace(head, keyEnd, length);
-            if (pos >= length || head[pos] != ':') {
-                return version;
-            }
-            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
-            if (pos >= length) {
-                return version;
-            }
-
-            if (FORMAT_KEY.equals(key)) {
-                return isFormatName(head, pos, length) ? 2 : version;
-            }
-            if (first && TEXTURES_KEY.equals(key)) {
-                version = isVersion1Textures(head, pos, length) ? 1 : 0;
-            }
-            first = false;
-
-            final var valueEnd = JsonHeadScanner.skipValue(head, pos, length);
-            if (valueEnd < 0) {
-                return version;
-            }
-            pos = JsonHeadScanner.skipWhiteSpace(head, valueEnd, length);
-            if (pos >= length || head[pos] != ',') {
-                return version;
-            }
-            pos++;
-        }
-    }
-
-    /**
      * Reads the leading bytes of the file, so that its version can be detected. The reader is left at the start of
      * the file.
      *
-     * @return the first {@value #HEAD_SIZE} bytes of the file, or all of them if it is shorter.
+     * @return the first {@value JsonHeadScanner#HEAD_SIZE} bytes of the file, or all of them if it is shorter.
      * @throws IOException if an I/O error occurs.
      */
     private byte[] readHead() throws IOException {
-        final var head = new byte[(int) Math.min(HEAD_SIZE, file.length())];
+        final var head = new byte[(int) Math.min(JsonHeadScanner.HEAD_SIZE, file.length())];
         reader.seek(0);
         var length = 0;
         while (length < head.length) {
@@ -375,7 +286,7 @@ public class JsonLoader extends GeometryLoader {
      */
     private JsonGeometryReader openMeshReader() throws IOException, LoaderException {
         final var head = readHead();
-        if (jsonVersion(head, head.length) == 1) {
+        if (JsonHeadScanner.jsonVersion(head, head.length) == 1) {
             final var version1Reader = new JsonV1Reader(reader, 0, file.length());
             version1Reader.readStructure();
             if (!version1Reader.isVersion2()) {
@@ -449,50 +360,6 @@ public class JsonLoader extends GeometryLoader {
         if (listener != null) {
             listener.onLoadProgressChange(this, lastProgress);
         }
-    }
-
-    /**
-     * Indicates whether the value that starts at a position is the name of the format of version 2.
-     *
-     * @param head   bytes to be checked.
-     * @param from   position of the first byte of the value.
-     * @param length number of valid bytes.
-     * @return true if the value is the name of the format.
-     */
-    private static boolean isFormatName(final byte[] head, final int from, final int length) {
-        return JsonHeadScanner.startsWith(head, from, length, '"' + JsonV2Format.FORMAT_NAME + '"');
-    }
-
-    /**
-     * Indicates whether the value that starts at a position is the array of textures of a version 1 file: it is
-     * empty and followed by the chunks, or its first element starts with the id.
-     *
-     * @param head   bytes to be checked.
-     * @param from   position of the first byte of the value.
-     * @param length number of valid bytes.
-     * @return true if the value is the array of textures of a version 1 file.
-     */
-    private static boolean isVersion1Textures(final byte[] head, final int from, final int length) {
-        if (head[from] != '[') {
-            return false;
-        }
-        var pos = JsonHeadScanner.skipWhiteSpace(head, from + 1, length);
-        if (pos >= length) {
-            return false;
-        }
-        if (head[pos] == ']') {
-            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
-            if (pos >= length || head[pos] != ',') {
-                return false;
-            }
-            pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
-            return JsonHeadScanner.startsWith(head, pos, length, '"' + CHUNKS_KEY + '"');
-        }
-        if (head[pos] != '{') {
-            return false;
-        }
-        pos = JsonHeadScanner.skipWhiteSpace(head, pos + 1, length);
-        return JsonHeadScanner.startsWith(head, pos, length, '"' + ID_KEY + '"');
     }
 
     /**

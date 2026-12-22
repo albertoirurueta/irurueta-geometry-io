@@ -15,6 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.TextureOutput;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -475,6 +476,16 @@ public abstract class GeometryWriter {
      */
     File defaultTextureFile(final Texture texture) {
         return null;
+    }
+
+    /**
+     * Finds the image of a texture in the folder of the source file of the loader of this writer.
+     *
+     * @param texture texture to be found.
+     * @return image file, or null if not found or outside the folder of the source file.
+     */
+    File findSourceImage(final Texture texture) {
+        return TextureOutput.findImage(loader, loader != null ? loader.file : null, texture);
     }
 
     /**

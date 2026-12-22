@@ -15,12 +15,9 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.mockito.stubbing.Answer;
-
-import javax.imageio.ImageIO;
-import javax.xml.stream.XMLStreamConstants;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -42,6 +39,12 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
+import javax.xml.stream.XMLStreamConstants;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.stubbing.Answer;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -69,11 +72,6 @@ import static org.mockito.Mockito.withSettings;
 class ThreeMFWriterTest {
 
     /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Name of the OBJ file with materials and textures.
      */
     private static final String TEXTURED_OBJ = "M1112.obj";
@@ -96,17 +94,17 @@ class ThreeMFWriterTest {
     /**
      * Name of a binary STL file.
      */
-    private static final String STL_FILE = "booksBinary.stl";
+    private static final String STL_FILE = "stl/booksBinary.stl";
 
     /**
      * Name of an ASCII PLY file.
      */
-    private static final String PLY_FILE = "booksAscii.ply";
+    private static final String PLY_FILE = "ply/booksAscii.ply";
 
     /**
      * Name of an OBJ file without materials.
      */
-    private static final String PLAIN_OBJ = "books.obj";
+    private static final String PLAIN_OBJ = "obj/books.obj";
 
     /**
      * Side in pixels of generated images.
@@ -355,9 +353,9 @@ class ThreeMFWriterTest {
     @Test
     void write_whenSourcesAreOfEveryFormat_writesObjects() throws Exception {
         final var sources = new LinkedHashMap<String, File>();
-        sources.put("ply", Path.of(INPUT_FOLDER, PLY_FILE).toFile());
-        sources.put("obj", Path.of(INPUT_FOLDER, PLAIN_OBJ).toFile());
-        sources.put("stl", Path.of(INPUT_FOLDER, STL_FILE).toFile());
+        sources.put("ply", TestFiles.get(PLY_FILE));
+        sources.put("obj", TestFiles.get(PLAIN_OBJ));
+        sources.put("stl", TestFiles.get(STL_FILE));
         sources.put("binary", convertTextured(true));
         sources.put("json", convertTextured(false));
         sources.put("glb", texturedGlb());
@@ -385,7 +383,7 @@ class ThreeMFWriterTest {
         try (var loader = GeometryLoader.create(texturedGlb())) {
             new ThreeMFWriter(loader, source).write();
         }
-        final var image = Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE));
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
         final var folder = Files.createDirectories(tempDir.resolve("targets"));
 
         final var ply = folder.resolve("t.ply").toFile();
@@ -537,7 +535,7 @@ class ThreeMFWriterTest {
     @Test
     void write_whenSourceIsThreeMF_writesEqualPackage() throws Exception {
         final var inputs = new LinkedHashMap<String, File>();
-        inputs.put("plain", Path.of(INPUT_FOLDER, PLY_FILE).toFile());
+        inputs.put("plain", TestFiles.get(PLY_FILE));
         inputs.put("textured", texturedGlb());
 
         for (final var entry : inputs.entrySet()) {
@@ -566,7 +564,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void write_whenSourceEmbedsImages_storesImage() throws Exception {
-        final var image = Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE));
+        final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
         final var sources = new LinkedHashMap<String, File>();
         sources.put("binary", convertTextured(true));
         sources.put("json", convertTextured(false));
@@ -604,7 +602,7 @@ class ThreeMFWriterTest {
 
         assertEquals("3D/Textures/image_0.jpeg", names.get(0));
         assertEquals(Arrays.asList(MODEL, MODEL_RELS, ROOT_RELS, CONTENT_TYPES), names.subList(1, names.size()));
-        assertArrayEquals(Files.readAllBytes(Path.of(INPUT_FOLDER, JPEG_IMAGE)),
+        assertArrayEquals(Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath()),
                 entries.get("3D/Textures/image_0.jpeg"));
         assertTrue(text(entries, MODEL).contains("texture2d"));
         assertTrue(text(entries, MODEL).contains("/3D/Textures/image_0.jpeg"));
@@ -648,7 +646,7 @@ class ThreeMFWriterTest {
     @Test
     void write_whenImageIsBmp_losesTextures() throws Exception {
         final var obj = writeObj("bmp", BMP_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, BMP_IMAGE), tempDir.resolve(BMP_IMAGE));
+        Files.copy(TestFiles.get("obj/" + BMP_IMAGE).toPath(), tempDir.resolve(BMP_IMAGE));
         final var out = new ByteArrayOutputStream();
 
         try (var loader = new OBJLoader(obj)) {
@@ -823,7 +821,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void write_whenOutputIsTheSource_failsWithoutChangingIt() throws Exception {
-        final var original = Files.readAllBytes(Path.of(INPUT_FOLDER, STL_FILE));
+        final var original = Files.readAllBytes(TestFiles.get(STL_FILE).toPath());
         final var source = tempDir.resolve("source.stl");
         Files.write(source, original);
 
@@ -870,9 +868,9 @@ class ThreeMFWriterTest {
     void defaultMaterialLoader_whenLibraryDoesNotExist_returnsNull() throws Exception {
         final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
         final var source = mock(OBJLoader.class);
-        doReturn(tempDir.resolve("none.mtl").toFile()).when(source).resolveMaterialLibrary("none.mtl");
+        final var path = tempDir.resolve("none.mtl").toAbsolutePath().toString();
 
-        assertNull(writer.defaultMaterialLoader(source, "none.mtl"));
+        assertNull(writer.defaultMaterialLoader(source, path));
     }
 
     /**
@@ -1003,10 +1001,11 @@ class ThreeMFWriterTest {
      */
     private File copyTexturedObj() throws IOException {
         final var folder = Files.createDirectories(tempDir.resolve("textured"));
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_MTL), folder.resolve(TEXTURED_MTL),
+        Files.copy(TestFiles.get("obj/" + TEXTURED_MTL).toPath(), folder.resolve(TEXTURED_MTL),
                 StandardCopyOption.REPLACE_EXISTING);
-        Files.copy(Path.of(INPUT_FOLDER, JPEG_IMAGE), folder.resolve(JPEG_IMAGE), StandardCopyOption.REPLACE_EXISTING);
-        return Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), folder.resolve(TEXTURED_OBJ),
+        Files.copy(TestFiles.get("obj/" + JPEG_IMAGE).toPath(), folder.resolve(JPEG_IMAGE),
+                StandardCopyOption.REPLACE_EXISTING);
+        return Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), folder.resolve(TEXTURED_OBJ),
                 StandardCopyOption.REPLACE_EXISTING).toFile();
     }
 

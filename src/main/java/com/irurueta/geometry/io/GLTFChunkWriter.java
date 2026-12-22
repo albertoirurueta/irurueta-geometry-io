@@ -16,6 +16,11 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -203,7 +208,7 @@ class GLTFChunkWriter {
 
     static {
         for (var i = 0; i < LEVELS; i++) {
-            SRGB_TO_LINEAR[i] = (short) Math.round(MaterialConverter.toLinear((short) i) * MAX_UNSIGNED_SHORT);
+            SRGB_TO_LINEAR[i] = (short) Math.round(SRGBColors.toLinear((short) i) * MAX_UNSIGNED_SHORT);
         }
     }
 

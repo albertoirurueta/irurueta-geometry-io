@@ -15,12 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
-import javax.imageio.ImageIO;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -34,6 +30,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.util.List;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -301,45 +301,6 @@ class GLTFLoaderTest {
     }
 
     /**
-     * Checks the detection of the head of a glTF JSON.
-     *
-     * @param head leading bytes of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"{\"asset\":{\"version\":\"2.0\"}}", " \n{\"x\":[1,{\"a\":\"}\"}],\"asset\":{\"a\":1,"
-            + "\"version\":\"2.0\"}}", "\u00ef\u00bb\u00bf{\"asset\":{\"version\":\"2.0\"}"})
-    void isGltfHead_whenAssetWithVersion_returnsTrue(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertTrue(GLTFLoader.isGltfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that heads that are not a glTF JSON are rejected.
-     *
-     * @param head leading bytes of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "[]", "{", "{\"asset\":1}", "{\"asset\":{}}", "{\"asset\":{\"version\":2}}",
-            "{\"asset\":{\"version\"", "{\"a\":[1,2", "{\"a\":1 \"asset\"", "{1:2}", "{\"a\" 1}", "{\"a\":",
-            "{\"a\":\"\\\"", "{\"a\":1}"})
-    void isGltfHead_whenNotGltf_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.ISO_8859_1);
-
-        assertFalse(GLTFLoader.isGltfHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks the detection of the magic of a GLB.
-     */
-    @Test
-    void isGlbHead_whenMagic_returnsTrue() {
-        assertTrue(GLTFLoader.isGlbHead(new byte[]{'g', 'l', 'T', 'F', 0}, ALIGNMENT));
-        assertFalse(GLTFLoader.isGlbHead(new byte[]{'g', 'l', 'T', 'F', 0}, TRIANGLE_VERTICES));
-        assertFalse(GLTFLoader.isGlbHead(new byte[]{'g', 'l', 'T', 'f'}, ALIGNMENT));
-    }
-
-    /**
      * Checks that loading needs a file and is refused while another loading is in progress.
      *
      * @throws Exception never happens.
@@ -581,7 +542,7 @@ class GLTFLoaderTest {
             assertArrayEquals(new float[]{0, 1, 1, 0.75f, 0, 0}, chunk.getTextureCoordinatesData(), DELTA);
             assertArrayEquals(new float[]{0, 0, 0, 1, 1, 0}, chunk.getSecondTextureCoordinatesData(), DELTA);
             assertEquals(RGBA_COMPONENTS, chunk.getColorComponents());
-            assertArrayEquals(new short[]{0, MAX_BYTE, MaterialConverter.toSrgb(GREY_LEVEL / 255.0f), MAX_BYTE, 0, 0,
+            assertArrayEquals(new short[]{0, MAX_BYTE, SRGBColors.toSrgb(GREY_LEVEL / 255.0f), MAX_BYTE, 0, 0,
                     0, 0, 0, 0, 0, 0}, chunk.getColorData());
             assertFalse(chunk.isFloatColorDataAvailable());
             assertEquals(1, chunk.getVertexAttributes().size());

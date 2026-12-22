@@ -140,17 +140,17 @@ class STLLoaderTest {
     /**
      * Path of a binary STL file.
      */
-    private static final String BINARY_STL_PATH = "./src/test/java/com/irurueta/geometry/io/pitcher-bin.stl";
+    private static final String BINARY_STL_PATH = "stl/pitcher-bin.stl";
 
     /**
      * Path of an ASCII STL file containing the same mesh as {@link #BINARY_STL_PATH}.
      */
-    private static final String ASCII_STL_PATH = "./src/test/java/com/irurueta/geometry/io/pitcher-ascii.stl";
+    private static final String ASCII_STL_PATH = "stl/pitcher-ascii.stl";
 
     /**
      * Path of an OBJ file.
      */
-    private static final String OBJ_PATH = "./src/test/java/com/irurueta/geometry/io/books.obj";
+    private static final String OBJ_PATH = "obj/books.obj";
 
     /**
      * Path of a file that does not exist.
@@ -462,7 +462,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFile_setsFile() throws IOException {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
         assertTrue(f.exists());
         assertTrue(f.isFile());
 
@@ -490,7 +490,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFileAndMaxVerticesInChunk_setsFileAndMaxVerticesInChunk() throws IOException {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
 
         try (final var loader = new STLLoader(f, MAX_VERTICES_IN_CHUNK)) {
             assertInitialState(loader, MAX_VERTICES_IN_CHUNK, true, null);
@@ -514,7 +514,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFileAndInvalidMaxVerticesInChunk_throwsIllegalArgumentException() {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
 
         //noinspection resource
         assertThrows(IllegalArgumentException.class, () -> new STLLoader(f, 0));
@@ -570,7 +570,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFileAndListener_setsFileAndListener() throws IOException {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
         final var listener = mock(GeometryLoaderListener.class);
 
         try (final var loader = new STLLoader(f, listener)) {
@@ -597,7 +597,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFileListenerAndMaxVerticesInChunk_setsAllParameters() throws IOException {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
         final var listener = mock(GeometryLoaderListener.class);
 
         try (final var loader = new STLLoader(f, listener, MAX_VERTICES_IN_CHUNK)) {
@@ -624,7 +624,7 @@ class STLLoaderTest {
      */
     @Test
     void constructor_whenFileListenerAndInvalidMaxVerticesInChunk_throwsIllegalArgumentException() {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
         final var listener = mock(GeometryLoaderListener.class);
 
         //noinspection resource
@@ -639,7 +639,7 @@ class STLLoaderTest {
      */
     @Test
     void setFile_whenFileProvided_makesLoaderReady() throws LockedException, IOException {
-        final var f = new File(OBJ_PATH);
+        final var f = TestFiles.get(OBJ_PATH);
         assertTrue(f.exists());
         assertTrue(f.isFile());
 
@@ -710,7 +710,7 @@ class STLLoaderTest {
      */
     @Test
     void isValidFile_whenAsciiAndBinaryFiles_returnsTrue() throws LockedException, IOException {
-        for (final var f : List.of(new File(ASCII_STL_PATH), new File(BINARY_STL_PATH), writeSingleSolid(),
+        for (final var f : List.of(TestFiles.get(ASCII_STL_PATH), TestFiles.get(BINARY_STL_PATH), writeSingleSolid(),
                 writeBinary("valid.stl", N_BINARY_TRIANGLES, N_BINARY_TRIANGLES))) {
             assertTrue(f.isFile());
 
@@ -747,7 +747,7 @@ class STLLoaderTest {
      */
     @Test
     void isValidFile_whenNotStl_returnsFalse() throws LockedException, IOException {
-        final var obj = new File(OBJ_PATH);
+        final var obj = TestFiles.get(OBJ_PATH);
         assertTrue(obj.isFile());
         final var text = writeAscii("text.txt", "this is not an stl file\n");
         final var truncated = writeBinary("truncated.stl", N_DECLARED_TRIANGLES, 1);
@@ -840,7 +840,7 @@ class STLLoaderTest {
      */
     @Test
     void load_whenBinaryFile_returnsIteratorAndNotifiesListener() throws Exception {
-        final var f = new File(BINARY_STL_PATH);
+        final var f = TestFiles.get(BINARY_STL_PATH);
         assertTrue(f.exists());
         assertTrue(f.isFile());
 
@@ -866,7 +866,7 @@ class STLLoaderTest {
      */
     @Test
     void load_whenBinaryFileAndChunkSize_hasNoSolidNameAndHasNumberOfVertices() throws Exception {
-        final var file = new File(BINARY_STL_PATH);
+        final var file = TestFiles.get(BINARY_STL_PATH);
         final var failures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         final var listener = createCheckingListener(failures, progresses);
@@ -891,7 +891,7 @@ class STLLoaderTest {
      */
     @Test
     void load_whenAsciiFileAndChunkSize_hasSolidNameAndZeroNumberOfVertices() throws Exception {
-        final var file = new File(ASCII_STL_PATH);
+        final var file = TestFiles.get(ASCII_STL_PATH);
         final var failures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         final var listener = createCheckingListener(failures, progresses);
@@ -918,8 +918,8 @@ class STLLoaderTest {
      */
     @Test
     void next_whenBinaryAndAsciiFilesOfSameMesh_returnsEquivalentChunks() throws Exception {
-        final var fileStlBin = new File(BINARY_STL_PATH);
-        final var fileStlAscii = new File(ASCII_STL_PATH);
+        final var fileStlBin = TestFiles.get(BINARY_STL_PATH);
+        final var fileStlAscii = TestFiles.get(ASCII_STL_PATH);
 
         final var binFailures = new ArrayList<AssertionError>();
         final var binProgresses = new ArrayList<Float>();
@@ -1215,7 +1215,7 @@ class STLLoaderTest {
      */
     @Test
     void load_whenBinaryFile_leavesChunkNameNull() throws Exception {
-        final var chunks = loadChunks(new File(BINARY_STL_PATH), false, PITCHER_MAX_VERTICES_IN_CHUNK);
+        final var chunks = loadChunks(TestFiles.get(BINARY_STL_PATH), false, PITCHER_MAX_VERTICES_IN_CHUNK);
 
         assertFalse(chunks.isEmpty());
         for (final var chunk : chunks) {

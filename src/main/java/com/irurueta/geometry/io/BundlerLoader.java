@@ -23,6 +23,9 @@ import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.sfm.SfMFormat;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -93,11 +96,6 @@ public class BundlerLoader extends SfMLoader {
      * Name of the file that lists the images, looked for next to the model.
      */
     public static final String IMAGE_LIST_NAME = "list.txt";
-
-    /**
-     * First line of every Bundler file.
-     */
-    static final String MAGIC = "# Bundle file v0.3";
 
     /**
      * Number of coordinates and colour components of a point, and of values of a row.
@@ -918,7 +916,7 @@ public class BundlerLoader extends SfMLoader {
          * @throws LoaderException if the header is malformed or the file is too short.
          */
         private void readHeader() throws IOException, LoaderException {
-            if (!MAGIC.equals(requireLine().strip())) {
+            if (!SfMFormat.BUNDLER_MAGIC.equals(requireLine().strip())) {
                 throw new LoaderException("Not a Bundler v0.3 file");
             }
             final var words = TextLines.split(requireLine());

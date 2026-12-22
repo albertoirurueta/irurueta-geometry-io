@@ -52,11 +52,6 @@ import static org.mockito.Mockito.withSettings;
 class VTKLoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final float ABSOLUTE_ERROR = 1e-4f;
@@ -185,47 +180,14 @@ class VTKLoaderTest {
     }
 
     /**
-     * Checks that the head of legacy files is detected.
-     */
-    @Test
-    void isLegacyHead_whenLegacyHead_returnsTrue() {
-        final var bytes = LEGACY_TRIANGLE.getBytes(StandardCharsets.US_ASCII);
-
-        assertTrue(VTKLoader.isLegacyHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that other heads are not detected.
-     *
-     * @param head head of a file.
-     */
-    @ParameterizedTest
-    @ValueSource(strings = {"", "# vtk", "# VTK DataFile", " # vtk DataFile", "<VTKFile>", "OFF\n"})
-    void isLegacyHead_whenOtherHead_returnsFalse(final String head) {
-        final var bytes = head.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(VTKLoader.isLegacyHead(bytes, bytes.length));
-    }
-
-    /**
-     * Checks that only the valid bytes of the head are examined.
-     */
-    @Test
-    void isLegacyHead_whenLengthIsShort_ignoresTheRest() {
-        final var bytes = LEGACY_TRIANGLE.getBytes(StandardCharsets.US_ASCII);
-
-        assertFalse(VTKLoader.isLegacyHead(bytes, "# vtk DataFile".length() - 1));
-    }
-
-    /**
      * Checks that legacy and XML files are valid, and can be loaded after validating them.
      *
      * @throws Exception if something fails.
      */
     @Test
     void isValidFile_whenVtkFiles_returnsTrueAndAllowsLoading() throws Exception {
-        for (final var name : List.of("vtk-sphere-ascii.vtk", "vtk-sphere-ascii.vtp")) {
-            try (var loader = new VTKLoader(new File(INPUT_FOLDER + name))) {
+        for (final var name : List.of("vtk/vtk-sphere-ascii.vtk", "vtk/vtk-sphere-ascii.vtp")) {
+            try (var loader = new VTKLoader(TestFiles.get(name))) {
                 assertTrue(loader.isValidFile());
                 assertTrue(loader.isValidFile());
                 assertEquals(SPHERE_TRIANGLES, countTriangles(loadAll(loader)));
@@ -290,8 +252,8 @@ class VTKLoaderTest {
      */
     @Test
     void load_whenExtensionDoesNotMatch_choosesByContent() throws Exception {
-        final var legacy = Files.copy(Path.of(INPUT_FOLDER + "vtk-sphere-ascii.vtk"), folder.resolve("a.vtp"));
-        final var xml = Files.copy(Path.of(INPUT_FOLDER + "vtk-sphere-ascii.vtp"), folder.resolve("b.vtk"));
+        final var legacy = Files.copy(TestFiles.get("vtk/vtk-sphere-ascii.vtk").toPath(), folder.resolve("a.vtp"));
+        final var xml = Files.copy(TestFiles.get("vtk/vtk-sphere-ascii.vtp").toPath(), folder.resolve("b.vtk"));
 
         assertEquals(SPHERE_TRIANGLES, countTriangles(loadAll(new VTKLoader(legacy.toFile()))));
         assertEquals(SPHERE_TRIANGLES, countTriangles(loadAll(new VTKLoader(xml.toFile()))));
@@ -304,10 +266,10 @@ class VTKLoaderTest {
      * @throws Exception if something fails.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"vtk-sphere-ascii.vtk", "vtk-sphere-binary.vtk", "vtk-sphere-ascii.vtp",
-            "vtk-sphere-appended-raw.vtp", "vtk-sphere-base64-zlib.vtp", "vtk-sphere-raw-uncompressed.vtp"})
+    @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtk", "vtk/vtk-sphere-binary.vtk", "vtk/vtk-sphere-ascii.vtp",
+            "vtk/vtk-sphere-appended-raw.vtp", "vtk/vtk-sphere-base64-zlib.vtp", "vtk/vtk-sphere-raw-uncompressed.vtp"})
     void load_whenSphereSample_returnsReferenceCounts(final String name) throws Exception {
-        final var chunks = loadAll(new VTKLoader(new File(INPUT_FOLDER + name)));
+        final var chunks = loadAll(new VTKLoader(TestFiles.get(name)));
 
         assertEquals(SPHERE_TRIANGLES, countTriangles(chunks));
         var vertices = 0;
@@ -328,7 +290,7 @@ class VTKLoaderTest {
      */
     @Test
     void load_whenChunkIsTooBig_splitsIt() throws Exception {
-        final var chunks = loadAll(new VTKLoader(new File(INPUT_FOLDER + "vtk-sphere-ascii.vtk"), SMALL_CHUNK));
+        final var chunks = loadAll(new VTKLoader(TestFiles.get("vtk/vtk-sphere-ascii.vtk"), SMALL_CHUNK));
 
         assertTrue(chunks.size() > 1);
         assertEquals(SPHERE_TRIANGLES, countTriangles(chunks));
@@ -377,7 +339,7 @@ class VTKLoaderTest {
             progress.add(invocation.getArgument(1, Float.class));
             return null;
         }).when(listener).onLoadProgressChange(any(), anyFloat());
-        try (var loader = new VTKLoader(new File(INPUT_FOLDER + "vtk-sphere-binary.vtk"), listener)) {
+        try (var loader = new VTKLoader(TestFiles.get("vtk/vtk-sphere-binary.vtk"), listener)) {
             loadAll(loader);
         }
 
@@ -397,7 +359,7 @@ class VTKLoaderTest {
      */
     @Test
     void load_whenLoading_isLockedUntilTheEndAndCanReload() throws Exception {
-        try (var loader = new VTKLoader(new File(INPUT_FOLDER + "vtk-sphere-ascii.vtk"))) {
+        try (var loader = new VTKLoader(TestFiles.get("vtk/vtk-sphere-ascii.vtk"))) {
             final var iterator = loader.load();
 
             assertTrue(loader.isLocked());
@@ -453,7 +415,8 @@ class VTKLoaderTest {
      */
     @Test
     void load_whenTruncatedXml_throwsLoaderException() throws Exception {
-        final var content = Files.readString(Path.of(INPUT_FOLDER + "vtk-sphere-ascii.vtp"), StandardCharsets.UTF_8);
+        final var content = Files.readString(TestFiles.get("vtk/vtk-sphere-ascii.vtp").toPath(),
+                StandardCharsets.UTF_8);
         try (var loader = new VTKLoader(write(content.substring(0, content.length() / 2), "cut.vtp"))) {
             assertThrows(LoaderException.class, loader::load);
             assertFalse(loader.isLocked());

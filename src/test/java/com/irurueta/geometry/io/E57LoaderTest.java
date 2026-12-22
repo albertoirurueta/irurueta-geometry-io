@@ -17,9 +17,12 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.InhomogeneousPoint3D;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
+import com.irurueta.geometry.io.internal.e57.E57Document;
+import com.irurueta.geometry.io.internal.e57.E57Field;
+import com.irurueta.geometry.io.internal.e57.E57Format;
+import com.irurueta.geometry.io.internal.e57.E57PagedOutput;
+import com.irurueta.geometry.io.internal.e57.E57Scan;
+import com.irurueta.geometry.io.internal.e57.E57VectorEncoder;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +36,9 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Random;
 import java.util.regex.Matcher;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;

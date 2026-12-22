@@ -15,9 +15,16 @@
  */
 package com.irurueta.geometry.io;
 
-import com.irurueta.algebra.Matrix;
-import com.irurueta.algebra.WrongSizeException;
-import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
+import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
+import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -63,27 +70,7 @@ public class GLTFLoader extends GeometryLoader {
     /**
      * Number of leading bytes of a file that are inspected to detect a glTF file.
      */
-    static final int HEAD_SIZE = JsonLoader.HEAD_SIZE;
-
-    /**
-     * Number of bytes of the magic of a GLB.
-     */
-    private static final int MAGIC_SIZE = 4;
-
-    /**
-     * Mask to get an unsigned byte.
-     */
-    private static final int BYTE_MASK = 0xFF;
-
-    /**
-     * Number of values of a 4x4 matrix.
-     */
-    private static final int MATRIX_LENGTH = 16;
-
-    /**
-     * Size of a side of a 4x4 matrix.
-     */
-    private static final int MATRIX_SIZE = 4;
+    static final int HEAD_SIZE = JsonHeadScanner.HEAD_SIZE;
 
     /**
      * Size of the blocks in which images are copied.
@@ -230,7 +217,7 @@ public class GLTFLoader extends GeometryLoader {
             length += n;
         }
         reader.seek(0);
-        return isGlbHead(head, length) || isGltfHead(head, length);
+        return GLTFFormat.isGlbHead(head, length) || GLTFFormat.isGltfHead(head, length);
     }
 
     /**
@@ -267,46 +254,6 @@ public class GLTFLoader extends GeometryLoader {
     public void close() throws IOException {
         releaseResources();
         super.close();
-    }
-
-    /**
-     * Indicates whether the leading bytes of a file are the magic of a {@code .glb}.
-     *
-     * @param head   leading bytes of a file.
-     * @param length number of valid bytes of {@code head}.
-     * @return true if the bytes start with {@code glTF}.
-     */
-    static boolean isGlbHead(final byte[] head, final int length) {
-        if (length < MAGIC_SIZE) {
-            return false;
-        }
-        final var magic = GLTFFormat.GLB_MAGIC;
-        for (var i = 0; i < MAGIC_SIZE; i++) {
-            if ((head[i] & BYTE_MASK) != ((magic >>> (Byte.SIZE * i)) & BYTE_MASK)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Indicates whether the leading bytes of a file are the start of the JSON of a glTF file: after white space and an
-     * optional byte order mark there is an object with the member {@code asset}, which has a {@code version} that is a
-     * string. See {@link #isValidFile()}.
-     *
-     * @param head   leading bytes of a file.
-     * @param length number of valid bytes of {@code head}.
-     * @return true if the bytes look like the start of a glTF file.
-     */
-    static boolean isGltfHead(final byte[] head, final int length) {
-        var pos = JsonHeadScanner.hasBom(head, length) ? JsonHeadScanner.BOM_LENGTH : 0;
-        pos = JsonHeadScanner.skipWhiteSpace(head, pos, length);
-        final var asset = JsonHeadScanner.findMember(head, pos, length, GLTFFormat.KEY_ASSET);
-        if (asset < 0) {
-            return false;
-        }
-        final var version = JsonHeadScanner.findMember(head, asset, length, GLTFFormat.KEY_VERSION);
-        return version >= 0 && head[version] == '"';
     }
 
     /**
@@ -383,30 +330,6 @@ public class GLTFLoader extends GeometryLoader {
     void abandonLoading() {
         releaseResources();
         super.abandonLoading();
-    }
-
-    /**
-     * Creates the transformation of a global matrix. It is shared with {@link ThreeMFLoader}.
-     *
-     * @param matrix 16 values in column-major order.
-     * @return transformation, or null if the matrix is the identity.
-     * @throws LoaderException if the matrix cannot be a transformation.
-     */
-    static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
-        var identity = true;
-        for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
-            identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
-        }
-        if (identity) {
-            return null;
-        }
-        try {
-            final var result = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
-            result.fromArray(matrix, true);
-            return new ProjectiveTransformation3D(result);
-        } catch (final WrongSizeException | IllegalArgumentException e) {
-            throw new LoaderException("The matrix is not a transformation", e);
-        }
     }
 
     /**
@@ -806,7 +729,7 @@ public class GLTFLoader extends GeometryLoader {
             final var instance = instances.get(next++);
             final var primitive = primitiveOf(instance);
             final var material = primitive.material() >= 0 ? materials.get(primitive.material()) : null;
-            final var transform = transformOf(instance.matrix());
+            final var transform = GLTFScene.transformOf(instance.matrix());
             final var vertices = primitiveReader.vertexCount(primitive);
             final var max = getEffectiveMaxVerticesInChunk();
 

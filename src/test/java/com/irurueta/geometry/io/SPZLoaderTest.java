@@ -123,17 +123,17 @@ class SPZLoaderTest {
     /**
      * Name of the sample that is not antialiased.
      */
-    private static final String LIZARD = "spz-hornedlizard-150.spz";
+    private static final String LIZARD = "splat/spz-hornedlizard-150.spz";
 
     /**
      * Name of the antialiased sample.
      */
-    private static final String RACOON = "spz-racoonfamily-150.spz";
+    private static final String RACOON = "splat/spz-racoonfamily-150.spz";
 
     /**
      * Name of the PLY version of the first sample.
      */
-    private static final String LIZARD_PLY = "spz-hornedlizard-150.ply";
+    private static final String LIZARD_PLY = "splat/spz-hornedlizard-150.ply";
 
     /**
      * Signs that RUB to RDF applies to the harmonics of each coefficient.
@@ -517,9 +517,9 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenSampleLizard_matchesPly() throws Exception {
-        final var spz = collect(new SPZLoader(sample(LIZARD)));
-        final var ply = collectPly(sample(LIZARD_PLY));
-        try (var loader = new SPZLoader(sample(LIZARD))) {
+        final var spz = collect(new SPZLoader(TestFiles.get(LIZARD)));
+        final var ply = collectPly(TestFiles.get(LIZARD_PLY));
+        try (var loader = new SPZLoader(TestFiles.get(LIZARD))) {
             collect(loader);
             assertEquals(DEGREE_3, loader.getHarmonicsDegree());
             assertFalse(loader.isAntialiased());
@@ -547,7 +547,7 @@ class SPZLoaderTest {
      */
     @Test
     void load_whenSampleRacoon_isAntialiased() throws Exception {
-        try (var loader = new SPZLoader(sample(RACOON))) {
+        try (var loader = new SPZLoader(TestFiles.get(RACOON))) {
             final var loaded = collect(loader);
             assertTrue(loader.isAntialiased());
             assertEquals(DEGREE_3, loader.getHarmonicsDegree());
@@ -581,16 +581,6 @@ class SPZLoaderTest {
      */
     static IntStream badCounts() {
         return IntStream.of(COUNT + 1, COUNT - 1, Integer.MAX_VALUE, -1);
-    }
-
-    /**
-     * Gets a sample.
-     *
-     * @param name name of the file.
-     * @return file.
-     */
-    private static File sample(final String name) {
-        return new File("src/test/java/com/irurueta/geometry/io/" + name);
     }
 
     /**

@@ -16,6 +16,14 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkTransforms;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFFormat;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -577,7 +585,8 @@ class ThreeMFChunkWriter {
      * @return true if there is a diffuse colour, a base colour, a transparency or a name.
      */
     private static boolean hasBaseData(final Material material) {
-        return material != null && (material.isDiffuseColorAvailable() || material.getBaseColorToWrite() != null
+        return material != null && (material.isDiffuseColorAvailable()
+                || MaterialColors.baseColorToWrite(material) != null
                 || material.isTransparencyAvailable() || nameOf(material) != null);
     }
 
@@ -592,15 +601,15 @@ class ThreeMFChunkWriter {
         int green = MAX_LEVEL;
         int blue = MAX_LEVEL;
         int alpha = MAX_LEVEL;
-        final var base = material.getBaseColorToWrite();
+        final var base = MaterialColors.baseColorToWrite(material);
         if (material.isDiffuseColorAvailable()) {
             red = level(material.getDiffuseRedColor());
             green = level(material.getDiffuseGreenColor());
             blue = level(material.getDiffuseBlueColor());
         } else if (base != null) {
-            red = MaterialConverter.toSrgb(base[0]);
-            green = MaterialConverter.toSrgb(base[1]);
-            blue = MaterialConverter.toSrgb(base[2]);
+            red = SRGBColors.toSrgb(base[0]);
+            green = SRGBColors.toSrgb(base[1]);
+            blue = SRGBColors.toSrgb(base[2]);
             alpha = unitLevel(base[LAST]);
         }
         if (material.isTransparencyAvailable()) {

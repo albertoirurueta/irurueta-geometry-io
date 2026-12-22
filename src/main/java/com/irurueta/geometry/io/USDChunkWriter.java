@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.ChunkTransforms;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDLayerWriter;
+import com.irurueta.geometry.io.internal.usd.USDNames;
 import java.io.IOException;
 import java.util.EnumSet;
 import java.util.List;
@@ -137,7 +143,7 @@ class USDChunkWriter {
 
     static {
         for (var i = 0; i < LEVELS; i++) {
-            SRGB_TO_LINEAR[i] = MaterialConverter.toLinear((short) i);
+            SRGB_TO_LINEAR[i] = SRGBColors.toLinear((short) i);
         }
     }
 

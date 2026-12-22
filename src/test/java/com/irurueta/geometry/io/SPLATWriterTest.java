@@ -49,7 +49,7 @@ class SPLATWriterTest {
     /**
      * Name of the sample with 150 splats of the SPZ sample {@code hornedlizard}.
      */
-    private static final String SAMPLE = "spz-hornedlizard-150.splat";
+    private static final String SAMPLE = "splat/spz-hornedlizard-150.splat";
 
     /**
      * Tolerance of float comparisons.
@@ -459,7 +459,7 @@ class SPLATWriterTest {
      */
     @Test
     void write_whenSampleIsLoaded_givesSameValues() throws Exception {
-        final var input = new File("src/test/java/com/irurueta/geometry/io/" + SAMPLE);
+        final var input = TestFiles.get(SAMPLE);
         final var original = Files.readAllBytes(input.toPath());
 
         new SPLATWriter(new SPLATLoader(input), output).write();

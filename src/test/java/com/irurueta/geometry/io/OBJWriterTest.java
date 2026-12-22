@@ -15,11 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
+import com.irurueta.geometry.io.internal.core.TestTransformations;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -32,6 +28,11 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,11 +57,6 @@ import static org.mockito.Mockito.verify;
  * Unit tests for {@link OBJWriter}.
  */
 class OBJWriterTest {
-
-    /**
-     * Folder containing the input files used by tests.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Name of the OBJ file with materials and textures.
@@ -535,7 +531,7 @@ class OBJWriterTest {
     @Test
     void write_whenTransform_writesTransformedCoordinatesWithoutChangingChunk() throws Exception {
         final var chunk = triangle();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{1, 0, 0, TRANSLATION,
+        chunk.setTransform(TestTransformations.transformation(new double[]{1, 0, 0, TRANSLATION,
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1}));
@@ -949,7 +945,7 @@ class OBJWriterTest {
     @Test
     void write_whenTextureIsUnused_deletesCopiedImage() throws Exception {
         final var image = folder.resolve(TEXTURE_IMAGE);
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURE_IMAGE), image);
+        Files.copy(TestFiles.get("obj/" + TEXTURE_IMAGE).toPath(), image);
         final var target = Files.createDirectory(folder.resolve("target"));
         final var out = target.resolve(OUT_OBJ).toFile();
         final var listener = mock(GeometryWriterListener.class);
@@ -1005,7 +1001,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenStreamAndListener_writesLibraryAndTexturesToListenerStreams() throws Exception {
-        final var image = Path.of(INPUT_FOLDER, TEXTURE_IMAGE).toFile();
+        final var image = TestFiles.get("obj/" + TEXTURE_IMAGE);
         final var obj = new ByteArrayOutputStream();
         final var library = spy(new ByteArrayOutputStream());
         final var textureStream = spy(new ByteArrayOutputStream());
@@ -1070,7 +1066,7 @@ class OBJWriterTest {
      */
     @Test
     void write_whenListenerReturnsNullTextureStream_keepsReference() throws Exception {
-        final var image = Path.of(INPUT_FOLDER, TEXTURE_IMAGE).toFile();
+        final var image = TestFiles.get("obj/" + TEXTURE_IMAGE);
         final var library = new ByteArrayOutputStream();
         final var listener = mock(OBJWriterListener.class);
         doReturn(library).when(listener).onMaterialLibraryRequested(any(), anyString());
@@ -1165,7 +1161,7 @@ class OBJWriterTest {
     @Test
     void write_whenReflection_writesReversedWinding() throws Exception {
         final var chunk = triangle();
-        chunk.setTransform(ChunkTransformerTest.transformation(new double[]{-1, 0, 0, 0,
+        chunk.setTransform(TestTransformations.transformation(new double[]{-1, 0, 0, 0,
                 0, 1, 0, 0,
                 0, 0, 1, 0,
                 0, 0, 0, 1}));
@@ -1222,11 +1218,12 @@ class OBJWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     private File copySourceFiles() throws IOException {
-        for (final var name : List.of(TEXTURED_MTL, TEXTURE_IMAGE)) {
-            Files.copy(Path.of(INPUT_FOLDER, name), folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+        for (final var name : List.of("obj/" + TEXTURED_MTL, "obj/" + TEXTURE_IMAGE)) {
+            final var source = TestFiles.get(name);
+            Files.copy(source.toPath(), folder.resolve(source.getName()), StandardCopyOption.REPLACE_EXISTING);
         }
         final var obj = folder.resolve(TEXTURED_OBJ);
-        Files.copy(Path.of(INPUT_FOLDER, TEXTURED_OBJ), obj, StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(TestFiles.get("obj/" + TEXTURED_OBJ).toPath(), obj, StandardCopyOption.REPLACE_EXISTING);
         return obj.toFile();
     }
 

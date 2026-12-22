@@ -50,11 +50,6 @@ import static org.mockito.Mockito.verify;
 class COLLADALoaderTest {
 
     /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
-
-    /**
      * Tolerance used to compare floats.
      */
     private static final double ABSOLUTE_ERROR = 1e-9;
@@ -375,7 +370,7 @@ class COLLADALoaderTest {
     @MethodSource("samples")
     void load_whenSample_matchesMeshLab(final String fileName, final double unit, final COLLADAUpAxis upAxis,
                                         final List<String> textures) throws Exception {
-        try (final var loader = new COLLADALoader(new File(INPUT_FOLDER + fileName))) {
+        try (final var loader = new COLLADALoader(TestFiles.get(fileName))) {
             assertTrue(loader.isValidFile());
             final var chunks = loadAll(loader);
 
@@ -442,8 +437,8 @@ class COLLADALoaderTest {
      */
     private static Stream<Arguments> samples() {
         return Stream.of(
-                Arguments.of("assimp-cube_triangulate.dae", CENTIMETER, COLLADAUpAxis.Y, List.<String>of()),
-                Arguments.of("assimp-kwxport_test_vcolors.dae", INCH, COLLADAUpAxis.Z, SAMPLE_TEXTURES));
+                Arguments.of("collada/assimp-cube_triangulate.dae", CENTIMETER, COLLADAUpAxis.Y, List.<String>of()),
+                Arguments.of("collada/assimp-kwxport_test_vcolors.dae", INCH, COLLADAUpAxis.Z, SAMPLE_TEXTURES));
     }
 
     /**

@@ -162,6 +162,10 @@ mvn -s s3-settings.xml clean test site deploy site-deploy
                                 <goals>
                                     <goal>jar</goal>
                                 </goals>
+                                <!-- the published Javadoc leaves out the internal packages, which are not public API -->
+                                <configuration>
+                                    <excludePackageNames>com.irurueta.geometry.io.internal,com.irurueta.geometry.io.internal.*</excludePackageNames>
+                                </configuration>
                             </execution>
                         </executions>
                     </plugin>                    
@@ -390,10 +394,32 @@ mvn -s s3-settings.xml clean test site deploy site-deploy
                 <artifactId>maven-javadoc-plugin</artifactId>
                 <version>3.11.3</version>
                 <configuration>
-                    <show>private</show>
                     <nohelp>true</nohelp>
                     <detectJavaApiLink>true</detectJavaApiLink>
                 </configuration>
+                <reportSets>
+                    <!-- published Javadoc: only the public API -->
+                    <reportSet>
+                        <id>javadoc</id>
+                        <reports>
+                            <report>javadoc</report>
+                        </reports>
+                        <configuration>
+                            <show>protected</show>
+                            <excludePackageNames>com.irurueta.geometry.io.internal,com.irurueta.geometry.io.internal.*</excludePackageNames>
+                        </configuration>
+                    </reportSet>
+                    <!-- test classes are package-private, so their Javadoc needs private -->
+                    <reportSet>
+                        <id>test-javadoc</id>
+                        <reports>
+                            <report>test-javadoc</report>
+                        </reports>
+                        <configuration>
+                            <show>private</show>
+                        </configuration>
+                    </reportSet>
+                </reportSets>
             </plugin>
             <!-- adds unit tests report into site -->
             <plugin>

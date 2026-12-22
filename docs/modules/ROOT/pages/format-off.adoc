@@ -41,7 +41,7 @@ the format is `GeometryFormat.OFF`.
 * A colour has 3 or 4 values. Whole numbers are 0 to 255, and when any value has a decimal point they are all 0 to 1.
 * A face is `n i1 ... in` and an optional colour of 3 or 4 values (a single value is an index of a colour map, and is ignored).
   `n` of 1 is a point, 2 is a line and 3 or more is a polygon.
-* Polygons are triangulated and none is dropped: a convex polygon is a fan, a concave one goes through `FaceTriangulator` of
+* Polygons are triangulated and none is dropped: a convex polygon is a fan, a concave one is triangulated with `Triangulator3D` of
   irurueta-geometry, and a degenerate one is a fan.
 * The colour of a face is given to the corners of the face, so vertices are split as needed. Such a file is read twice, the first
   time to find that there are colours of faces.

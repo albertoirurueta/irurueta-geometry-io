@@ -15,6 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.las.LASFormat;
+import com.irurueta.geometry.io.internal.las.LASHeader;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;

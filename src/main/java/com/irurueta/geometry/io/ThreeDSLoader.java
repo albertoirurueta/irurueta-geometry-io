@@ -15,6 +15,12 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkBuilder;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSFormat;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMaterialReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMesh;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMeshReader;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -62,27 +68,6 @@ public class ThreeDSLoader extends GeometryLoader {
      * Amount of progress variation (1%) used to notify progress.
      */
     public static final float PROGRESS_DELTA = 0.01f;
-
-    /**
-     * Number of bytes of the head of a file that are needed to detect the format: the header of the first chunk and
-     * the header of its first child.
-     */
-    static final int HEAD_SIZE = 2 * ThreeDSChunkReader.HEADER_SIZE;
-
-    /**
-     * Number of bytes of the identifier of a chunk.
-     */
-    private static final int ID_BYTES = 2;
-
-    /**
-     * Mask to read the unsigned value of a byte.
-     */
-    private static final int BYTE_MASK = 0xff;
-
-    /**
-     * Number of bits of a byte.
-     */
-    private static final int BYTE_BITS = 8;
 
     /**
      * Iterator in charge of loading file data in chunks.
@@ -239,10 +224,10 @@ public class ThreeDSLoader extends GeometryLoader {
     public boolean isValidFile() throws LockedException, IOException {
         checkCanValidateFile();
         try {
-            final var head = new byte[HEAD_SIZE];
+            final var head = new byte[ThreeDSFormat.HEAD_SIZE];
             reader.seek(0);
-            final var length = Math.max(reader.read(head, 0, HEAD_SIZE), 0);
-            return isThreeDSHead(head, length, file.length());
+            final var length = Math.max(reader.read(head, 0, ThreeDSFormat.HEAD_SIZE), 0);
+            return ThreeDSFormat.isThreeDSHead(head, length, file.length());
         } finally {
             reader.seek(0);
         }
@@ -274,36 +259,6 @@ public class ThreeDSLoader extends GeometryLoader {
     }
 
     /**
-     * Indicates whether leading bytes of a file are those of a 3DS file: the first chunk is {@code M3DMAGIC}, its
-     * size is at least the size of a header and at most the length of the file, and, when it has room for a child,
-     * the first child is {@code M3D_VERSION}, {@code MDATA} or {@code KFDATA}.
-     *
-     * @param head       leading bytes of the file.
-     * @param length     number of valid bytes in {@code head}.
-     * @param fileLength length of the file in bytes.
-     * @return true if the bytes are those of a 3DS file, false otherwise.
-     */
-    static boolean isThreeDSHead(final byte[] head, final int length, final long fileLength) {
-        final var header = ThreeDSChunkReader.HEADER_SIZE;
-        if (length < header || readId(head, 0) != ThreeDSChunk.M3DMAGIC) {
-            return false;
-        }
-        final var size = readSize(head);
-        if (size < header || size > fileLength) {
-            return false;
-        }
-        if (size < HEAD_SIZE) {
-            return true;
-        }
-        if (length < HEAD_SIZE) {
-            return false;
-        }
-        final var childId = readId(head, header);
-        return childId == ThreeDSChunk.M3D_VERSION || childId == ThreeDSChunk.MDATA
-                || childId == ThreeDSChunk.KFDATA;
-    }
-
-    /**
      * Gets the materials of the last load that have a diffuse texture map.
      *
      * @return materials with texture, empty before loading.
@@ -317,31 +272,6 @@ public class ThreeDSLoader extends GeometryLoader {
             }
         }
         return result;
-    }
-
-    /**
-     * Reads the identifier of a chunk.
-     *
-     * @param head   bytes to read from.
-     * @param offset offset of the identifier.
-     * @return identifier of the chunk.
-     */
-    private static int readId(final byte[] head, final int offset) {
-        return (head[offset] & BYTE_MASK) | ((head[offset + 1] & BYTE_MASK) << BYTE_BITS);
-    }
-
-    /**
-     * Reads the size of the first chunk of the head.
-     *
-     * @param head bytes to read from.
-     * @return size of the chunk.
-     */
-    private static long readSize(final byte[] head) {
-        var size = 0L;
-        for (var i = Integer.BYTES - 1; i >= 0; i--) {
-            size = (size << BYTE_BITS) | (head[ID_BYTES + i] & BYTE_MASK);
-        }
-        return size;
     }
 
     /**

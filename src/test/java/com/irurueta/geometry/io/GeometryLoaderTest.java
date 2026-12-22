@@ -15,13 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
-
+import com.irurueta.geometry.io.internal.binary.BinaryV3TestFileBuilder;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -31,6 +25,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.doReturn;
@@ -50,11 +51,6 @@ class GeometryLoaderTest {
      * Content written into small temporary files.
      */
     private static final String CONTENT = "# empty\n";
-
-    /**
-     * Folder containing the fixture files.
-     */
-    private static final String INPUT_FOLDER = "./src/test/java/com/irurueta/geometry/io/";
 
     /**
      * Content of a minimal OBJ file.
@@ -348,7 +344,7 @@ class GeometryLoaderTest {
     @Test
     void create_whenPlyContent_returnsPlyLoaderThatLoadsFile()
             throws IOException, LoaderException, LockedException, NotReadyException {
-        final var f = copyFixture("pilarAscii.ply", "mesh.dat");
+        final var f = copyFixture("ply/pilarAscii.ply", "mesh.dat");
 
         try (final var loader = GeometryLoader.create(f)) {
             assertInstanceOf(PLYLoader.class, loader);
@@ -408,7 +404,7 @@ class GeometryLoaderTest {
     @Test
     void create_whenAsciiStlContent_returnsStlLoaderThatLoadsFile()
             throws IOException, LoaderException, LockedException, NotReadyException {
-        final var f = copyFixture("pitcher-ascii.stl", "mesh.obj");
+        final var f = copyFixture("stl/pitcher-ascii.stl", "mesh.obj");
 
         try (final var loader = GeometryLoader.create(f)) {
             assertInstanceOf(STLLoader.class, loader);
@@ -428,7 +424,7 @@ class GeometryLoaderTest {
     @Test
     void create_whenThreeDSContent_returnsThreeDSLoader()
             throws IOException, LoaderException, LockedException, NotReadyException {
-        final var f = copyFixture("assimp-RotatingCube.3DS", "mesh.dat");
+        final var f = copyFixture("3ds/assimp-RotatingCube.3DS", "mesh.dat");
 
         try (final var loader = GeometryLoader.create(f)) {
             assertInstanceOf(ThreeDSLoader.class, loader);
@@ -448,9 +444,11 @@ class GeometryLoaderTest {
      * @throws NotReadyException if the loader is not ready.
      */
     @ParameterizedTest
-    @CsvSource({"assimp-Cube.off,OFF", "vtk-sphere-binary.vtk,VTK", "vtk-sphere-ascii.vtp,VTK",
-            "assimp-cube_triangulate.dae,COLLADA", "assimp-PinkEggFromLW.dxf,DXF", "authored-cube.wrl,X3D",
-            "authored-cube.x3d,X3D", "spz-hornedlizard-150.spz,SPZ", "spz-hornedlizard-150.splat,SPLAT"})
+    @CsvSource({"off/assimp-Cube.off,OFF", "vtk/vtk-sphere-binary.vtk,VTK", "vtk/vtk-sphere-ascii.vtp,VTK",
+            "collada/assimp-cube_triangulate.dae,COLLADA", "dxf/assimp-PinkEggFromLW.dxf,DXF",
+            "x3d/authored-cube.wrl,X3D",
+            "x3d/authored-cube.x3d,X3D", "splat/spz-hornedlizard-150.spz,SPZ",
+            "splat/spz-hornedlizard-150.splat,SPLAT"})
     void create_whenScientificContent_returnsLoaderOfFormat(final String fixture, final GeometryFormat format)
             throws IOException, LoaderException, LockedException, NotReadyException {
         final var f = copyFixture(fixture, fixture.endsWith(".splat") ? "mesh.splat" : "mesh.dat");
@@ -472,7 +470,7 @@ class GeometryLoaderTest {
     @Test
     void create_whenBinaryStlContentWithoutExtension_returnsStlLoaderThatLoadsFile()
             throws IOException, LoaderException, LockedException, NotReadyException {
-        final var f = copyFixture("pitcher-bin.stl", "mesh");
+        final var f = copyFixture("stl/pitcher-bin.stl", "mesh");
 
         try (final var loader = GeometryLoader.create(f)) {
             assertInstanceOf(STLLoader.class, loader);
@@ -952,7 +950,7 @@ class GeometryLoaderTest {
      */
     private File copyFixture(final String fixture, final String name) throws IOException {
         final var target = tempDir.resolve(name);
-        Files.copy(new File(INPUT_FOLDER + fixture).toPath(), target);
+        Files.copy(TestFiles.get(fixture).toPath(), target);
         return target.toFile();
     }
 

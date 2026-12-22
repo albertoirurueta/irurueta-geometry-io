@@ -20,6 +20,11 @@ import com.irurueta.geometry.Triangle3D;
 import com.irurueta.geometry.Triangulator3D;
 import com.irurueta.geometry.TriangulatorException;
 import com.irurueta.geometry.TriangulatorMethod;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.FaceTriangulator;
+import com.irurueta.geometry.io.internal.core.StreamPositionIndex;
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -979,22 +984,6 @@ public class OBJLoader extends GeometryLoader {
                 () -> new OBJLoaderIterator(this));
         loaderIterator.setListener(createRestartingIteratorListener());
         return loaderIterator;
-    }
-
-    /**
-     * Resolves the path of a material library found in the file. Absolute paths
-     * are used as they are, while relative ones are resolved against the folder
-     * containing the OBJ file.
-     *
-     * @param path path of the material library as found in the file.
-     * @return file of the material library.
-     */
-    File resolveMaterialLibrary(final String path) {
-        final var library = new File(path);
-        if (library.isAbsolute()) {
-            return library;
-        }
-        return new File(file.getAbsoluteFile().getParentFile(), path);
     }
 
     /**
@@ -2787,7 +2776,8 @@ public class OBJLoader extends GeometryLoader {
                     if (loader.listener instanceof final OBJLoaderListener loaderListener) {
                         materialLoader = loaderListener.onMaterialLoaderRequested(loader, path);
                     } else {
-                        materialLoader = new OBJMaterialLoader(resolveMaterialLibrary(path));
+                        materialLoader = new OBJMaterialLoader(
+                                WriterHooks.resolveMaterialLibrary(loader.file, path));
                     }
 
                     // now load library of materials

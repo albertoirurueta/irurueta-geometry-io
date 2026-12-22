@@ -26,6 +26,8 @@ import com.irurueta.geometry.distortion.BrownConradyDistortion;
 import com.irurueta.geometry.distortion.Distortion;
 import com.irurueta.geometry.distortion.KannalaBrandtDistortion;
 import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.io.internal.json.JsonParser;
+import com.irurueta.geometry.io.internal.sfm.SfMFormat;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -90,26 +92,6 @@ public class MeshroomLoader extends SfMLoader {
      * Name of the member with the version of the document.
      */
     static final String KEY_VERSION = "version";
-
-    /**
-     * Name of the member with the views.
-     */
-    static final String KEY_VIEWS = "views";
-
-    /**
-     * Name of the member with the intrinsics.
-     */
-    static final String KEY_INTRINSICS = "intrinsics";
-
-    /**
-     * Name of the member with the poses.
-     */
-    static final String KEY_POSES = "poses";
-
-    /**
-     * Name of the member with the landmarks.
-     */
-    static final String KEY_STRUCTURE = "structure";
 
     /**
      * Name of the camera of an intrinsic without type.
@@ -579,8 +561,8 @@ public class MeshroomLoader extends SfMLoader {
      * @return true if it is {@code views}, {@code intrinsics}, {@code poses} or {@code structure}.
      */
     private static boolean isArrayKey(final String name) {
-        return KEY_VIEWS.equals(name) || KEY_INTRINSICS.equals(name) || KEY_POSES.equals(name)
-                || KEY_STRUCTURE.equals(name);
+        return SfMFormat.KEY_VIEWS.equals(name) || SfMFormat.KEY_INTRINSICS.equals(name)
+                || SfMFormat.KEY_POSES.equals(name) || SfMFormat.KEY_STRUCTURE.equals(name);
     }
 
     /**
@@ -814,10 +796,10 @@ public class MeshroomLoader extends SfMLoader {
                 final var name = parser.nextName();
                 switch (name) {
                     case KEY_VERSION -> version = readVersion(parser);
-                    case KEY_VIEWS -> views = arrayPosition(parser);
-                    case KEY_INTRINSICS -> intrinsics = arrayPosition(parser);
-                    case KEY_POSES -> poses = arrayPosition(parser);
-                    case KEY_STRUCTURE -> structure = arrayPosition(parser);
+                    case SfMFormat.KEY_VIEWS -> views = arrayPosition(parser);
+                    case SfMFormat.KEY_INTRINSICS -> intrinsics = arrayPosition(parser);
+                    case SfMFormat.KEY_POSES -> poses = arrayPosition(parser);
+                    case SfMFormat.KEY_STRUCTURE -> structure = arrayPosition(parser);
                     default -> parser.skipValue();
                 }
             }
