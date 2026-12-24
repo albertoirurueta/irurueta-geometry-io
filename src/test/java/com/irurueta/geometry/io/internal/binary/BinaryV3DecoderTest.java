@@ -41,14 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 /**
- * Unit tests for {@link BinaryV3Reader}. The behaviour with real files is also checked through
+ * Unit tests for {@link BinaryV3Decoder}. The behaviour with real files is also checked through
  * {@link BinaryLoaderTest}, so these tests cover the cases that {@link BinaryLoader} filters before using the
- * reader.
+ * decoder.
  */
-class BinaryV3ReaderTest {
+class BinaryV3DecoderTest {
 
     /**
-     * Length declared to a reader over a mocked file.
+     * Length declared to a decoder over a mocked file.
      */
     private static final long MOCKED_FILE_LENGTH = 1000L;
 
@@ -131,23 +131,23 @@ class BinaryV3ReaderTest {
         final var file = Files.write(tempDir.resolve("magic.bin"), content).toFile();
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = new BinaryV3Reader(fileReader, file.length(), progress -> { });
+            final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
 
-            assertThrows(LoaderException.class, reader::readHeader);
+            assertThrows(LoaderException.class, decoder::readHeader);
         }
     }
 
     /**
-     * Checks that a reader that cannot provide more bytes makes the reading fail.
+     * Checks that a decoder that cannot provide more bytes makes the reading fail.
      *
      * @throws IOException if any unexpected I/O error occurs.
      */
     @Test
     void readHeader_whenReaderProvidesNoBytes_throwsLoaderException() throws IOException {
         final var fileReader = mock(AbstractFileReaderAndWriter.class);
-        final var reader = new BinaryV3Reader(fileReader, MOCKED_FILE_LENGTH, progress -> { });
+        final var decoder = new BinaryV3Decoder(fileReader, MOCKED_FILE_LENGTH, progress -> { });
 
-        assertThrows(LoaderException.class, reader::readHeader);
+        assertThrows(LoaderException.class, decoder::readHeader);
     }
 
     /**
@@ -162,10 +162,10 @@ class BinaryV3ReaderTest {
         final var file = Files.write(tempDir.resolve("chunks.bin"), content).toFile();
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = new BinaryV3Reader(fileReader, file.length(), progress -> { });
-            reader.readHeader();
+            final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
+            decoder.readHeader();
 
-            assertEquals(2, reader.getChunkCount());
+            assertEquals(2, decoder.getChunkCount());
         }
     }
 
@@ -182,9 +182,9 @@ class BinaryV3ReaderTest {
         final var file = writeFile(newFieldsChunk(), bigEndian);
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = openedReader(fileReader, file);
+            final var decoder = openedDecoder(fileReader, file);
 
-            final var stored = reader.readStoredChunk(0);
+            final var stored = decoder.readStoredChunk(0);
 
             assertEquals(PrimitiveType.LINES, stored.primitiveType());
             assertEquals(NAME, stored.name());
@@ -210,9 +210,9 @@ class BinaryV3ReaderTest {
         final var file = writeFile(newFieldsChunk(), bigEndian);
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = openedReader(fileReader, file);
+            final var decoder = openedDecoder(fileReader, file);
 
-            final var chunk = reader.readChunk(0);
+            final var chunk = decoder.readChunk(0);
 
             assertEquals(PrimitiveType.LINES, chunk.getPrimitiveType());
             assertEquals(NAME, chunk.getName());
@@ -234,9 +234,9 @@ class BinaryV3ReaderTest {
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.triangle(), false);
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = openedReader(fileReader, file);
+            final var decoder = openedDecoder(fileReader, file);
 
-            final var stored = reader.readStoredChunk(0);
+            final var stored = decoder.readStoredChunk(0);
 
             assertEquals(PrimitiveType.TRIANGLES, stored.primitiveType());
             assertNull(stored.name());
@@ -260,9 +260,9 @@ class BinaryV3ReaderTest {
                 false);
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = openedReader(fileReader, file);
+            final var decoder = openedDecoder(fileReader, file);
 
-            assertThrows(LoaderException.class, () -> reader.readStoredChunk(0));
+            assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
         }
     }
 
@@ -277,9 +277,9 @@ class BinaryV3ReaderTest {
                 BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE, UNKNOWN_PRIMITIVE), false);
 
         try (final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var reader = openedReader(fileReader, file);
+            final var decoder = openedDecoder(fileReader, file);
 
-            assertThrows(LoaderException.class, () -> reader.readStoredChunk(0));
+            assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
         }
     }
 
@@ -310,18 +310,18 @@ class BinaryV3ReaderTest {
     }
 
     /**
-     * Creates a reader whose header and materials have been read.
+     * Creates a decoder whose header and materials have been read.
      *
      * @param fileReader reader of the file.
      * @param file       file to be read.
-     * @return reader.
+     * @return decoder.
      * @throws Exception if any unexpected error occurs.
      */
-    private static BinaryV3Reader openedReader(final AbstractFileReaderAndWriter fileReader, final File file)
+    private static BinaryV3Decoder openedDecoder(final AbstractFileReaderAndWriter fileReader, final File file)
             throws Exception {
-        final var reader = new BinaryV3Reader(fileReader, file.length(), progress -> { });
-        reader.readHeader();
-        reader.readMaterials();
-        return reader;
+        final var decoder = new BinaryV3Decoder(fileReader, file.length(), progress -> { });
+        decoder.readHeader();
+        decoder.readMaterials();
+        return decoder;
     }
 }

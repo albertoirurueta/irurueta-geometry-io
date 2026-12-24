@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkBuilder;
 import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkReader;
 import com.irurueta.geometry.io.internal.threeds.ThreeDSFormat;
-import com.irurueta.geometry.io.internal.threeds.ThreeDSMaterialReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMaterialDecoder;
 import com.irurueta.geometry.io.internal.threeds.ThreeDSMesh;
 import com.irurueta.geometry.io.internal.threeds.ThreeDSMeshReader;
 import java.io.File;
@@ -322,7 +322,7 @@ public class ThreeDSLoader extends GeometryLoader {
         while (reader.getPosition() < dataEnd) {
             final var child = ThreeDSChunkReader.readChild(reader, dataEnd);
             if (child.getChunkId() == ThreeDSChunk.MAT_ENTRY) {
-                produced.add(ThreeDSMaterialReader.read(reader, child, produced.size()));
+                produced.add(ThreeDSMaterialDecoder.read(reader, child, produced.size()));
             }
             ThreeDSChunkReader.skip(reader, child);
         }

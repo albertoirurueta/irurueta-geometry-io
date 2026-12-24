@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io;
 
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import java.io.File;
 import java.io.IOException;
@@ -205,7 +205,7 @@ public class BinaryLoader extends GeometryLoader {
         detectVersion();
         if (version == VERSION_3) {
             try {
-                createV3Reader().readHeader();
+                createV3Decoder().readHeader();
                 return true;
             } catch (final LoaderException e) {
                 return false;
@@ -272,8 +272,8 @@ public class BinaryLoader extends GeometryLoader {
      * @throws LoaderException if file is corrupted or cannot be interpreted.
      */
     private GeometryLoaderIterator loadV3() throws IOException, LoaderException {
-        final var v3Reader = createV3Reader();
-        v3Reader.readHeader();
+        final var v3Decoder = createV3Decoder();
+        v3Decoder.readHeader();
 
         setLocked(true);
         lastProgress = 0.0f;
@@ -283,12 +283,12 @@ public class BinaryLoader extends GeometryLoader {
 
         // do not leave this loader locked if file cannot be loaded
         loadReleasingLockOnFailure(() -> {
-            v3Reader.readMaterials();
-            v3Reader.readTextures(this::processTexture);
+            v3Decoder.readMaterials();
+            v3Decoder.readTextures(this::processTexture);
             return null;
         });
 
-        final var iterator = new BinaryV3LoaderIterator(v3Reader, new LoaderIteratorListenerImpl(this));
+        final var iterator = new BinaryV3LoaderIterator(v3Decoder, new LoaderIteratorListenerImpl(this));
         if (!iterator.hasNext()) {
             // a file without chunks ends at once
             iterator.finish();
@@ -297,12 +297,12 @@ public class BinaryLoader extends GeometryLoader {
     }
 
     /**
-     * Creates the reader of version 3 files for the current file.
+     * Creates the decoder of version 3 files for the current file.
      *
-     * @return reader of version 3 files.
+     * @return decoder of version 3 files.
      */
-    private BinaryV3Reader createV3Reader() {
-        return new BinaryV3Reader(reader, file.length(), this::notifyProgress);
+    private BinaryV3Decoder createV3Decoder() {
+        return new BinaryV3Decoder(reader, file.length(), this::notifyProgress);
     }
 
     /**
@@ -1134,9 +1134,9 @@ public class BinaryLoader extends GeometryLoader {
     private class BinaryV3LoaderIterator implements GeometryLoaderIterator {
 
         /**
-         * Reader of the sections of the file.
+         * Decoder of the sections of the file.
          */
-        private final BinaryV3Reader v3Reader;
+        private final BinaryV3Decoder v3Decoder;
 
         /**
          * Position of the next chunk to be read.
@@ -1157,11 +1157,11 @@ public class BinaryLoader extends GeometryLoader {
         /**
          * Constructor.
          *
-         * @param v3Reader         reader of the sections of the file.
+         * @param v3Decoder        decoder of the sections of the file.
          * @param iteratorListener listener to be notified when all chunks have been read.
          */
-        BinaryV3LoaderIterator(final BinaryV3Reader v3Reader, final GeometryLoaderIteratorListener iteratorListener) {
-            this.v3Reader = v3Reader;
+        BinaryV3LoaderIterator(final BinaryV3Decoder v3Decoder, final GeometryLoaderIteratorListener iteratorListener) {
+            this.v3Decoder = v3Decoder;
             nextIndex = 0;
             splitter = null;
             this.iteratorListener = iteratorListener;
@@ -1174,7 +1174,7 @@ public class BinaryLoader extends GeometryLoader {
          */
         @Override
         public boolean hasNext() {
-            return splitter != null || nextIndex < v3Reader.getChunkCount();
+            return splitter != null || nextIndex < v3Decoder.getChunkCount();
         }
 
         /**
@@ -1220,10 +1220,10 @@ public class BinaryLoader extends GeometryLoader {
          */
         private DataChunk readNextChunk() throws LoaderException, IOException {
             if (splitter == null) {
-                final var stored = v3Reader.readStoredChunk(nextIndex);
+                final var stored = v3Decoder.readStoredChunk(nextIndex);
                 final var limit = getEffectiveMaxVerticesInChunk();
                 if (stored.vertexCount() <= limit) {
-                    final var chunk = v3Reader.readChunk(stored);
+                    final var chunk = v3Decoder.readChunk(stored);
                     nextIndex++;
                     return chunk;
                 }
@@ -1231,7 +1231,7 @@ public class BinaryLoader extends GeometryLoader {
             }
 
             final var piece = splitter.next();
-            notifySplitProgress(v3Reader.getSectionOffset(), v3Reader.getSectionSize(), splitter.getProgress());
+            notifySplitProgress(v3Decoder.getSectionOffset(), v3Decoder.getSectionSize(), splitter.getProgress());
             if (!splitter.hasNext()) {
                 splitter = null;
                 nextIndex++;

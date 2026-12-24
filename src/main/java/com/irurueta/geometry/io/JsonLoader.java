@@ -17,10 +17,10 @@ package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
-import com.irurueta.geometry.io.internal.json.JsonGeometryReader;
+import com.irurueta.geometry.io.internal.json.JsonGeometryParser;
 import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
-import com.irurueta.geometry.io.internal.json.JsonV1Reader;
-import com.irurueta.geometry.io.internal.json.JsonV2Reader;
+import com.irurueta.geometry.io.internal.json.JsonV1Parser;
+import com.irurueta.geometry.io.internal.json.JsonV2Parser;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -268,34 +268,34 @@ public class JsonLoader extends GeometryLoader {
      * @throws LoaderException if file is corrupted or cannot be interpreted.
      */
     private JsonLoaderIterator startLoading() throws IOException, LoaderException {
-        final var meshReader = openMeshReader();
-        meshReader.readTextures(this::processTexture);
-        meshReader.readMaterials();
+        final var meshParser = openMeshParser();
+        meshParser.readTextures(this::processTexture);
+        meshParser.readMaterials();
         releaseStaging();
         staging = new ChunkStaging();
-        return new JsonLoaderIterator(meshReader, createRestartingIteratorListener());
+        return new JsonLoaderIterator(meshParser, createRestartingIteratorListener());
     }
 
     /**
-     * Creates the reader for the version of the document, and reads its structure. The start of a document of version
-     * 2 whose first member is the textures looks like version 1, so the reader of version 1 checks it.
+     * Creates the parser for the version of the document, and reads its structure. The start of a document of version
+     * 2 whose first member is the textures looks like version 1, so the parser of version 1 checks it.
      *
-     * @return reader with the structure already read.
+     * @return parser with the structure already read.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if file is corrupted or cannot be interpreted.
      */
-    private JsonGeometryReader openMeshReader() throws IOException, LoaderException {
+    private JsonGeometryParser openMeshParser() throws IOException, LoaderException {
         final var head = readHead();
         if (JsonHeadScanner.jsonVersion(head, head.length) == 1) {
-            final var version1Reader = new JsonV1Reader(reader, 0, file.length());
-            version1Reader.readStructure();
-            if (!version1Reader.isVersion2()) {
-                return version1Reader;
+            final var version1Parser = new JsonV1Parser(reader, 0, file.length());
+            version1Parser.readStructure();
+            if (!version1Parser.isVersion2()) {
+                return version1Parser;
             }
         }
-        final var version2Reader = new JsonV2Reader(reader, 0, file.length());
-        version2Reader.readStructure();
-        return version2Reader;
+        final var version2Parser = new JsonV2Parser(reader, 0, file.length());
+        version2Parser.readStructure();
+        return version2Parser;
     }
 
     /**
@@ -312,7 +312,7 @@ public class JsonLoader extends GeometryLoader {
      * @throws LoaderException if the image cannot be decoded or the listener rejects it.
      */
     private void processTexture(final int id, final int width, final int height, final String remoteUrl,
-                                final String remoteId, final JsonGeometryReader.ImageSource image)
+                                final String remoteId, final JsonGeometryParser.ImageSource image)
             throws IOException, LoaderException {
         if (!(listener instanceof final JsonLoaderListener jsonListener)) {
             return;
@@ -368,9 +368,9 @@ public class JsonLoader extends GeometryLoader {
     private class JsonLoaderIterator implements GeometryLoaderIterator {
 
         /**
-         * Reader of the document.
+         * Parser of the document.
          */
-        private final JsonGeometryReader meshReader;
+        private final JsonGeometryParser meshParser;
 
         /**
          * Listener to be notified when all chunks have been read.
@@ -402,16 +402,16 @@ public class JsonLoader extends GeometryLoader {
         /**
          * Constructor.
          *
-         * @param meshReader       reader of the document, whose textures and materials have been read.
+         * @param meshParser       parser of the document, whose textures and materials have been read.
          * @param iteratorListener listener to be notified when all chunks have been read.
          * @throws IOException     if an I/O error occurs.
          * @throws LoaderException if the chunks are not valid.
          */
-        JsonLoaderIterator(final JsonGeometryReader meshReader, final GeometryLoaderIteratorListener iteratorListener)
+        JsonLoaderIterator(final JsonGeometryParser meshParser, final GeometryLoaderIteratorListener iteratorListener)
                 throws IOException, LoaderException {
-            this.meshReader = meshReader;
+            this.meshParser = meshParser;
             this.iteratorListener = iteratorListener;
-            more = meshReader.hasNextChunk();
+            more = meshParser.hasNextChunk();
         }
 
         /**
@@ -485,10 +485,10 @@ public class JsonLoader extends GeometryLoader {
         private DataChunk readFromDocument() throws LoaderException, IOException {
             // the user does not want chunks to be divided when the limit is not set
             final var limited = getMaxVerticesInChunk() != UNLIMITED_VERTICES;
-            splitStart = meshReader.getPosition();
-            final var result = meshReader.readChunk(getEffectiveMaxVerticesInChunk(), limited ? staging : null);
-            more = meshReader.hasNextChunk();
-            splitEnd = meshReader.getPosition();
+            splitStart = meshParser.getPosition();
+            final var result = meshParser.readChunk(getEffectiveMaxVerticesInChunk(), limited ? staging : null);
+            more = meshParser.hasNextChunk();
+            splitEnd = meshParser.getPosition();
             if (result.stored() == null) {
                 notifyProgress((float) ((double) splitEnd / file.length()));
                 return result.chunk();

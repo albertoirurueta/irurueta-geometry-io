@@ -39,7 +39,7 @@ import java.util.stream.Stream;
  * continues from it, so the chunks are not scanned. When the member is missing or any check fails, for instance in a
  * document that has been formatted or written by hand, the chunks are skipped with the parser instead.
  * <p>
- * The reader accepts any order and white space, ignores unknown keys, rejects repeated known keys and accepts each
+ * The parser accepts any order and white space, ignores unknown keys, rejects repeated known keys and accepts each
  * numeric array as a JSON array or as base64. The scalars of a chunk should go before its arrays so that each array
  * is allocated once with its expected length; otherwise the length is deduced and checked at the end of the chunk.
  * Declared lengths are checked against the bytes left in the document before any array is allocated, and every
@@ -50,7 +50,7 @@ import java.util.stream.Stream;
  * would have been skipped. Instances are not thread safe, and the textures, materials and chunks must not be read
  * while chunks are being iterated.
  */
-public final class JsonV2Reader extends AbstractJsonGeometryReader {
+public final class JsonV2Parser extends AbstractJsonGeometryParser {
 
     /**
      * Number of bytes at the end of the document that are read to find {@code footerOffset}.
@@ -101,12 +101,12 @@ public final class JsonV2Reader extends AbstractJsonGeometryReader {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this reader but not closed.
+     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
      * @param start  position of the first byte of the document.
      * @param end    position after the last byte of the document.
      * @throws IllegalArgumentException if the reader is null or the range is not valid.
      */
-    public JsonV2Reader(final AbstractFileReaderAndWriter reader, final long start, final long end) {
+    public JsonV2Parser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
         super(reader, start, end);
     }
 

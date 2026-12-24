@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io;
 
-import com.irurueta.geometry.io.internal.sfm.COLMAPReader;
+import com.irurueta.geometry.io.internal.sfm.COLMAPParser;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -526,18 +526,18 @@ public class COLMAPLoader extends SfMLoader {
     }
 
     /**
-     * Opens a file of the model with its own reader.
+     * Opens a file of the model with its own parser.
      *
      * @param baseName {@code cameras}, {@code images} or {@code points3D}.
-     * @return reader of the file.
+     * @return parser of the file.
      * @throws IOException if the file does not exist or an I/O error occurs.
      */
-    private COLMAPReader open(final String baseName) throws IOException {
+    private COLMAPParser open(final String baseName) throws IOException {
         final var modelFile = modelFile(baseName);
         if (!modelFile.isFile()) {
             throw new FileNotFoundException(modelFile.getPath());
         }
-        return new COLMAPReader(super.createReader(modelFile), getStorageMode() == COLMAPStorageMode.BINARY,
+        return new COLMAPParser(super.createReader(modelFile), getStorageMode() == COLMAPStorageMode.BINARY,
                 modelFile.length());
     }
 
@@ -697,9 +697,9 @@ public class COLMAPLoader extends SfMLoader {
     private final class COLMAPLoaderIterator implements GeometryLoaderIterator {
 
         /**
-         * Reader of the points file, null once released.
+         * Parser of the points file, null once released.
          */
-        private COLMAPReader points;
+        private COLMAPParser points;
 
         /**
          * Length of the points file.
@@ -869,9 +869,9 @@ public class COLMAPLoader extends SfMLoader {
     private static final class ImageIterator implements SfMImageIterator {
 
         /**
-         * Reader of the images file.
+         * Parser of the images file.
          */
-        private final COLMAPReader images;
+        private final COLMAPParser images;
 
         /**
          * Next image, null when there are none or it has not been read.
@@ -891,9 +891,9 @@ public class COLMAPLoader extends SfMLoader {
         /**
          * Constructor.
          *
-         * @param images reader of the images file.
+         * @param images parser of the images file.
          */
-        private ImageIterator(final COLMAPReader images) {
+        private ImageIterator(final COLMAPParser images) {
             this.images = images;
         }
 
@@ -956,9 +956,9 @@ public class COLMAPLoader extends SfMLoader {
     private static final class TrackIterator implements SfMTrackIterator {
 
         /**
-         * Reader of the points file.
+         * Parser of the points file.
          */
-        private final COLMAPReader points;
+        private final COLMAPParser points;
 
         /**
          * Next track, null when there are none or it has not been read.
@@ -978,9 +978,9 @@ public class COLMAPLoader extends SfMLoader {
         /**
          * Constructor.
          *
-         * @param points reader of the points file.
+         * @param points parser of the points file.
          */
-        private TrackIterator(final COLMAPReader points) {
+        private TrackIterator(final COLMAPParser points) {
             this.points = points;
         }
 

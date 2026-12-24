@@ -23,8 +23,8 @@ import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import java.io.IOException;
 
 /**
- * Reader of a JSON mesh document, whatever its version: {@link JsonV1Reader} reads version 1 and
- * {@link JsonV2Reader} reads version 2 (see {@link JsonV2Format}).
+ * Parser of a JSON mesh document, whatever its version: {@link JsonV1Parser} reads version 1 and
+ * {@link JsonV2Parser} reads version 2 (see {@link JsonV2Format}).
  * <p>
  * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
  * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
@@ -32,7 +32,7 @@ import java.io.IOException;
  * reported as a {@link LoaderException}. Instances are not thread safe, and the textures and materials must not be
  * read while chunks are being iterated.
  */
-public interface JsonGeometryReader {
+public interface JsonGeometryParser {
 
     /**
      * Gets the position of the next byte to be read by the parser, which can be used to notify the progress.

@@ -19,8 +19,8 @@ import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.StagedScene;
 import com.irurueta.geometry.io.internal.core.XmlHeads;
 import com.irurueta.geometry.io.internal.vtk.VTKFormat;
-import com.irurueta.geometry.io.internal.vtk.VTKLegacyReader;
-import com.irurueta.geometry.io.internal.vtk.VTKXmlReader;
+import com.irurueta.geometry.io.internal.vtk.VTKLegacyParser;
+import com.irurueta.geometry.io.internal.vtk.VTKXmlParser;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,7 +28,7 @@ import java.util.Arrays;
 
 /**
  * Loads 3D meshes, lines and point clouds stored in VTK files of the Visualization Toolkit: legacy {@code .vtk} files
- * and XML {@code .vtp} files (PolyData). The reader is chosen by the content of the file, not by its extension: a
+ * and XML {@code .vtp} files (PolyData). The parser is chosen by the content of the file, not by its extension: a
  * file that starts with {@code # vtk DataFile} is legacy and a file whose root element is {@code VTKFile} is XML. Data
  * is loaded in chunks containing a limited number of vertices.
  * <p>
@@ -36,7 +36,7 @@ import java.util.Arrays;
  * (polygons are triangulated), of {@code POLYDATA} legacy files, in ASCII and binary, and of the pieces of
  * {@code PolyData} XML files, in ASCII, raw and base64 data, with zlib compression. Each piece of an XML file is
  * returned as its own mesh. The arrays of point data are mapped to the colours, normals, texture coordinates and
- * extra attributes of the chunks, as described in {@link VTKLegacyReader} and {@link VTKXmlReader}.
+ * extra attributes of the chunks, as described in {@link VTKLegacyParser} and {@link VTKXmlParser}.
  * <p>
  * Skipped: the arrays of cell data and of field data. Other data sets (structured and unstructured grids, image data)
  * and unknown compressors or encodings are not supported and give a {@link LoaderException}, as do truncated files.
@@ -206,10 +206,10 @@ public class VTKLoader extends AbstractStagedLoader {
             if (VTKFormat.isLegacyHead(head, headLength)) {
                 final var length = file.length();
                 try (var in = progress.wrap(Files.newInputStream(file.toPath()), length)) {
-                    scene.add(new VTKLegacyReader(in, length).read(stager), null, null, null);
+                    scene.add(new VTKLegacyParser(in, length).read(stager), null, null, null);
                 }
             } else if (isXmlHead(head, headLength)) {
-                final var meshes = new VTKXmlReader(stager).read(file);
+                final var meshes = new VTKXmlParser(stager).read(file);
                 for (final var mesh : meshes) {
                     scene.add(mesh, null, null, null);
                 }

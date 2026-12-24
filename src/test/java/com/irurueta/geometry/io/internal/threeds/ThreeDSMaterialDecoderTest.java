@@ -42,9 +42,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link ThreeDSMaterialReader}, with both the memory mapped and the random access file readers.
+ * Tests for {@link ThreeDSMaterialDecoder}, with both the memory mapped and the random access file readers.
  */
-class ThreeDSMaterialReaderTest {
+class ThreeDSMaterialDecoderTest {
 
     /**
      * Identifier given to the materials.
@@ -193,7 +193,7 @@ class ThreeDSMaterialReaderTest {
         for (final var mapped : new boolean[]{true, false}) {
             try (final var reader = open(bytes, mapped)) {
                 final var entry = goToEntry(reader);
-                final var material = ThreeDSMaterialReader.read(reader, entry, ID);
+                final var material = ThreeDSMaterialDecoder.read(reader, entry, ID);
 
                 assertEquals(ID, material.getId());
                 assertEquals(NAME, material.getMaterialName());
@@ -233,7 +233,7 @@ class ThreeDSMaterialReaderTest {
         final var bytes = new ThreeDSTestFileBuilder().material(spec).build();
 
         try (final var reader = open(bytes, true)) {
-            final var material = ThreeDSMaterialReader.read(reader, goToEntry(reader), ID);
+            final var material = ThreeDSMaterialDecoder.read(reader, goToEntry(reader), ID);
 
             assertEquals(0, material.getAmbientRedColor());
             assertEquals(HALF_COLOR, material.getAmbientGreenColor());
@@ -397,7 +397,7 @@ class ThreeDSMaterialReaderTest {
             throws IOException, LoaderException {
         final var bytes = new ThreeDSTestFileBuilder().material(spec).build();
         try (final var reader = open(bytes, false)) {
-            return ThreeDSMaterialReader.read(reader, goToEntry(reader), ID);
+            return ThreeDSMaterialDecoder.read(reader, goToEntry(reader), ID);
         }
     }
 
@@ -415,7 +415,7 @@ class ThreeDSMaterialReaderTest {
                 .build();
         try (final var reader = open(bytes, true)) {
             final var entry = goToEntry(reader);
-            final var material = ThreeDSMaterialReader.read(reader, entry, ID);
+            final var material = ThreeDSMaterialDecoder.read(reader, entry, ID);
             assertEquals(entry.getEndStreamPosition(), reader.getPosition());
             return material;
         }

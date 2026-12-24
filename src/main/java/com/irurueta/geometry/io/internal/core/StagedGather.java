@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFChunkBuilder;
 import java.io.IOException;
 import java.util.Arrays;
@@ -84,7 +84,7 @@ public final class StagedGather {
             while (to < total) {
                 final var next = keys[to] >>> Integer.SIZE;
                 if ((next - last - 1) * elementBytes > MAX_WINDOW_GAP
-                        || (next - first + 1) * elementBytes > BinaryV3Reader.BUFFER_SIZE) {
+                        || (next - first + 1) * elementBytes > BinaryV3Decoder.BUFFER_SIZE) {
                     break;
                 }
                 last = next;

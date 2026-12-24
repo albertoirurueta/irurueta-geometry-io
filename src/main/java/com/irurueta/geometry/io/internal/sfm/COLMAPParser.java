@@ -33,10 +33,10 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Sequential reader of one file of a COLMAP sparse model ({@code cameras}, {@code images} or {@code points3D}), in
+ * Sequential parser of one file of a COLMAP sparse model ({@code cameras}, {@code images} or {@code points3D}), in
  * text or binary form.
  * <p>
- * Records are read one at a time, so memory does not depend on the size of the file. A reader serves one kind of
+ * Records are read one at a time, so memory does not depend on the size of the file. A parser serves one kind of
  * file: use {@link #readCameras()} on a cameras file, {@link #nextImage()} on an images file and
  * {@link #nextPoint(boolean)} on a points file.
  * <p>
@@ -45,7 +45,7 @@ import java.util.List;
  * <p>
  * This class is needed because neither {@code irurueta-geometry} nor the JDK read COLMAP models.
  */
-public final class COLMAPReader implements Closeable {
+public final class COLMAPParser implements Closeable {
 
     /**
      * Number of components of a quaternion.
@@ -149,7 +149,7 @@ public final class COLMAPReader implements Closeable {
      * @param binary true if the file is binary.
      * @param length length of the file in bytes.
      */
-    public COLMAPReader(final AbstractFileReaderAndWriter reader, final boolean binary, final long length) {
+    public COLMAPParser(final AbstractFileReaderAndWriter reader, final boolean binary, final long length) {
         this.reader = reader;
         this.binary = binary;
         this.length = length;

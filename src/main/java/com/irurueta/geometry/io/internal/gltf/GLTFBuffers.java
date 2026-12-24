@@ -154,7 +154,7 @@ public final class GLTFBuffers implements Closeable {
         final var result = new ArrayList<File>();
         for (final var buffer : document.getBuffers()) {
             if (buffer.uri() != null && !isRemote(buffer.uri())) {
-                final var resolved = TextureOutput.resolveInside(file, GLTFMaterialReader.decode(buffer.uri()));
+                final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(buffer.uri()));
                 if (resolved != null) {
                     result.add(resolved);
                 }
@@ -189,7 +189,7 @@ public final class GLTFBuffers implements Closeable {
         if (image.uri() == null || isRemote(image.uri())) {
             return null;
         }
-        final var resolved = TextureOutput.resolveInside(file, GLTFMaterialReader.decode(image.uri()));
+        final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(image.uri()));
         return resolved == null ? null : new Source(readerOf(resolved), 0, resolved.length());
     }
 
@@ -252,7 +252,7 @@ public final class GLTFBuffers implements Closeable {
             if (isRemote(buffer.uri())) {
                 throw new LoaderException(BUFFER + index + " is remote, which is not supported");
             }
-            final var resolved = TextureOutput.resolveInside(file, GLTFMaterialReader.decode(buffer.uri()));
+            final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(buffer.uri()));
             if (resolved == null) {
                 throw new LoaderException("The file of the buffer " + index
                         + " does not exist or is not inside the folder of the file");

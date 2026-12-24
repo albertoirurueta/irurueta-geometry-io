@@ -46,9 +46,9 @@ import java.util.stream.Stream;
  * Version 1 does not need a footer: the textures come before the chunks, so the structure stops at the start of the
  * chunks without scanning them, and the members that follow them are read when the last chunk has been read. In a
  * document where the chunks go first they are skipped. The rest of the rules (any order of keys, unknown keys
- * ignored, repeated keys rejected, validation of the chunks) are those of {@link AbstractJsonGeometryReader}.
+ * ignored, repeated keys rejected, validation of the chunks) are those of {@link AbstractJsonGeometryParser}.
  */
-public final class JsonV1Reader extends AbstractJsonGeometryReader {
+public final class JsonV1Parser extends AbstractJsonGeometryParser {
 
     /**
      * Suffix of the key of the id of the texture of a map.
@@ -128,18 +128,18 @@ public final class JsonV1Reader extends AbstractJsonGeometryReader {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this reader but not closed.
+     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
      * @param start  position of the first byte of the document.
      * @param end    position after the last byte of the document.
      * @throws IllegalArgumentException if the reader is null or the range is not valid.
      */
-    public JsonV1Reader(final AbstractFileReaderAndWriter reader, final long start, final long end) {
+    public JsonV1Parser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
         super(reader, start, end);
     }
 
     /**
      * Indicates if the document has version 2, although it starts like version 1. In that case it cannot be read with
-     * this reader. It is known after reading the structure.
+     * this parser. It is known after reading the structure.
      *
      * @return true if the document has version 2.
      */

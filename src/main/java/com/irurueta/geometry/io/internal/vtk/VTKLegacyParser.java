@@ -53,7 +53,7 @@ import java.util.Set;
  * {@link LoaderException} without reading or allocating anything in proportion to the declaration. Memory does not
  * depend on the size of the file, except for one cell, which is held while it is staged.
  */
-public final class VTKLegacyReader {
+public final class VTKLegacyParser {
 
     /**
      * Size of the buffer of the input.
@@ -366,7 +366,7 @@ public final class VTKLegacyReader {
      * @param in     stream with the file, from its start.
      * @param length length of the file in bytes. Declared sizes are checked against it.
      */
-    public VTKLegacyReader(final InputStream in, final long length) {
+    public VTKLegacyParser(final InputStream in, final long length) {
         this.in = in;
         this.length = length;
     }

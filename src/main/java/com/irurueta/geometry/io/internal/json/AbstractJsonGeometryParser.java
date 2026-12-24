@@ -43,7 +43,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Common part of the readers of the JSON mesh documents ({@link JsonV1Reader} and {@link JsonV2Reader}), which read a
+ * Common part of the parsers of the JSON mesh documents ({@link JsonV1Parser} and {@link JsonV2Parser}), which read a
  * document through a {@link JsonParser}.
  * <p>
  * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
@@ -53,7 +53,7 @@ import java.util.Set;
  * rest is shared: scalars, numeric arrays, colours, attributes, transforms, the properties of the materials and the
  * checks of consistency.
  * <p>
- * The reader accepts any order and white space, ignores unknown keys and rejects repeated known keys. The scalars of
+ * The parser accepts any order and white space, ignores unknown keys and rejects repeated known keys. The scalars of
  * a chunk should go before its arrays so that each array is allocated once with its expected length; otherwise the
  * length is deduced and checked at the end of the chunk. Declared lengths are checked against the bytes left in the
  * document before any array is allocated, and every violation is reported as a {@link LoaderException}.
@@ -61,7 +61,7 @@ import java.util.Set;
  * Instances are not thread safe, and the textures, materials and chunks must not be read while chunks are being
  * iterated.
  */
-public abstract class AbstractJsonGeometryReader implements JsonGeometryReader {
+public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
 
     /**
      * Nesting level of the members of the top object.
@@ -313,12 +313,12 @@ public abstract class AbstractJsonGeometryReader implements JsonGeometryReader {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes of the document. It is moved by this reader but not closed.
+     * @param reader reader of the bytes of the document. It is moved by this parser but not closed.
      * @param start  position of the first byte of the document.
      * @param end    position after the last byte of the document.
      * @throws IllegalArgumentException if the reader is null or the range is not valid.
      */
-    AbstractJsonGeometryReader(final AbstractFileReaderAndWriter reader, final long start, final long end) {
+    AbstractJsonGeometryParser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
         this.parser = new JsonParser(reader, start, end);
         this.reader = reader;
         this.start = start;
@@ -574,7 +574,7 @@ public abstract class AbstractJsonGeometryReader implements JsonGeometryReader {
     }
 
     /**
-     * Reads the members of the top object that this reader needs to know before the textures and the chunks are
+     * Reads the members of the top object that this parser needs to know before the textures and the chunks are
      * read, and finds their positions. {@link #structureRead} is set by the caller.
      *
      * @throws IOException     if an I/O error occurs.

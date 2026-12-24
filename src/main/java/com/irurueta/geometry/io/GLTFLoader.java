@@ -21,7 +21,7 @@ import com.irurueta.geometry.io.internal.core.ImageSize;
 import com.irurueta.geometry.io.internal.gltf.GLTFBuffers;
 import com.irurueta.geometry.io.internal.gltf.GLTFDocument;
 import com.irurueta.geometry.io.internal.gltf.GLTFFormat;
-import com.irurueta.geometry.io.internal.gltf.GLTFMaterialReader;
+import com.irurueta.geometry.io.internal.gltf.GLTFMaterialDecoder;
 import com.irurueta.geometry.io.internal.gltf.GLTFPrimitiveReader;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
@@ -364,22 +364,22 @@ public class GLTFLoader extends GeometryLoader {
      * @throws LoaderException if a material refers to something that does not exist.
      */
     private List<Material> readMaterials() throws LoaderException {
-        final var images = new ArrayList<GLTFMaterialReader.Image>();
+        final var images = new ArrayList<GLTFMaterialDecoder.Image>();
         for (final var image : document.getImages()) {
-            images.add(new GLTFMaterialReader.Image(image.uri()));
+            images.add(new GLTFMaterialDecoder.Image(image.uri()));
         }
-        final var samplers = new ArrayList<GLTFMaterialReader.Sampler>();
+        final var samplers = new ArrayList<GLTFMaterialDecoder.Sampler>();
         for (final var sampler : document.getSamplers()) {
-            samplers.add(new GLTFMaterialReader.Sampler(sampler.wrapS(), sampler.wrapT()));
+            samplers.add(new GLTFMaterialDecoder.Sampler(sampler.wrapS(), sampler.wrapT()));
         }
-        final var textures = new ArrayList<GLTFMaterialReader.TextureData>();
+        final var textures = new ArrayList<GLTFMaterialDecoder.TextureData>();
         for (final var texture : document.getTextures()) {
-            textures.add(new GLTFMaterialReader.TextureData(texture.source(), texture.sampler()));
+            textures.add(new GLTFMaterialDecoder.TextureData(texture.source(), texture.sampler()));
         }
-        final var materialReader = new GLTFMaterialReader(images, samplers, textures);
+        final var materialDecoder = new GLTFMaterialDecoder(images, samplers, textures);
         final var result = new ArrayList<Material>();
         for (final var material : document.getMaterials()) {
-            result.add(materialReader.read(materialData(material)));
+            result.add(materialDecoder.read(materialData(material)));
         }
         return result;
     }
@@ -401,7 +401,7 @@ public class GLTFLoader extends GeometryLoader {
                 final var image = document.getImages().get(imageIndex);
                 final var source = buffers.image(image);
                 if (source != null) {
-                    textureFileName = GLTFMaterialReader.fileNameOf(image.uri());
+                    textureFileName = GLTFMaterialDecoder.fileNameOf(image.uri());
                     deliverImage(gltfListener, imageIndex, source);
                 }
                 buffers.releaseImages();
@@ -570,15 +570,15 @@ public class GLTFLoader extends GeometryLoader {
      * Converts a reference to a texture.
      *
      * @param info reference, or null.
-     * @return the reference as the material reader expects it, or null.
+     * @return the reference as the material decoder expects it, or null.
      */
-    private static GLTFMaterialReader.TextureInfo textureInfo(final GLTFDocument.TextureInfo info) {
+    private static GLTFMaterialDecoder.TextureInfo textureInfo(final GLTFDocument.TextureInfo info) {
         if (info == null) {
             return null;
         }
         final var transform = info.transform();
-        return new GLTFMaterialReader.TextureInfo(info.index(), info.texCoord(), transform == null ? null
-                : new GLTFMaterialReader.TextureTransform(transform.offsetU(), transform.offsetV(),
+        return new GLTFMaterialDecoder.TextureInfo(info.index(), info.texCoord(), transform == null ? null
+                : new GLTFMaterialDecoder.TextureTransform(transform.offsetU(), transform.offsetV(),
                 transform.scaleU(), transform.scaleV(), transform.texCoord()));
     }
 
@@ -586,17 +586,17 @@ public class GLTFLoader extends GeometryLoader {
      * Converts a material.
      *
      * @param material material of the document.
-     * @return the material as the material reader expects it.
+     * @return the material as the material decoder expects it.
      */
-    private static GLTFMaterialReader.MaterialData materialData(final GLTFDocument.Material material) {
+    private static GLTFMaterialDecoder.MaterialData materialData(final GLTFDocument.Material material) {
         final var glossiness = material.specularGlossiness();
-        return new GLTFMaterialReader.MaterialData(toList(material.baseColorFactor()),
+        return new GLTFMaterialDecoder.MaterialData(toList(material.baseColorFactor()),
                 textureInfo(material.baseColorTexture()), material.metallicFactor(), material.roughnessFactor(),
                 textureInfo(material.metallicRoughnessTexture()), textureInfo(material.normalTexture()),
                 textureInfo(material.occlusionTexture()), textureInfo(material.emissiveTexture()),
                 toList(material.emissiveFactor()), material.alphaMode(), material.alphaCutoff(),
                 material.doubleSided(), material.emissiveStrength(), material.unlit(),
-                glossiness == null ? null : new GLTFMaterialReader.SpecularGlossiness(
+                glossiness == null ? null : new GLTFMaterialDecoder.SpecularGlossiness(
                         toList(glossiness.diffuseFactor()), textureInfo(glossiness.diffuseTexture()),
                         toList(glossiness.specularFactor()), glossiness.glossinessFactor(),
                         textureInfo(glossiness.specularGlossinessTexture())));

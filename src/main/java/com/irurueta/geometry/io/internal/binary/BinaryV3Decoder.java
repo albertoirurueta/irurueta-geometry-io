@@ -55,7 +55,7 @@ import java.util.zip.CRC32;
  * This class is not thread safe, and uses the reader of its loader, so its methods must not be interleaved with other
  * uses of that reader.
  */
-public final class BinaryV3Reader {
+public final class BinaryV3Decoder {
 
     /**
      * Size of the reusable buffer, in bytes.
@@ -394,8 +394,8 @@ public final class BinaryV3Reader {
      * @param fileLength      length of the file, in bytes.
      * @param progressHandler handler notified of the progress of the reading.
      */
-    public BinaryV3Reader(final AbstractFileReaderAndWriter reader, final long fileLength,
-                   final ProgressHandler progressHandler) {
+    public BinaryV3Decoder(final AbstractFileReaderAndWriter reader, final long fileLength,
+                           final ProgressHandler progressHandler) {
         this.reader = reader;
         this.fileLength = fileLength;
         this.progressHandler = progressHandler;

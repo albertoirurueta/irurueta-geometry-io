@@ -48,9 +48,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for {@link VTKLegacyReader}.
+ * Unit tests for {@link VTKLegacyParser}.
  */
-class VTKLegacyReaderTest {
+class VTKLegacyParserTest {
 
     /**
      * Limit of the memory of the stager.
@@ -93,7 +93,7 @@ class VTKLegacyReaderTest {
     private static final float DELTA = 1e-6f;
 
     /**
-     * Number of characters of a token or a line that is over the limit of the reader.
+     * Number of characters of a token or a line that is over the limit of the parser.
      */
     private static final int LONG_TEXT = 70_000;
 
@@ -794,12 +794,12 @@ class VTKLegacyReaderTest {
      */
     @Test
     void decode_whenNames_decodesEscapes() {
-        assertEquals("plain", VTKLegacyReader.decode("plain"));
-        assertEquals("a b", VTKLegacyReader.decode("a%20b"));
-        assertEquals("\u00e9", VTKLegacyReader.decode("%C3%A9"));
-        assertEquals("100%", VTKLegacyReader.decode("100%"));
-        assertEquals("%zz1", VTKLegacyReader.decode("%zz1"));
-        assertEquals("a%2", VTKLegacyReader.decode("a%2"));
+        assertEquals("plain", VTKLegacyParser.decode("plain"));
+        assertEquals("a b", VTKLegacyParser.decode("a%20b"));
+        assertEquals("\u00e9", VTKLegacyParser.decode("%C3%A9"));
+        assertEquals("100%", VTKLegacyParser.decode("100%"));
+        assertEquals("%zz1", VTKLegacyParser.decode("%zz1"));
+        assertEquals("a%2", VTKLegacyParser.decode("a%2"));
     }
 
     /**
@@ -998,13 +998,13 @@ class VTKLegacyReaderTest {
         try {
             staging.begin();
             for (var i = 0; i < MANY_OFFSETS; i++) {
-                VTKLegacyReader.putOffset(staging, LARGE_OFFSET * i);
+                VTKLegacyParser.putOffset(staging, LARGE_OFFSET * i);
             }
-            VTKLegacyReader.putOffset(staging, Long.MAX_VALUE);
+            VTKLegacyParser.putOffset(staging, Long.MAX_VALUE);
             staging.end();
             staging.openReader();
 
-            final var offsets = VTKLegacyReader.readOffsets(staging, 1, MANY_OFFSETS);
+            final var offsets = VTKLegacyParser.readOffsets(staging, 1, MANY_OFFSETS);
 
             assertEquals(LARGE_OFFSET, offsets[0]);
             assertEquals(LARGE_OFFSET * (MANY_OFFSETS - 1), offsets[MANY_OFFSETS - 2]);
@@ -1021,7 +1021,7 @@ class VTKLegacyReaderTest {
      */
     @Test
     void cellSize_whenOffsetsExceedIntegerRange_returnsDifference() throws Exception {
-        assertEquals(XYZ, VTKLegacyReader.cellSize(LARGE_OFFSET, LARGE_OFFSET + XYZ));
+        assertEquals(XYZ, VTKLegacyParser.cellSize(LARGE_OFFSET, LARGE_OFFSET + XYZ));
     }
 
     /**
@@ -1029,7 +1029,7 @@ class VTKLegacyReaderTest {
      */
     @Test
     void cellSize_whenCellDoesNotFitInArray_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> VTKLegacyReader.cellSize(0, LARGE_OFFSET));
+        assertThrows(LoaderException.class, () -> VTKLegacyParser.cellSize(0, LARGE_OFFSET));
     }
 
     /**
@@ -1055,7 +1055,7 @@ class VTKLegacyReaderTest {
      */
     private StagedMesh<Integer> read(final InputStream in, final long length) throws IOException, LoaderException {
         try (var stager = new MeshStager<Integer>(LIMIT)) {
-            final var mesh = new VTKLegacyReader(in, length).read(stager);
+            final var mesh = new VTKLegacyParser(in, length).read(stager);
             meshes.add(mesh);
             return mesh;
         }

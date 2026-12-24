@@ -29,7 +29,7 @@ import java.io.IOException;
  * Colours and percentages are stored by 3DS in several forms (bytes or floats, integers or floats); all of them are
  * converted to the ranges of {@link Material}. Unknown chunks are skipped.
  */
-public final class ThreeDSMaterialReader {
+public final class ThreeDSMaterialDecoder {
 
     /**
      * Value returned by {@link #readPercentage} when the chunk has no usable child.
@@ -59,7 +59,7 @@ public final class ThreeDSMaterialReader {
     /**
      * Constructor to prevent instantiation.
      */
-    private ThreeDSMaterialReader() {
+    private ThreeDSMaterialDecoder() {
     }
 
     /**

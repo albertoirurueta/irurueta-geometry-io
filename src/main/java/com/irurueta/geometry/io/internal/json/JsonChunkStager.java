@@ -45,12 +45,12 @@ final class JsonChunkStager {
     /**
      * Number of coordinates of a vertex.
      */
-    private static final int XYZ = AbstractJsonGeometryReader.XYZ;
+    private static final int XYZ = AbstractJsonGeometryParser.XYZ;
 
     /**
      * Number of texture coordinates of a vertex.
      */
-    private static final int UV = AbstractJsonGeometryReader.UV;
+    private static final int UV = AbstractJsonGeometryParser.UV;
 
     /**
      * Text that ends a message about a number of values.
@@ -188,17 +188,17 @@ final class JsonChunkStager {
         }
         switch (key) {
             case JsonV2Format.KEY_POSITIONS ->
-                    positions = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, XYZ));
+                    positions = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, XYZ));
             case JsonV2Format.KEY_NORMALS ->
-                    normals = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, XYZ));
+                    normals = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, XYZ));
             case JsonV2Format.KEY_TEXTURE_COORDS ->
-                    texCoords = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, UV));
+                    texCoords = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, UV));
             case JsonV2Format.KEY_TEXTURE_COORDS_2 ->
-                    texCoords2 = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, UV));
+                    texCoords2 = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, UV));
             case JsonV2Format.KEY_COLORS ->
-                    colors = stageColors(AbstractJsonGeometryReader.expected(vertexCount, colorComponents));
+                    colors = stageColors(AbstractJsonGeometryParser.expected(vertexCount, colorComponents));
             case JsonV2Format.KEY_FLOAT_COLORS ->
-                    floatColors = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, colorComponents));
+                    floatColors = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, colorComponents));
             case JsonV2Format.KEY_INDICES -> indices = stageIndices(indexCount, indexType);
             default -> stageAttributes(vertexCount);
         }
@@ -223,7 +223,7 @@ final class JsonChunkStager {
         if (positions == null) {
             return 0;
         }
-        final var values = AbstractJsonGeometryReader.arrayLength(positions.count());
+        final var values = AbstractJsonGeometryParser.arrayLength(positions.count());
         if (values % XYZ != 0) {
             throw new LoaderException("The length of the coordinates is not a multiple of 3");
         }
@@ -237,7 +237,7 @@ final class JsonChunkStager {
      * @throws LoaderException if the number is too large.
      */
     int getIndexCount() throws LoaderException {
-        return indices == null ? 0 : AbstractJsonGeometryReader.arrayLength(indices.count());
+        return indices == null ? 0 : AbstractJsonGeometryParser.arrayLength(indices.count());
     }
 
     /**
@@ -262,7 +262,7 @@ final class JsonChunkStager {
             }
             if (colors != null) {
                 chunk.setColorData(staging.readBytes(colors.offset(),
-                        AbstractJsonGeometryReader.arrayLength(colors.count())));
+                        AbstractJsonGeometryParser.arrayLength(colors.count())));
             }
             if (texCoords2 != null) {
                 chunk.setSecondTextureCoordinatesData(readFloats(texCoords2));
@@ -272,7 +272,7 @@ final class JsonChunkStager {
             }
             if (indices != null) {
                 chunk.setIndicesData(staging.readInts(indices.offset(), indices.size(),
-                        AbstractJsonGeometryReader.arrayLength(indices.count())));
+                        AbstractJsonGeometryParser.arrayLength(indices.count())));
             }
             for (final var attribute : attributes) {
                 chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),
@@ -336,7 +336,7 @@ final class JsonChunkStager {
      * @throws LoaderException if the staging file is not valid.
      */
     private float[] readFloats(final StagedValues values) throws IOException, LoaderException {
-        return staging.readFloats(values.offset(), AbstractJsonGeometryReader.arrayLength(values.count()));
+        return staging.readFloats(values.offset(), AbstractJsonGeometryParser.arrayLength(values.count()));
     }
 
     /**
@@ -351,7 +351,7 @@ final class JsonChunkStager {
     private static void check(final StagedValues values, final int vertexCount, final int components,
                               final String name) throws LoaderException {
         if (values != null) {
-            ChunkChecks.requireLength(AbstractJsonGeometryReader.arrayLength(values.count()), vertexCount, components,
+            ChunkChecks.requireLength(AbstractJsonGeometryParser.arrayLength(values.count()), vertexCount, components,
                     name);
         }
     }
@@ -367,7 +367,7 @@ final class JsonChunkStager {
     private static ChunkSplitter.StoredArray array(final StagedValues values, final int components)
             throws LoaderException {
         return values == null ? null : new ChunkSplitter.StoredArray(values.offset(), values.size(), components,
-                AbstractJsonGeometryReader.arrayLength(values.count()));
+                AbstractJsonGeometryParser.arrayLength(values.count()));
     }
 
     /**
@@ -379,7 +379,7 @@ final class JsonChunkStager {
      * @throws LoaderException if the array is not valid.
      */
     private StagedValues stageFloats(final long elements) throws IOException, LoaderException {
-        final var expected = AbstractJsonGeometryReader.arrayLength(elements);
+        final var expected = AbstractJsonGeometryParser.arrayLength(elements);
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
             return new StagedValues(start, Float.BYTES, stageBase64(Float.BYTES, expected));
@@ -410,7 +410,7 @@ final class JsonChunkStager {
      * @throws LoaderException if the array is not valid.
      */
     private StagedValues stageColors(final long elements) throws IOException, LoaderException {
-        final var expected = AbstractJsonGeometryReader.arrayLength(elements);
+        final var expected = AbstractJsonGeometryParser.arrayLength(elements);
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
             return new StagedValues(start, 1, stageBase64(1, expected));
@@ -444,7 +444,7 @@ final class JsonChunkStager {
             throws IOException, LoaderException {
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
-            final var size = AbstractJsonGeometryReader.indexSize(indexType);
+            final var size = AbstractJsonGeometryParser.indexSize(indexType);
             if (size == 0) {
                 throw new LoaderException("Base64 indices without a valid index component type");
             }
@@ -522,7 +522,7 @@ final class JsonChunkStager {
         parser.beginObject();
         while (parser.hasNext()) {
             final var key = parser.nextName();
-            AbstractJsonGeometryReader.checkRepeated(ATTRIBUTE_KEYS, seen, key);
+            AbstractJsonGeometryParser.checkRepeated(ATTRIBUTE_KEYS, seen, key);
             switch (key) {
                 case JsonV2Format.KEY_NAME -> name = readName();
                 case JsonV2Format.KEY_COMPONENT_TYPE -> {
@@ -538,7 +538,7 @@ final class JsonChunkStager {
                     }
                 }
                 case JsonV2Format.KEY_VALUES ->
-                        values = stageFloats(AbstractJsonGeometryReader.expected(vertexCount, components));
+                        values = stageFloats(AbstractJsonGeometryParser.expected(vertexCount, components));
                 default -> parser.skipValue();
             }
         }

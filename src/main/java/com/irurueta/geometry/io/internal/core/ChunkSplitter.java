@@ -22,7 +22,7 @@ import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -135,7 +135,7 @@ public final class ChunkSplitter {
     /**
      * Reusable buffer to read from the file.
      */
-    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];
+    private final byte[] buffer = new byte[BinaryV3Decoder.BUFFER_SIZE];
 
     /**
      * View of the buffer, in the byte order of the file.
@@ -331,7 +331,7 @@ public final class ChunkSplitter {
     private void takeTriangles() throws IOException, LoaderException {
         final var indices = stored.indices();
         final var size = indices.componentSize();
-        final var primitivesPerBlock = BinaryV3Reader.BUFFER_SIZE / size / primitiveSize;
+        final var primitivesPerBlock = BinaryV3Decoder.BUFFER_SIZE / size / primitiveSize;
         final var group = new int[primitiveSize];
 
         vertexCount = 0;

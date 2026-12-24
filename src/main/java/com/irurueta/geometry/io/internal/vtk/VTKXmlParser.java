@@ -38,7 +38,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
 /**
- * Reader of VTK XML {@code PolyData} files ({@code .vtp}) that fills a {@link MeshStager}. Each {@code Piece} is a
+ * Parser of VTK XML {@code PolyData} files ({@code .vtp}) that fills a {@link MeshStager}. Each {@code Piece} is a
  * mesh of its own. The {@code DataArray} elements may be {@code ascii}, {@code binary} (base64 inside the element)
  * or {@code appended} (in the {@code AppendedData} element, {@code raw} or {@code base64}), uncompressed or
  * compressed with {@code vtkZLibDataCompressor}, with {@code UInt32} (default) or {@code UInt64} headers and any
@@ -58,7 +58,7 @@ import javax.xml.stream.XMLStreamReader;
  * another type than the numeric ones, such as strings, are skipped). {@code CellData} and {@code FieldData} are
  * skipped. A missing {@code byte_order} is little endian.
  */
-public final class VTKXmlReader {
+public final class VTKXmlParser {
 
     /**
      * Name of the root element.
@@ -220,7 +220,7 @@ public final class VTKXmlReader {
      *
      * @param stager stager that receives the meshes.
      */
-    public VTKXmlReader(final MeshStager<Integer> stager) {
+    public VTKXmlParser(final MeshStager<Integer> stager) {
         this.stager = stager;
     }
 

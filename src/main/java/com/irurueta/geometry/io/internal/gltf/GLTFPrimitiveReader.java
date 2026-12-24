@@ -26,7 +26,7 @@ import com.irurueta.geometry.io.internal.core.ChunkChecks;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
-import com.irurueta.geometry.io.internal.json.AbstractJsonGeometryReader;
+import com.irurueta.geometry.io.internal.json.AbstractJsonGeometryParser;
 import java.io.IOException;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -253,7 +253,7 @@ public final class GLTFPrimitiveReader {
                 streamFloats(layout.color(), Fix.FLOAT_COLORS, floatSink);
             } else {
                 colors = new ChunkSplitter.StoredArray(staging.position(), 1, components,
-                        AbstractJsonGeometryReader.arrayLength(layout.count() * components));
+                        AbstractJsonGeometryParser.arrayLength(layout.count() * components));
                 streamColors(layout.color(), (block, length) -> {
                     for (var i = 0; i < length; i++) {
                         staging.putByte(block[i]);
@@ -272,7 +272,7 @@ public final class GLTFPrimitiveReader {
         if (layout.needsIndices()) {
             indexCount = layout.expanded();
             indices = new ChunkSplitter.StoredArray(staging.position(), Integer.BYTES, 1,
-                    AbstractJsonGeometryReader.arrayLength(indexCount));
+                    AbstractJsonGeometryParser.arrayLength(indexCount));
             GLTFIndexExpander.expand(layout.mode(), layout.indexCount(),
                     GLTFIndexExpander.source(layout.indices(), layout.indexCount(), layout.count()),
                     staging::putInt);
@@ -296,7 +296,7 @@ public final class GLTFPrimitiveReader {
     private static ChunkSplitter.StoredArray array(final ChunkStaging staging, final int components,
                                                    final long vertices) throws LoaderException {
         return new ChunkSplitter.StoredArray(staging.position(), Float.BYTES, components,
-                AbstractJsonGeometryReader.arrayLength(vertices * components));
+                AbstractJsonGeometryParser.arrayLength(vertices * components));
     }
 
     /**
@@ -307,7 +307,7 @@ public final class GLTFPrimitiveReader {
      * @throws LoaderException if it is too large.
      */
     private static int checkedLength(final long length) throws LoaderException {
-        return AbstractJsonGeometryReader.arrayLength(length);
+        return AbstractJsonGeometryParser.arrayLength(length);
     }
 
     /**

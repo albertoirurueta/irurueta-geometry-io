@@ -397,7 +397,7 @@ final class VTKXmlCells implements AutoCloseable {
         @Override
         public void value(final double value) throws IOException, LoaderException {
             if (part == Part.OFFSETS) {
-                VTKLegacyReader.putOffset(held, toOffset(value));
+                VTKLegacyParser.putOffset(held, toOffset(value));
             } else {
                 held.putInt(toIndex(value));
             }
@@ -488,7 +488,7 @@ final class VTKXmlCells implements AutoCloseable {
         long next() throws IOException, LoaderException {
             if (position == window.length) {
                 final var n = (int) Math.min(WINDOW, heldCount - fetched);
-                window = VTKLegacyReader.readOffsets(held, fetched, n);
+                window = VTKLegacyParser.readOffsets(held, fetched, n);
                 fetched += n;
                 position = 0;
             }

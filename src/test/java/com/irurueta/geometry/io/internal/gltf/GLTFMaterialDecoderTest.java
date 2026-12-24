@@ -47,9 +47,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests {@link GLTFMaterialReader}.
+ * Tests {@link GLTFMaterialDecoder}.
  */
-class GLTFMaterialReaderTest {
+class GLTFMaterialDecoderTest {
 
     /**
      * Name of the first image.
@@ -189,10 +189,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void constructor_whenAnyListIsNull_throwsIllegalArgumentException() {
-        final var empty = List.<GLTFMaterialReader.Image>of();
-        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialReader(null, List.of(), List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialReader(empty, null, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialReader(empty, List.of(), null));
+        final var empty = List.<GLTFMaterialDecoder.Image>of();
+        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialDecoder(null, List.of(), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialDecoder(empty, null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new GLTFMaterialDecoder(empty, List.of(), null));
     }
 
     /**
@@ -202,7 +202,7 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenMaterialIsEmpty_setsDefaultsOfGltf() throws LoaderException {
-        final var material = emptyReader().read(data());
+        final var material = emptyDecoder().read(data());
 
         assertTrue(material.isBaseColorAvailable());
         assertEquals(1.0f, material.getBaseColorRed());
@@ -231,10 +231,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenEveryFieldIsPresent_readsEveryField() throws LoaderException {
-        final var source = new GLTFMaterialReader.MaterialData(List.of(1.0f, HALF, QUARTER, HALF), null, HALF,
+        final var source = new GLTFMaterialDecoder.MaterialData(List.of(1.0f, HALF, QUARTER, HALF), null, HALF,
                 QUARTER, null, null, null, null, List.of(HALF, 0.0f, 1.0f), "MASK", QUARTER, true, null, false, null);
 
-        final var material = emptyReader().read(source);
+        final var material = emptyDecoder().read(source);
 
         assertEquals(1.0f, material.getBaseColorRed());
         assertEquals(HALF, material.getBaseColorGreen());
@@ -257,10 +257,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenAlphaModeIsBlendOrUnknown_readsBlendAndOpaque() throws LoaderException {
-        final var reader = emptyReader();
+        final var decoder = emptyDecoder();
 
-        assertEquals(AlphaMode.BLEND, reader.read(withAlphaMode("BLEND")).getAlphaMode());
-        assertEquals(AlphaMode.OPAQUE, reader.read(withAlphaMode("OTHER")).getAlphaMode());
+        assertEquals(AlphaMode.BLEND, decoder.read(withAlphaMode("BLEND")).getAlphaMode());
+        assertEquals(AlphaMode.OPAQUE, decoder.read(withAlphaMode("OTHER")).getAlphaMode());
     }
 
     /**
@@ -271,18 +271,18 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenMapsUseImages_createsOneTexturePerMapWithImageIds() throws LoaderException {
-        final var reader = new GLTFMaterialReader(
-                List.of(new GLTFMaterialReader.Image("dir/my%20image%C3%A9+1.png"),
-                        new GLTFMaterialReader.Image(null),
-                        new GLTFMaterialReader.Image("data:image/png;base64,AAAA")),
+        final var decoder = new GLTFMaterialDecoder(
+                List.of(new GLTFMaterialDecoder.Image("dir/my%20image%C3%A9+1.png"),
+                        new GLTFMaterialDecoder.Image(null),
+                        new GLTFMaterialDecoder.Image("data:image/png;base64,AAAA")),
                 List.of(),
-                List.of(new GLTFMaterialReader.TextureData(FIRST, NONE),
-                        new GLTFMaterialReader.TextureData(SECOND, NONE),
-                        new GLTFMaterialReader.TextureData(THIRD, NONE)));
-        final var source = new GLTFMaterialReader.MaterialData(null, info(FIRST), null, null, null, info(SECOND),
+                List.of(new GLTFMaterialDecoder.TextureData(FIRST, NONE),
+                        new GLTFMaterialDecoder.TextureData(SECOND, NONE),
+                        new GLTFMaterialDecoder.TextureData(THIRD, NONE)));
+        final var source = new GLTFMaterialDecoder.MaterialData(null, info(FIRST), null, null, null, info(SECOND),
                 info(THIRD), info(FIRST), null, null, null, false, null, false, null);
 
-        final var material = reader.read(source);
+        final var material = decoder.read(source);
 
         final var base = material.getBaseColorTextureMap();
         assertEquals("dir/my image\u00e9+1.png", base.getFileName());
@@ -304,10 +304,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenMetallicRoughnessMapIsPresent_createsTwoTexturesWithTheSameId() throws LoaderException {
-        final var source = new GLTFMaterialReader.MaterialData(null, null, null, null, info(THIRD), null, null,
+        final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, info(THIRD), null, null,
                 null, null, null, null, false, null, false, null);
 
-        final var material = twoImageReader().read(source);
+        final var material = twoImageDecoder().read(source);
 
         final var metallic = material.getMetallicTextureMap();
         final var roughness = material.getRoughnessTextureMap();
@@ -325,12 +325,12 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenTextureHasSamplerAndTransform_convertsWrapModesAndV() throws LoaderException {
-        final var transform = new GLTFMaterialReader.TextureTransform(QUARTER, HALF, TWO, THREE, NONE);
-        final var info = new GLTFMaterialReader.TextureInfo(SECOND, 1, transform);
-        final var source = new GLTFMaterialReader.MaterialData(null, info, null, null, null, null, null, null, null,
+        final var transform = new GLTFMaterialDecoder.TextureTransform(QUARTER, HALF, TWO, THREE, NONE);
+        final var info = new GLTFMaterialDecoder.TextureInfo(SECOND, 1, transform);
+        final var source = new GLTFMaterialDecoder.MaterialData(null, info, null, null, null, null, null, null, null,
                 null, null, false, null, false, null);
 
-        final var texture = twoImageReader().read(source).getBaseColorTextureMap();
+        final var texture = twoImageDecoder().read(source).getBaseColorTextureMap();
 
         assertEquals(IMAGE_A, texture.getFileName());
         assertEquals(TWO, texture.getScaleU());
@@ -349,10 +349,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenSamplerWrapIsRepeatOrUnknown_readsRepeat() throws LoaderException {
-        final var source = new GLTFMaterialReader.MaterialData(null, info(THIRD), null, null, null, null, null,
+        final var source = new GLTFMaterialDecoder.MaterialData(null, info(THIRD), null, null, null, null, null,
                 null, null, null, null, false, null, false, null);
 
-        final var texture = twoImageReader().read(source).getBaseColorTextureMap();
+        final var texture = twoImageDecoder().read(source).getBaseColorTextureMap();
 
         assertEquals(TextureWrapMode.REPEAT, texture.getWrapModeU());
         assertEquals(TextureWrapMode.REPEAT, texture.getWrapModeV());
@@ -365,12 +365,12 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenTransformHasTexCoord_overridesTheSet() throws LoaderException {
-        final var transform = new GLTFMaterialReader.TextureTransform(0.0f, 0.0f, 1.0f, 1.0f, 1);
-        final var info = new GLTFMaterialReader.TextureInfo(FIRST, 0, transform);
-        final var source = new GLTFMaterialReader.MaterialData(null, info, null, null, null, null, null, null, null,
+        final var transform = new GLTFMaterialDecoder.TextureTransform(0.0f, 0.0f, 1.0f, 1.0f, 1);
+        final var info = new GLTFMaterialDecoder.TextureInfo(FIRST, 0, transform);
+        final var source = new GLTFMaterialDecoder.MaterialData(null, info, null, null, null, null, null, null, null,
                 null, null, false, null, false, null);
 
-        final var texture = twoImageReader().read(source).getBaseColorTextureMap();
+        final var texture = twoImageDecoder().read(source).getBaseColorTextureMap();
 
         assertEquals(1, texture.getTextureCoordinatesSet());
         assertEquals(1.0f, texture.getScaleV());
@@ -385,14 +385,14 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenMapCannotBeHeld_ignoresTheMap() throws LoaderException {
-        final var reader = new GLTFMaterialReader(List.of(new GLTFMaterialReader.Image(IMAGE_A)), List.of(),
-                List.of(new GLTFMaterialReader.TextureData(FIRST, NONE),
-                        new GLTFMaterialReader.TextureData(NONE, NONE)));
-        final var source = new GLTFMaterialReader.MaterialData(null,
-                new GLTFMaterialReader.TextureInfo(FIRST, UNSUPPORTED_SET, null), null, null, null, info(SECOND),
+        final var decoder = new GLTFMaterialDecoder(List.of(new GLTFMaterialDecoder.Image(IMAGE_A)), List.of(),
+                List.of(new GLTFMaterialDecoder.TextureData(FIRST, NONE),
+                        new GLTFMaterialDecoder.TextureData(NONE, NONE)));
+        final var source = new GLTFMaterialDecoder.MaterialData(null,
+                new GLTFMaterialDecoder.TextureInfo(FIRST, UNSUPPORTED_SET, null), null, null, null, info(SECOND),
                 null, null, null, null, null, false, null, false, null);
 
-        final var material = reader.read(source);
+        final var material = decoder.read(source);
 
         assertNull(material.getBaseColorTextureMap());
         assertNull(material.getNormalTextureMap());
@@ -405,10 +405,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenEmissiveStrengthIsPresent_multipliesEmissiveFactor() throws LoaderException {
-        final var source = new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null,
+        final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null,
                 List.of(HALF, QUARTER, 0.0f), null, null, false, EMISSIVE_STRENGTH, false, null);
 
-        final var material = emptyReader().read(source);
+        final var material = emptyDecoder().read(source);
 
         assertEquals(TWO, material.getEmissiveColorRed());
         assertEquals(1.0f, material.getEmissiveColorGreen());
@@ -422,10 +422,10 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenMaterialIsUnlit_setsConstantColorIllumination() throws LoaderException {
-        final var source = new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null, null,
+        final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, true, null);
 
-        final var material = emptyReader().read(source);
+        final var material = emptyDecoder().read(source);
 
         assertEquals(Illumination.COLOR_AND_AMBIENT_OFF, material.getIllumination());
     }
@@ -437,12 +437,12 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenSpecularGlossinessIsPresent_fillsPbrAndPhongFields() throws LoaderException {
-        final var extension = new GLTFMaterialReader.SpecularGlossiness(List.of(1.0f, 0.0f, HALF, HALF), info(FIRST),
+        final var extension = new GLTFMaterialDecoder.SpecularGlossiness(List.of(1.0f, 0.0f, HALF, HALF), info(FIRST),
                 List.of(1.0f, 0.0f, DARK), GLOSSINESS, info(THIRD));
-        final var source = new GLTFMaterialReader.MaterialData(List.of(DARK, DARK, DARK, 1.0f), null, HALF, HALF,
+        final var source = new GLTFMaterialDecoder.MaterialData(List.of(DARK, DARK, DARK, 1.0f), null, HALF, HALF,
                 info(FIRST), null, null, null, null, null, null, false, null, false, extension);
 
-        final var material = twoImageReader().read(source);
+        final var material = twoImageDecoder().read(source);
 
         assertEquals(1.0f, material.getBaseColorRed());
         assertEquals(0.0f, material.getBaseColorGreen());
@@ -473,11 +473,11 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenSpecularGlossinessIsEmpty_usesDefaultsAndLargestCoefficient() throws LoaderException {
-        final var extension = new GLTFMaterialReader.SpecularGlossiness(null, null, null, null, null);
-        final var source = new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null, null,
+        final var extension = new GLTFMaterialDecoder.SpecularGlossiness(null, null, null, null, null);
+        final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, false, extension);
 
-        final var material = emptyReader().read(source);
+        final var material = emptyDecoder().read(source);
 
         assertEquals(1.0f, material.getBaseColorAlpha());
         assertEquals(0.0f, material.getRoughnessFactor());
@@ -494,11 +494,11 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenGlossinessIsZero_coefficientIsZero() throws LoaderException {
-        final var extension = new GLTFMaterialReader.SpecularGlossiness(null, null, null, 0.0f, null);
-        final var source = new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null, null,
+        final var extension = new GLTFMaterialDecoder.SpecularGlossiness(null, null, null, 0.0f, null);
+        final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, false, extension);
 
-        final var material = emptyReader().read(source);
+        final var material = emptyDecoder().read(source);
 
         assertEquals(1.0f, material.getRoughnessFactor());
         assertEquals(0.0f, material.getSpecularCoefficient());
@@ -509,15 +509,15 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenIndexIsOutOfRange_throwsLoaderException() {
-        final var reader = new GLTFMaterialReader(List.of(new GLTFMaterialReader.Image(IMAGE_A)),
-                List.of(new GLTFMaterialReader.Sampler(GLTFFormat.WRAP_REPEAT, GLTFFormat.WRAP_REPEAT)),
-                List.of(new GLTFMaterialReader.TextureData(MISSING, NONE),
-                        new GLTFMaterialReader.TextureData(FIRST, MISSING)));
+        final var decoder = new GLTFMaterialDecoder(List.of(new GLTFMaterialDecoder.Image(IMAGE_A)),
+                List.of(new GLTFMaterialDecoder.Sampler(GLTFFormat.WRAP_REPEAT, GLTFFormat.WRAP_REPEAT)),
+                List.of(new GLTFMaterialDecoder.TextureData(MISSING, NONE),
+                        new GLTFMaterialDecoder.TextureData(FIRST, MISSING)));
 
-        assertThrows(LoaderException.class, () -> reader.read(withBaseColorMap(info(MISSING))));
-        assertThrows(LoaderException.class, () -> reader.read(withBaseColorMap(info(NONE))));
-        assertThrows(LoaderException.class, () -> reader.read(withBaseColorMap(info(FIRST))));
-        assertThrows(LoaderException.class, () -> reader.read(withBaseColorMap(info(SECOND))));
+        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(MISSING))));
+        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(NONE))));
+        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(FIRST))));
+        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(SECOND))));
     }
 
     /**
@@ -525,8 +525,8 @@ class GLTFMaterialReaderTest {
      */
     @Test
     void read_whenUriHasInvalidEscape_throwsLoaderException() {
-        final var incomplete = imageReader("a%2");
-        final var invalid = imageReader("a%zz.png");
+        final var incomplete = imageDecoder("a%2");
+        final var invalid = imageDecoder("a%zz.png");
 
         assertThrows(LoaderException.class, () -> incomplete.read(withBaseColorMap(info(FIRST))));
         assertThrows(LoaderException.class, () -> invalid.read(withBaseColorMap(info(FIRST))));
@@ -569,10 +569,10 @@ class GLTFMaterialReaderTest {
 
         final var result = writer.register(material, true, true);
         assertTrue(result.lostFeatures().isEmpty());
-        final var reader = readerOf(writer);
+        final var decoder = decoderOf(writer);
         final var parsed = (Map<?, ?>) parse(writer.getMaterials().get(result.index()));
 
-        final var read = reader.read(materialData(parsed));
+        final var read = decoder.read(materialData(parsed));
 
         assertMaterialEquals(material, read);
     }
@@ -589,7 +589,7 @@ class GLTFMaterialReaderTest {
         final var result = writer.register(new Material(), true, true);
         final var parsed = (Map<?, ?>) parse(writer.getMaterials().get(result.index()));
 
-        final var read = readerOf(writer).read(materialData(parsed));
+        final var read = decoderOf(writer).read(materialData(parsed));
 
         assertEquals(1.0f, read.getBaseColorAlpha());
         assertEquals(1.0f, read.getMetallicFactor());
@@ -652,8 +652,8 @@ class GLTFMaterialReaderTest {
      *
      * @return empty parsed material.
      */
-    private static GLTFMaterialReader.MaterialData data() {
-        return new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null, null, null, null,
+    private static GLTFMaterialDecoder.MaterialData data() {
+        return new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null, null, null,
                 false, null, false, null);
     }
 
@@ -663,8 +663,8 @@ class GLTFMaterialReaderTest {
      * @param mode name of the mode.
      * @return parsed material.
      */
-    private static GLTFMaterialReader.MaterialData withAlphaMode(final String mode) {
-        return new GLTFMaterialReader.MaterialData(null, null, null, null, null, null, null, null, null, mode, null,
+    private static GLTFMaterialDecoder.MaterialData withAlphaMode(final String mode) {
+        return new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null, mode, null,
                 false, null, false, null);
     }
 
@@ -674,8 +674,8 @@ class GLTFMaterialReaderTest {
      * @param info reference to the map.
      * @return parsed material.
      */
-    private static GLTFMaterialReader.MaterialData withBaseColorMap(final GLTFMaterialReader.TextureInfo info) {
-        return new GLTFMaterialReader.MaterialData(null, info, null, null, null, null, null, null, null, null, null,
+    private static GLTFMaterialDecoder.MaterialData withBaseColorMap(final GLTFMaterialDecoder.TextureInfo info) {
+        return new GLTFMaterialDecoder.MaterialData(null, info, null, null, null, null, null, null, null, null, null,
                 false, null, false, null);
     }
 
@@ -685,87 +685,87 @@ class GLTFMaterialReaderTest {
      * @param index index of the texture.
      * @return reference.
      */
-    private static GLTFMaterialReader.TextureInfo info(final int index) {
-        return new GLTFMaterialReader.TextureInfo(index, 0, null);
+    private static GLTFMaterialDecoder.TextureInfo info(final int index) {
+        return new GLTFMaterialDecoder.TextureInfo(index, 0, null);
     }
 
     /**
-     * Creates a reader without images, samplers or textures.
+     * Creates a decoder without images, samplers or textures.
      *
-     * @return reader.
+     * @return decoder.
      */
-    private static GLTFMaterialReader emptyReader() {
-        return new GLTFMaterialReader(List.of(), List.of(), List.of());
+    private static GLTFMaterialDecoder emptyDecoder() {
+        return new GLTFMaterialDecoder(List.of(), List.of(), List.of());
     }
 
     /**
-     * Creates a reader with one image and one texture that uses it.
+     * Creates a decoder with one image and one texture that uses it.
      *
      * @param uri URI of the image.
-     * @return reader.
+     * @return decoder.
      */
-    private static GLTFMaterialReader imageReader(final String uri) {
-        return new GLTFMaterialReader(List.of(new GLTFMaterialReader.Image(uri)), List.of(),
-                List.of(new GLTFMaterialReader.TextureData(FIRST, NONE)));
+    private static GLTFMaterialDecoder imageDecoder(final String uri) {
+        return new GLTFMaterialDecoder(List.of(new GLTFMaterialDecoder.Image(uri)), List.of(),
+                List.of(new GLTFMaterialDecoder.TextureData(FIRST, NONE)));
     }
 
     /**
-     * Creates a reader with two images, two samplers and three textures. The first texture uses the first image
+     * Creates a decoder with two images, two samplers and three textures. The first texture uses the first image
      * without sampler, the second one the first image with a sampler that clamps U and mirrors V, and the third one
      * the second image with a sampler whose wrap modes are repeat and unknown.
      *
-     * @return reader.
+     * @return decoder.
      */
-    private static GLTFMaterialReader twoImageReader() {
-        return new GLTFMaterialReader(
-                List.of(new GLTFMaterialReader.Image(IMAGE_A), new GLTFMaterialReader.Image(IMAGE_B)),
-                List.of(new GLTFMaterialReader.Sampler(GLTFFormat.WRAP_CLAMP_TO_EDGE, GLTFFormat.WRAP_MIRRORED_REPEAT),
-                        new GLTFMaterialReader.Sampler(0, GLTFFormat.WRAP_REPEAT)),
-                List.of(new GLTFMaterialReader.TextureData(FIRST, NONE),
-                        new GLTFMaterialReader.TextureData(FIRST, FIRST),
-                        new GLTFMaterialReader.TextureData(SECOND, SECOND)));
+    private static GLTFMaterialDecoder twoImageDecoder() {
+        return new GLTFMaterialDecoder(
+                List.of(new GLTFMaterialDecoder.Image(IMAGE_A), new GLTFMaterialDecoder.Image(IMAGE_B)),
+                List.of(new GLTFMaterialDecoder.Sampler(GLTFFormat.WRAP_CLAMP_TO_EDGE, GLTFFormat.WRAP_MIRRORED_REPEAT),
+                        new GLTFMaterialDecoder.Sampler(0, GLTFFormat.WRAP_REPEAT)),
+                List.of(new GLTFMaterialDecoder.TextureData(FIRST, NONE),
+                        new GLTFMaterialDecoder.TextureData(FIRST, FIRST),
+                        new GLTFMaterialDecoder.TextureData(SECOND, SECOND)));
     }
 
     /**
-     * Creates a reader from the images, samplers and textures written by a writer.
+     * Creates a decoder from the images, samplers and textures written by a writer.
      *
      * @param writer writer that holds the JSON.
-     * @return reader.
+     * @return decoder.
      * @throws IOException     if the JSON cannot be parsed.
      * @throws LoaderException if the JSON is not valid.
      */
-    private GLTFMaterialReader readerOf(final GLTFMaterialWriter writer) throws IOException, LoaderException {
-        final var images = new ArrayList<GLTFMaterialReader.Image>();
+    private GLTFMaterialDecoder decoderOf(final GLTFMaterialWriter writer) throws IOException, LoaderException {
+        final var images = new ArrayList<GLTFMaterialDecoder.Image>();
         for (final var json : writer.getImages()) {
             final var map = (Map<?, ?>) parse(json);
-            images.add(new GLTFMaterialReader.Image((String) map.get("uri")));
+            images.add(new GLTFMaterialDecoder.Image((String) map.get("uri")));
         }
-        final var samplers = new ArrayList<GLTFMaterialReader.Sampler>();
+        final var samplers = new ArrayList<GLTFMaterialDecoder.Sampler>();
         for (final var json : writer.getSamplers()) {
             final var map = (Map<?, ?>) parse(json);
-            samplers.add(new GLTFMaterialReader.Sampler(((Number) map.get("wrapS")).intValue(),
+            samplers.add(new GLTFMaterialDecoder.Sampler(((Number) map.get("wrapS")).intValue(),
                     ((Number) map.get("wrapT")).intValue()));
         }
-        final var textures = new ArrayList<GLTFMaterialReader.TextureData>();
+        final var textures = new ArrayList<GLTFMaterialDecoder.TextureData>();
         for (final var json : writer.getTextures()) {
             final var map = (Map<?, ?>) parse(json);
-            textures.add(new GLTFMaterialReader.TextureData(integer(map, "source"), integer(map, "sampler")));
+            textures.add(new GLTFMaterialDecoder.TextureData(integer(map, "source"), integer(map, "sampler")));
         }
-        return new GLTFMaterialReader(images, samplers, textures);
+        return new GLTFMaterialDecoder(images, samplers, textures);
     }
 
     /**
-     * Converts the parsed JSON of a material into the input of the reader.
+     * Converts the parsed JSON of a material into the input of the decoder.
      *
      * @param material parsed JSON object.
-     * @return input of the reader.
+     * @return input of the decoder.
      */
-    private static GLTFMaterialReader.MaterialData materialData(final Map<?, ?> material) {
+    private static GLTFMaterialDecoder.MaterialData materialData(final Map<?, ?> material) {
         final var pbr = object(material, "pbrMetallicRoughness");
         final var extensions = object(material, "extensions");
         final var strength = object(extensions, GLTFFormat.EXT_EMISSIVE_STRENGTH);
         final var alphaCutoff = number(material, "alphaCutoff");
-        return new GLTFMaterialReader.MaterialData(floats(pbr, "baseColorFactor"),
+        return new GLTFMaterialDecoder.MaterialData(floats(pbr, "baseColorFactor"),
                 textureInfo(object(pbr, "baseColorTexture")), number(pbr, "metallicFactor"),
                 number(pbr, "roughnessFactor"), textureInfo(object(pbr, "metallicRoughnessTexture")),
                 textureInfo(object(material, "normalTexture")), textureInfo(object(material, "occlusionTexture")),
@@ -781,20 +781,20 @@ class GLTFMaterialReaderTest {
      * @param info parsed JSON object, which can be null.
      * @return reference, or null if there is no object.
      */
-    private static GLTFMaterialReader.TextureInfo textureInfo(final Map<?, ?> info) {
+    private static GLTFMaterialDecoder.TextureInfo textureInfo(final Map<?, ?> info) {
         if (info == null) {
             return null;
         }
         final var transform = object(object(info, "extensions"), GLTFFormat.EXT_TEXTURE_TRANSFORM);
-        GLTFMaterialReader.TextureTransform result = null;
+        GLTFMaterialDecoder.TextureTransform result = null;
         if (transform != null) {
             final var offset = floats(transform, "offset");
             final var scale = floats(transform, "scale");
-            result = new GLTFMaterialReader.TextureTransform(offset.get(0), offset.get(1), scale.get(0),
+            result = new GLTFMaterialDecoder.TextureTransform(offset.get(0), offset.get(1), scale.get(0),
                     scale.get(1), NONE);
         }
         final var set = info.containsKey("texCoord") ? integer(info, "texCoord") : 0;
-        return new GLTFMaterialReader.TextureInfo(integer(info, "index"), set, result);
+        return new GLTFMaterialDecoder.TextureInfo(integer(info, "index"), set, result);
     }
 
     /**

@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.file.Files;
 import org.junit.jupiter.api.Test;
@@ -72,7 +72,7 @@ class ChunkStagingTest {
             for (var i = 1; i < MANY_VALUES; i++) {
                 staging.putInt(i);
             }
-            assertEquals(BinaryV3Reader.BUFFER_SIZE, staging.bufferLength());
+            assertEquals(BinaryV3Decoder.BUFFER_SIZE, staging.bufferLength());
             staging.releaseBuffer();
             staging.releaseBuffer();
             assertEquals(0, staging.bufferLength());

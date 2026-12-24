@@ -62,9 +62,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * Unit tests for {@link JsonV2Reader}. Documents are literal texts, not written by {@link JsonV2Writer}.
+ * Unit tests for {@link JsonV2Parser}. Documents are literal texts, not written by {@link JsonV2Writer}.
  */
-class JsonV2ReaderTest {
+class JsonV2ParserTest {
 
     /**
      * Start of every document.
@@ -410,7 +410,7 @@ class JsonV2ReaderTest {
      */
     @Test
     void constructor_whenNullReader_throwsIllegalArgumentException() {
-        assertThrows(IllegalArgumentException.class, () -> new JsonV2Reader(null, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new JsonV2Parser(null, 0, 1));
     }
 
     /**
@@ -421,32 +421,32 @@ class JsonV2ReaderTest {
      */
     @Test
     void readStructure_whenFooterIsValid_usesFooterAndReadsAllMembers() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
+        final var parser = open(fullDocument(), true);
 
-        reader.readStructure();
+        parser.readStructure();
 
-        assertTrue(reader.isFooterUsed());
-        assertEquals(1, reader.getChunkCount());
-        assertEquals(1, reader.getMaterialCount());
-        assertEquals(1, reader.getTextureCount());
-        assertArrayEquals(new float[]{0, 0, 0}, reader.getMinCorner());
-        assertArrayEquals(new float[]{1, 1, 0}, reader.getMaxCorner());
-        assertTrue(reader.getPosition() > 0);
+        assertTrue(parser.isFooterUsed());
+        assertEquals(1, parser.getChunkCount());
+        assertEquals(1, parser.getMaterialCount());
+        assertEquals(1, parser.getTextureCount());
+        assertArrayEquals(new float[]{0, 0, 0}, parser.getMinCorner());
+        assertArrayEquals(new float[]{1, 1, 0}, parser.getMaxCorner());
+        assertTrue(parser.getPosition() > 0);
     }
 
     /**
-     * Checks that readStructure uses footer when when streamed reader and footer is valid.
+     * Checks that readStructure uses footer when when streamed parser and footer is valid.
      *
      * @throws IOException if an I/O error occurs.
      * @throws LoaderException if the document is rejected unexpectedly.
      */
     @Test
     void readStructure_whenStreamedReaderAndFooterIsValid_usesFooter() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), false);
+        final var parser = open(fullDocument(), false);
 
-        reader.readStructure();
+        parser.readStructure();
 
-        assertTrue(reader.isFooterUsed());
+        assertTrue(parser.isFooterUsed());
     }
 
     /**
@@ -458,14 +458,14 @@ class JsonV2ReaderTest {
     @Test
     void readStructure_whenFooterIsMissing_scansChunksAndKeepsMembers() throws IOException, LoaderException {
         final var text = fullBody().replace(",\"footerOffset\":" + FOOTER, "");
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
-        reader.readStructure();
-        reader.readMaterials();
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertFalse(reader.isFooterUsed());
-        assertEquals(1, reader.getMaterialCount());
-        assertEquals(1, countChunks(reader));
+        assertFalse(parser.isFooterUsed());
+        assertEquals(1, parser.getMaterialCount());
+        assertEquals(1, countChunks(parser));
     }
 
     /**
@@ -479,14 +479,14 @@ class JsonV2ReaderTest {
     @ValueSource(strings = {"-5", "999999999", "10", "0", "1.5", "\"12\"", "1e3", "null"})
     void readStructure_whenFooterIsWrong_scansChunksInstead(final String footer)
             throws IOException, LoaderException {
-        final var reader = open(fullBody().replace(FOOTER, footer), true);
+        final var parser = open(fullBody().replace(FOOTER, footer), true);
 
-        reader.readStructure();
-        reader.readMaterials();
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertFalse(reader.isFooterUsed());
-        assertEquals(1, reader.getMaterialCount());
-        assertEquals(1, countChunks(reader));
+        assertFalse(parser.isFooterUsed());
+        assertEquals(1, parser.getMaterialCount());
+        assertEquals(1, countChunks(parser));
     }
 
     /**
@@ -500,11 +500,11 @@ class JsonV2ReaderTest {
         final var body = HEAD + "\"textures\":[],\"chunks\":[{\"name\":\"a materials: b\","
                 + "\"vertexCount\":0}],\"materials\":[],\"footerOffset\":";
         final var text = body + (body.indexOf("materials: b") - 1) + "}";
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
-        reader.readStructure();
+        parser.readStructure();
 
-        assertFalse(reader.isFooterUsed());
+        assertFalse(parser.isFooterUsed());
     }
 
     /**
@@ -517,11 +517,11 @@ class JsonV2ReaderTest {
     void readStructure_whenFooterPointsToAKeyBeforeTheChunks_scansChunksInstead()
             throws IOException, LoaderException {
         final var body = HEAD + "\"materials\":[],\"chunks\":[],\"footerOffset\":";
-        final var reader = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
 
-        reader.readStructure();
+        parser.readStructure();
 
-        assertFalse(reader.isFooterUsed());
+        assertFalse(parser.isFooterUsed());
     }
 
     /**
@@ -535,13 +535,13 @@ class JsonV2ReaderTest {
             throws IOException, LoaderException {
         final var body = HEAD + "\"chunks\":[],\"other\":{\"materials\":[]},\"materials\":[" + MATERIAL
                 + "],\"footerOffset\":";
-        final var reader = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
 
-        reader.readStructure();
-        reader.readMaterials();
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertFalse(reader.isFooterUsed());
-        assertFalse(reader.hasNextChunk());
+        assertFalse(parser.isFooterUsed());
+        assertFalse(parser.hasNextChunk());
     }
 
     /**
@@ -562,13 +562,13 @@ class JsonV2ReaderTest {
         Files.write(file.toPath(), data);
         final var fileReader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
         readers.add(fileReader);
-        final var reader = new JsonV2Reader(fileReader, JUNK, JUNK + bytes.length);
+        final var parser = new JsonV2Parser(fileReader, JUNK, JUNK + bytes.length);
 
-        reader.readStructure();
-        reader.readMaterials();
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertTrue(reader.isFooterUsed());
-        assertEquals(1, countChunks(reader));
+        assertTrue(parser.isFooterUsed());
+        assertEquals(1, countChunks(parser));
     }
 
     /**
@@ -584,13 +584,13 @@ class JsonV2ReaderTest {
                 + "\"materials\" : [ ] , \"chunks\" : [ " + POINTS + " ] , \"unknown\" : 2, \"textures\" : [ ],"
                 + "\"version\" : 2 , \"chunkCount\" : 1 , \"materialCount\" : 0,"
                 + "\"format\" : \"irurueta-geometry-io\" }\n";
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
-        reader.readStructure();
-        reader.readMaterials();
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertFalse(reader.isFooterUsed());
-        assertEquals(1, countChunks(reader));
+        assertFalse(parser.isFooterUsed());
+        assertEquals(1, countChunks(parser));
     }
 
     /**
@@ -601,18 +601,18 @@ class JsonV2ReaderTest {
      */
     @Test
     void readStructure_whenOnlyFormatAndVersion_readsAnEmptyDocument() throws IOException, LoaderException {
-        final var reader = open(HEAD.substring(0, HEAD.length() - 1) + "}", true);
+        final var parser = open(HEAD.substring(0, HEAD.length() - 1) + "}", true);
 
-        reader.readStructure();
-        reader.readMaterials();
-        reader.readTextures(mock(JsonV2Reader.TextureHandler.class));
+        parser.readStructure();
+        parser.readMaterials();
+        parser.readTextures(mock(JsonV2Parser.TextureHandler.class));
 
-        assertFalse(reader.hasNextChunk());
-        assertNull(reader.getMinCorner());
-        assertNull(reader.getMaxCorner());
-        assertEquals(-1, reader.getChunkCount());
-        assertEquals(-1, reader.getMaterialCount());
-        assertEquals(-1, reader.getTextureCount());
+        assertFalse(parser.hasNextChunk());
+        assertNull(parser.getMinCorner());
+        assertNull(parser.getMaxCorner());
+        assertEquals(-1, parser.getChunkCount());
+        assertEquals(-1, parser.getMaterialCount());
+        assertEquals(-1, parser.getTextureCount());
     }
 
     /**
@@ -649,9 +649,9 @@ class JsonV2ReaderTest {
             "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"minCorner\":\"abc\"}",
             "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"chunks\":[{]}"})
     void readStructure_whenDocumentIsInvalid_throwsLoaderException(final String text) throws IOException {
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
-        assertThrows(LoaderException.class, reader::readStructure);
+        assertThrows(LoaderException.class, parser::readStructure);
     }
 
     /**
@@ -662,9 +662,9 @@ class JsonV2ReaderTest {
     @Test
     void readStructure_whenFooterIsUsedAndTheTailIsInvalid_throwsTheErrorOfTheScan() throws IOException {
         final var text = fullDocument().replace("\"textureCount\":1", "\"textureCount\":1,\"chunkCount\":1");
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
-        assertThrows(LoaderException.class, reader::readStructure);
+        assertThrows(LoaderException.class, parser::readStructure);
     }
 
     /**
@@ -675,19 +675,19 @@ class JsonV2ReaderTest {
      */
     @Test
     void readTextures_whenTextureHasEveryMember_givesItsValuesAndImage() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(fullDocument(), true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
         final var image = new ByteArrayOutputStream();
         doAnswer(invocation -> {
-            final JsonV2Reader.ImageSource source = invocation.getArgument(5);
+            final JsonV2Parser.ImageSource source = invocation.getArgument(5);
             assertNotNull(source);
             final var total = source.copyTo((block, length) -> image.write(block, 0, length));
             assertEquals(IMAGE.length, total);
             return null;
         }).when(handler).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
 
-        reader.readTextures(handler);
+        parser.readTextures(handler);
 
         verify(handler).onTexture(eq(TEXTURE_ID), eq(TEXTURE_WIDTH), eq(TEXTURE_HEIGHT),
                 eq("http://example.com/t.png"), eq("abc"), any());
@@ -702,11 +702,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readTextures_whenTextureHasOnlyAnId_givesDefaultsAndNoImage() throws IOException, LoaderException {
-        final var reader = open(HEAD + "\"textures\":[{\"id\":9,\"extra\":[1]}]}", true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(HEAD + "\"textures\":[{\"id\":9,\"extra\":[1]}]}", true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        reader.readTextures(handler);
+        parser.readTextures(handler);
 
         verify(handler).onTexture(ONLY_ID, -1, -1, null, null, null);
     }
@@ -722,24 +722,24 @@ class JsonV2ReaderTest {
             throws IOException, LoaderException {
         final var text = HEAD + "\"textures\":[{\"data\":\"AQID\",\"height\":6,\"width\":5,\"id\":1},"
                 + "{\"data\":\"BAU=\",\"id\":2}],\"chunks\":[" + POINTS + "]}";
-        final var reader = open(text, false);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(text, false);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
         final var sizes = new ArrayList<Long>();
         doAnswer(invocation -> {
-            final JsonV2Reader.ImageSource source = invocation.getArgument(5);
+            final JsonV2Parser.ImageSource source = invocation.getArgument(5);
             sizes.add(source.copyTo((block, length) -> {
             }));
             return null;
         }).when(handler).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
 
-        reader.readTextures(handler);
-        reader.readMaterials();
+        parser.readTextures(handler);
+        parser.readMaterials();
 
         verify(handler).onTexture(eq(1), eq(FIRST_WIDTH), eq(FIRST_HEIGHT), any(), any(), any());
         verify(handler).onTexture(eq(2), eq(-1), eq(-1), any(), any(), any());
         assertEquals(List.of((long) IMAGE.length, SECOND_IMAGE_LENGTH), sizes);
-        assertEquals(1, countChunks(reader));
+        assertEquals(1, countChunks(parser));
     }
 
     /**
@@ -750,11 +750,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readTextures_whenNoTextures_doesNotCallTheHandler() throws IOException, LoaderException {
-        final var reader = open(HEAD + "\"textures\":[],\"chunks\":[]}", true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(HEAD + "\"textures\":[],\"chunks\":[]}", true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        reader.readTextures(handler);
+        parser.readTextures(handler);
 
         verify(handler, times(0)).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
     }
@@ -785,11 +785,11 @@ class JsonV2ReaderTest {
             "\"textureCount\":1"})
     void readTextures_whenTextureIsInvalid_throwsLoaderException(final String member)
             throws IOException, LoaderException {
-        final var reader = open(HEAD + member + "}", true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(HEAD + member + "}", true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        assertThrows(LoaderException.class, () -> reader.readTextures(handler));
+        assertThrows(LoaderException.class, () -> parser.readTextures(handler));
     }
 
     /**
@@ -801,16 +801,16 @@ class JsonV2ReaderTest {
     @Test
     void readTextures_whenImageIsNotBase64_throwsLoaderExceptionFromTheImageSource()
             throws IOException, LoaderException {
-        final var reader = open(HEAD + "\"textures\":[{\"id\":1,\"data\":\"AQ\"}]}", true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(HEAD + "\"textures\":[{\"id\":1,\"data\":\"AQ\"}]}", true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
         doAnswer(invocation -> {
-            final JsonV2Reader.ImageSource source = invocation.getArgument(5);
+            final JsonV2Parser.ImageSource source = invocation.getArgument(5);
             return source.copyTo((block, length) -> {
             });
         }).when(handler).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
 
-        assertThrows(LoaderException.class, () -> reader.readTextures(handler));
+        assertThrows(LoaderException.class, () -> parser.readTextures(handler));
     }
 
     /**
@@ -820,11 +820,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readTextures_whenStructureNotRead_throwsIllegalStateException() throws IOException {
-        final var reader = open(fullDocument(), true);
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(fullDocument(), true);
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        assertThrows(IllegalStateException.class, () -> reader.readTextures(handler));
-        assertThrows(IllegalStateException.class, reader::readMaterials);
+        assertThrows(IllegalStateException.class, () -> parser.readTextures(handler));
+        assertThrows(IllegalStateException.class, parser::readMaterials);
     }
 
     /**
@@ -835,11 +835,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readMaterials_whenMaterialHasEveryMember_readsEveryProperty() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(fullDocument(), true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        final var chunks = readAll(reader);
+        final var chunks = readAll(parser);
         final var material = chunks.get(0).getMaterial();
 
         assertEquals(MATERIAL_ID, material.getId());
@@ -896,9 +896,9 @@ class JsonV2ReaderTest {
             builder.append(i > 0 ? "," : "").append('"').append(maps[i]).append("\":{\"id\":").append(i).append('}');
         }
         builder.append("}}]}");
-        final var reader = open(builder.toString(), true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(builder.toString(), true);
+        parser.readStructure();
+        parser.readMaterials();
         final var chunk = openChunkWithMaterial(builder.toString());
 
         final var material = chunk.getMaterial();
@@ -1001,11 +1001,11 @@ class JsonV2ReaderTest {
             "{\"textures\":{\"diffuse\":5}}",
             "5"})
     void readMaterials_whenMaterialIsInvalid_throwsLoaderException(final String material) throws IOException {
-        final var reader = open(HEAD + "\"materials\":[" + material + "]}", true);
+        final var parser = open(HEAD + "\"materials\":[" + material + "]}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
+            parser.readStructure();
+            parser.readMaterials();
         });
     }
 
@@ -1023,11 +1023,11 @@ class JsonV2ReaderTest {
             "\"materials\":{}"})
     void readMaterials_whenCountIsNotTheDeclaredOne_throwsLoaderException(final String members)
             throws IOException {
-        final var reader = open(HEAD + members + "}", true);
+        final var parser = open(HEAD + members + "}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
+            parser.readStructure();
+            parser.readMaterials();
         });
     }
 
@@ -1039,11 +1039,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readChunk_whenChunkHasEveryMember_readsEveryArray() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(fullDocument(), true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        final var chunks = readAll(reader);
+        final var chunks = readAll(parser);
 
         assertEquals(1, chunks.size());
         final var chunk = chunks.get(0);
@@ -1082,17 +1082,17 @@ class JsonV2ReaderTest {
      *
      * @throws IOException if an I/O error occurs.
      * @throws LoaderException if the document is rejected unexpectedly.
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped parser.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void readChunk_whenBothReadersAreUsed_giveTheSameChunks(final boolean mapped)
             throws IOException, LoaderException {
-        final var reader = open(fullDocument(), mapped);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(fullDocument(), mapped);
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertEquals(1, readAll(reader).size());
+        assertEquals(1, readAll(parser).size());
     }
 
     /**
@@ -1216,11 +1216,11 @@ class JsonV2ReaderTest {
      */
     @Test
     void readStructure_whenWhiteSpaceFollowsTheFooter_usesFooter() throws IOException, LoaderException {
-        final var reader = open(fullDocument() + " \t\r\n ", true);
+        final var parser = open(fullDocument() + " \t\r\n ", true);
 
-        reader.readStructure();
+        parser.readStructure();
 
-        assertTrue(reader.isFooterUsed());
+        assertTrue(parser.isFooterUsed());
     }
 
     /**
@@ -1251,12 +1251,12 @@ class JsonV2ReaderTest {
         final var padding = "x".repeat(PADDING);
         final var text = HEAD + "\"chunks\":[{\"vertexCount\":3,\"positions\":\"AAAAAAAAAAAA\"}],\"padding\":\""
                 + padding + "\"}";
-        final var reader = open(text, true);
+        final var parser = open(text, true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1421,11 +1421,11 @@ class JsonV2ReaderTest {
     void readChunk_whenChunksShareAMaterial_returnsTheSameInstance() throws IOException, LoaderException {
         final var text = HEAD + "\"chunks\":[{\"materialIndex\":1},{\"materialIndex\":1},{\"materialIndex\":0},"
                 + "{}],\"materials\":[{\"id\":1},{\"id\":2}],\"chunkCount\":4}";
-        final var reader = open(text, true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(text, true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        final var chunks = readAll(reader);
+        final var chunks = readAll(parser);
 
         assertSame(chunks.get(0).getMaterial(), chunks.get(1).getMaterial());
         assertEquals(1, chunks.get(2).getMaterial().getId());
@@ -1540,12 +1540,12 @@ class JsonV2ReaderTest {
             "5",
             "[]"})
     void readChunk_whenChunkIsInvalid_throwsLoaderException(final String chunk) throws IOException {
-        final var reader = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
+        final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1579,12 +1579,12 @@ class JsonV2ReaderTest {
             "\"indexComponentType\":5121,\"indices\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\""})
     void readChunk_whenBase64IsInvalid_throwsLoaderException(final String members) throws IOException {
         final var chunk = "{\"vertexCount\":3,\"indexCount\":3," + members + "}";
-        final var reader = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
+        final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1609,12 +1609,12 @@ class JsonV2ReaderTest {
             "{\"vertexCount\":1000000000,\"attributes\":[{\"name\":\"a\",\"components\":2,\"values\":[1]}]}"})
     void readChunk_whenCountsAreFarLargerThanTheDocument_throwsLoaderExceptionBeforeAllocating(final String chunk)
             throws IOException {
-        final var reader = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
+        final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1626,12 +1626,12 @@ class JsonV2ReaderTest {
     @Test
     void readChunk_whenNameIsTooLong_throwsLoaderException() throws IOException {
         final var name = "a".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
-        final var reader = open(HEAD + "\"chunks\":[{\"name\":\"" + name + "\"}],\"materials\":[]}", true);
+        final var parser = open(HEAD + "\"chunks\":[{\"name\":\"" + name + "\"}],\"materials\":[]}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1642,12 +1642,12 @@ class JsonV2ReaderTest {
      */
     @Test
     void hasNextChunk_whenThereAreMoreChunksThanDeclared_throwsLoaderException() throws IOException {
-        final var reader = open(HEAD + "\"chunks\":[{},{}],\"materials\":[],\"chunkCount\":1}", true);
+        final var parser = open(HEAD + "\"chunks\":[{},{}],\"materials\":[],\"chunkCount\":1}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1658,12 +1658,12 @@ class JsonV2ReaderTest {
      */
     @Test
     void hasNextChunk_whenThereAreFewerChunksThanDeclared_throwsLoaderException() throws IOException {
-        final var reader = open(HEAD + "\"chunks\":[{}],\"materials\":[],\"chunkCount\":2}", true);
+        final var parser = open(HEAD + "\"chunks\":[{}],\"materials\":[],\"chunkCount\":2}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1674,12 +1674,12 @@ class JsonV2ReaderTest {
      */
     @Test
     void hasNextChunk_whenChunksAreMissingButDeclared_throwsLoaderException() throws IOException {
-        final var reader = open(HEAD + "\"chunkCount\":1}", true);
+        final var parser = open(HEAD + "\"chunkCount\":1}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1690,12 +1690,12 @@ class JsonV2ReaderTest {
      */
     @Test
     void hasNextChunk_whenChunksAreNotAnArray_throwsLoaderException() throws IOException {
-        final var reader = open(HEAD + "\"chunks\":{}}", true);
+        final var parser = open(HEAD + "\"chunks\":{}}", true);
 
         assertThrows(LoaderException.class, () -> {
-            reader.readStructure();
-            reader.readMaterials();
-            readAll(reader);
+            parser.readStructure();
+            parser.readMaterials();
+            readAll(parser);
         });
     }
 
@@ -1712,12 +1712,12 @@ class JsonV2ReaderTest {
         for (var i = 0; i < SEVERAL_CHUNKS; i++) {
             chunks.append(i > 0 ? "," : "").append(POINTS);
         }
-        final var reader = open(HEAD + "\"chunks\":[" + chunks + "],\"chunkCount\":" + SEVERAL_CHUNKS + "}", true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(HEAD + "\"chunks\":[" + chunks + "],\"chunkCount\":" + SEVERAL_CHUNKS + "}", true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertEquals(SEVERAL_CHUNKS, readAll(reader).size());
-        assertFalse(reader.hasNextChunk());
+        assertEquals(SEVERAL_CHUNKS, readAll(parser).size());
+        assertFalse(parser.hasNextChunk());
     }
 
     /**
@@ -1728,10 +1728,10 @@ class JsonV2ReaderTest {
      */
     @Test
     void hasNextChunk_whenMaterialsNotRead_throwsIllegalStateException() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
-        reader.readStructure();
+        final var parser = open(fullDocument(), true);
+        parser.readStructure();
 
-        assertThrows(IllegalStateException.class, reader::hasNextChunk);
+        assertThrows(IllegalStateException.class, parser::hasNextChunk);
     }
 
     /**
@@ -1742,14 +1742,14 @@ class JsonV2ReaderTest {
      */
     @Test
     void readTextures_whenChunksAreBeingIterated_throwsIllegalStateException() throws IOException, LoaderException {
-        final var reader = open(fullDocument(), true);
-        reader.readStructure();
-        reader.readMaterials();
-        assertTrue(reader.hasNextChunk());
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(fullDocument(), true);
+        parser.readStructure();
+        parser.readMaterials();
+        assertTrue(parser.hasNextChunk());
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        assertThrows(IllegalStateException.class, () -> reader.readTextures(handler));
-        assertThrows(IllegalStateException.class, reader::readMaterials);
+        assertThrows(IllegalStateException.class, () -> parser.readTextures(handler));
+        assertThrows(IllegalStateException.class, parser::readMaterials);
     }
 
     /**
@@ -1763,12 +1763,12 @@ class JsonV2ReaderTest {
             throws IOException, LoaderException {
         final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"other\":1,\"materials\":[],"
                 + "\"footerOffset\":";
-        final var reader = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertTrue(reader.isFooterUsed());
-        assertThrows(LoaderException.class, () -> readAll(reader));
+        assertTrue(parser.isFooterUsed());
+        assertThrows(LoaderException.class, () -> readAll(parser));
     }
 
     /**
@@ -1782,12 +1782,12 @@ class JsonV2ReaderTest {
             throws IOException, LoaderException {
         final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"materials\":[],\"footerOffset\":";
         final var text = body + body.indexOf(MATERIALS_KEY) + "}";
-        final var reader = open(text, true);
-        reader.readStructure();
-        reader.readMaterials();
+        final var parser = open(text, true);
+        parser.readStructure();
+        parser.readMaterials();
 
-        assertTrue(reader.isFooterUsed());
-        assertEquals(1, readAll(reader).size());
+        assertTrue(parser.isFooterUsed());
+        assertEquals(1, readAll(parser).size());
     }
 
     /**
@@ -1801,13 +1801,13 @@ class JsonV2ReaderTest {
             throws IOException, LoaderException {
         final var body = HEAD + "\"chunks\":[" + POINTS + "],\"materials\":[],\"textures\":[{\"id\":4}],"
                 + "\"footerOffset\":";
-        final var reader = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
-        reader.readStructure();
-        final var handler = mock(JsonV2Reader.TextureHandler.class);
+        final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
+        parser.readStructure();
+        final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        reader.readTextures(handler);
+        parser.readTextures(handler);
 
-        assertTrue(reader.isFooterUsed());
+        assertTrue(parser.isFooterUsed());
         verify(handler).onTexture(AFTER_ID, -1, -1, null, null, null);
     }
 
@@ -1853,14 +1853,14 @@ class JsonV2ReaderTest {
     }
 
     /**
-     * Opens a reader over a text.
+     * Opens a parser over a text.
      *
      * @param text   content of the document.
      * @param mapped true to use the mapped reader, false to use the streamed one.
-     * @return reader of the document.
+     * @return parser of the document.
      * @throws IOException if the file cannot be created.
      */
-    private JsonV2Reader open(final String text, final boolean mapped) throws IOException {
+    private JsonV2Parser open(final String text, final boolean mapped) throws IOException {
         final var bytes = text.getBytes(StandardCharsets.UTF_8);
         final var file = Files.createTempFile(tempDir, "v2", ".json").toFile();
         Files.write(file.toPath(), bytes);
@@ -1868,35 +1868,35 @@ class JsonV2ReaderTest {
                 ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
                 : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
         readers.add(fileReader);
-        return new JsonV2Reader(fileReader, 0, bytes.length);
+        return new JsonV2Parser(fileReader, 0, bytes.length);
     }
 
     /**
      * Reads every chunk.
      *
-     * @param reader reader whose structure and materials have been read.
+     * @param parser parser whose structure and materials have been read.
      * @return the chunks.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if a chunk is not valid.
      */
-    private static List<DataChunk> readAll(final JsonV2Reader reader) throws IOException, LoaderException {
+    private static List<DataChunk> readAll(final JsonV2Parser parser) throws IOException, LoaderException {
         final var result = new ArrayList<DataChunk>();
-        while (reader.hasNextChunk()) {
-            result.add(reader.readChunk());
+        while (parser.hasNextChunk()) {
+            result.add(parser.readChunk());
         }
         return result;
     }
 
     /**
-     * Counts the chunks of a reader whose materials have been read.
+     * Counts the chunks of a parser whose materials have been read.
      *
-     * @param reader reader whose structure and materials have been read.
+     * @param parser parser whose structure and materials have been read.
      * @return number of chunks.
      * @throws IOException     if an I/O error occurs.
      * @throws LoaderException if a chunk is not valid.
      */
-    private static int countChunks(final JsonV2Reader reader) throws IOException, LoaderException {
-        return readAll(reader).size();
+    private static int countChunks(final JsonV2Parser parser) throws IOException, LoaderException {
+        return readAll(parser).size();
     }
 
     /**
@@ -1908,10 +1908,10 @@ class JsonV2ReaderTest {
      * @throws LoaderException if the document is not valid.
      */
     private DataChunk singleChunk(final String chunk) throws IOException, LoaderException {
-        final var reader = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[],\"chunkCount\":1}", true);
-        reader.readStructure();
-        reader.readMaterials();
-        final var chunks = readAll(reader);
+        final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[],\"chunkCount\":1}", true);
+        parser.readStructure();
+        parser.readMaterials();
+        final var chunks = readAll(parser);
         assertEquals(1, chunks.size());
         return chunks.get(0);
     }
@@ -1926,10 +1926,10 @@ class JsonV2ReaderTest {
      */
     private DataChunk openChunkWithMaterial(final String document) throws IOException, LoaderException {
         final var text = document.substring(0, document.length() - 1) + ",\"chunks\":[{\"materialIndex\":0}]}";
-        final var reader = open(text, true);
-        reader.readStructure();
-        reader.readMaterials();
-        return readAll(reader).get(0);
+        final var parser = open(text, true);
+        parser.readStructure();
+        parser.readMaterials();
+        return readAll(parser).get(0);
     }
 
     /**
@@ -1941,11 +1941,11 @@ class JsonV2ReaderTest {
      * @throws LoaderException if the document is not valid.
      */
     private DataChunk chunkWithMaterial(final String material) throws IOException, LoaderException {
-        final var reader = open(HEAD + "\"chunks\":[{\"materialIndex\":0}],\"materials\":[" + material + "]}",
+        final var parser = open(HEAD + "\"chunks\":[{\"materialIndex\":0}],\"materials\":[" + material + "]}",
                 true);
-        reader.readStructure();
-        reader.readMaterials();
-        return readAll(reader).get(0);
+        parser.readStructure();
+        parser.readMaterials();
+        return readAll(parser).get(0);
     }
 
     /**

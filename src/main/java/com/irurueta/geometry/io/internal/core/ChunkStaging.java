@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.core;
 import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
 import com.irurueta.geometry.io.FileReaderAndWriter;
 import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
@@ -30,7 +30,7 @@ import java.util.Arrays;
 
 /**
  * Temporary file where the arrays of a chunk of a JSON document are copied, in little-endian, when the chunk has more
- * vertices than the limit of the loader. The arrays are copied by blocks of {@link BinaryV3Reader#BUFFER_SIZE} bytes
+ * vertices than the limit of the loader. The arrays are copied by blocks of {@link BinaryV3Decoder#BUFFER_SIZE} bytes
  * from the parser, so the chunk is never held in the heap, and the file can then be read by a {@link ChunkSplitter}
  * (or, when the chunk turns out to fit in the limit, read back by this class).
  * <p>
@@ -220,7 +220,7 @@ public final class ChunkStaging {
      */
     public float[] readFloats(final long offset, final int count) throws IOException, LoaderException {
         final var result = new float[count];
-        final var perBlock = BinaryV3Reader.BUFFER_SIZE / Float.BYTES;
+        final var perBlock = BinaryV3Decoder.BUFFER_SIZE / Float.BYTES;
         final var block = new byte[Math.min(perBlock, count) * Float.BYTES];
         final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
@@ -249,7 +249,7 @@ public final class ChunkStaging {
      */
     public int[] readInts(final long offset, final int size, final int count) throws IOException, LoaderException {
         final var result = new int[count];
-        final var perBlock = BinaryV3Reader.BUFFER_SIZE / size;
+        final var perBlock = BinaryV3Decoder.BUFFER_SIZE / size;
         final var block = new byte[Math.min(perBlock, count) * size];
         final var values = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
         var done = 0;
@@ -280,7 +280,7 @@ public final class ChunkStaging {
      */
     public short[] readBytes(final long offset, final int count) throws IOException, LoaderException {
         final var result = new short[count];
-        final var block = new byte[Math.min(BinaryV3Reader.BUFFER_SIZE, count)];
+        final var block = new byte[Math.min(BinaryV3Decoder.BUFFER_SIZE, count)];
         var done = 0;
         reader.seek(offset);
         while (done < count) {
@@ -371,13 +371,13 @@ public final class ChunkStaging {
     }
 
     /**
-     * Allocates the block, doubles it up to {@link BinaryV3Reader#BUFFER_SIZE} bytes, or writes it when it cannot
+     * Allocates the block, doubles it up to {@link BinaryV3Decoder#BUFFER_SIZE} bytes, or writes it when it cannot
      * grow.
      *
      * @throws IOException if an I/O error occurs.
      */
     private void grow() throws IOException {
-        if (buffer.length >= BinaryV3Reader.BUFFER_SIZE) {
+        if (buffer.length >= BinaryV3Decoder.BUFFER_SIZE) {
             flushBlock();
             return;
         }

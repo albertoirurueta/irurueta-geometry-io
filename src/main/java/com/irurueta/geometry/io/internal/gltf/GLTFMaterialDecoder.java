@@ -31,7 +31,7 @@ import java.util.List;
  * Converts the materials of a glTF document into {@link Material} instances. It reads what {@link GLTFMaterialWriter}
  * writes, and also the materials written by other tools.
  * <p>
- * The reader does not parse JSON: it takes the already parsed elements of the document as the records of this class
+ * The decoder does not parse JSON: it takes the already parsed elements of the document as the records of this class
  * ({@link MaterialData}, {@link TextureInfo}, {@link Image}, {@link Sampler} and {@link TextureData}), so it does not
  * depend on how the document is parsed. Indices that are -1 mean that the property is not present.
  * <p>
@@ -62,7 +62,7 @@ import java.util.List;
  * This class is kept apart from {@link MaterialConverter} because it reads the structures of glTF, which are only
  * meaningful here.
  */
-public class GLTFMaterialReader {
+public class GLTFMaterialDecoder {
 
     /**
      * Default alpha cutoff of glTF.
@@ -127,7 +127,7 @@ public class GLTFMaterialReader {
      * @param textures textures of the document.
      * @throws IllegalArgumentException if any list is null.
      */
-    public GLTFMaterialReader(final List<Image> images, final List<Sampler> samplers,
+    public GLTFMaterialDecoder(final List<Image> images, final List<Sampler> samplers,
             final List<TextureData> textures) {
         if (images == null || samplers == null || textures == null) {
             throw new IllegalArgumentException("lists must not be null");

@@ -53,9 +53,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 /**
- * Unit tests for {@link VTKXmlReader}, {@link VTKXmlDecoder} and {@link VTKXmlCells}.
+ * Unit tests for {@link VTKXmlParser}, {@link VTKXmlDecoder} and {@link VTKXmlCells}.
  */
-class VTKXmlReaderTest {
+class VTKXmlParserTest {
 
     /**
      * Value that is not an integer.
@@ -270,7 +270,7 @@ class VTKXmlReaderTest {
     }
 
     /**
-     * Checks that elements that the reader does not know, with children and text, are skipped inside the containers
+     * Checks that elements that the parser does not know, with children and text, are skipped inside the containers
      * of the samples and that the sphere does not change.
      *
      * @param name name of the file.
@@ -1581,7 +1581,7 @@ class VTKXmlReaderTest {
      */
     private List<StagedMesh<Integer>> read(final File file) throws IOException, LoaderException {
         try (var stager = new MeshStager<Integer>(LIMIT)) {
-            final var meshes = new VTKXmlReader(stager).read(file);
+            final var meshes = new VTKXmlParser(stager).read(file);
             opened.addAll(meshes);
             return meshes;
         }
