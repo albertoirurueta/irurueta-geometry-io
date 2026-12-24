@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.dxf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
@@ -59,7 +59,7 @@ import java.util.function.Function;
  * <p>
  * The equal corners of consecutive faces are joined through a table of fixed size ({@link DXFVertexCache}), because
  * {@code 3DFACE} repeats every vertex. Limits: {@link #MAX_DEPTH} levels of nested inserts and
- * {@link #MAX_INSTANCES} instances (and inserts), and a cycle of inserts is a {@link LoaderException}, as are
+ * {@link #MAX_INSTANCES} instances (and inserts), and a cycle of inserts is a {@link GeometryDataException}, as are
  * wrong indices of faces and truncated files. Memory depends on the number of layers, blocks and inserts, not on the
  * number of vertices: the buffers of all the meshes that are being filled share one limit
  * ({@link #MAX_BUFFERED_BYTES}; when it is exceeded all of them are written and released), and the table of equal
@@ -511,17 +511,18 @@ public final class DXFEntityReader {
      * are deleted (the ones in the scene are deleted when the scene is closed).
      *
      * @param scene scene that receives the instances.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated or malformed, or has a cycle of inserts or too many instances.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed, or has a cycle of inserts or too many
+     *                               instances.
      */
-    public void read(final StagedScene scene) throws IOException, LoaderException {
+    public void read(final StagedScene scene) throws IOException, GeometryDataException {
         try {
             parse();
             final var expansions = new long[1];
             final var active = new HashSet<String>();
             expand(scene, entities, null, NO_COLOR, 0, active, expansions);
             closeUnused();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             closeAll();
             throw e;
         } finally {
@@ -532,10 +533,10 @@ public final class DXFEntityReader {
     /**
      * Reads all the groups.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated or malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed.
      */
-    private void parse() throws IOException, LoaderException {
+    private void parse() throws IOException, GeometryDataException {
         var count = 0L;
         while (!finished && groups.next()) {
             if (groups.getCode() == DXFGroupCodes.TYPE) {
@@ -552,7 +553,7 @@ public final class DXFEntityReader {
         endEntity();
         kind = Kind.NONE;
         if (!finished && section != Section.NONE) {
-            throw new LoaderException("DXF file is truncated: a section was not closed");
+            throw new GeometryDataException("DXF file is truncated: a section was not closed");
         }
         finishContainer();
     }
@@ -561,10 +562,10 @@ public final class DXFEntityReader {
      * Starts an entity.
      *
      * @param type type of the entity.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private void beginEntity(final String type) throws IOException, LoaderException {
+    private void beginEntity(final String type) throws IOException, GeometryDataException {
         if (polyMesh != null && !VERTEX.equals(type) && !"SEQEND".equals(type)) {
             polyMesh = null;
         }
@@ -655,10 +656,10 @@ public final class DXFEntityReader {
     /**
      * Handles a group of the entity that is being read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private void property() throws IOException, LoaderException {
+    private void property() throws IOException, GeometryDataException {
         final var code = groups.getCode();
         if (kind == Kind.NONE) {
             return;
@@ -698,10 +699,10 @@ public final class DXFEntityReader {
      * Handles a group that is specific to the kind of the entity.
      *
      * @param code group code.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private void kindProperty(final int code) throws IOException, LoaderException {
+    private void kindProperty(final int code) throws IOException, GeometryDataException {
         switch (kind) {
             case FACE -> faceProperty(code);
             case POLYLINE -> {
@@ -724,9 +725,9 @@ public final class DXFEntityReader {
      * Handles a group of a {@code 3DFACE}.
      *
      * @param code group code.
-     * @throws LoaderException if the value is not a number.
+     * @throws GeometryDataException if the value is not a number.
      */
-    private void faceProperty(final int code) throws LoaderException {
+    private void faceProperty(final int code) throws GeometryDataException {
         final var corner = code % DXFGroupCodes.AXIS_STEP;
         if (code >= DXFGroupCodes.X && code < DXFGroupCodes.AXES_END && corner < QUAD) {
             face[(code / DXFGroupCodes.AXIS_STEP - 1) * QUAD + corner] = groups.getDouble();
@@ -738,9 +739,9 @@ public final class DXFEntityReader {
      * Handles a group of a {@code VERTEX}.
      *
      * @param code group code.
-     * @throws LoaderException if the value is not a number.
+     * @throws GeometryDataException if the value is not a number.
      */
-    private void vertexProperty(final int code) throws LoaderException {
+    private void vertexProperty(final int code) throws GeometryDataException {
         switch (code) {
             case DXFGroupCodes.X -> vertex[0] = groups.getDouble();
             case DXFGroupCodes.Y -> vertex[1] = groups.getDouble();
@@ -758,16 +759,16 @@ public final class DXFEntityReader {
      * Handles a group of a {@code MESH}.
      *
      * @param code group code.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private void meshProperty(final int code) throws IOException, LoaderException {
+    private void meshProperty(final int code) throws IOException, GeometryDataException {
         switch (code) {
             case DXFGroupCodes.MESH_VERTEX_COUNT -> {
                 if (meshVertexCount < 0 && !paperSpace) {
                     meshVertexCount = groups.getInt();
                     if (meshVertexCount < 0) {
-                        throw new LoaderException("DXF MESH has a negative number of vertices");
+                        throw new GeometryDataException("DXF MESH has a negative number of vertices");
                     }
                     meshMesh = meshFor(layer);
                     meshKey = keyOf();
@@ -803,14 +804,14 @@ public final class DXFEntityReader {
      * Handles an integer of the list of faces of a {@code MESH}: the number of corners, and then their indices.
      *
      * @param value value of the group.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the index is out of range.
      */
-    private void meshFaceValue(final int value) throws IOException, LoaderException {
+    private void meshFaceValue(final int value) throws IOException, GeometryDataException {
         meshFaceInts--;
         if (meshFaceNeed < 0) {
             if (value < 0) {
-                throw new LoaderException("DXF MESH face has a negative number of corners");
+                throw new GeometryDataException("DXF MESH face has a negative number of corners");
             }
             if (value > 0) {
                 meshFaceNeed = value;
@@ -819,7 +820,7 @@ public final class DXFEntityReader {
             return;
         }
         if (value < 0 || value >= meshRead) {
-            throw new LoaderException("DXF MESH face index out of range: " + value);
+            throw new GeometryDataException("DXF MESH face index out of range: " + value);
         }
         ensureCorners(meshFaceLength + 1);
         corners[meshFaceLength++] = meshBase + value;
@@ -833,9 +834,9 @@ public final class DXFEntityReader {
      * Handles a group of an {@code INSERT}.
      *
      * @param code group code.
-     * @throws LoaderException if the value is malformed.
+     * @throws GeometryDataException if the value is malformed.
      */
-    private void insertProperty(final int code) throws LoaderException {
+    private void insertProperty(final int code) throws GeometryDataException {
         switch (code) {
             case DXFGroupCodes.NAME -> entityName = groups.getString().trim();
             case DXFGroupCodes.X -> insertValues[V_X] = groups.getDouble();
@@ -873,9 +874,9 @@ public final class DXFEntityReader {
      * Handles a group of a {@code BLOCK}.
      *
      * @param code group code.
-     * @throws LoaderException if the value is not a number.
+     * @throws GeometryDataException if the value is not a number.
      */
-    private void blockProperty(final int code) throws LoaderException {
+    private void blockProperty(final int code) throws GeometryDataException {
         switch (code) {
             case DXFGroupCodes.NAME -> entityName = groups.getString().trim();
             case DXFGroupCodes.X -> blockBase[0] = groups.getDouble();
@@ -890,10 +891,10 @@ public final class DXFEntityReader {
     /**
      * Finishes the entity that was being read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the entity is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the entity is malformed.
      */
-    private void endEntity() throws IOException, LoaderException {
+    private void endEntity() throws IOException, GeometryDataException {
         switch (kind) {
             case LAYER -> {
                 if (entityName != null) {
@@ -925,15 +926,15 @@ public final class DXFEntityReader {
     /**
      * Stages a {@code 3DFACE}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the face has fewer than 3 corners.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the face has fewer than 3 corners.
      */
-    private void addFace() throws IOException, LoaderException {
+    private void addFace() throws IOException, GeometryDataException {
         if (paperSpace) {
             return;
         }
         if (!cornerSeen[0] || !cornerSeen[1] || !cornerSeen[2]) {
-            throw new LoaderException("DXF 3DFACE has fewer than 3 corners");
+            throw new GeometryDataException("DXF 3DFACE has fewer than 3 corners");
         }
         final var triangle = !cornerSeen[TRIANGLE]
                 || (face[TRIANGLE] == face[2] && face[QUAD + TRIANGLE] == face[QUAD + 2]
@@ -964,10 +965,10 @@ public final class DXFEntityReader {
     /**
      * Adds a vertex of the polyface mesh that is open: a position or a face.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index of a face is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index of a face is out of range.
      */
-    private void addVertex() throws IOException, LoaderException {
+    private void addVertex() throws IOException, GeometryDataException {
         if (polyMesh == null || (flags & MESH_VERTEX) == 0) {
             return;
         }
@@ -981,7 +982,7 @@ public final class DXFEntityReader {
         while (count < QUAD && vertexFace[count] != 0) {
             final var index = Math.abs(vertexFace[count]);
             if (index > polyVertices) {
-                throw new LoaderException("DXF polyface index out of range: " + vertexFace[count]);
+                throw new GeometryDataException("DXF polyface index out of range: " + vertexFace[count]);
             }
             corners[count++] = polyBase + index - 1;
         }
@@ -991,11 +992,11 @@ public final class DXFEntityReader {
     /**
      * Checks that the list of faces of a {@code MESH} was complete.
      *
-     * @throws LoaderException if it was not.
+     * @throws GeometryDataException if it was not.
      */
-    private void endMeshEntity() throws LoaderException {
+    private void endMeshEntity() throws GeometryDataException {
         if (meshMesh != null && meshFaceInts > 0) {
-            throw new LoaderException("DXF MESH face list is truncated");
+            throw new GeometryDataException("DXF MESH face list is truncated");
         }
         meshMesh = null;
     }
@@ -1003,14 +1004,14 @@ public final class DXFEntityReader {
     /**
      * Registers an {@code INSERT} in the current container.
      *
-     * @throws LoaderException if there are too many inserts.
+     * @throws GeometryDataException if there are too many inserts.
      */
-    private void addInsert() throws LoaderException {
+    private void addInsert() throws GeometryDataException {
         if (paperSpace || entityName == null) {
             return;
         }
         if (++insertsRead > MAX_INSTANCES) {
-            throw new LoaderException("DXF file has too many inserts");
+            throw new GeometryDataException("DXF file has too many inserts");
         }
         current.inserts.add(new Insert(entityName, colorOf(), insertColumns, insertRows, insertValues.clone()));
     }
@@ -1150,10 +1151,10 @@ public final class DXFEntityReader {
     /**
      * Finishes the meshes of the container that is being read and adds them to it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
-    private void finishContainer() throws IOException, LoaderException {
+    private void finishContainer() throws IOException, GeometryDataException {
         if (current != null) {
             for (final var result : openMeshes.values()) {
                 result.finish(current);
@@ -1172,10 +1173,11 @@ public final class DXFEntityReader {
      * @param depth      depth of the container.
      * @param active     names (in upper case) of the blocks that contain the container.
      * @param expansions counter of instances and inserts.
-     * @throws LoaderException if a limit is exceeded or there is a cycle.
+     * @throws GeometryDataException if a limit is exceeded or there is a cycle.
      */
     private void expand(final StagedScene scene, final Block block, final double[] matrix, final int inherited,
-                        final int depth, final Set<String> active, final long[] expansions) throws LoaderException {
+                        final int depth, final Set<String> active, final long[] expansions)
+                                throws GeometryDataException {
         final Function<MaterialKey, Material> function =
                 key -> materialOf(key.color() == COLOR_BY_BLOCK ? inherited : key.color());
         for (final var mesh : block.meshes) {
@@ -1198,13 +1200,13 @@ public final class DXFEntityReader {
      * @param depth      depth of the container.
      * @param active     names (in upper case) of the blocks that contain the insert.
      * @param expansions counter of instances and inserts.
-     * @throws LoaderException if a limit is exceeded or there is a cycle.
+     * @throws GeometryDataException if a limit is exceeded or there is a cycle.
      */
     private void expandInsert(final StagedScene scene, final Insert insert, final double[] parent,
                               final int inherited, final int depth, final Set<String> active,
-                              final long[] expansions) throws LoaderException {
+                              final long[] expansions) throws GeometryDataException {
         if (depth >= MAX_DEPTH) {
-            throw new LoaderException("DXF inserts are nested more than " + MAX_DEPTH + " levels");
+            throw new GeometryDataException("DXF inserts are nested more than " + MAX_DEPTH + " levels");
         }
         final var name = upper(insert.block());
         final var target = blocks.get(name);
@@ -1212,7 +1214,7 @@ public final class DXFEntityReader {
             return;
         }
         if (!active.add(name)) {
-            throw new LoaderException("DXF insert of the block " + insert.block() + " contains itself");
+            throw new GeometryDataException("DXF insert of the block " + insert.block() + " contains itself");
         }
         try {
             final var color = insert.color() == COLOR_BY_BLOCK ? inherited : insert.color();
@@ -1233,11 +1235,11 @@ public final class DXFEntityReader {
      * Counts an instance or an insert.
      *
      * @param expansions counter.
-     * @throws LoaderException if the limit is exceeded.
+     * @throws GeometryDataException if the limit is exceeded.
      */
-    private static void count(final long[] expansions) throws LoaderException {
+    private static void count(final long[] expansions) throws GeometryDataException {
         if (++expansions[0] > MAX_INSTANCES) {
-            throw new LoaderException("DXF file has more than " + MAX_INSTANCES + " instances");
+            throw new GeometryDataException("DXF file has more than " + MAX_INSTANCES + " instances");
         }
     }
 
@@ -1652,10 +1654,10 @@ public final class DXFEntityReader {
          * Finishes the mesh and adds it to a container; a mesh without primitives is discarded.
          *
          * @param block container.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if an index is out of range.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if an index is out of range.
          */
-        private void finish(final Block block) throws IOException, LoaderException {
+        private void finish(final Block block) throws IOException, GeometryDataException {
             if (primitives == 0) {
                 stager.close();
             } else {

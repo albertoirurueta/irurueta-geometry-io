@@ -134,13 +134,13 @@ public class OBJMaterialLoader extends MaterialLoader {
      * loaded.
      *
      * @return a set containing all the materials that have been loaded.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public Set<Material> load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public Set<Material> load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         if (!isReady()) {
             throw new NotReadyException();
         }
@@ -256,9 +256,9 @@ public class OBJMaterialLoader extends MaterialLoader {
      * Parses a line in an MTL file.
      *
      * @param line line being parsed.
-     * @throws LoaderException if line cannot be interpreted.
+     * @throws GeometryDataException if line cannot be interpreted.
      */
-    private void parseLine(final String line) throws LoaderException {
+    private void parseLine(final String line) throws GeometryDataException {
         if (line == null || line.isEmpty()) {
             return;
         }
@@ -331,10 +331,10 @@ public class OBJMaterialLoader extends MaterialLoader {
                     // unknown commands are ignored
                 }
             }
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             throw e;
         } catch (final RuntimeException e) {
-            throw new LoaderException(e);
+            throw new GeometryDataException(e);
         }
     }
 
@@ -343,11 +343,11 @@ public class OBJMaterialLoader extends MaterialLoader {
      *
      * @param command command that needs a material.
      * @return current material.
-     * @throws LoaderException if no material has been declared yet.
+     * @throws GeometryDataException if no material has been declared yet.
      */
-    private OBJMaterial requireMaterial(final String command) throws LoaderException {
+    private OBJMaterial requireMaterial(final String command) throws GeometryDataException {
         if (currentMaterial == null) {
-            throw new LoaderException("Command '" + command + "' found before any newmtl");
+            throw new GeometryDataException("Command '" + command + "' found before any newmtl");
         }
         return currentMaterial;
     }

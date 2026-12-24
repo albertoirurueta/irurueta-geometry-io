@@ -764,11 +764,11 @@ class LASLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenFileIsLaz_throwsLoaderException() throws Exception {
+    void load_whenFileIsLaz_throwsGeometryDataException() throws Exception {
         final var file = writeFile("l.las", 2, 0, samples(POINTS, false), 0, true);
         final var loader = new LASLoader(file);
 
-        final var e = assertThrows(LoaderException.class, loader::load);
+        final var e = assertThrows(GeometryDataException.class, loader::load);
 
         assertTrue(e.getMessage().contains("LAZ"));
         assertEquals(LASLoader.LAZ_NOT_SUPPORTED, e.getMessage());
@@ -782,10 +782,10 @@ class LASLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenExtensionIsLaz_throwsLoaderException() throws Exception {
+    void load_whenExtensionIsLaz_throwsGeometryDataException() throws Exception {
         final var loader = new LASLoader(writeFile("l.LAZ", 2, 0, samples(POINTS, false), 0));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
         assertFalse(loader.isValidFile());
     }
 
@@ -795,7 +795,7 @@ class LASLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenFileIsTruncated_throwsLoaderException() throws Exception {
+    void load_whenFileIsTruncated_throwsGeometryDataException() throws Exception {
         final var file = writeFile("t.las", 2, 0, samples(POINTS, false), 0);
         final var bytes = Files.readAllBytes(file.toPath());
         final var truncated = tempDir.resolve("short.las");
@@ -806,10 +806,10 @@ class LASLoaderTest {
         final var points = new LASLoader(truncated.toFile());
         final var cut = new LASLoader(header.toFile());
 
-        assertThrows(LoaderException.class, points::load);
+        assertThrows(GeometryDataException.class, points::load);
         assertFalse(points.isLocked());
         assertFalse(points.isValidFile());
-        assertThrows(LoaderException.class, cut::load);
+        assertThrows(GeometryDataException.class, cut::load);
         assertFalse(cut.isValidFile());
     }
 

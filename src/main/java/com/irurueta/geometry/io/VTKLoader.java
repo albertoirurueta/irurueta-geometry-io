@@ -39,8 +39,8 @@ import java.util.Arrays;
  * extra attributes of the chunks, as described in {@link VTKLegacyParser} and {@link VTKXmlParser}.
  * <p>
  * Skipped: the arrays of cell data and of field data. Other data sets (structured and unstructured grids, image data)
- * and unknown compressors or encodings are not supported and give a {@link LoaderException}, as do truncated files.
- * Vertices are staged in temporary files, so memory does not depend on the size of the file.
+ * and unknown compressors or encodings are not supported and give a {@link GeometryDataException}, as do truncated
+ * files. Vertices are staged in temporary files, so memory does not depend on the size of the file.
  */
 public class VTKLoader extends AbstractStagedLoader {
 
@@ -192,11 +192,11 @@ public class VTKLoader extends AbstractStagedLoader {
      *
      * @param progress reports the progress of the staging.
      * @return staged scene.
-     * @throws IOException     if the file cannot be read.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if the file cannot be read.
+     * @throws GeometryDataException if the file is not valid.
      */
     @Override
-    StagedScene stage(final Progress progress) throws IOException, LoaderException {
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
         final var scene = new StagedScene();
         try (var stager = new MeshStager<Integer>(MAX_BUFFERED_INTS)) {
             final var head = new byte[HEAD_SIZE];
@@ -215,10 +215,10 @@ public class VTKLoader extends AbstractStagedLoader {
                 }
                 progress.report(1.0);
             } else {
-                throw new LoaderException("Not a VTK file: neither a legacy header nor a VTKFile element");
+                throw new GeometryDataException("Not a VTK file: neither a legacy header nor a VTKFile element");
             }
             return scene;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             scene.close();
             throw e;
         }

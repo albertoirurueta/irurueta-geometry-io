@@ -41,7 +41,7 @@ import java.util.Arrays;
  * applied, colours, normals, texture coordinates and the materials, including textures declared by file name.
  * <p>
  * VRML 1.0 ({@code #VRML V1.0 ascii}) and the binary encoding of X3D ({@code .x3db}) are recognised but not
- * supported: loading them throws a {@link LoaderException} that says so.
+ * supported: loading them throws a {@link GeometryDataException} that says so.
  */
 public class X3DLoader extends AbstractStagedLoader {
 
@@ -202,12 +202,12 @@ public class X3DLoader extends AbstractStagedLoader {
      *
      * @param progress object to notify the progress of reading.
      * @return scene with the staged meshes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted, cannot be interpreted or has an encoding that is not
-     *                         supported.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted, cannot be interpreted or has an encoding that is not
+     *                               supported.
      */
     @Override
-    StagedScene stage(final Progress progress) throws IOException, LoaderException {
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
         File decompressed = null;
         try {
             var source = file;
@@ -219,9 +219,9 @@ public class X3DLoader extends AbstractStagedLoader {
             }
             final var encoding = X3DFormat.kindOf(head, file.getName());
             return switch (encoding) {
-                case VRML_1 -> throw new LoaderException("VRML 1.0 is not supported, only VRML 2.0 and X3D");
-                case BINARY -> throw new LoaderException("The binary encoding of X3D (.x3db) is not supported");
-                case UNKNOWN -> throw new LoaderException("Not a VRML 2.0 or X3D file");
+                case VRML_1 -> throw new GeometryDataException("VRML 1.0 is not supported, only VRML 2.0 and X3D");
+                case BINARY -> throw new GeometryDataException("The binary encoding of X3D (.x3db) is not supported");
+                case UNKNOWN -> throw new GeometryDataException("Not a VRML 2.0 or X3D file");
                 default -> parse(source, encoding, progress);
             };
         } finally {
@@ -238,11 +238,11 @@ public class X3DLoader extends AbstractStagedLoader {
      * @param encoding encoding of the file.
      * @param progress object to notify the progress of reading.
      * @return scene with the staged meshes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
     private static StagedScene parse(final File source, final X3DFormat.Encoding encoding, final Progress progress)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(MAX_BUFFERED_INTS)) {
             final var sceneReader = new X3DSceneReader(stager);
             try (var in = progress.wrap(new BufferedInputStream(new FileInputStream(source)), source.length())) {

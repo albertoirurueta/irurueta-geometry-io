@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.IOException;
@@ -137,9 +137,9 @@ class IndexedChunkBuilderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenLimitCannotHoldTriangle_throwsLoaderException() throws Exception {
+    void constructor_whenLimitCannotHoldTriangle_throwsGeometryDataException() throws Exception {
         try (var mesh = square()) {
-            assertThrows(LoaderException.class, () -> new IndexedChunkBuilder<>(mesh, null, 2));
+            assertThrows(GeometryDataException.class, () -> new IndexedChunkBuilder<>(mesh, null, 2));
         }
     }
 
@@ -470,10 +470,10 @@ class IndexedChunkBuilderTest {
      * Creates a mesh of a square made of two triangles that share an edge.
      *
      * @return staged mesh.
-     * @throws IOException     if something fails.
-     * @throws LoaderException if something fails.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
      */
-    private static StagedMesh<String> square() throws IOException, LoaderException {
+    private static StagedMesh<String> square() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addPositions(stager);
@@ -501,11 +501,11 @@ class IndexedChunkBuilderTest {
      *
      * @param builder builder.
      * @return chunks.
-     * @throws IOException     if something fails.
-     * @throws LoaderException if something fails.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
      */
     private static List<DataChunk> chunksOf(final IndexedChunkBuilder<String> builder)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new ArrayList<DataChunk>();
         while (builder.hasNext()) {
             result.add(builder.next());

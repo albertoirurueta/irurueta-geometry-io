@@ -385,7 +385,7 @@ class VTKLoaderTest {
         final var bad = write("# vtk DataFile Version 3.0\nt\nASCII\nDATASET POLYDATA\nPOINTS 3 float\n0 0 0\n",
                 "bad.vtk");
         try (var loader = new VTKLoader(bad)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -401,9 +401,9 @@ class VTKLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenNotVtk_throwsLoaderException() throws Exception {
+    void load_whenNotVtk_throwsGeometryDataException() throws Exception {
         try (var loader = new VTKLoader(write("OFF\n", "x.vtk"))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -414,11 +414,11 @@ class VTKLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenTruncatedXml_throwsLoaderException() throws Exception {
+    void load_whenTruncatedXml_throwsGeometryDataException() throws Exception {
         final var content = Files.readString(TestFiles.get("vtk/vtk-sphere-ascii.vtp").toPath(),
                 StandardCharsets.UTF_8);
         try (var loader = new VTKLoader(write(content.substring(0, content.length() / 2), "cut.vtp"))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
         }
@@ -477,7 +477,7 @@ class VTKLoaderTest {
         final var loader = mock(GeometryLoader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var served = new boolean[1];
         when(iterator.hasNext()).thenAnswer(invocation -> !served[0]);
         when(iterator.next()).thenAnswer(invocation -> {

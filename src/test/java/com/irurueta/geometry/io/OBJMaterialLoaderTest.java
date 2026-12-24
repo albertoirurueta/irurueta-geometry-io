@@ -289,14 +289,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that loading a valid file returns its materials and notifies the listener while the loader is locked.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenValidFile_returnsMaterials() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var listener = createListener(true);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
@@ -317,16 +317,16 @@ class OBJMaterialLoaderTest {
     }
 
     /**
-     * Checks that loading a file whose textures are not valid throws a LoaderException.
+     * Checks that loading a file whose textures are not valid throws a GeometryDataException.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void load_whenTexturesAreInvalid_throwsLoaderException() throws IOException {
+    void load_whenTexturesAreInvalid_throwsGeometryDataException() throws IOException {
         final var listener = createListener(false);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -347,14 +347,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that materials can be found by name after loading.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void getMaterialByName_whenLoaded_returnsMaterial() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var listener = createListener(true);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
@@ -376,14 +376,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that a non-existing material name is not found.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void getMaterialByName_whenNonExistingName_returnsNull() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var listener = createListener(true);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
@@ -397,14 +397,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that materials can be found by the name of any of their texture maps after loading.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void getMaterialByTextureMapName_whenLoaded_returnsMaterial() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var listener = createListener(true);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
@@ -431,14 +431,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that a non-existing texture name is not found.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void getMaterialByTextureMapName_whenNonExistingName_returnsNull() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var listener = createListener(true);
 
         try (final var loader = new OBJMaterialLoader(TestFiles.get(POTRO_MTL), listener)) {
@@ -543,14 +543,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that every color, coefficient, transparency and illumination directive is parsed.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenAllScalarDirectives_parsesEveryValue() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("# comment", "", "   ", "\t", "newmtl first", "Ka 1.0 0.5 0.0", "Kd 0.0 1.0 0.5",
                 "Ks 0.5 0.0 1.0", "Ns 10.5", "d 0.5", "illum 2");
 
@@ -581,14 +581,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks alias directives (Tr), ignored directives (Ni), mixed case commands and several materials.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenAliasesAndMixedCase_parsesAllMaterials() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("NEWMTL one", "NI 3.0", "tr 1.0", "ILLUM 1", "unknown directive", "newmtl two words",
                 "KA 0.0 0.0 0.0");
 
@@ -611,14 +611,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that "Ni" does not modify the specular coefficient, before or after "Ns".
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenNiDirective_doesNotChangeSpecularCoefficient() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl before", "Ni 3.0", "newmtl after", "Ns 10.5", "Ni 3.0", "newmtl bad",
                 "Ni nope");
 
@@ -634,14 +634,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that "Ni" before any material is ignored like any unknown directive.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenNiBeforeMaterial_isIgnored() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("Ni 1.0", "newmtl late");
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -656,16 +656,16 @@ class OBJMaterialLoaderTest {
      *
      * @param line     transparency directive.
      * @param expected expected stored transparency.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @CsvSource({"Tr 0,0", "Tr 1,100", "Tr 0.3,30", "Tr 2,100", "Tr -1,0", "d 1,0", "d 0.7,30", "d 0,100",
             "d 2,0", "d -1,100"})
     void load_whenTransparencyDirective_storesTransparency(final String line, final int expected) throws IOException,
-            LockedException, NotReadyException, LoaderException {
+            LockedException, NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", line);
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -680,10 +680,10 @@ class OBJMaterialLoaderTest {
      *
      * @param arguments texture command arguments.
      * @param expected  expected file name.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
@@ -713,7 +713,7 @@ class OBJMaterialLoaderTest {
             "-o|-o",
             "-o 1|-o 1"})
     void load_whenTextureOptions_keepsOnlyFileName(final String arguments, final String expected)
-            throws IOException, LockedException, NotReadyException, LoaderException {
+            throws IOException, LockedException, NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", "map_Kd " + arguments);
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -726,14 +726,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that texture options are dropped for the bump directive.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenBumpWithBmOption_keepsOnlyFileName() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("newmtl m", "bump -bm 0.8 bump map.png");
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -744,17 +744,17 @@ class OBJMaterialLoaderTest {
     }
 
     /**
-     * Checks that a texture command before any material raises a descriptive LoaderException without wrapping
+     * Checks that a texture command before any material raises a descriptive GeometryDataException without wrapping
      * a NullPointerException.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void load_whenMapKdBeforeMaterial_throwsDescriptiveLoaderException() throws IOException {
+    void load_whenMapKdBeforeMaterial_throwsDescriptiveGeometryDataException() throws IOException {
         final var file = writeMtl("map_Kd a.png", "newmtl late");
 
         try (final var loader = new OBJMaterialLoader(file)) {
-            final var exception = assertThrows(LoaderException.class, loader::load);
+            final var exception = assertThrows(GeometryDataException.class, loader::load);
 
             assertTrue(exception.getMessage().contains("map_Kd"));
             assertTrue(exception.getMessage().contains("before any newmtl"));
@@ -770,14 +770,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that a continued line is joined with the following one.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenContinuedLine_joinsLines() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("newmtl m", "Kd 1.0 \\", "0.5 0.0", "map_Kd -bm 1 \\", "tex.png");
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -794,14 +794,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that unsupported directives are ignored and the rest of the file is loaded.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenUnsupportedDirectives_ignoresThemAndLoadsRest() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", "Ke 1 1 1", "map_Ns spec.png", "norm normal.png", "disp disp.png",
                 "Ns 10.5");
 
@@ -819,14 +819,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that every texture map directive is parsed when texture validation succeeds.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenTextureDirectives_parsesAllTextureMaps() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("newmtl tex", "map_Kd diffuse.png", "map_Ka ambient.png", "map_Ks specular.png",
                 "map_d alpha.png", "map_bump bump.png");
 
@@ -852,15 +852,15 @@ class OBJMaterialLoaderTest {
      * enough to keep the file in memory) and the streaming file access (limit of zero).
      *
      * @param limit file size limit to keep files in memory.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @ValueSource(longs = {Long.MAX_VALUE, 0L})
     void load_whenNonAsciiNames_decodesThemWithBothReaders(final long limit) throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var path = tempDir.resolve("unicode.mtl");
         Files.writeString(path, "newmtl caf\u00e9 \u65e5\u672c\nmap_Kd texturas/ma\u00f1ana\ud83d\ude00.png\n",
                 StandardCharsets.UTF_8);
@@ -881,14 +881,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks the bump alias directive without any listener (no validation possible).
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenBumpAliasWithoutListener_parsesBumpTexture() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl tex", "bump bump.png");
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -901,32 +901,32 @@ class OBJMaterialLoaderTest {
     }
 
     /**
-     * Checks that texture validation failures raise a LoaderException for every texture directive.
+     * Checks that texture validation failures raise a GeometryDataException for every texture directive.
      *
      * @param directive texture directive.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(strings = {"map_Kd", "map_Ka", "map_Ks", "map_d", "map_bump"})
-    void load_whenTextureValidationFails_throwsLoaderException(final String directive) throws IOException {
+    void load_whenTextureValidationFails_throwsGeometryDataException(final String directive) throws IOException {
         final var file = writeMtl("newmtl tex", directive + " texture.png");
 
         try (final var loader = new OBJMaterialLoader(file, createListener(false))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
     /**
      * Checks that invalid textures are accepted when texture validation is disabled.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenValidationDisabledAndTextureInvalid_loadsMaterial() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl tex", "map_Kd texture.png");
 
         try (final var loader = new OBJMaterialLoader(file, createListener(false))) {
@@ -938,7 +938,7 @@ class OBJMaterialLoaderTest {
     }
 
     /**
-     * Checks that malformed directives raise a LoaderException.
+     * Checks that malformed directives raise a GeometryDataException.
      *
      * @param line malformed directive.
      * @throws IOException if an I/O error occurs.
@@ -946,16 +946,16 @@ class OBJMaterialLoaderTest {
     @ParameterizedTest
     @ValueSource(strings = {"Ka 1.0 0.5", "Ka a b c", "Kd 1.0", "Kd x y z", "Ks", "Ks 1 2 q", "Ns", "Ns abc", "d",
             "d xyz", "Tr", "illum", "illum abc"})
-    void load_whenMalformedDirective_throwsLoaderException(final String line) throws IOException {
+    void load_whenMalformedDirective_throwsGeometryDataException(final String line) throws IOException {
         final var file = writeMtl("newmtl broken", line);
 
         try (final var loader = new OBJMaterialLoader(file, createListener(true))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
     /**
-     * Checks that properties given before any material is declared raise a LoaderException.
+     * Checks that properties given before any material is declared raise a GeometryDataException.
      *
      * @param line property directive.
      * @throws IOException if an I/O error occurs.
@@ -963,11 +963,11 @@ class OBJMaterialLoaderTest {
     @ParameterizedTest
     @ValueSource(strings = {"Ka 1 1 1", "Kd 1 1 1", "Ks 1 1 1", "Ns 1", "d 1", "Tr 1", "illum 1",
             "map_Kd a.png", "map_Ka a.png", "map_Ks a.png", "map_d a.png", "map_bump a.png"})
-    void load_whenPropertyBeforeMaterial_throwsLoaderException(final String line) throws IOException {
+    void load_whenPropertyBeforeMaterial_throwsGeometryDataException(final String line) throws IOException {
         final var file = writeMtl(line, "newmtl late");
 
         try (final var loader = new OBJMaterialLoader(file, createListener(true))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -975,15 +975,15 @@ class OBJMaterialLoaderTest {
      * Checks that files without any material definition produce an empty set instead of failing unexpectedly.
      *
      * @param lines file contents.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @MethodSource("filesWithoutMaterials")
     void load_whenNoMaterialIsDefined_returnsEmptySet(final String[] lines) throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl(lines);
 
         try (final var loader = new OBJMaterialLoader(file, createListener(true))) {
@@ -1000,18 +1000,18 @@ class OBJMaterialLoaderTest {
      * Checks that a loader is unlocked after failing to load a hostile file, and that materials from a previous
      * load are not leaked into a later one.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenFileIsCorrupted_unlocksLoader() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("newmtl a", "Ka x y z");
 
         try (final var loader = new OBJMaterialLoader(file, createListener(true))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
 
             loader.setFile(writeMtl("# nothing"));
@@ -1039,7 +1039,7 @@ class OBJMaterialLoaderTest {
             try (final var loader = new OBJMaterialLoader(path.toFile(), createListener(true))) {
                 try {
                     loader.load();
-                } catch (final LoaderException ignore) {
+                } catch (final GeometryDataException ignore) {
                     // expected
                 }
             }
@@ -1049,14 +1049,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that an out of range illumination value yields a null illumination.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenIllumOutOfRange_setsNullIllumination() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("newmtl outOfRange", "illum " + INVALID_ILLUMINATION);
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -1098,14 +1098,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that the PBR scalar and color statements are read.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenPbrStatements_readsFactorsAndEmissiveColor() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", "Pm 0.25", "Pr 0.75", "Ke 0.1 0.2 0.3");
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -1124,16 +1124,16 @@ class OBJMaterialLoaderTest {
      * Checks that malformed or incomplete PBR statements, or PBR statements before any material, are ignored.
      *
      * @param line PBR statement.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @ValueSource(strings = {"Pm", "Pm abc", "Pr", "Pr x", "Ke", "Ke 1 2", "Ke a b c", "map_Pm", "map_Pr", "map_Ke",
             "norm"})
     void load_whenMalformedPbrStatement_isIgnored(final String line) throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl(line, "newmtl m", line);
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -1153,14 +1153,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that PBR texture statements, even before any material, are ignored or read into their maps.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenPbrTextureStatements_readsMaps() throws IOException, LockedException, NotReadyException,
-            LoaderException {
+            GeometryDataException {
         final var file = writeMtl("map_Pm early.png", "newmtl m", "map_Pm metal.png", "map_Pr rough map.png",
                 "MAP_Ke emissive.png", "norm normal.png");
 
@@ -1181,20 +1181,20 @@ class OBJMaterialLoaderTest {
      * Checks that PBR maps rejected by the listener are left out without failing the load.
      *
      * @param directive PBR texture directive.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @ValueSource(strings = {"map_Pm", "map_Pr", "map_Ke", "norm"})
     void load_whenPbrTextureRejected_leavesMapOut(final String directive) throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", directive + " texture.png", "map_Kd other.png");
 
         try (final var loader = new OBJMaterialLoader(file, createListener(false))) {
             loader.setTextureValidationEnabled(true);
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
 
         final var file2 = writeMtl("newmtl m", directive + " texture.png", "Pm 0.5");
@@ -1221,17 +1221,17 @@ class OBJMaterialLoaderTest {
      * @param offsetV   expected v offset.
      * @param wrapMode  expected wrap mode in both directions.
      * @param name      expected file name.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
     @MethodSource("textureOptionArguments")
     void load_whenTextureOptions_setsTextureOptions(final String directive, final String arguments,
             final float scaleU, final float scaleV, final float offsetU, final float offsetV,
             final TextureWrapMode wrapMode, final String name) throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", directive + " " + arguments);
 
         try (final var loader = new OBJMaterialLoader(file)) {
@@ -1259,14 +1259,14 @@ class OBJMaterialLoaderTest {
     /**
      * Checks that texture options are set before the texture is validated.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenTextureOptions_setsThemBeforeValidation() throws IOException, LockedException,
-            NotReadyException, LoaderException {
+            NotReadyException, GeometryDataException {
         final var file = writeMtl("newmtl m", "map_Kd -s 2 3 -o 4 -clamp on my tex.png",
                 "map_Pm -s 5 -clamp on pm.png");
         final var listener = mock(MaterialLoaderListener.class);

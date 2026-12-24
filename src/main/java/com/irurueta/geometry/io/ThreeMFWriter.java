@@ -282,13 +282,13 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Writes the mesh of the loader as a 3MF package.
      *
-     * @throws LoaderException   if loading or writing fails, including a {@link LostDataException} in strict mode.
-     * @throws IOException       if an I/O error occurs, or the output is the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if loading or writing fails, including a {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, or the output is the file read by the loader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");

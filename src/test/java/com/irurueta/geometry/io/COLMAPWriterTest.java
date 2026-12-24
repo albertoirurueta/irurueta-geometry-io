@@ -471,7 +471,7 @@ class COLMAPWriterTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void write_whenCameraSizeIsUnknownAndNoDefault_throwsLoaderException(@TempDir final Path directory)
+    void write_whenCameraSizeIsUnknownAndNoDefault_throwsGeometryDataException(@TempDir final Path directory)
             throws Exception {
         final var file = directory.resolve("model.nvm");
         Files.writeString(file, nvmText(newScene(), 0.0), StandardCharsets.UTF_8);
@@ -479,7 +479,7 @@ class COLMAPWriterTest {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
 
-            final var error = assertThrows(LoaderException.class, writer::write);
+            final var error = assertThrows(GeometryDataException.class, writer::write);
             assertTrue(error.getMessage().contains("setDefaultImageSize"));
             assertFalse(writer.isLocked());
             assertFalse(source.isLocked());
@@ -615,7 +615,7 @@ class COLMAPWriterTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void write_whenImageRefersToUnknownCamera_throwsLoaderExceptionAndLeavesNoFiles(@TempDir final Path directory)
+    void write_whenImageRefersToUnknownCamera_throwsGeometryDataExceptionAndLeavesNoFiles(@TempDir final Path directory)
             throws Exception {
         final var model = directory.resolve("source");
         Files.createDirectory(model);
@@ -626,7 +626,7 @@ class COLMAPWriterTest {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
             assertFalse(source.isLocked());
             try (var files = Files.list(output)) {
                 assertEquals(0L, files.count());
@@ -641,7 +641,8 @@ class COLMAPWriterTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void write_whenTrackRefersToUnknownImage_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void write_whenTrackRefersToUnknownImage_throwsGeometryDataException(@TempDir final Path directory)
+            throws Exception {
         final var model = directory.resolve("source");
         Files.createDirectory(model);
         Files.writeString(model.resolve("cameras.txt"), "1 PINHOLE 640 480 500 500 320 240\n");
@@ -650,7 +651,7 @@ class COLMAPWriterTest {
         try (var source = new COLMAPLoader(model.toFile())) {
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
             assertFalse(source.isLocked());
         }
     }
@@ -733,7 +734,7 @@ class COLMAPWriterTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void write_whenCameraIsNotAColmapModel_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void write_whenCameraIsNotAColmapModel_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var file = directory.resolve("cameras.sfm");
         Files.writeString(file, meshroomText(newScene()).replace("\"radial3\"", "\"equidistant\""),
                 StandardCharsets.UTF_8);
@@ -741,7 +742,7 @@ class COLMAPWriterTest {
             assertFalse(source.getCameras().get(0).isRepresentable());
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
 
-            final var error = assertThrows(LoaderException.class, writer::write);
+            final var error = assertThrows(GeometryDataException.class, writer::write);
             assertTrue(error.getMessage().contains("equidistant"));
             assertFalse(source.isLocked());
         }
@@ -1364,11 +1365,11 @@ class COLMAPWriterTest {
          * Opens the tracks without coordinates.
          *
          * @return iterator.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the model is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the model is malformed.
          */
         @Override
-        protected SfMTrackIterator openTracks() throws IOException, LoaderException {
+        protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
             final var inner = super.openTracks();
             return new SfMTrackIterator() {
                 @Override
@@ -1377,7 +1378,7 @@ class COLMAPWriterTest {
                 }
 
                 @Override
-                public SfMTrack next() throws LoaderException, IOException {
+                public SfMTrack next() throws GeometryDataException, IOException {
                     final var t = inner.next();
                     return new SfMTrack.Builder().pointId(t.getPointId())
                             .color(t.getRed(), t.getGreen(), t.getBlue()).error(t.getError())

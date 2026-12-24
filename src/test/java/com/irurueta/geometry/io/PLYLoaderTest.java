@@ -965,12 +965,12 @@ class PLYLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidHeaders")
-    void load_whenHeaderIsInvalid_throwsLoaderException(final String name, final String header,
+    void load_whenHeaderIsInvalid_throwsGeometryDataException(final String name, final String header,
                                                         @TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "invalid.ply", header);
 
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1022,7 +1022,7 @@ class PLYLoaderTest {
             "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\n",
             "ply\nformat ascii 1.0\n",
             "ply\nformat ascii 1.0\nobj_info x\n"})
-    void load_whenHeaderIsTruncated_throwsLoaderException(final String header, @TempDir final Path dir)
+    void load_whenHeaderIsTruncated_throwsGeometryDataException(final String header, @TempDir final Path dir)
             throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "truncated.ply", header);
 
@@ -1030,7 +1030,7 @@ class PLYLoaderTest {
             assertFalse(loader.isValidFile());
         }
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1042,7 +1042,7 @@ class PLYLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenElementCountIsNegative_throwsLoaderException(@TempDir final Path dir) throws Exception {
+    void load_whenElementCountIsNegative_throwsGeometryDataException(@TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "negative.ply",
                 "ply\nformat ascii 1.0\nelement vertex -5\nproperty float x\nproperty float y\n"
                         + "property float z\nend_header\n");
@@ -1051,7 +1051,7 @@ class PLYLoaderTest {
             assertFalse(loader.isValidFile());
         }
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
         }
     }
 
@@ -1065,27 +1065,27 @@ class PLYLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("hostileFiles")
-    void load_whenFileIsHostile_throwsLoaderException(final String name, final byte[] bytes,
+    void load_whenFileIsHostile_throwsGeometryDataException(final String name, final byte[] bytes,
                                                       @TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeBytes(dir, "hostile.ply", bytes);
 
         try (final var loader = new PLYLoader(file)) {
             // only checked exceptions are allowed to be thrown (never runtime ones)
             final var ex = assertThrows(Exception.class, () -> consume(loader));
-            assertTrue(ex instanceof LoaderException || ex instanceof IOException, ex.toString());
+            assertTrue(ex instanceof GeometryDataException || ex instanceof IOException, ex.toString());
         }
     }
 
     /**
      * Checks that an ASCII file whose body ends before all declared values are
-     * read is reported as a corrupted file (LoaderException) and that the
+     * read is reported as a corrupted file (GeometryDataException) and that the
      * loader is unlocked afterwards.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenAsciiBodyIsTruncated_throwsLoaderExceptionAndUnlocks(@TempDir final Path dir)
+    void next_whenAsciiBodyIsTruncated_throwsGeometryDataExceptionAndUnlocks(@TempDir final Path dir)
             throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "truncatedbody.ply",
                 "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
@@ -1093,7 +1093,7 @@ class PLYLoaderTest {
                         + "end_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 x\n");
 
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, () -> {
+            assertThrows(GeometryDataException.class, () -> {
                 final var it = loader.load();
                 while (it.hasNext()) {
                     it.next();
@@ -1412,14 +1412,15 @@ class PLYLoaderTest {
     @ValueSource(strings = {"property int vertex1\nproperty int other\n",
             "property int other\nproperty int vertex2\n",
             "property list uchar int vertex1\nproperty int vertex2\n"})
-    void load_whenEdgeVertexPropertyMissing_throwsLoaderException(final String properties, @TempDir final Path dir)
+    void load_whenEdgeVertexPropertyMissing_throwsGeometryDataException(final String properties,
+            @TempDir final Path dir)
             throws Exception {
         final var file = writeEdgeFile(dir, properties, "0 1\n");
 
         try (final var loader = new PLYLoader(file)) {
             loader.setEdgesEnabled(true);
 
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1452,7 +1453,7 @@ class PLYLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenEdgesEnabledAndLimitBelowTwo_throwsLoaderException(@TempDir final Path dir) throws Exception {
+    void load_whenEdgesEnabledAndLimitBelowTwo_throwsGeometryDataException(@TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "limit.ply",
                 "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\n"
                         + "element edge 1\nproperty int vertex1\nproperty int vertex2\nend_header\n"
@@ -1461,7 +1462,7 @@ class PLYLoaderTest {
         try (final var loader = new PLYLoader(file, 1)) {
             loader.setEdgesEnabled(true);
 
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1475,7 +1476,7 @@ class PLYLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"0 5\n", "-1 2\n", "0 1.5\n", "0 nan\n"})
-    void next_whenEdgeIndexIsInvalid_throwsLoaderException(final String edges, @TempDir final Path dir)
+    void next_whenEdgeIndexIsInvalid_throwsGeometryDataException(final String edges, @TempDir final Path dir)
             throws Exception {
         final var file = writeEdgeFile(dir, "property float vertex1\nproperty float vertex2\n", edges);
 
@@ -1484,7 +1485,7 @@ class PLYLoaderTest {
             final var iterator = loader.load();
             iterator.next();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -1495,13 +1496,13 @@ class PLYLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenEdgesAreTruncated_throwsLoaderException(@TempDir final Path dir) throws Exception {
+    void next_whenEdgesAreTruncated_throwsGeometryDataException(@TempDir final Path dir) throws Exception {
         final var file = writeEdgeFile(dir, "property int vertex1\nproperty int vertex2\n", "0 1\n1\n", 3);
 
         try (final var loader = new PLYLoader(file)) {
             loader.setEdgesEnabled(true);
 
-            assertThrows(LoaderException.class, () -> {
+            assertThrows(GeometryDataException.class, () -> {
                 final var iterator = loader.load();
                 iterator.next();
                 iterator.next();

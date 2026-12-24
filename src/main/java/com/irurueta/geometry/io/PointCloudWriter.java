@@ -269,13 +269,14 @@ public abstract class PointCloudWriter extends GeometryWriter {
     /**
      * Loads the points and writes them.
      *
-     * @throws LoaderException   if loading fails, writing fails or a lost feature is found and this writer is strict.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if loading fails, writing fails or a lost feature is found and this writer is
+     *                               strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
@@ -306,10 +307,10 @@ public abstract class PointCloudWriter extends GeometryWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if the points cannot be written in this format.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the points cannot be written in this format.
+     * @throws IOException           if an I/O error occurs.
      */
-    protected abstract void writeHeader(OutputStream out, Summary summary) throws LoaderException, IOException;
+    protected abstract void writeHeader(OutputStream out, Summary summary) throws GeometryDataException, IOException;
 
     /**
      * Writes the points of a staged chunk. Its coordinates are relative to the origin of the summary, and it has
@@ -320,21 +321,21 @@ public abstract class PointCloudWriter extends GeometryWriter {
      * @param out     output.
      * @param summary totals found while staging the points.
      * @param chunk   chunk of points whose missing data have been completed.
-     * @throws LoaderException if the points cannot be written in this format.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the points cannot be written in this format.
+     * @throws IOException           if an I/O error occurs.
      */
     protected abstract void writePoints(OutputStream out, Summary summary, DataChunk chunk)
-            throws LoaderException, IOException;
+            throws GeometryDataException, IOException;
 
     /**
      * Writes the end of the output, after all the points.
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if the output cannot be finished.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the output cannot be finished.
+     * @throws IOException           if an I/O error occurs.
      */
-    protected abstract void writeEnd(OutputStream out, Summary summary) throws LoaderException, IOException;
+    protected abstract void writeEnd(OutputStream out, Summary summary) throws GeometryDataException, IOException;
 
     /**
      * Point clouds have no textures, so there is nothing to process.

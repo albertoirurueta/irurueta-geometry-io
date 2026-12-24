@@ -21,8 +21,8 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -48,7 +48,7 @@ import java.util.zip.CRC32;
  * <p>
  * The table of contents is never kept in memory: the entry of a chunk, material or texture is read when it is needed.
  * Every offset, size and count of the file is validated with {@code long} arithmetic before memory is allocated, and
- * any violation is reported as a {@link LoaderException}. Arrays are read through a single reusable buffer of
+ * any violation is reported as a {@link GeometryDataException}. Arrays are read through a single reusable buffer of
  * {@link #BUFFER_SIZE} bytes and its typed views, so each array exists in the heap only once, and arrays larger than
  * 2 GB of file data can be read.
  * <p>
@@ -433,12 +433,12 @@ public final class BinaryV3Decoder {
      * Reads and validates the header. The table of contents is checked to be within the file, and its CRC32 is
      * verified when the file has one.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid.
      */
-    public void readHeader() throws IOException, LoaderException {
+    public void readHeader() throws IOException, GeometryDataException {
         if (fileLength < BinaryV3Format.HEADER_SIZE) {
-            throw new LoaderException("File is too short to contain a header");
+            throw new GeometryDataException("File is too short to contain a header");
         }
 
         fileAccess.seek(0);
@@ -446,46 +446,46 @@ public final class BinaryV3Decoder {
 
         if (!Arrays.equals(buffer, 0, BinaryV3Format.MAGIC_LENGTH, BinaryV3Format.MAGIC, 0,
                 BinaryV3Format.MAGIC_LENGTH)) {
-            throw new LoaderException("Invalid magic bytes");
+            throw new GeometryDataException("Invalid magic bytes");
         }
         if (buffer[BinaryV3Format.HEADER_VERSION_OFFSET] != BinaryV3Format.VERSION) {
-            throw new LoaderException("Unsupported version " + buffer[BinaryV3Format.HEADER_VERSION_OFFSET]);
+            throw new GeometryDataException("Unsupported version " + buffer[BinaryV3Format.HEADER_VERSION_OFFSET]);
         }
         final var order = switch (buffer[BinaryV3Format.HEADER_BYTE_ORDER_OFFSET]) {
             case BinaryV3Format.LITTLE_ENDIAN -> ByteOrder.LITTLE_ENDIAN;
             case BinaryV3Format.BIG_ENDIAN -> ByteOrder.BIG_ENDIAN;
-            default -> throw new LoaderException("Invalid byte order");
+            default -> throw new GeometryDataException("Invalid byte order");
         };
         setOrder(order);
 
         crcEnabled = (byteBuffer.getShort(BinaryV3Format.HEADER_FLAGS_OFFSET) & BinaryV3Format.FLAG_CRC) != 0;
         headerSize = unsigned(BinaryV3Format.HEADER_SIZE_OFFSET);
         if (headerSize < BinaryV3Format.HEADER_SIZE || headerSize > fileLength) {
-            throw new LoaderException("Invalid header size " + headerSize);
+            throw new GeometryDataException("Invalid header size " + headerSize);
         }
         tocOffset = byteBuffer.getLong(BinaryV3Format.HEADER_TOC_OFFSET_OFFSET);
         if (tocOffset < headerSize || tocOffset > fileLength) {
-            throw new LoaderException(TOC_OUT_OF_FILE);
+            throw new GeometryDataException(TOC_OUT_OF_FILE);
         }
         if (byteBuffer.getLong(BinaryV3Format.HEADER_FILE_LENGTH_OFFSET) != fileLength) {
-            throw new LoaderException("The file is truncated or its length is not the declared one");
+            throw new GeometryDataException("The file is truncated or its length is not the declared one");
         }
         final var entryCount = unsigned(BinaryV3Format.HEADER_ENTRY_COUNT_OFFSET);
         entrySize = unsigned(BinaryV3Format.HEADER_ENTRY_SIZE_OFFSET);
         if (entrySize < BinaryV3Format.ENTRY_SIZE) {
-            throw new LoaderException("Invalid entry size " + entrySize);
+            throw new GeometryDataException("Invalid entry size " + entrySize);
         }
         if (entryCount > (fileLength - tocOffset) / entrySize) {
-            throw new LoaderException(TOC_OUT_OF_FILE);
+            throw new GeometryDataException(TOC_OUT_OF_FILE);
         }
         chunkCount = unsigned(BinaryV3Format.HEADER_CHUNK_COUNT_OFFSET);
         materialCount = unsigned(BinaryV3Format.HEADER_MATERIAL_COUNT_OFFSET);
         textureCount = unsigned(BinaryV3Format.HEADER_TEXTURE_COUNT_OFFSET);
         if (chunkCount + materialCount + textureCount > entryCount) {
-            throw new LoaderException("The table of contents has less entries than sections");
+            throw new GeometryDataException("The table of contents has less entries than sections");
         }
         if (materialCount > ChunkArrays.MAX_ARRAY_LENGTH) {
-            throw new LoaderException("Too many materials " + materialCount);
+            throw new GeometryDataException("Too many materials " + materialCount);
         }
         final var tocCrc = unsigned(BinaryV3Format.HEADER_TOC_CRC_OFFSET);
         materials = new Material[0];
@@ -498,10 +498,10 @@ public final class BinaryV3Decoder {
     /**
      * Reads every material, so that chunks share them. It must be called after {@link #readHeader()}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a material is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a material is not valid.
      */
-    public void readMaterials() throws IOException, LoaderException {
+    public void readMaterials() throws IOException, GeometryDataException {
         final var result = new Material[(int) materialCount];
         for (var i = 0; i < result.length; i++) {
             readEntry(chunkCount + i, BinaryV3Format.SECTION_MATERIAL);
@@ -516,15 +516,15 @@ public final class BinaryV3Decoder {
      * image. It must be called after {@link #readHeader()}.
      *
      * @param handler handler of the textures.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a texture is not valid, or the handler fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a texture is not valid, or the handler fails.
      */
-    public void readTextures(final TextureHandler handler) throws IOException, LoaderException {
+    public void readTextures(final TextureHandler handler) throws IOException, GeometryDataException {
         for (var i = 0L; i < textureCount; i++) {
             readEntry(chunkCount + materialCount + i, BinaryV3Format.SECTION_TEXTURE);
             verifyEntryCrc("texture " + i);
             if (entryDataSize < BinaryV3Format.TEXTURE_HEADER_SIZE) {
-                throw new LoaderException("Texture section is too small");
+                throw new GeometryDataException("Texture section is too small");
             }
             final var sectionOffset = entryOffset;
             final var sectionSize = entryDataSize;
@@ -537,7 +537,7 @@ public final class BinaryV3Decoder {
             final var imageLength = byteBuffer.getLong(TEXTURE_IMAGE_LENGTH_OFFSET);
             if (textureHeaderSize < BinaryV3Format.TEXTURE_HEADER_SIZE || textureHeaderSize > sectionSize
                     || imageLength < 0 || imageLength > sectionSize - textureHeaderSize) {
-                throw new LoaderException("Invalid texture header");
+                throw new GeometryDataException("Invalid texture header");
             }
             fileAccess.seek(sectionOffset + textureHeaderSize);
             handler.onTexture(id, width, height, imageLength);
@@ -550,16 +550,16 @@ public final class BinaryV3Decoder {
      *
      * @param index position of the chunk, from zero.
      * @return description of the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
-    public ChunkSplitter.StoredChunk readStoredChunk(final long index) throws IOException, LoaderException {
+    public ChunkSplitter.StoredChunk readStoredChunk(final long index) throws IOException, GeometryDataException {
         readEntry(index, BinaryV3Format.SECTION_CHUNK);
         verifyEntryCrc("chunk " + index);
         final var sectionOffset = entryOffset;
         final var sectionSize = entryDataSize;
         if (sectionSize < BinaryV3Format.CHUNK_HEADER_SIZE) {
-            throw new LoaderException("Chunk section is too small");
+            throw new GeometryDataException("Chunk section is too small");
         }
 
         fileAccess.seek(sectionOffset);
@@ -572,14 +572,14 @@ public final class BinaryV3Decoder {
         final var descriptorSize = unsigned(CHUNK_DESCRIPTOR_SIZE_OFFSET);
         final var primitiveType = PrimitiveType.forValue((int) primitive);
         if (primitiveType == null) {
-            throw new LoaderException("Unsupported primitive type " + primitive);
+            throw new GeometryDataException("Unsupported primitive type " + primitive);
         }
         if (materialIndex < BinaryV3Format.NO_MATERIAL || materialIndex >= materials.length) {
-            throw new LoaderException("Invalid material index " + materialIndex);
+            throw new GeometryDataException("Invalid material index " + materialIndex);
         }
         if (descriptorSize < BinaryV3Format.DESCRIPTOR_SIZE
                 || attributeCount > (sectionSize - BinaryV3Format.CHUNK_HEADER_SIZE) / descriptorSize) {
-            throw new LoaderException("Invalid attribute descriptors");
+            throw new GeometryDataException("Invalid attribute descriptors");
         }
 
         final var box = new float[BOX_FLOATS];
@@ -606,10 +606,10 @@ public final class BinaryV3Decoder {
      *
      * @param stored description of the chunk.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
-    public DataChunk readChunk(final ChunkSplitter.StoredChunk stored) throws IOException, LoaderException {
+    public DataChunk readChunk(final ChunkSplitter.StoredChunk stored) throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         final var box = stored.box();
         chunk.setMinX(box[0]);
@@ -661,10 +661,10 @@ public final class BinaryV3Decoder {
      *
      * @param index position of the chunk, from zero.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
-    DataChunk readChunk(final long index) throws IOException, LoaderException {
+    DataChunk readChunk(final long index) throws IOException, GeometryDataException {
         return readChunk(readStoredChunk(index));
     }
 
@@ -673,11 +673,11 @@ public final class BinaryV3Decoder {
      *
      * @param stored description of the chunk.
      * @param chunk  chunk to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
     private void readAdditionalArrays(final ChunkSplitter.StoredChunk stored, final DataChunk chunk)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var descriptor = stored.secondTexCoords();
         if (descriptor != null) {
             chunk.setSecondTextureCoordinatesData(readFloats(descriptor));
@@ -741,15 +741,15 @@ public final class BinaryV3Decoder {
      * Fills the first bytes of the buffer from the file access.
      *
      * @param length number of bytes to read, which cannot exceed the size of the buffer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
-    private void readFully(final int length) throws IOException, LoaderException {
+    private void readFully(final int length) throws IOException, GeometryDataException {
         var read = 0;
         while (read < length) {
             final var n = fileAccess.read(buffer, read, length - read);
             if (n <= 0) {
-                throw new LoaderException("Unexpected end of file");
+                throw new GeometryDataException("Unexpected end of file");
             }
             read += n;
         }
@@ -762,11 +762,11 @@ public final class BinaryV3Decoder {
      * @param offset   offset of the range.
      * @param size     size of the range.
      * @param name     name of the range, for the message of the exception.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the CRC32 does not match.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the CRC32 does not match.
      */
     private void verifyCrc(final long expected, final long offset, final long size, final String name)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var crc = new CRC32();
         fileAccess.seek(offset);
         var remaining = size;
@@ -777,7 +777,7 @@ public final class BinaryV3Decoder {
             remaining -= length;
         }
         if (crc.getValue() != expected) {
-            throw new LoaderException("Wrong CRC32 of " + name);
+            throw new GeometryDataException("Wrong CRC32 of " + name);
         }
     }
 
@@ -785,10 +785,10 @@ public final class BinaryV3Decoder {
      * Verifies the CRC32 of the last entry read, when the file has CRC32.
      *
      * @param name name of the section, for the message of the exception.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the CRC32 does not match.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the CRC32 does not match.
      */
-    private void verifyEntryCrc(final String name) throws IOException, LoaderException {
+    private void verifyEntryCrc(final String name) throws IOException, GeometryDataException {
         if (crcEnabled) {
             verifyCrc(entryCrc, entryOffset, entryDataSize, name);
         }
@@ -800,21 +800,21 @@ public final class BinaryV3Decoder {
      *
      * @param index        position of the entry.
      * @param expectedType expected type of the entry.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the entry is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the entry is not valid.
      */
-    private void readEntry(final long index, final int expectedType) throws IOException, LoaderException {
+    private void readEntry(final long index, final int expectedType) throws IOException, GeometryDataException {
         fileAccess.seek(tocOffset + index * entrySize);
         readFully(BinaryV3Format.ENTRY_SIZE);
         if (unsigned(0) != expectedType) {
-            throw new LoaderException("Unexpected type of section " + unsigned(0) + " in entry " + index);
+            throw new GeometryDataException("Unexpected type of section " + unsigned(0) + " in entry " + index);
         }
         entryCrc = unsigned(BinaryV3Format.ENTRY_CRC_OFFSET);
         entryOffset = byteBuffer.getLong(BinaryV3Format.ENTRY_OFFSET_OFFSET);
         entryDataSize = byteBuffer.getLong(BinaryV3Format.ENTRY_SIZE_OFFSET);
         if (entryOffset < headerSize || entryOffset > fileLength || entryDataSize < 0
                 || entryDataSize > fileLength - entryOffset) {
-            throw new LoaderException("Section of entry " + index + " is out of the file");
+            throw new GeometryDataException("Section of entry " + index + " is out of the file");
         }
     }
 
@@ -822,14 +822,14 @@ public final class BinaryV3Decoder {
      * Reads the material at the last entry read.
      *
      * @return the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the material is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the material is not valid.
      */
-    private Material readMaterial() throws IOException, LoaderException {
+    private Material readMaterial() throws IOException, GeometryDataException {
         final var start = entryOffset;
         final var end = entryOffset + entryDataSize;
         if (entryDataSize < BinaryV3Format.MATERIAL_HEADER_SIZE) {
-            throw new LoaderException("Material section is too small");
+            throw new GeometryDataException("Material section is too small");
         }
         fileAccess.seek(start);
         readFully(BinaryV3Format.MATERIAL_HEADER_SIZE);
@@ -840,7 +840,7 @@ public final class BinaryV3Decoder {
         var position = start + BinaryV3Format.MATERIAL_HEADER_SIZE;
         for (var i = 0L; i < propertyCount; i++) {
             if (end - position < BinaryV3Format.PROPERTY_HEADER_SIZE) {
-                throw new LoaderException(PROPERTY_OUT_OF_SECTION);
+                throw new GeometryDataException(PROPERTY_OUT_OF_SECTION);
             }
             fileAccess.seek(position);
             readFully(BinaryV3Format.PROPERTY_HEADER_SIZE);
@@ -849,13 +849,13 @@ public final class BinaryV3Decoder {
             final var count = unsigned(PROPERTY_COUNT_OFFSET);
             final var size = componentSize(type);
             if (size == 0) {
-                throw new LoaderException("Unsupported component type " + type + " of a material property");
+                throw new GeometryDataException("Unsupported component type " + type + " of a material property");
             }
             final var dataSize = count * size;
             position += BinaryV3Format.PROPERTY_HEADER_SIZE;
             final var paddedSize = BinaryV3Format.align(dataSize);
             if (paddedSize > end - position) {
-                throw new LoaderException(PROPERTY_OUT_OF_SECTION);
+                throw new GeometryDataException(PROPERTY_OUT_OF_SECTION);
             }
             readProperty(material, tag, type, count);
             position += paddedSize;
@@ -871,11 +871,11 @@ public final class BinaryV3Decoder {
      * @param tag      tag of the property.
      * @param type     component type of the property.
      * @param count    number of components of the property.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the property is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
      */
     private void readProperty(final Material material, final int tag, final int type, final long count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (tag) {
             case BinaryV3Format.PROPERTY_AMBIENT_COLOR -> {
                 readPropertyData(type, count, BinaryV3Format.TYPE_UNSIGNED_BYTE, COLOR_PROPERTY_COMPONENTS);
@@ -901,7 +901,7 @@ public final class BinaryV3Decoder {
                 readPropertyData(type, count, BinaryV3Format.TYPE_INT, 1);
                 final var illumination = Illumination.forValue(byteBuffer.getInt(0));
                 if (illumination == null) {
-                    throw new LoaderException("Invalid illumination");
+                    throw new GeometryDataException("Invalid illumination");
                 }
                 material.setIllumination(illumination);
             }
@@ -939,11 +939,11 @@ public final class BinaryV3Decoder {
      * @param tag      tag of the property.
      * @param type     component type of the property.
      * @param count    number of components of the property.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the property is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
      */
     private void readPbrOrSamplingProperty(final Material material, final int tag, final int type, final long count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (tag) {
             case BinaryV3Format.PROPERTY_BASE_COLOR -> {
                 readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, BASE_COLOR_COMPONENTS);
@@ -965,7 +965,7 @@ public final class BinaryV3Decoder {
                 readPropertyData(type, count, BinaryV3Format.TYPE_INT, 1);
                 final var alphaMode = AlphaMode.forValue(byteBuffer.getInt(0));
                 if (alphaMode == null) {
-                    throw new LoaderException("Invalid alpha mode");
+                    throw new GeometryDataException("Invalid alpha mode");
                 }
                 material.setAlphaMode(alphaMode);
             }
@@ -989,11 +989,12 @@ public final class BinaryV3Decoder {
      * @param tag      tag of the property.
      * @param type     component type of the property.
      * @param count    number of components of the property.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the property is not valid, or the material has not the texture that it refers to.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid, or the material has not the texture that it refers
+     *                               to.
      */
     private void readSamplingProperty(final Material material, final int tag, final int type, final long count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (isInTextureRange(tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA)) {
             final var texture = textureOf(material, tag - BinaryV3Format.PROPERTY_SCALE_OFFSET_DELTA);
             readPropertyData(type, count, BinaryV3Format.TYPE_FLOAT, SCALE_OFFSET_COMPONENTS);
@@ -1008,10 +1009,10 @@ public final class BinaryV3Decoder {
             final var wrapV = TextureWrapMode.forValue(byteBuffer.getInt(FOUR_BYTES));
             final var set = byteBuffer.getInt(EIGHT_BYTES);
             if (wrapU == null || wrapV == null) {
-                throw new LoaderException("Invalid texture wrap mode");
+                throw new GeometryDataException("Invalid texture wrap mode");
             }
             if (set != 0 && set != 1) {
-                throw new LoaderException("Invalid texture coordinates set " + set);
+                throw new GeometryDataException("Invalid texture coordinates set " + set);
             }
             texture.setWrapModeU(wrapU);
             texture.setWrapModeV(wrapV);
@@ -1035,9 +1036,9 @@ public final class BinaryV3Decoder {
      * @param material material to be read.
      * @param tag      tag of the texture property.
      * @return texture of the material.
-     * @throws LoaderException if the material has no texture for the tag.
+     * @throws GeometryDataException if the material has no texture for the tag.
      */
-    private static Texture textureOf(final Material material, final int tag) throws LoaderException {
+    private static Texture textureOf(final Material material, final int tag) throws GeometryDataException {
         final var texture = switch (tag) {
             case BinaryV3Format.PROPERTY_AMBIENT_TEXTURE -> material.getAmbientTextureMap();
             case BinaryV3Format.PROPERTY_DIFFUSE_TEXTURE -> material.getDiffuseTextureMap();
@@ -1052,7 +1053,7 @@ public final class BinaryV3Decoder {
             default -> material.getOcclusionTextureMap();
         };
         if (texture == null) {
-            throw new LoaderException("Texture sampling without its texture");
+            throw new GeometryDataException("Texture sampling without its texture");
         }
         return texture;
     }
@@ -1073,10 +1074,10 @@ public final class BinaryV3Decoder {
      * @param type  component type of the property.
      * @param count number of components of the property.
      * @return texture referred by the property.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the property is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the property is not valid.
      */
-    private Texture readTextureProperty(final int type, final long count) throws IOException, LoaderException {
+    private Texture readTextureProperty(final int type, final long count) throws IOException, GeometryDataException {
         readPropertyData(type, count, BinaryV3Format.TYPE_INT, TEXTURE_PROPERTY_COMPONENTS);
         final var texture = new Texture(byteBuffer.getInt(0));
         texture.setWidth(byteBuffer.getInt(PROPERTY_TEXTURE_WIDTH_OFFSET));
@@ -1091,13 +1092,13 @@ public final class BinaryV3Decoder {
      * @param count         number of components of the property.
      * @param expectedType  expected component type.
      * @param expectedCount expected number of components.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the type or the count are not the expected ones.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the type or the count are not the expected ones.
      */
     private void readPropertyData(final int type, final long count, final int expectedType, final int expectedCount)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (type != expectedType || count != expectedCount) {
-            throw new LoaderException("Invalid type or number of components of a material property");
+            throw new GeometryDataException("Invalid type or number of components of a material property");
         }
         readFully((int) count * componentSize(type));
     }
@@ -1114,13 +1115,13 @@ public final class BinaryV3Decoder {
      * @param descriptorSize size of each descriptor.
      * @param extras         list where the extra attributes are added.
      * @return descriptors indexed by semantic (except the extra attributes), with null for the missing ones.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a descriptor is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a descriptor is not valid.
      */
     private ChunkSplitter.StoredArray[] readDescriptors(
             final long sectionOffset, final long sectionSize, final long vertexCount, final long indexCount,
             final long attributeCount, final long descriptorSize, final List<ChunkSplitter.StoredAttribute> extras)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new ChunkSplitter.StoredArray[BinaryV3Format.SEMANTIC_EXTRA + 1];
         final var names = new HashSet<String>();
         final var tableEnd = BinaryV3Format.CHUNK_HEADER_SIZE + attributeCount * descriptorSize;
@@ -1136,7 +1137,7 @@ public final class BinaryV3Decoder {
             final var s = (int) semantic;
             final var isExtra = s == BinaryV3Format.SEMANTIC_EXTRA;
             if (!isExtra && result[s] != null) {
-                throw new LoaderException("Duplicated attribute " + s);
+                throw new GeometryDataException("Duplicated attribute " + s);
             }
 
             final var type = (int) unsigned(DESCRIPTOR_TYPE_OFFSET);
@@ -1151,27 +1152,27 @@ public final class BinaryV3Decoder {
 
             if (!isValidCount(s, count, vertexCount, indexCount) || !isValidComponents(s, components)
                     || !isValidType(s, type)) {
-                throw new LoaderException("Invalid attribute " + s);
+                throw new GeometryDataException("Invalid attribute " + s);
             }
             final var elementSize = componentSize(type);
             final var elements = count * components;
             if (elements > ChunkArrays.MAX_ARRAY_LENGTH || size != elements * elementSize) {
-                throw new LoaderException("Invalid size of attribute " + s);
+                throw new GeometryDataException("Invalid size of attribute " + s);
             }
             if (offset < tableEnd || offset % elementSize != 0 || offset > sectionSize
                     || size > sectionSize - offset) {
-                throw new LoaderException("Attribute " + s + " is out of the chunk");
+                throw new GeometryDataException("Attribute " + s + " is out of the chunk");
             }
 
             final var array = new ChunkSplitter.StoredArray(sectionOffset + offset, (int) elementSize,
                     (int) components, (int) elements);
             if (isExtra) {
                 if (readSize != BinaryV3Format.DESCRIPTOR_SIZE_WITH_NAME) {
-                    throw new LoaderException("Extra attribute without name");
+                    throw new GeometryDataException("Extra attribute without name");
                 }
                 final var name = readAttributeName(sectionOffset, sectionSize, tableEnd, nameOffset, nameLength);
                 if (!names.add(name)) {
-                    throw new LoaderException("Duplicated attribute name " + name);
+                    throw new GeometryDataException("Duplicated attribute name " + name);
                 }
                 extras.add(new ChunkSplitter.StoredAttribute(name, array));
             } else {
@@ -1181,7 +1182,7 @@ public final class BinaryV3Decoder {
         final var colors = result[BinaryV3Format.SEMANTIC_COLORS];
         final var floatColors = result[BinaryV3Format.SEMANTIC_FLOAT_COLORS];
         if (colors != null && floatColors != null && colors.components() != floatColors.components()) {
-            throw new LoaderException("Colors and float colors have different components");
+            throw new GeometryDataException("Colors and float colors have different components");
         }
         return result;
     }
@@ -1195,15 +1196,15 @@ public final class BinaryV3Decoder {
      * @param nameOffset    offset of the name, from the start of the section.
      * @param nameLength    length of the name, in bytes.
      * @return the name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is not valid.
      */
     private String readAttributeName(
             final long sectionOffset, final long sectionSize, final long tableEnd, final long nameOffset,
-            final long nameLength) throws IOException, LoaderException {
+            final long nameLength) throws IOException, GeometryDataException {
         if (nameLength < 1 || nameLength > BinaryV3Format.MAX_NAME_LENGTH || nameOffset < tableEnd
                 || nameOffset > sectionSize || nameLength > sectionSize - nameOffset) {
-            throw new LoaderException("Invalid name of an attribute");
+            throw new GeometryDataException("Invalid name of an attribute");
         }
         fileAccess.seek(sectionOffset + nameOffset);
         return readString((int) nameLength);
@@ -1214,10 +1215,10 @@ public final class BinaryV3Decoder {
      *
      * @param array location of the bytes of the name, or null.
      * @return the name, or null if the chunk has no name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
-    private String readName(final ChunkSplitter.StoredArray array) throws IOException, LoaderException {
+    private String readName(final ChunkSplitter.StoredArray array) throws IOException, GeometryDataException {
         if (array == null) {
             return null;
         }
@@ -1230,10 +1231,10 @@ public final class BinaryV3Decoder {
      *
      * @param length number of bytes, which cannot exceed the size of the buffer.
      * @return the string.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
-    private String readString(final int length) throws IOException, LoaderException {
+    private String readString(final int length) throws IOException, GeometryDataException {
         readFully(length);
         return new String(buffer, 0, length, StandardCharsets.UTF_8);
     }
@@ -1243,11 +1244,11 @@ public final class BinaryV3Decoder {
      *
      * @param array location of the 16 values, in column-major order, or null.
      * @return the transformation, or null if the chunk has none.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before, or a value is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before, or a value is not finite.
      */
     private ProjectiveTransformation3D readTransform(final ChunkSplitter.StoredArray array)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (array == null) {
             return null;
         }
@@ -1258,13 +1259,13 @@ public final class BinaryV3Decoder {
             for (var i = 0; i < MATRIX_VALUES; i++) {
                 final var value = byteBuffer.getDouble(i * Double.BYTES);
                 if (!Double.isFinite(value)) {
-                    throw new LoaderException("Transform with values that are not finite");
+                    throw new GeometryDataException("Transform with values that are not finite");
                 }
                 matrix.setElementAt(i % MATRIX_SIZE, i / MATRIX_SIZE, value);
             }
             return new ProjectiveTransformation3D(matrix);
         } catch (final WrongSizeException e) {
-            throw new LoaderException(e);
+            throw new GeometryDataException(e);
         }
     }
 
@@ -1273,10 +1274,10 @@ public final class BinaryV3Decoder {
      *
      * @param descriptor descriptor of the array.
      * @return array.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
-    private float[] readFloats(final ChunkSplitter.StoredArray descriptor) throws IOException, LoaderException {
+    private float[] readFloats(final ChunkSplitter.StoredArray descriptor) throws IOException, GeometryDataException {
         final var result = new float[descriptor.length()];
         fileAccess.seek(descriptor.offset());
         final var step = BUFFER_SIZE / Float.BYTES;
@@ -1296,10 +1297,10 @@ public final class BinaryV3Decoder {
      *
      * @param descriptor descriptor of the array.
      * @return array.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
      */
-    private short[] readColors(final ChunkSplitter.StoredArray descriptor) throws IOException, LoaderException {
+    private short[] readColors(final ChunkSplitter.StoredArray descriptor) throws IOException, GeometryDataException {
         final var result = new short[descriptor.length()];
         fileAccess.seek(descriptor.offset());
         var done = 0;
@@ -1320,11 +1321,11 @@ public final class BinaryV3Decoder {
      * @param descriptor  descriptor of the array.
      * @param vertexCount number of vertices of the chunk.
      * @return array.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is not lower than the number of vertices, or the file ends before.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not lower than the number of vertices, or the file ends before.
      */
     private int[] readIndices(final ChunkSplitter.StoredArray descriptor, final long vertexCount)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new int[descriptor.length()];
         final var size = descriptor.componentSize();
         fileAccess.seek(descriptor.offset());
@@ -1351,7 +1352,7 @@ public final class BinaryV3Decoder {
             }
             for (var i = done; i < done + n; i++) {
                 if (result[i] < 0 || result[i] >= vertexCount) {
-                    throw new LoaderException("Index " + result[i] + " out of range");
+                    throw new GeometryDataException("Index " + result[i] + " out of range");
                 }
             }
             done += n;
@@ -1446,10 +1447,10 @@ public final class BinaryV3Decoder {
          * @param width       width of the texture.
          * @param height      height of the texture.
          * @param imageLength length of the image, in bytes.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the texture cannot be processed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the texture cannot be processed.
          */
-        void onTexture(int id, int width, int height, long imageLength) throws IOException, LoaderException;
+        void onTexture(int id, int width, int height, long imageLength) throws IOException, GeometryDataException;
     }
 
     /**

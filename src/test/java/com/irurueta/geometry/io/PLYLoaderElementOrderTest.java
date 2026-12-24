@@ -275,14 +275,14 @@ class PLYLoaderElementOrderTest {
      */
     @ParameterizedTest
     @MethodSource("binaryFormats")
-    void load_whenEdgesAreTruncated_throwsLoaderException(final String format) throws Exception {
+    void load_whenEdgesAreTruncated_throwsGeometryDataException(final String format) throws Exception {
         final var path = writeFile(format, List.of(VERTEX, FACE, EDGE)).toPath();
         final var contents = Files.readAllBytes(path);
         Files.write(path, Arrays.copyOf(contents, contents.length - 1));
 
         try (var loader = new PLYLoader(path.toFile())) {
             loader.setEdgesEnabled(true);
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -295,13 +295,13 @@ class PLYLoaderElementOrderTest {
      */
     @ParameterizedTest
     @MethodSource("binaryFormats")
-    void load_whenVerticesAfterFacesAreTruncated_throwsLoaderException(final String format) throws Exception {
+    void load_whenVerticesAfterFacesAreTruncated_throwsGeometryDataException(final String format) throws Exception {
         final var path = writeFile(format, List.of(FACE, VERTEX)).toPath();
         final var contents = Files.readAllBytes(path);
         Files.write(path, Arrays.copyOf(contents, contents.length - 1));
 
         try (var loader = new PLYLoader(path.toFile())) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }

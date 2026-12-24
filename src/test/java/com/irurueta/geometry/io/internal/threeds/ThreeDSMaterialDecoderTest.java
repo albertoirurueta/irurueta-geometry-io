@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import com.irurueta.geometry.io.ThreeDSMaterial;
@@ -175,11 +175,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that every property in its integer form is read and the file access is left at the end of the entry.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenIntegerProperties_setsEveryProperty() throws IOException, LoaderException {
+    void read_whenIntegerProperties_setsEveryProperty() throws IOException, GeometryDataException {
         final var spec = new ThreeDSTestFileBuilder.MaterialSpec(NAME)
                 .color24(ThreeDSChunk.MAT_AMBIENT, ThreeDSChunk.COLOR_24, RED, GREEN, BLUE)
                 .color24(ThreeDSChunk.MAT_DIFFUSE, ThreeDSChunk.COLOR_24, OTHER_RED, OTHER_GREEN, OTHER_BLUE)
@@ -219,11 +219,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that every property in its float form is read, rounding and scaling it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenFloatProperties_setsEveryProperty() throws IOException, LoaderException {
+    void read_whenFloatProperties_setsEveryProperty() throws IOException, GeometryDataException {
         final var spec = new ThreeDSTestFileBuilder.MaterialSpec(NAME)
                 .colorF(ThreeDSChunk.MAT_AMBIENT, ThreeDSChunk.COLOR_F, 0.0f, HALF, 1.0f)
                 .colorF(ThreeDSChunk.MAT_DIFFUSE, ThreeDSChunk.COLOR_F, -1.0f, 2.0f, FIFTH)
@@ -252,11 +252,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that shininess 0 and 100 give the coefficients 1 and 1024, and that percentages are clamped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenShininessBounds_setsCoefficientAndClamps() throws IOException, LoaderException {
+    void read_whenShininessBounds_setsCoefficientAndClamps() throws IOException, GeometryDataException {
         assertEquals(1.0f, readSpec(new ThreeDSTestFileBuilder.MaterialSpec(NAME)
                 .percentage(ThreeDSChunk.MAT_SHININESS, 0)).getSpecularCoefficient(), TOLERANCE);
         assertEquals(MAX_COEFFICIENT, readSpec(new ThreeDSTestFileBuilder.MaterialSpec(NAME)
@@ -272,11 +272,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that a linear colour alone is used.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenOnlyLinearColor_usesIt() throws IOException, LoaderException {
+    void read_whenOnlyLinearColor_usesIt() throws IOException, GeometryDataException {
         final var spec = new ThreeDSTestFileBuilder.MaterialSpec(NAME)
                 .color24(ThreeDSChunk.MAT_AMBIENT, ThreeDSChunk.LIN_COLOR_24, RED, GREEN, BLUE)
                 .colorF(ThreeDSChunk.MAT_DIFFUSE, ThreeDSChunk.LIN_COLOR_F, 1.0f, 0.0f, 0.0f);
@@ -291,11 +291,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that the plain colour is preferred over the linear one, in either order.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenLinearAndPlainColor_prefersPlain() throws IOException, LoaderException {
+    void read_whenLinearAndPlainColor_prefersPlain() throws IOException, GeometryDataException {
         final var linear = chunk(ThreeDSChunk.LIN_COLOR_24, new byte[]{1, 2, 3});
         final var plain = chunk(ThreeDSChunk.COLOR_24, new byte[]{(byte) RED, (byte) GREEN, (byte) BLUE});
         final var first = readEntry(chunk(ThreeDSChunk.MAT_DIFFUSE, concat(linear, plain)));
@@ -310,11 +310,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that property chunks without usable child leave the properties unset.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenPropertiesWithoutChild_leavesThemUnset() throws IOException, LoaderException {
+    void read_whenPropertiesWithoutChild_leavesThemUnset() throws IOException, GeometryDataException {
         final var unknown = chunk(0x4321, new byte[1]);
         final var material = readEntry(
                 chunk(ThreeDSChunk.MAT_AMBIENT, new byte[0]),
@@ -336,11 +336,11 @@ class ThreeDSMaterialDecoderTest {
     /**
      * Checks that unknown chunks are skipped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     @Test
-    void read_whenUnknownChildren_skipsThem() throws IOException, LoaderException {
+    void read_whenUnknownChildren_skipsThem() throws IOException, GeometryDataException {
         final var material = readEntry(
                 chunk(ThreeDSChunk.MAT_SHADING, ushort(3)),
                 chunk(ThreeDSChunk.MAT_NAME, name(NAME)),
@@ -356,17 +356,17 @@ class ThreeDSMaterialDecoderTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void read_whenTruncatedChild_throwsLoaderException() throws IOException {
+    void read_whenTruncatedChild_throwsGeometryDataException() throws IOException {
         final var shortColor = chunk(ThreeDSChunk.MAT_DIFFUSE, chunk(ThreeDSChunk.COLOR_24, new byte[]{1, 2}));
         final var shortFloat = chunk(ThreeDSChunk.MAT_SHININESS,
                 chunk(ThreeDSChunk.FLOAT_PERCENTAGE, new byte[]{1, 2}));
         final var shortInt = chunk(ThreeDSChunk.MAT_SHININESS, chunk(ThreeDSChunk.INT_PERCENTAGE, new byte[]{1}));
         final var badSize = chunk(ThreeDSChunk.MAT_DIFFUSE, 100, new byte[1]);
 
-        assertThrows(LoaderException.class, () -> readEntry(shortColor));
-        assertThrows(LoaderException.class, () -> readEntry(shortFloat));
-        assertThrows(LoaderException.class, () -> readEntry(shortInt));
-        assertThrows(LoaderException.class, () -> readEntry(badSize));
+        assertThrows(GeometryDataException.class, () -> readEntry(shortColor));
+        assertThrows(GeometryDataException.class, () -> readEntry(shortFloat));
+        assertThrows(GeometryDataException.class, () -> readEntry(shortInt));
+        assertThrows(GeometryDataException.class, () -> readEntry(badSize));
     }
 
     /**
@@ -375,14 +375,14 @@ class ThreeDSMaterialDecoderTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void read_whenNonFiniteFloat_throwsLoaderException() throws IOException {
+    void read_whenNonFiniteFloat_throwsGeometryDataException() throws IOException {
         final var nanColor = chunk(ThreeDSChunk.MAT_DIFFUSE,
                 chunk(ThreeDSChunk.COLOR_F, floats(0.0f, Float.NaN, 0.0f)));
         final var infinitePercentage = chunk(ThreeDSChunk.MAT_TRANSPARENCY,
                 chunk(ThreeDSChunk.FLOAT_PERCENTAGE, floats(Float.POSITIVE_INFINITY)));
 
-        assertThrows(LoaderException.class, () -> readEntry(nanColor));
-        assertThrows(LoaderException.class, () -> readEntry(infinitePercentage));
+        assertThrows(GeometryDataException.class, () -> readEntry(nanColor));
+        assertThrows(GeometryDataException.class, () -> readEntry(infinitePercentage));
     }
 
     /**
@@ -390,11 +390,11 @@ class ThreeDSMaterialDecoderTest {
      *
      * @param spec material to write.
      * @return the material read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     private ThreeDSMaterial readSpec(final ThreeDSTestFileBuilder.MaterialSpec spec)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var bytes = new ThreeDSTestFileBuilder().material(spec).build();
         try (final var fileAccess = open(bytes, false)) {
             return ThreeDSMaterialDecoder.read(fileAccess, goToEntry(fileAccess), ID);
@@ -406,10 +406,10 @@ class ThreeDSMaterialDecoderTest {
      *
      * @param children chunks inside the entry.
      * @return the material read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
-    private ThreeDSMaterial readEntry(final byte[]... children) throws IOException, LoaderException {
+    private ThreeDSMaterial readEntry(final byte[]... children) throws IOException, GeometryDataException {
         final var bytes = new ThreeDSTestFileBuilder()
                 .rawDataChunk(ThreeDSChunk.MAT_ENTRY, ThreeDSTestFileBuilder.COMPUTED_SIZE, concat(children))
                 .build();
@@ -426,11 +426,11 @@ class ThreeDSMaterialDecoderTest {
      *
      * @param fileAccess file access at the start of the file.
      * @return header of the material entry.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is invalid.
      */
     private static ThreeDSChunk goToEntry(final AbstractFileAccess fileAccess)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         ThreeDSChunk.load(fileAccess);
         final var version = ThreeDSChunk.load(fileAccess);
         fileAccess.seek(version.getEndStreamPosition());

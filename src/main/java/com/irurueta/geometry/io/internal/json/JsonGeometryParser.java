@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
@@ -29,8 +29,8 @@ import java.io.IOException;
  * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
  * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
  * {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time. Every violation of the format is
- * reported as a {@link LoaderException}. Instances are not thread safe, and the textures and materials must not be
- * read while chunks are being iterated.
+ * reported as a {@link GeometryDataException}. Instances are not thread safe, and the textures and materials must not
+ * be read while chunks are being iterated.
  */
 public interface JsonGeometryParser {
 
@@ -89,31 +89,31 @@ public interface JsonGeometryParser {
     /**
      * Checks the document and finds the textures and the chunks, keeping their positions. The chunks are not read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
-    void readStructure() throws IOException, LoaderException;
+    void readStructure() throws IOException, GeometryDataException;
 
     /**
      * Reads the textures, passing each one to the handler.
      *
      * @param handler handler of the textures.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if a texture is not valid, the number of textures is not the declared one, or the
+     * @throws GeometryDataException if a texture is not valid, the number of textures is not the declared one, or the
      *                               handler fails.
      * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
      */
-    void readTextures(TextureHandler handler) throws IOException, LoaderException;
+    void readTextures(TextureHandler handler) throws IOException, GeometryDataException;
 
     /**
      * Reads the materials that are stored apart from the chunks (version 2). It must be called before
      * {@link #hasNextChunk()}. In version 1 there are none, because each chunk has its own material.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if a material is not valid or the number of materials is not the declared one.
+     * @throws GeometryDataException if a material is not valid or the number of materials is not the declared one.
      * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
      */
-    void readMaterials() throws IOException, LoaderException;
+    void readMaterials() throws IOException, GeometryDataException;
 
     /**
      * Indicates if there is another chunk. The first call starts the iteration, and the call that returns false
@@ -121,19 +121,19 @@ public interface JsonGeometryParser {
      *
      * @return true if {@link #readChunk()} can be called.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if the chunks or the end of the document are not valid.
+     * @throws GeometryDataException if the chunks or the end of the document are not valid.
      * @throws IllegalStateException if the structure or the materials have not been read.
      */
-    boolean hasNextChunk() throws IOException, LoaderException;
+    boolean hasNextChunk() throws IOException, GeometryDataException;
 
     /**
      * Reads the next chunk. {@link #hasNextChunk()} must have returned true.
      *
      * @return the chunk, which is consistent: array lengths, indices and colours have been checked.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
-    DataChunk readChunk() throws IOException, LoaderException;
+    DataChunk readChunk() throws IOException, GeometryDataException;
 
     /**
      * Reads the next chunk, which is not returned whole when it has more vertices than a limit: its arrays are copied
@@ -145,10 +145,10 @@ public interface JsonGeometryParser {
      * @param maxVertices maximum number of vertices of a chunk that is returned whole.
      * @param staging     staging file, or null to return every chunk whole.
      * @return the chunk, or the description of the staged chunk. Exactly one of the two is not null.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
-    ChunkResult readChunk(int maxVertices, ChunkStaging staging) throws IOException, LoaderException;
+    ChunkResult readChunk(int maxVertices, ChunkStaging staging) throws IOException, GeometryDataException;
 
     /**
      * Result of reading a chunk with a limit of vertices.
@@ -176,11 +176,11 @@ public interface JsonGeometryParser {
          * @param remoteId  remote id of the texture, or null.
          * @param image     source of the embedded image, which can be copied by blocks while this method runs, or
          *                  null if the image is not embedded.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the texture cannot be processed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the texture cannot be processed.
          */
         void onTexture(int id, int width, int height, String remoteUrl, String remoteId, ImageSource image)
-                throws IOException, LoaderException;
+                throws IOException, GeometryDataException;
     }
 
     /**
@@ -194,9 +194,9 @@ public interface JsonGeometryParser {
          *
          * @param sink receives the bytes of the image.
          * @return number of bytes of the image.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the image is not valid base64, or the sink fails.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the image is not valid base64, or the sink fails.
          */
-        long copyTo(Base64Sink sink) throws IOException, LoaderException;
+        long copyTo(Base64Sink sink) throws IOException, GeometryDataException;
     }
 }

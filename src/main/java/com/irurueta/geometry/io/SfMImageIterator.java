@@ -34,10 +34,10 @@ public interface SfMImageIterator extends AutoCloseable {
      * Reads the next image.
      *
      * @return next image.
-     * @throws LoaderException if the file is malformed.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
      */
-    SfMImage next() throws LoaderException, IOException;
+    SfMImage next() throws GeometryDataException, IOException;
 
     /**
      * Releases the file and unlocks the loader.

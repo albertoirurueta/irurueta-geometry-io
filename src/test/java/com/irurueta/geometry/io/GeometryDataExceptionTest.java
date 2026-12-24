@@ -22,9 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
- * Unit tests for {@link LoaderException}.
+ * Unit tests for {@link GeometryDataException}.
  */
-class LoaderExceptionTest {
+class GeometryDataExceptionTest {
 
     /**
      * Message used to build exceptions.
@@ -36,7 +36,7 @@ class LoaderExceptionTest {
      */
     @Test
     void constructor_whenNoArguments_createsExceptionWithoutMessageNorCause() {
-        final var ex = new LoaderException();
+        final var ex = new GeometryDataException();
 
         assertNotNull(ex);
         assertNull(ex.getMessage());
@@ -48,7 +48,7 @@ class LoaderExceptionTest {
      */
     @Test
     void constructor_whenMessage_createsExceptionWithMessage() {
-        final var ex = new LoaderException(MESSAGE);
+        final var ex = new GeometryDataException(MESSAGE);
 
         assertNotNull(ex);
         assertSame(MESSAGE, ex.getMessage());
@@ -61,7 +61,7 @@ class LoaderExceptionTest {
     @Test
     void constructor_whenCause_createsExceptionWithCause() {
         final var cause = new Exception();
-        final var ex = new LoaderException(cause);
+        final var ex = new GeometryDataException(cause);
 
         assertNotNull(ex);
         assertSame(cause, ex.getCause());
@@ -73,7 +73,7 @@ class LoaderExceptionTest {
     @Test
     void constructor_whenMessageAndCause_createsExceptionWithMessageAndCause() {
         final var cause = new Exception();
-        final var ex = new LoaderException(MESSAGE, cause);
+        final var ex = new GeometryDataException(MESSAGE, cause);
 
         assertNotNull(ex);
         assertSame(MESSAGE, ex.getMessage());

@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.JsonWriter;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import java.io.IOException;
 import java.util.HashMap;
@@ -151,11 +151,11 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Finds the textures and the chunks, keeping their positions. When the textures are found before the chunks, the
      * chunks are not skipped: the members that follow them are read at the end of the chunks.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid or it has no chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid or it has no chunks.
      */
     @Override
-    void readDocumentStructure() throws IOException, LoaderException {
+    void readDocumentStructure() throws IOException, GeometryDataException {
         texturesPosition = -1;
         chunksPosition = -1;
         minCorner = null;
@@ -182,18 +182,18 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
         }
         endDocument();
         if (chunksPosition < 0) {
-            throw new LoaderException("The chunks are missing");
+            throw new GeometryDataException("The chunks are missing");
         }
     }
 
     /**
      * Reads the members that follow the chunks (the global bounding box) and the end of the document.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the document is not valid.
      */
     @Override
-    void finishDocument() throws IOException, LoaderException {
+    void finishDocument() throws IOException, GeometryDataException {
         if (documentRead) {
             return;
         }
@@ -220,11 +220,11 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      *
      * @param name     name of the member, already consumed.
      * @param material material to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
     @Override
-    void readMaterialExtra(final String name, final Material material) throws IOException, LoaderException {
+    void readMaterialExtra(final String name, final Material material) throws IOException, GeometryDataException {
         final var idMap = mapOf(name, ID_SUFFIX);
         if (idMap != null) {
             reference(idMap).setId(parser.nextInt());
@@ -242,15 +242,15 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Creates the textures of the maps of a material, with the sizes found in the textures array.
      *
      * @param material material that has been read.
-     * @throws LoaderException if a sampling has no texture id.
+     * @throws GeometryDataException if a sampling has no texture id.
      */
     @Override
-    void completeMaterial(final Material material) throws LoaderException {
+    void completeMaterial(final Material material) throws GeometryDataException {
         try {
             for (final var entry : references.entrySet()) {
                 final var reference = entry.getValue();
                 if (!reference.hasId()) {
-                    throw new LoaderException("Texture sampling without id of the map " + entry.getKey());
+                    throw new GeometryDataException("Texture sampling without id of the map " + entry.getKey());
                 }
                 final var size = textureSizes.get(reference.getId());
                 if (size != null) {
@@ -290,11 +290,11 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Reads the material of a chunk, which is stored in the chunk.
      *
      * @return the material, which is not shared with other chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the material is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the material is not valid.
      */
     @Override
-    Material readChunkMaterial() throws IOException, LoaderException {
+    Material readChunkMaterial() throws IOException, GeometryDataException {
         return readMaterial();
     }
 
@@ -314,11 +314,11 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      *
      * @param name name of the member, for messages.
      * @return the size, or -1 if it is not known.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not an integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer.
      */
     @Override
-    int readTextureSize(final String name) throws IOException, LoaderException {
+    int readTextureSize(final String name) throws IOException, GeometryDataException {
         return Math.max(parser.nextInt(), -1);
     }
 
@@ -327,11 +327,11 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * them for the OBJ materials that have colours over 1.
      *
      * @return red, green and blue between 0 and 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the colour does not have 3 integers.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the colour does not have 3 integers.
      */
     @Override
-    short[] readColor() throws IOException, LoaderException {
+    short[] readColor() throws IOException, GeometryDataException {
         final var values = parser.nextInts(RGB);
         final var result = new short[RGB];
         for (var i = 0; i < RGB; i++) {
@@ -344,10 +344,10 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Reads the value of a member of the top object.
      *
      * @param name name of the member, already consumed.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
-    private void readTopMember(final String name) throws IOException, LoaderException {
+    private void readTopMember(final String name) throws IOException, GeometryDataException {
         switch (name) {
             case JsonV2Format.KEY_TEXTURES -> {
                 texturesPosition = parser.getPosition();
@@ -368,10 +368,10 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Reads the format, which only documents of version 2 have.
      *
      * @return true if it is the name of the format of version 2.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
-    private boolean readFormat() throws IOException, LoaderException {
+    private boolean readFormat() throws IOException, GeometryDataException {
         if (parser.peek() != JsonParser.Token.STRING) {
             parser.skipValue();
             return false;
@@ -411,7 +411,7 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
                 }
                 parser.skipValue();
             }
-        } catch (final LoaderException ignored) {
+        } catch (final GeometryDataException ignored) {
             // reported when the document is read
         }
         return false;
@@ -420,10 +420,10 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
     /**
      * Ends the top object and the document.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if there is anything else in the document.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there is anything else in the document.
      */
-    private void endDocument() throws IOException, LoaderException {
+    private void endDocument() throws IOException, GeometryDataException {
         parser.endObject();
         parser.endDocument();
         documentRead = true;
@@ -443,10 +443,10 @@ public final class JsonV1Parser extends AbstractJsonGeometryParser {
      * Reads the sampling of the texture of a map.
      *
      * @param reference reference to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the sampling is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the sampling is not valid.
      */
-    private void readSampling(final TextureReference reference) throws IOException, LoaderException {
+    private void readSampling(final TextureReference reference) throws IOException, GeometryDataException {
         final var seen = new HashSet<String>();
         parser.beginObject();
         while (parser.hasNext()) {

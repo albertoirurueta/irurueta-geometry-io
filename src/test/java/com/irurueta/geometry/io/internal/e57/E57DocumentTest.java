@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -247,10 +247,10 @@ class E57DocumentTest {
     /**
      * Checks a scan with a pose, limits, bounds and every kind of field.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenOneScan_readsEverything() throws LoaderException {
+    void read_whenOneScan_readsEverything() throws GeometryDataException {
         final var xml = root("<data3D type=\"Vector\"><vectorChild type=\"Structure\">"
                 + "<name type=\"String\">" + NAME + "</name><guid type=\"String\">" + GUID + "</guid>"
                 + "<pose type=\"Structure\"><rotation type=\"Structure\">"
@@ -313,10 +313,10 @@ class E57DocumentTest {
     /**
      * Checks that an empty number element is the default value 0, as libE57Format writes it.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenNumberElementIsEmpty_readsZero() throws LoaderException {
+    void read_whenNumberElementIsEmpty_readsZero() throws GeometryDataException {
         final var xml = scan("<colorLimits type=\"Structure\">"
                 + "<colorRedMaximum type=\"Integer\">" + COLOR_MAX + "</colorRedMaximum>"
                 + "<colorRedMinimum type=\"Integer\"/></colorLimits>"
@@ -331,10 +331,10 @@ class E57DocumentTest {
     /**
      * Checks several scans, one without pose.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenSeveralScansAndNoPose_readsAllOfThem() throws LoaderException {
+    void read_whenSeveralScansAndNoPose_readsAllOfThem() throws GeometryDataException {
         final var xml = root("<data3D type=\"Vector\">"
                 + "<vectorChild type=\"Structure\">" + points(OFFSET, COUNT, "<cartesianX type=\"Float\"/>")
                 + "</vectorChild>"
@@ -364,10 +364,10 @@ class E57DocumentTest {
     /**
      * Checks that the defaults of the integers are the 64-bit range.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenIntegerHasNoLimits_uses64Bits() throws LoaderException {
+    void read_whenIntegerHasNoLimits_uses64Bits() throws GeometryDataException {
         final var document = read(scan(points(OFFSET, COUNT, "<a type=\"Integer\"/><b type=\"Integer\" "
                 + "minimum=\"5\" maximum=\"5\"/>")));
 
@@ -379,10 +379,10 @@ class E57DocumentTest {
     /**
      * Checks that unknown elements, extensions and images are skipped.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenUnknownElementsAndExtensions_skipsThem() throws LoaderException {
+    void read_whenUnknownElementsAndExtensions_skipsThem() throws GeometryDataException {
         final var xml = "<?xml version=\"1.0\"?><e57Root type=\"Structure\" "
                 + "xmlns=\"http://www.astm.org/COMMIT/E57/2010-e57-v1.0\""
                 + " xmlns:nor=\"" + NS_NORMALS + "\" xmlns:ext=\"urn:ext\">"
@@ -406,10 +406,10 @@ class E57DocumentTest {
     /**
      * Checks a document without scans.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void read_whenNoData3D_returnsNoScans() throws LoaderException {
+    void read_whenNoData3D_returnsNoScans() throws GeometryDataException {
         assertTrue(read(root("<images2D type=\"Vector\"/>")).getScans().isEmpty());
     }
 
@@ -417,65 +417,65 @@ class E57DocumentTest {
      * Checks that malformed XML is an error.
      */
     @Test
-    void read_whenMalformedXml_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("<e57Root><data3D></e57Root>"));
-        assertThrows(LoaderException.class, () -> read(""));
+    void read_whenMalformedXml_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("<e57Root><data3D></e57Root>"));
+        assertThrows(GeometryDataException.class, () -> read(""));
     }
 
     /**
      * Checks that a points element without file offset is an error.
      */
     @Test
-    void read_whenNoFileOffset_throwsLoaderException() {
+    void read_whenNoFileOffset_throwsGeometryDataException() {
         final var xml = scan("<points type=\"CompressedVector\" recordCount=\"1\"><prototype type=\"Structure\"/>"
                 + "</points>");
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a points element without record count is an error.
      */
     @Test
-    void read_whenNoRecordCount_throwsLoaderException() {
+    void read_whenNoRecordCount_throwsGeometryDataException() {
         final var xml = scan("<points type=\"CompressedVector\" fileOffset=\"1\"><prototype type=\"Structure\"/>"
                 + "</points>");
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a points element without prototype is an error.
      */
     @Test
-    void read_whenNoPrototype_throwsLoaderException() {
+    void read_whenNoPrototype_throwsGeometryDataException() {
         final var xml = scan("<points type=\"CompressedVector\" fileOffset=\"1\" recordCount=\"1\">"
                 + "<codecs type=\"Vector\"/></points>");
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a scan without points is an error.
      */
     @Test
-    void read_whenNoPoints_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(scan("<name type=\"String\">x</name>")));
+    void read_whenNoPoints_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(scan("<name type=\"String\">x</name>")));
     }
 
     /**
      * Checks that numbers that are not numbers are an error.
      */
     @Test
-    void read_whenNumbersAreInvalid_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(scan("<points type=\"CompressedVector\" fileOffset=\"x\" "
+    void read_whenNumbersAreInvalid_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(scan("<points type=\"CompressedVector\" fileOffset=\"x\" "
                 + "recordCount=\"1\"><prototype type=\"Structure\"/></points>")));
-        assertThrows(LoaderException.class, () -> read(scan(
+        assertThrows(GeometryDataException.class, () -> read(scan(
                 "<pose type=\"Structure\"><translation type=\"Structure\"><x type=\"Float\">abc</x>"
                         + "</translation></pose>" + points(OFFSET, COUNT, ""))));
-        assertThrows(LoaderException.class, () -> read(scan(points(OFFSET, COUNT,
+        assertThrows(GeometryDataException.class, () -> read(scan(points(OFFSET, COUNT,
                 "<a type=\"Integer\" minimum=\"abc\"/>"))));
-        assertThrows(LoaderException.class, () -> read(scan(points(OFFSET, COUNT,
+        assertThrows(GeometryDataException.class, () -> read(scan(points(OFFSET, COUNT,
                 "<a type=\"ScaledInteger\" minimum=\"0\" maximum=\"1\" scale=\"abc\"/>"))));
     }
 
@@ -483,31 +483,31 @@ class E57DocumentTest {
      * Checks that an integer of more than 64 bits is an error.
      */
     @Test
-    void read_whenIntegerHasMoreThan64Bits_throwsLoaderException() {
+    void read_whenIntegerHasMoreThan64Bits_throwsGeometryDataException() {
         final var xml = scan(points(OFFSET, COUNT, "<a type=\"Integer\" minimum=\"0\" "
                 + "maximum=\"18446744073709551616\"/>"));
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a maximum below the minimum is an error.
      */
     @Test
-    void read_whenMaximumBelowMinimum_throwsLoaderException() {
+    void read_whenMaximumBelowMinimum_throwsGeometryDataException() {
         final var xml = scan(points(OFFSET, COUNT, "<a type=\"Integer\" minimum=\"3\" maximum=\"2\"/>"));
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a string field is an error.
      */
     @Test
-    void read_whenFieldIsString_throwsLoaderException() {
+    void read_whenFieldIsString_throwsGeometryDataException() {
         final var xml = scan(points(OFFSET, COUNT, "<a type=\"String\"/>"));
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
@@ -516,21 +516,21 @@ class E57DocumentTest {
      * @throws IOException if the secret file cannot be written.
      */
     @Test
-    void read_whenExternalEntity_throwsLoaderException() throws IOException {
+    void read_whenExternalEntity_throwsGeometryDataException() throws IOException {
         final var secret = new File(tempDir, "secret.txt");
         Files.writeString(secret.toPath(), "secret");
         final var xml = "<!DOCTYPE e57Root [<!ENTITY e SYSTEM \"" + secret.toURI() + "\">]><e57Root>&e;</e57Root>";
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
      * Checks that a document is read back after being written, with the namespace of the normals.
      *
-     * @throws LoaderException if the XML cannot be written or read.
+     * @throws GeometryDataException if the XML cannot be written or read.
      */
     @Test
-    void write_whenNormalsAndLimits_readBackGivesTheSameScan() throws LoaderException {
+    void write_whenNormalsAndLimits_readBackGivesTheSameScan() throws GeometryDataException {
         final var fields = List.of(
                 new E57Field("cartesianX", E57Field.Kind.FLOAT, true, 0, 0, 1.0, 0.0),
                 new E57Field("cartesianY", E57Field.Kind.FLOAT, false, 0, 0, 1.0, 0.0),
@@ -565,10 +565,10 @@ class E57DocumentTest {
      * Checks that a scan without pose, name, guid or limits is written without them, and without the namespace
      * of the normals.
      *
-     * @throws LoaderException if the XML cannot be written or read.
+     * @throws GeometryDataException if the XML cannot be written or read.
      */
     @Test
-    void write_whenScanHasOnlyPoints_readBackHasNoOptionalValues() throws LoaderException {
+    void write_whenScanHasOnlyPoints_readBackHasNoOptionalValues() throws GeometryDataException {
         final var scan = new E57Scan(null, null, null, null, null, null, null, OFFSET, COUNT,
                 List.of(new E57Field("cartesianX", E57Field.Kind.FLOAT, true, 0, 0, 1.0, 0.0)));
         final var out = new ByteArrayOutputStream();
@@ -586,10 +586,10 @@ class E57DocumentTest {
     /**
      * Checks that a pose with only a translation is written with an identity rotation.
      *
-     * @throws LoaderException if the XML cannot be written or read.
+     * @throws GeometryDataException if the XML cannot be written or read.
      */
     @Test
-    void write_whenOnlyTranslation_writesIdentityRotation() throws LoaderException {
+    void write_whenOnlyTranslation_writesIdentityRotation() throws GeometryDataException {
         final var scan = new E57Scan(null, null, null, new double[]{1, 2, 3}, null, null, null, OFFSET, COUNT,
                 List.of());
         final var out = new ByteArrayOutputStream();
@@ -604,10 +604,10 @@ class E57DocumentTest {
     /**
      * Checks that a pose with only a rotation is written with a zero translation.
      *
-     * @throws LoaderException if the XML cannot be written or read.
+     * @throws GeometryDataException if the XML cannot be written or read.
      */
     @Test
-    void write_whenOnlyRotation_writesZeroTranslation() throws LoaderException {
+    void write_whenOnlyRotation_writesZeroTranslation() throws GeometryDataException {
         final var scan = new E57Scan(null, null, new double[]{0, 1, 0, 0}, null, null, null, null, OFFSET, COUNT,
                 List.of());
         final var out = new ByteArrayOutputStream();
@@ -623,7 +623,7 @@ class E57DocumentTest {
      * Checks that a failing output is reported.
      */
     @Test
-    void write_whenStreamFails_throwsLoaderException() {
+    void write_whenStreamFails_throwsGeometryDataException() {
         final var document = new E57Document(List.of());
         final var out = new java.io.OutputStream() {
             @Override
@@ -632,16 +632,16 @@ class E57DocumentTest {
             }
         };
 
-        assertThrows(LoaderException.class, () -> document.write(out));
+        assertThrows(GeometryDataException.class, () -> document.write(out));
     }
 
     /**
      * Verifies that a pinhole image is read with all its values and its blob skipped.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void getImages_whenPinholeImage_returnsValues() throws LoaderException {
+    void getImages_whenPinholeImage_returnsValues() throws GeometryDataException {
         final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
                 + "<name type=\"String\">img</name><guid type=\"String\">{g}</guid>"
                 + "<associatedData3DGuid type=\"String\">{s}</associatedData3DGuid>" + IMAGE_POSE
@@ -678,10 +678,10 @@ class E57DocumentTest {
     /**
      * Verifies that spherical and cylindrical images keep their raw values.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void getImages_whenSphericalAndCylindrical_returnsKindsAndRawValues() throws LoaderException {
+    void getImages_whenSphericalAndCylindrical_returnsKindsAndRawValues() throws GeometryDataException {
         final var xml = root("<images2D type=\"Vector\">"
                 + "<vectorChild type=\"Structure\"><sphericalRepresentation type=\"Structure\">"
                 + "<imageWidth type=\"Integer\">100</imageWidth><imageHeight type=\"Integer\">50</imageHeight>"
@@ -709,10 +709,10 @@ class E57DocumentTest {
     /**
      * Verifies that an image without representation has no kind.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void getImages_whenNoRepresentation_returnsNullKind() throws LoaderException {
+    void getImages_whenNoRepresentation_returnsNullKind() throws GeometryDataException {
         final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
                 + "<name type=\"String\">x</name></vectorChild></images2D>");
 
@@ -725,21 +725,21 @@ class E57DocumentTest {
     /**
      * Verifies that a document without images2D has no images.
      *
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
     @Test
-    void getImages_whenNoImages2D_returnsEmpty() throws LoaderException {
+    void getImages_whenNoImages2D_returnsEmpty() throws GeometryDataException {
         assertTrue(read(root("")).getImages().isEmpty());
     }
 
     /**
      * Verifies that an empty images2D, as written by the writer, has no images.
      *
-     * @throws IOException     if the document cannot be written.
-     * @throws LoaderException if the XML is not written or read.
+     * @throws IOException           if the document cannot be written.
+     * @throws GeometryDataException if the XML is not written or read.
      */
     @Test
-    void getImages_whenWrittenDocument_returnsEmpty() throws IOException, LoaderException {
+    void getImages_whenWrittenDocument_returnsEmpty() throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         new E57Document(List.of()).write(out);
 
@@ -752,12 +752,12 @@ class E57DocumentTest {
      * Verifies that an invalid number in an image is rejected.
      */
     @Test
-    void read_whenInvalidImageNumber_throwsLoaderException() {
+    void read_whenInvalidImageNumber_throwsGeometryDataException() {
         final var xml = root("<images2D type=\"Vector\"><vectorChild type=\"Structure\">"
                 + "<pinholeRepresentation type=\"Structure\"><focalLength type=\"Float\">abc</focalLength>"
                 + "</pinholeRepresentation></vectorChild></images2D>");
 
-        assertThrows(LoaderException.class, () -> read(xml));
+        assertThrows(GeometryDataException.class, () -> read(xml));
     }
 
     /**
@@ -765,9 +765,9 @@ class E57DocumentTest {
      *
      * @param xml text.
      * @return document.
-     * @throws LoaderException if the XML is not read.
+     * @throws GeometryDataException if the XML is not read.
      */
-    private static E57Document read(final String xml) throws LoaderException {
+    private static E57Document read(final String xml) throws GeometryDataException {
         return E57Document.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 

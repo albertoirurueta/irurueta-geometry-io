@@ -41,7 +41,7 @@ import java.util.Set;
  * made for each value and the memory used does not depend on the number of points. Extra bytes of the records,
  * variable length records and waveform packets are skipped.
  * <p>
- * LAZ (compressed LAS) is not supported: loading it fails with a {@link LoaderException}.
+ * LAZ (compressed LAS) is not supported: loading it fails with a {@link GeometryDataException}.
  */
 public class LASLoader extends PointCloudLoader {
 
@@ -334,7 +334,7 @@ public class LASLoader extends PointCloudLoader {
         try {
             final var header = LASHeader.read(fileAccess, file.length());
             return !header.isLaz() && !hasLazExtension();
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             return false;
         } finally {
             fileAccess.seek(0);
@@ -345,13 +345,13 @@ public class LASLoader extends PointCloudLoader {
      * Starts loading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException   if this loader is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is not a valid LAS file or it is LAZ.
+     * @throws LockedException       if this loader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid LAS file or it is LAZ.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(() -> new LASLoaderIterator(this));
@@ -375,7 +375,7 @@ public class LASLoader extends PointCloudLoader {
     /**
      * Iterator that reads the points of a LAS file in chunks.
      */
-    private final class LASLoaderIterator implements GeometryLoaderIterator {
+    private final class LASLoaderIterator implements DataChunkIterator {
 
         /**
          * Header of the file.
@@ -460,20 +460,20 @@ public class LASLoader extends PointCloudLoader {
         /**
          * Listener notified when this iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Constructor. Reads the header, rejects LAZ and resolves the origin and the colour depth.
          *
          * @param loader loader that creates this iterator.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is not valid or it is LAZ.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid or it is LAZ.
          */
-        LASLoaderIterator(final LASLoader loader) throws IOException, LoaderException {
+        LASLoaderIterator(final LASLoader loader) throws IOException, GeometryDataException {
             fileLength = file.length();
             header = LASHeader.read(fileAccess, fileLength);
             if (header.isLaz() || hasLazExtension()) {
-                throw new LoaderException(LAZ_NOT_SUPPORTED);
+                throw new GeometryDataException(LAZ_NOT_SUPPORTED);
             }
             recordLength = header.getRecordLength();
             scale = header.getScale();
@@ -515,11 +515,11 @@ public class LASLoader extends PointCloudLoader {
          *
          * @return chunk of points.
          * @throws NotAvailableException if no more points are available.
-         * @throws LoaderException       if the file is truncated.
+         * @throws GeometryDataException if the file is truncated.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null) {
                 throw new IOException();
             }
@@ -534,7 +534,7 @@ public class LASLoader extends PointCloudLoader {
          *
          * @param listener listener to be set.
          */
-        void setListener(final GeometryLoaderIteratorListener listener) {
+        void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -542,10 +542,10 @@ public class LASLoader extends PointCloudLoader {
          * Reads the next chunk of points.
          *
          * @return chunk of points.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);
             final var coords = new float[AXES * points];
             final var colors = hasColor ? new short[AXES * points] : null;
@@ -630,10 +630,10 @@ public class LASLoader extends PointCloudLoader {
          *
          * @param depth requested depth.
          * @return true for 8-bit colours.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
          */
-        private boolean resolveColorDepth(final LASColorDepth depth) throws IOException, LoaderException {
+        private boolean resolveColorDepth(final LASColorDepth depth) throws IOException, GeometryDataException {
             if (depth != LASColorDepth.AUTO) {
                 return depth == LASColorDepth.BITS_8;
             }
@@ -666,16 +666,16 @@ public class LASLoader extends PointCloudLoader {
          * Reads whole records into the block.
          *
          * @param count number of records.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends before the records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends before the records.
          */
-        private void readBlock(final int count) throws IOException, LoaderException {
+        private void readBlock(final int count) throws IOException, GeometryDataException {
             final var length = count * recordLength;
             var done = 0;
             while (done < length) {
                 final var n = fileAccess.read(block, done, length - done);
                 if (n <= 0) {
-                    throw new LoaderException("Truncated LAS points");
+                    throw new GeometryDataException("Truncated LAS points");
                 }
                 done += n;
             }

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.TestFiles;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -69,10 +69,10 @@ final class X3DEvents {
      * @param text       text.
      * @param bufferSize number of characters of the buffer.
      * @return events.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    static List<String> classic(final String text, final int bufferSize) throws IOException, LoaderException {
+    static List<String> classic(final String text, final int bufferSize) throws IOException, GeometryDataException {
         final var log = new ArrayList<String>();
         new X3DClassicParser(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), recorder(log),
                 bufferSize).parse();
@@ -85,10 +85,10 @@ final class X3DEvents {
      * @param text       text.
      * @param bufferSize number of characters of the buffer.
      * @return events.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    static List<String> xml(final String text, final int bufferSize) throws IOException, LoaderException {
+    static List<String> xml(final String text, final int bufferSize) throws IOException, GeometryDataException {
         final var log = new ArrayList<String>();
         new X3DXmlParser(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), recorder(log),
                 bufferSize).parse();

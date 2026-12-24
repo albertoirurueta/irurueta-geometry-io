@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.File;
 import java.io.IOException;
@@ -412,7 +412,7 @@ class GLTFAccessorReaderTest {
             final var accessor = new GLTFAccessorReader(fileAccess, 1, GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT,
                     GLTFFormat.TYPE_SCALAR, false, view, null);
             final var result = new int[1];
-            assertThrows(LoaderException.class, () -> accessor.readInts(0, 1, result, 0));
+            assertThrows(GeometryDataException.class, () -> accessor.readInts(0, 1, result, 0));
         }
     }
 
@@ -422,13 +422,13 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void readInts_whenFloatAccessor_throwsLoaderException() throws Exception {
+    void readInts_whenFloatAccessor_throwsGeometryDataException() throws Exception {
         final var bytes = new byte[ONE_FLOAT_BYTES];
         try (var fileAccess = open(bytes, true)) {
             final var view = new GLTFAccessorReader.View(BUFFER_START, 4, 0, 4, 0, 0);
             final var accessor = new GLTFAccessorReader(fileAccess, 1, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view, null);
-            assertThrows(LoaderException.class, () -> accessor.readInts(0, 1, new int[1], 0));
+            assertThrows(GeometryDataException.class, () -> accessor.readInts(0, 1, new int[1], 0));
         }
     }
 
@@ -523,12 +523,12 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenSparseIndicesNotIncreasing_throwsLoaderException() throws Exception {
+    void constructor_whenSparseIndicesNotIncreasing_throwsGeometryDataException() throws Exception {
         final var data = ByteBuffer.allocate(8 + 8).order(ByteOrder.LITTLE_ENDIAN);
         data.putShort((short) UNORDERED_INDEX).putShort((short) UNORDERED_INDEX).putInt(0).putFloat(1).putFloat(2);
         final var bytes = data.array();
         try (var fileAccess = open(bytes, true)) {
-            assertThrows(LoaderException.class,
+            assertThrows(GeometryDataException.class,
                     () -> sparseAccessor(fileAccess, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
         }
     }
@@ -539,12 +539,12 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenSparseIndexOutOfCount_throwsLoaderException() throws Exception {
+    void constructor_whenSparseIndexOutOfCount_throwsGeometryDataException() throws Exception {
         final var data = ByteBuffer.allocate(8 + 8).order(ByteOrder.LITTLE_ENDIAN);
         data.putShort((short) 1).putShort((short) OUT_OF_RANGE_INDEX).putInt(0).putFloat(1).putFloat(2);
         final var bytes = data.array();
         try (var fileAccess = open(bytes, true)) {
-            assertThrows(LoaderException.class,
+            assertThrows(GeometryDataException.class,
                     () -> sparseAccessor(fileAccess, bytes.length, ACCESSOR_COUNT, false, 0, SPARSE_VALUES_OFFSET));
         }
     }
@@ -555,44 +555,45 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenLayoutInvalid_throwsLoaderException() throws Exception {
+    void constructor_whenLayoutInvalid_throwsGeometryDataException() throws Exception {
         try (var fileAccess = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
             final var f = GLTFFormat.COMPONENT_TYPE_FLOAT;
             final var vec3 = GLTFFormat.TYPE_VEC3;
             // data out of the view
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 6, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 6, f, vec3, false,
                     view(64, 0, 64, 0, 0), null));
             // view out of the buffer
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 32, 64, 0, 0), null));
             // offset not aligned
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 2, 0), null));
             // stride smaller than the element or unaligned
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, 8), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, 14), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, 0, 64, 0, -4), null));
             // negative values
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, -1, f, vec3, false, null,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, -1, f, vec3, false, null,
                     null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, false,
                     view(64, -1, 64, 0, 0), null));
             // unknown type and component type, and normalisation of floats
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, "VEC5", false, null,
+            assertThrows(GeometryDataException.class, () ->
+                    new GLTFAccessorReader(fileAccess, 1, f, "VEC5", false, null,
                     null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1,
                     GLTFFormat.COMPONENT_TYPE_INT, vec3, false, null, null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, true, null,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 1, f, vec3, true, null,
                     null));
             // wrong sparse
             final var v = view(64, 0, 64, 0, 0);
             final var us = GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT;
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
                     new GLTFAccessorReader.Sparse(3, v, us, v)));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 2, f, vec3, false, null,
                     new GLTFAccessorReader.Sparse(1, v, f, v)));
         }
     }
@@ -603,11 +604,11 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenCountOverflows_throwsLoaderException() throws Exception {
+    void constructor_whenCountOverflows_throwsGeometryDataException() throws Exception {
         try (var fileAccess = open(new byte[INVALID_LAYOUT_BUFFER_BYTES], true)) {
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, Long.MAX_VALUE,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, Long.MAX_VALUE,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_VEC4, false, view(64, 0, 64, 0, 0), null));
-            assertThrows(LoaderException.class, () -> new GLTFAccessorReader(fileAccess, 2,
+            assertThrows(GeometryDataException.class, () -> new GLTFAccessorReader(fileAccess, 2,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false,
                     new GLTFAccessorReader.View(0, Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE, 4, 0), null));
         }
@@ -619,14 +620,14 @@ class GLTFAccessorReaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void readFloats_whenRangeInvalid_throwsLoaderException() throws Exception {
+    void readFloats_whenRangeInvalid_throwsGeometryDataException() throws Exception {
         try (var fileAccess = open(new byte[READ_RANGE_BUFFER_BYTES], true)) {
             final var accessor = new GLTFAccessorReader(fileAccess, 4, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view(16, 0, 16, 0, 0), null);
             final var dest = new float[DEST_LENGTH];
-            assertThrows(LoaderException.class, () -> accessor.readFloats(OUT_OF_RANGE_START, 2, dest, 0));
-            assertThrows(LoaderException.class, () -> accessor.readFloats(-1, 1, dest, 0));
-            assertThrows(LoaderException.class, () -> accessor.readFloats(0, DEST_LENGTH, dest, 1));
+            assertThrows(GeometryDataException.class, () -> accessor.readFloats(OUT_OF_RANGE_START, 2, dest, 0));
+            assertThrows(GeometryDataException.class, () -> accessor.readFloats(-1, 1, dest, 0));
+            assertThrows(GeometryDataException.class, () -> accessor.readFloats(0, DEST_LENGTH, dest, 1));
             assertThrows(IllegalArgumentException.class, () -> accessor.readFloats(0, 1, null, 0));
             assertThrows(IllegalArgumentException.class, () -> new GLTFAccessorReader(null, 1,
                     GLTFFormat.COMPONENT_TYPE_FLOAT, GLTFFormat.TYPE_SCALAR, false, null, null));
@@ -704,12 +705,12 @@ class GLTFAccessorReaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void readFloats_whenFileIsShorterThanDeclared_throwsLoaderException() throws Exception {
+    void readFloats_whenFileIsShorterThanDeclared_throwsGeometryDataException() throws Exception {
         try (var fileAccess = open(new byte[ONE_FLOAT_BYTES], true)) {
             final var accessor = new GLTFAccessorReader(fileAccess, 2, GLTFFormat.COMPONENT_TYPE_FLOAT,
                     GLTFFormat.TYPE_SCALAR, false, view(TWO_INTS_BYTES, 0, TWO_INTS_BYTES, 0, 0), null);
 
-            assertThrows(LoaderException.class, () -> accessor.readFloats(0, 2, new float[2], 0));
+            assertThrows(GeometryDataException.class, () -> accessor.readFloats(0, 2, new float[2], 0));
         }
     }
 

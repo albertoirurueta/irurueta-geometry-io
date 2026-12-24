@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.XmlReaders;
 import java.io.Closeable;
 import java.io.File;
@@ -102,14 +102,14 @@ public final class ThreeMFPackage implements Closeable {
      * Constructor.
      *
      * @param file file of the package.
-     * @throws LoaderException if the file is missing, is not a ZIP file or is corrupted.
+     * @throws GeometryDataException if the file is missing, is not a ZIP file or is corrupted.
      */
-    public ThreeMFPackage(final File file) throws LoaderException {
+    public ThreeMFPackage(final File file) throws GeometryDataException {
         fileName = file.getName();
         try {
             zip = new ZipFile(file);
         } catch (final IOException e) {
-            throw new LoaderException("Cannot open the 3MF package " + fileName, e);
+            throw new GeometryDataException("Cannot open the 3MF package " + fileName, e);
         }
     }
 
@@ -138,14 +138,14 @@ public final class ThreeMFPackage implements Closeable {
      *
      * @param entryName name of the ZIP entry.
      * @return stream of the uncompressed data of the part.
-     * @throws LoaderException if the part is missing or cannot be read.
+     * @throws GeometryDataException if the part is missing or cannot be read.
      */
-    public InputStream open(final String entryName) throws LoaderException {
+    public InputStream open(final String entryName) throws GeometryDataException {
         final var entry = require(entryName);
         try {
             return zip.getInputStream(entry);
         } catch (final IOException e) {
-            throw new LoaderException("Cannot read the part " + entryName + " of " + fileName, e);
+            throw new GeometryDataException("Cannot read the part " + entryName + " of " + fileName, e);
         }
     }
 
@@ -163,7 +163,7 @@ public final class ThreeMFPackage implements Closeable {
         try (var pkg = new ThreeMFPackage(file)) {
             pkg.getModelEntryName();
             return true;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             return false;
         }
     }
@@ -172,9 +172,9 @@ public final class ThreeMFPackage implements Closeable {
      * Gets the name of the ZIP entry of the 3D model, found through the root relationships.
      *
      * @return name of the ZIP entry of the model.
-     * @throws LoaderException if the relationships are missing or have no model, or if the model is missing.
+     * @throws GeometryDataException if the relationships are missing or have no model, or if the model is missing.
      */
-    String getModelEntryName() throws LoaderException {
+    String getModelEntryName() throws GeometryDataException {
         if (modelEntryName == null) {
             modelEntryName = findModelEntryName();
         }
@@ -202,9 +202,9 @@ public final class ThreeMFPackage implements Closeable {
      *
      * @param entryName name of the ZIP entry.
      * @return size in bytes, or -1 if it is unknown.
-     * @throws LoaderException if the part is missing.
+     * @throws GeometryDataException if the part is missing.
      */
-    long getSize(final String entryName) throws LoaderException {
+    long getSize(final String entryName) throws GeometryDataException {
         return require(entryName).getSize();
     }
 
@@ -212,9 +212,9 @@ public final class ThreeMFPackage implements Closeable {
      * Finds the name of the ZIP entry of the model.
      *
      * @return name of the entry.
-     * @throws LoaderException if it cannot be found.
+     * @throws GeometryDataException if it cannot be found.
      */
-    private String findModelEntryName() throws LoaderException {
+    private String findModelEntryName() throws GeometryDataException {
         final var rels = require(ThreeMFFormat.ENTRY_ROOT_RELS);
         try (var in = zip.getInputStream(rels)) {
             final var reader = XmlReaders.newReader(in);
@@ -229,7 +229,8 @@ public final class ThreeMFPackage implements Closeable {
                             final var name = resolve(null, target);
                             final var entry = find(name);
                             if (entry == null) {
-                                throw new LoaderException("The model part " + name + " is missing in " + fileName);
+                                throw new GeometryDataException("The model part " + name + " is missing in "
+                                        + fileName);
                             }
                             return entry.getName();
                         }
@@ -239,9 +240,9 @@ public final class ThreeMFPackage implements Closeable {
                 reader.close();
             }
         } catch (final IOException | XMLStreamException e) {
-            throw new LoaderException("Cannot read the relationships of " + fileName, e);
+            throw new GeometryDataException("Cannot read the relationships of " + fileName, e);
         }
-        throw new LoaderException("No 3D model relationship found in " + fileName);
+        throw new GeometryDataException("No 3D model relationship found in " + fileName);
     }
 
     /**
@@ -249,12 +250,12 @@ public final class ThreeMFPackage implements Closeable {
      *
      * @param entryName name of the ZIP entry.
      * @return entry.
-     * @throws LoaderException if the part is missing.
+     * @throws GeometryDataException if the part is missing.
      */
-    private ZipEntry require(final String entryName) throws LoaderException {
+    private ZipEntry require(final String entryName) throws GeometryDataException {
         final var entry = find(entryName);
         if (entry == null) {
-            throw new LoaderException("Missing part " + entryName + " in " + fileName);
+            throw new GeometryDataException("Missing part " + entryName + " in " + fileName);
         }
         return entry;
     }

@@ -1117,14 +1117,14 @@ class OBJLoaderTest {
     /**
      * Checks that loading a valid file returns an iterator and notifies the listener consistently.
      *
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file cannot be interpreted.
+     * @throws LockedException       if the loader is unexpectedly locked.
+     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
     void load_whenValidFile_returnsIterator() throws LockedException, NotReadyException, IOException,
-            LoaderException {
+            GeometryDataException {
         try (final var loader = new OBJLoader(existingFile())) {
             loader.setListener(createListener());
 
@@ -1177,7 +1177,7 @@ class OBJLoaderTest {
      * @throws LockedException       if the loader is unexpectedly locked.
      * @throws NotReadyException     if the loader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if a file cannot be interpreted.
+     * @throws GeometryDataException if a file cannot be interpreted.
      * @throws NotAvailableException if a chunk is unexpectedly not available.
      */
     @ParameterizedTest
@@ -1186,7 +1186,7 @@ class OBJLoaderTest {
                                                      final int maxVertices, final boolean allowDuplicates,
                                                      final boolean compareNormals, final boolean hasTexture,
                                                      final boolean hasColors)
-            throws LockedException, NotReadyException, IOException, LoaderException, NotAvailableException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException, NotAvailableException {
         final var fileObj = TestFiles.get(objFileName);
         final var filePly = TestFiles.get(plyFileName);
 
@@ -1297,13 +1297,13 @@ class OBJLoaderTest {
      * @throws LockedException       if the loader is unexpectedly locked.
      * @throws NotReadyException     if the loader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if the file cannot be interpreted.
+     * @throws GeometryDataException if the file cannot be interpreted.
      * @throws NotAvailableException if a chunk is unexpectedly not available.
      */
     @ParameterizedTest
     @ValueSource(strings = {"obj/camera.obj", "obj/potro.obj"})
     void load_whenTexturedMesh_chunksAreConsistent(final String objFileName) throws LockedException,
-            NotReadyException, IOException, LoaderException, NotAvailableException {
+            NotReadyException, IOException, GeometryDataException, NotAvailableException {
         final var fileObj = TestFiles.get(objFileName);
 
         // enable vertex duplicates
@@ -1492,14 +1492,14 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenDegeneratePolygonAndNotContinue_throwsLoaderException() throws Exception {
+    void next_whenDegeneratePolygonAndNotContinue_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 2 0 0", "v 3 0 0", "f 1 2 3 4");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             loader.setContinueIfTriangulationError(false);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -1608,7 +1608,7 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenTriangulationDisabledAndNotContinue_throwsLoaderException() throws Exception {
+    void next_whenTriangulationDisabledAndNotContinue_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "f 1 2 3 4");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
@@ -1616,7 +1616,7 @@ class OBJLoaderTest {
             loader.setContinueIfTriangulationError(false);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -1715,8 +1715,8 @@ class OBJLoaderTest {
 
     /**
      * Checks that a mesh with more than 65535 vertices is loaded in one chunk when the limit is
-     * {@link GeometryLoader#UNLIMITED_VERTICES} or {@link GeometryLoader#MAX_VERTICES_24_BIT_INDICES}, with the same geometry as when
-     * it is split with the default limit.
+     * {@link GeometryLoader#UNLIMITED_VERTICES} or {@link GeometryLoader#MAX_VERTICES_24_BIT_INDICES}, with the same
+     * geometry as when it is split with the default limit.
      *
      * @param maxVertices maximum number of vertices in a chunk.
      * @throws Exception if any unexpected error occurs.
@@ -1758,7 +1758,8 @@ class OBJLoaderTest {
     }
 
     /**
-     * Checks that a small mesh is loaded with {@link GeometryLoader#UNLIMITED_VERTICES}, with arrays trimmed to its size.
+     * Checks that a small mesh is loaded with {@link GeometryLoader#UNLIMITED_VERTICES}, with arrays trimmed to its
+     * size.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1960,18 +1961,18 @@ class OBJLoaderTest {
     }
 
     /**
-     * Checks that a corrupt material library raises a LoaderException when loading.
+     * Checks that a corrupt material library raises a GeometryDataException when loading.
      *
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenMaterialLibraryCorrupt_throwsLoaderException() throws Exception {
+    void load_whenMaterialLibraryCorrupt_throwsGeometryDataException() throws Exception {
         final var mtl = tempDir.resolve("bad.mtl");
         Files.writeString(mtl, "newmtl bad\nKa 1 2\n");
         final var file = writeObj("mtllib " + mtl.toAbsolutePath(), "v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1981,11 +1982,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenNoFaces_throwsLoaderException() throws Exception {
+    void load_whenNoFaces_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1995,11 +1996,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenEmptyFile_throwsLoaderException() throws Exception {
+    void load_whenEmptyFile_throwsGeometryDataException() throws Exception {
         final var file = writeObj();
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2009,31 +2010,31 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenFaceHasTwoVertices_throwsLoaderException() throws Exception {
+    void next_whenFaceHasTwoVertices_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
     /**
-     * Checks that malformed lines referenced by faces fail with a LoaderException.
+     * Checks that malformed lines referenced by faces fail with a GeometryDataException.
      *
      * @param lines OBJ contents.
      * @throws Exception if any unexpected error occurs.
      */
     @ParameterizedTest
     @MethodSource("malformedObjs")
-    void next_whenMalformedContent_throwsLoaderException(final String[] lines) throws Exception {
+    void next_whenMalformedContent_throwsGeometryDataException(final String[] lines) throws Exception {
         final var file = writeObj(lines);
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -2045,13 +2046,13 @@ class OBJLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("invalidIndexObjs")
-    void next_whenInvalidIndices_throwsLoaderException(final String[] lines) throws Exception {
+    void next_whenInvalidIndices_throwsGeometryDataException(final String[] lines) throws Exception {
         final var file = writeObj(lines);
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -2077,7 +2078,7 @@ class OBJLoaderTest {
     }
 
     /**
-     * Checks that hostile face indices are rejected with a LoaderException, also when the first line of the file
+     * Checks that hostile face indices are rejected with a GeometryDataException, also when the first line of the file
      * is a vertex.
      *
      * @param lines OBJ contents.
@@ -2085,11 +2086,11 @@ class OBJLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("hostileIndexObjs")
-    void next_whenIndicesAreHostile_throwsLoaderException(final String[] lines) throws Exception {
+    void next_whenIndicesAreHostile_throwsGeometryDataException(final String[] lines) throws Exception {
         final var file = writeObj(lines);
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
         }
     }
 
@@ -2110,7 +2111,7 @@ class OBJLoaderTest {
             try (final var loader = new OBJLoader(file.toFile(), MAX_VERTICES)) {
                 try {
                     consume(loader);
-                } catch (final LoaderException | IOException ignore) {
+                } catch (final GeometryDataException | IOException ignore) {
                     // expected
                 }
             }
@@ -2131,7 +2132,7 @@ class OBJLoaderTest {
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             try {
                 consume(loader);
-            } catch (final LoaderException | IOException ignore) {
+            } catch (final GeometryDataException | IOException ignore) {
                 // expected
             }
         }
@@ -2166,7 +2167,7 @@ class OBJLoaderTest {
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             try {
                 consume(loader);
-            } catch (final LoaderException | IOException ignore) {
+            } catch (final GeometryDataException | IOException ignore) {
                 // allowed
             }
         }
@@ -2185,7 +2186,7 @@ class OBJLoaderTest {
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             try {
                 consume(loader);
-            } catch (final LoaderException | IOException ignore) {
+            } catch (final GeometryDataException | IOException ignore) {
                 // allowed
             }
         }
@@ -2197,11 +2198,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenQuadNeverFitsInChunk_throwsLoaderException() throws Exception {
+    void next_whenQuadNeverFitsInChunk_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "v 0 1 0", "f 1 2 3 4");
 
         try (final var loader = new OBJLoader(file, SMALL_MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
         }
     }
 
@@ -2211,11 +2212,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenTriangleNeverFitsInChunk_throwsLoaderException() throws Exception {
+    void next_whenTriangleNeverFitsInChunk_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3");
 
         try (final var loader = new OBJLoader(file, TINY_MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
         }
     }
 
@@ -2228,15 +2229,15 @@ class OBJLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("onePastLastIndexObjs")
-    void next_whenIndexIsOnePastLast_throwsLoaderExceptionAndUnlocks(final String[] lines) throws Exception {
+    void next_whenIndexIsOnePastLast_throwsGeometryDataExceptionAndUnlocks(final String[] lines) throws Exception {
         final var file = writeObj(lines);
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
             assertFalse(loader.isLocked());
 
             // loader can be reused after the failure
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -2400,11 +2401,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenRelativeIndexReferencesDataDeclaredAfterFace_throwsLoaderException() throws Exception {
+    void next_whenRelativeIndexReferencesDataDeclaredAfterFace_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "f -3 -2 -1", "v 0 1 0");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -2415,11 +2416,11 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenRelativeIndexOfPolygonReferencesDataDeclaredAfterFace_throwsLoaderException() throws Exception {
+    void next_whenRelativeIndexOfPolygonReferencesDataDeclaredAfterFace_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "v 1 1 0", "f -4 -3 -2 -1", "v 0 1 0");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
-            assertThrows(LoaderException.class, () -> consume(loader));
+            assertThrows(GeometryDataException.class, () -> consume(loader));
         }
     }
 
@@ -3041,14 +3042,14 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenLineHasLessThanTwoVertices_throwsLoaderException() throws Exception {
+    void next_whenLineHasLessThanTwoVertices_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "l 1");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             loader.setLinesAndPointsEnabled(true);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -3058,14 +3059,14 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenLimitIsBelowTwoAndFileHasLines_throwsLoaderException() throws Exception {
+    void next_whenLimitIsBelowTwoAndFileHasLines_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "v 1 0 0", "l 1 2");
 
         try (final var loader = new OBJLoader(file, ONE_VERTEX_MAX_VERTICES)) {
             loader.setLinesAndPointsEnabled(true);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -3075,14 +3076,14 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenLineElementHasNoVertexIndex_throwsLoaderException() throws Exception {
+    void next_whenLineElementHasNoVertexIndex_throwsGeometryDataException() throws Exception {
         final var file = writeObj("v 0 0 0", "vt 0 0", "l 1 /1");
 
         try (final var loader = new OBJLoader(file, MAX_VERTICES)) {
             loader.setLinesAndPointsEnabled(true);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -3146,7 +3147,7 @@ class OBJLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenNoFacesAndNoEnabledLinesOrPoints_throwsLoaderException() throws Exception {
+    void load_whenNoFacesAndNoEnabledLinesOrPoints_throwsGeometryDataException() throws Exception {
         final var onlyLines = writeObj("v 0 0 0", "v 1 0 0", "l 1 2");
         final var nothing = writeObj("v 0 0 0", "v 1 0 0");
 
@@ -3154,8 +3155,8 @@ class OBJLoaderTest {
              final var enabled = new OBJLoader(nothing, MAX_VERTICES)) {
             enabled.setLinesAndPointsEnabled(true);
 
-            assertThrows(LoaderException.class, disabled::load);
-            assertThrows(LoaderException.class, enabled::load);
+            assertThrows(GeometryDataException.class, disabled::load);
+            assertThrows(GeometryDataException.class, enabled::load);
         }
     }
 

@@ -813,7 +813,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void getCameras_whenBinaryUnknownModelId_throwsLoaderException(@TempDir final Path directory)
+    void getCameras_whenBinaryUnknownModelId_throwsGeometryDataException(@TempDir final Path directory)
             throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES + 2 * Integer.BYTES + 2 * Long.BYTES + Double.BYTES)
@@ -822,7 +822,7 @@ class COLMAPLoaderTest {
         save(directory.resolve("cameras.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
             assertFalse(loader.isLocked());
         }
     }
@@ -843,12 +843,12 @@ class COLMAPLoaderTest {
             "1 PINHOLE 640\n",
             "1 UNKNOWN_x 640 480 1\n"
     })
-    void getCameras_whenMalformedTextLine_throwsLoaderException(final String line, @TempDir final Path folder)
+    void getCameras_whenMalformedTextLine_throwsGeometryDataException(final String line, @TempDir final Path folder)
             throws Exception {
         writeTextFiles(folder, line, IMAGE_LINES, POINT_LINE);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -861,13 +861,13 @@ class COLMAPLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {1, CUT_COUNT, CUT_RECORD})
-    void getCameras_whenTruncatedBinary_throwsLoaderException(final int cut, @TempDir final Path folder)
+    void getCameras_whenTruncatedBinary_throwsGeometryDataException(final int cut, @TempDir final Path folder)
             throws Exception {
         writeBinary(folder, newModel(POINT_COUNT));
         truncate(folder.resolve("cameras.bin"), cut);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -878,14 +878,14 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void getCameras_whenCountTooLarge_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void getCameras_whenCountTooLarge_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putLong(Long.MAX_VALUE);
         save(directory.resolve("cameras.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -1279,13 +1279,13 @@ class COLMAPLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {1, CUT_COUNT + 1, CUT_POINT})
-    void load_whenTruncatedBinary_throwsLoaderException(final int cut, @TempDir final Path folder)
+    void load_whenTruncatedBinary_throwsGeometryDataException(final int cut, @TempDir final Path folder)
             throws Exception {
         writeBinary(folder, newModel(POINT_COUNT));
         truncate(folder.resolve("points3D.bin"), cut);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
-            assertThrows(LoaderException.class, () -> readChunks(loader));
+            assertThrows(GeometryDataException.class, () -> readChunks(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1297,12 +1297,12 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void load_whenBinaryHeaderTruncated_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenBinaryHeaderTruncated_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         Files.write(directory.resolve("points3D.bin"), new byte[]{1, 0, 0, 0});
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1314,7 +1314,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void load_whenBinaryTrackTooLong_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenBinaryTrackTooLong_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES + 51).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putLong(1).putLong(1).putDouble(0).putDouble(0).putDouble(0).put((byte) 1).put((byte) 2)
@@ -1322,7 +1322,7 @@ class COLMAPLoaderTest {
         save(directory.resolve("points3D.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1339,14 +1339,14 @@ class COLMAPLoaderTest {
             "1 1 2 3 10 20 30\n",
             "1 1 2 x 10 20 30 0.5\n"
     })
-    void load_whenMalformedTextPoint_throwsLoaderException(final String line, @TempDir final Path folder)
+    void load_whenMalformedTextPoint_throwsGeometryDataException(final String line, @TempDir final Path folder)
             throws Exception {
         writeTextFiles(folder, CAMERA_LINE, IMAGE_LINES, line);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, () -> readTracks(loader));
+            assertThrows(GeometryDataException.class, () -> readTracks(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1358,11 +1358,11 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void tracks_whenMalformedTrackElement_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void tracks_whenMalformedTrackElement_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeTextFiles(directory, CAMERA_LINE, IMAGE_LINES, "1 1 2 3 10 20 30 0.5 4 y\n");
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, () -> readTracks(loader));
+            assertThrows(GeometryDataException.class, () -> readTracks(loader));
             assertEquals(1, readChunks(loader).size());
         }
     }
@@ -1374,7 +1374,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void next_whenSecondPointMalformed_throwsLoaderExceptionAndUnlocks(@TempDir final Path directory)
+    void next_whenSecondPointMalformed_throwsGeometryDataExceptionAndUnlocks(@TempDir final Path directory)
             throws Exception {
         writeTextFiles(directory, CAMERA_LINE, IMAGE_LINES, POINT_LINE + "2 1 2 3 10 20 30 0.5 4\n");
 
@@ -1382,7 +1382,7 @@ class COLMAPLoaderTest {
             final var iterator = loader.load();
 
             assertTrue(iterator.hasNext());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -1470,7 +1470,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void next_whenNoMoreImages_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void next_whenNoMoreImages_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeTextFiles(directory, CAMERA_LINE, IMAGE_LINES, POINT_LINE);
 
         try (var loader = new COLMAPLoader(directory.toFile());
@@ -1478,7 +1478,7 @@ class COLMAPLoaderTest {
             iterator.next();
 
             assertFalse(iterator.hasNext());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -1513,14 +1513,14 @@ class COLMAPLoaderTest {
             "1 1 0 0 0 0 0 0 a a.jpg\n\n",
             "1 1 0 0 0 0 0 0\n\n"
     })
-    void images_whenMalformedTextImage_throwsLoaderException(final String content, @TempDir final Path folder)
+    void images_whenMalformedTextImage_throwsGeometryDataException(final String content, @TempDir final Path folder)
             throws Exception {
         writeTextFiles(folder, CAMERA_LINE, content, POINT_LINE);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
             try (var iterator = loader.images()) {
                 assertTrue(iterator.hasNext());
-                assertThrows(LoaderException.class, iterator::next);
+                assertThrows(GeometryDataException.class, iterator::next);
                 assertFalse(iterator.hasNext());
             }
             assertFalse(loader.isLocked());
@@ -1536,13 +1536,13 @@ class COLMAPLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {1, CUT_NAME, CUT_IMAGE})
-    void images_whenTruncatedBinary_throwsLoaderException(final int cut, @TempDir final Path folder)
+    void images_whenTruncatedBinary_throwsGeometryDataException(final int cut, @TempDir final Path folder)
             throws Exception {
         writeBinary(folder, newModel(POINT_COUNT));
         truncate(folder.resolve("images.bin"), cut);
 
         try (var loader = new COLMAPLoader(folder.toFile())) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1554,7 +1554,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void images_whenBinaryNameNotTerminated_throwsLoaderException(@TempDir final Path directory)
+    void images_whenBinaryNameNotTerminated_throwsGeometryDataException(@TempDir final Path directory)
             throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES + 64 + 3).order(ByteOrder.LITTLE_ENDIAN);
@@ -1563,7 +1563,7 @@ class COLMAPLoaderTest {
         save(directory.resolve("images.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
         }
     }
 
@@ -1574,7 +1574,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void images_whenBinaryZeroQuaternion_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void images_whenBinaryZeroQuaternion_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES + 64 + 1 + Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putLong(1).putInt(1);
@@ -1585,7 +1585,7 @@ class COLMAPLoaderTest {
         save(directory.resolve("images.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
         }
     }
 
@@ -1596,7 +1596,7 @@ class COLMAPLoaderTest {
      * @throws Exception if the model cannot be written.
      */
     @Test
-    void images_whenBinaryObservationsTooMany_throwsLoaderException(@TempDir final Path directory)
+    void images_whenBinaryObservationsTooMany_throwsGeometryDataException(@TempDir final Path directory)
             throws Exception {
         writeBinary(directory, newModel(POINT_COUNT));
         final var buffer = ByteBuffer.allocate(Long.BYTES + 64 + 1 + Long.BYTES).order(ByteOrder.LITTLE_ENDIAN);
@@ -1608,7 +1608,7 @@ class COLMAPLoaderTest {
         save(directory.resolve("images.bin"), buffer);
 
         try (var loader = new COLMAPLoader(directory.toFile())) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
         }
     }
 

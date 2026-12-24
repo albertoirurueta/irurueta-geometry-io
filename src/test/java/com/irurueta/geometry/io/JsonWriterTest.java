@@ -399,10 +399,10 @@ class JsonWriterTest {
      * notifications are consistent.
      *
      * @param inputFile name of the mesh file to be written.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the writer is locked.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the writer is locked.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
     @ValueSource(strings = {"ply/randomAscii.ply", "ply/randomLittle.ply", "ply/randomBig.ply", "ply/booksBinary.ply",
@@ -411,7 +411,7 @@ class JsonWriterTest {
             "obj/pitcher.obj", "obj/potro.obj", "obj/M1112.obj", "obj/newObject.obj", "stl/booksBinary.stl",
             "stl/booksAscii.stl"})
     void write_whenMeshFileIsSupported_notifiesListenerWhileLocked(final String inputFile) throws IOException,
-            LockedException, LoaderException, NotReadyException {
+            LockedException, GeometryDataException, NotReadyException {
         final var source = TestFiles.get(inputFile);
         final var outF = tempDir.resolve(source.getName() + ".json").toFile();
         final var loader = createLoader(source);
@@ -470,13 +470,13 @@ class JsonWriterTest {
     /**
      * Checks that a material using every kind of texture map is written when a listener provides the files.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenAllTextureMapsAvailable_validatesEveryTexture() throws IOException, LoaderException,
+    void write_whenAllTextureMapsAvailable_validatesEveryTexture() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -497,13 +497,13 @@ class JsonWriterTest {
     /**
      * Checks that materials and textures are ignored when no listener is set.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenNoListener_ignoresMaterials() throws IOException, LoaderException, NotReadyException,
+    void write_whenNoListener_ignoresMaterials() throws IOException, GeometryDataException, NotReadyException,
             LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = new ByteArrayOutputStream();
@@ -517,13 +517,13 @@ class JsonWriterTest {
     /**
      * Checks that a listener returning no material file results in the material being ignored.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenListenerProvidesNoMaterialFile_ignoresMaterials() throws IOException, LoaderException,
+    void write_whenListenerProvidesNoMaterialFile_ignoresMaterials() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -539,13 +539,13 @@ class JsonWriterTest {
     /**
      * Checks that a listener returning a material file that does not exist results in the material being ignored.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenMaterialFileDoesNotExist_ignoresMaterials() throws IOException, LoaderException,
+    void write_whenMaterialFileDoesNotExist_ignoresMaterials() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -565,7 +565,7 @@ class JsonWriterTest {
      * @throws LockedException if the writer is locked.
      */
     @Test
-    void write_whenTextureIsInvalid_throwsLoaderException() throws IOException, LockedException {
+    void write_whenTextureIsInvalid_throwsGeometryDataException() throws IOException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
         doAnswer(invocation -> {
@@ -575,7 +575,7 @@ class JsonWriterTest {
         }).when(listener).onValidateTexture(any(), any());
         final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(), listener);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -584,13 +584,13 @@ class JsonWriterTest {
     /**
      * Checks that a listener providing no texture file is accepted and the texture is skipped.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenListenerProvidesNoTextureFile_skipsTexture() throws IOException, LoaderException,
+    void write_whenListenerProvidesNoTextureFile_skipsTexture() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -609,13 +609,13 @@ class JsonWriterTest {
     /**
      * Checks that texture data coming from a binary file is dispatched to the listener.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenSourceIsBinaryWithTextures_notifiesTextureCallbacks() throws IOException, LoaderException,
+    void write_whenSourceIsBinaryWithTextures_notifiesTextureCallbacks() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
@@ -632,14 +632,14 @@ class JsonWriterTest {
     /**
      * Checks that a listener that does not provide files for received textures is not asked for texture data.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
     void write_whenNoFileIsProvidedForReceivedTexture_doesNotRequestTextureData() throws IOException,
-            LoaderException, NotReadyException, LockedException {
+            GeometryDataException, NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
@@ -653,14 +653,14 @@ class JsonWriterTest {
     /**
      * Checks that texture data is not processed when the listener returns no converted file.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
     void write_whenNoConvertedFileIsReturned_doesNotNotifyTextureDataProcessed() throws IOException,
-            LoaderException, NotReadyException, LockedException {
+            GeometryDataException, NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -675,13 +675,13 @@ class JsonWriterTest {
      * Checks that a converted file that does not exist makes the embedded texture unreadable, which is reported as a
      * loader failure.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenConvertedFileDoesNotExist_throwsLoaderException() throws IOException, LoaderException,
+    void write_whenConvertedFileDoesNotExist_throwsGeometryDataException() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
@@ -689,7 +689,7 @@ class JsonWriterTest {
                 .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
         final var writer = new JsonWriter(new BinaryLoader(binaryFile), new ByteArrayOutputStream(), listener);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
     }
@@ -697,13 +697,13 @@ class JsonWriterTest {
     /**
      * Checks that a binary mesh with textures is written when no listener is set.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenSourceIsBinaryWithTexturesAndNoListener_writesStream() throws IOException, LoaderException,
+    void write_whenSourceIsBinaryWithTexturesAndNoListener_writesStream() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var out = new ByteArrayOutputStream();
@@ -735,15 +735,15 @@ class JsonWriterTest {
      * the loader loads the whole file again.
      *
      * @param extension extension of the file to be loaded.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   never, as nothing is locked after the failure.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException never, as the writer is ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as nothing is locked after the failure.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     never, as the writer is ready.
      */
     @ParameterizedTest
     @ValueSource(strings = {"obj", "ply", "stl", "bin"})
     void write_whenFailsWithPendingChunks_unlocksWriterAndLoader(final String extension) throws IOException,
-            LockedException, LoaderException, NotReadyException {
+            LockedException, GeometryDataException, NotReadyException {
         final var file = TwoTrianglesTestFiles.create(tempDir, extension);
         final var expected = new ByteArrayOutputStream();
         try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
@@ -770,20 +770,20 @@ class JsonWriterTest {
     /**
      * Checks that a loader that is being used elsewhere is not unlocked, but the writer is.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   never, as the loader is not locked when it starts loading.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException never, as the loader is ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as the loader is not locked when it starts loading.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     never, as the loader is ready.
      */
     @Test
     void write_whenLoaderIsLocked_keepsItLockedAndUnlocksWriter() throws IOException, LockedException,
-            LoaderException, NotReadyException {
+            GeometryDataException, NotReadyException {
         final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
         try (final var loader = new OBJLoader(file)) {
             loader.load();
             final var writer = new JsonWriter(loader, new ByteArrayOutputStream());
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
 
             assertFalse(writer.isLocked());
             assertTrue(loader.isLocked());
@@ -807,13 +807,13 @@ class JsonWriterTest {
     /**
      * Checks that non finite values are replaced by the maximum float value when a custom charset is used.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenNonFiniteValuesAndCustomCharset_replacesValuesByMaxFloat() throws IOException, LoaderException,
+    void write_whenNonFiniteValuesAndCustomCharset_replacesValuesByMaxFloat() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(NON_FINITE_OBJ_LINES);
         final var out = new ByteArrayOutputStream();
@@ -831,13 +831,13 @@ class JsonWriterTest {
     /**
      * Checks that remote urls, remote ids and embedded data are written for textures.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenRemoteTextureAndEmbedEnabled_writesTextureProperties() throws IOException, LoaderException,
+    void write_whenRemoteTextureAndEmbedEnabled_writesTextureProperties() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -861,13 +861,13 @@ class JsonWriterTest {
     /**
      * Checks that remote url and id are omitted when the listener returns no value.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenRemoteValuesAreNull_omitsRemoteProperties() throws IOException, LoaderException,
+    void write_whenRemoteValuesAreNull_omitsRemoteProperties() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -888,13 +888,13 @@ class JsonWriterTest {
     /**
      * Checks that a missing texture file is reported as a loader failure when embedding textures.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenEmbeddedTextureFileMissing_throwsLoaderException() throws IOException, LoaderException,
+    void write_whenEmbeddedTextureFileMissing_throwsGeometryDataException() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -905,7 +905,7 @@ class JsonWriterTest {
         writer.setEmbedTexturedEnabled(true);
 
         // texture cannot be read and the material loader reports it as invalid
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
     }
 
@@ -1406,13 +1406,13 @@ class JsonWriterTest {
      * @throws Exception if the test setup fails.
      */
     @Test
-    void write_whenVersion2AndCharsetIsNotUtf8_throwsLoaderExceptionWithoutWriting() throws Exception {
+    void write_whenVersion2AndCharsetIsNotUtf8_throwsGeometryDataExceptionWithoutWriting() throws Exception {
         final var out = new ByteArrayOutputStream();
         final var loader = createLoader(createTriangleChunk());
         final var writer = new JsonWriter(loader, out);
         writer.setCharset(StandardCharsets.ISO_8859_1);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertEquals(0, out.size());
         assertFalse(writer.isLocked());
@@ -1559,13 +1559,13 @@ class JsonWriterTest {
      * @throws Exception if the test setup fails.
      */
     @Test
-    void write_whenVersion2AndEmbeddedTextureFileMissing_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void write_whenVersion2AndEmbeddedTextureFileMissing_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
         Files.delete(tempDir.resolve(TEXTURE_NAME));
         final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(), listener);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -1603,12 +1603,12 @@ class JsonWriterTest {
      * @throws Exception if the test setup fails.
      */
     @Test
-    void write_whenVersion2AndChunkIsInconsistent_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void write_whenVersion2AndChunkIsInconsistent_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var chunk = createTriangleChunk();
         chunk.setColorData(new short[]{1, 2, 3, 4});
         final var writer = new JsonWriter(createLoader(chunk), new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -1917,7 +1917,7 @@ class JsonWriterTest {
     private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
         final var loader = mock(GeometryLoader.class);
         final var iterator = Arrays.asList(chunks).iterator();
-        doReturn(new GeometryLoaderIterator() {
+        doReturn(new DataChunkIterator() {
             @Override
             public boolean hasNext() {
                 return iterator.hasNext();
@@ -2012,7 +2012,7 @@ class JsonWriterTest {
     private static String write(final DataChunk... chunks) throws Exception {
         final var loader = mock(GeometryLoader.class);
         final var iterator = chunks.length == 0 ? List.<DataChunk>of().iterator() : Arrays.asList(chunks).iterator();
-        doReturn(new GeometryLoaderIterator() {
+        doReturn(new DataChunkIterator() {
             @Override
             public boolean hasNext() {
                 return iterator.hasNext();
@@ -2183,12 +2183,13 @@ class JsonWriterTest {
      * Creates a binary mesh file with every texture map embedded, using a mesh with textures.
      *
      * @return created binary file.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
-    private File createBinaryWithTextures() throws IOException, LoaderException, NotReadyException, LockedException {
+    private File createBinaryWithTextures()
+            throws IOException, GeometryDataException, NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);

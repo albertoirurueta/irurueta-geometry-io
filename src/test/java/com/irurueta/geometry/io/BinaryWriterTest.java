@@ -860,13 +860,13 @@ public class BinaryWriterTest {
     /**
      * Checks that the options cannot be changed while the writer is writing.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the writer is locked.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the writer is locked.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
      */
     @Test
-    void setters_whenLocked_throwLockedException() throws IOException, LockedException, LoaderException,
+    void setters_whenLocked_throwLockedException() throws IOException, LockedException, GeometryDataException,
             NotReadyException {
         final var listener = mock(GeometryWriterListener.class);
         final var failures = new ArrayList<AssertionError>();
@@ -895,10 +895,10 @@ public class BinaryWriterTest {
      * notifications are consistent.
      *
      * @param inputFile name of the mesh file to be written.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the writer is locked.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the writer is locked.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
     @ValueSource(strings = {"ply/randomAscii.ply", "ply/randomLittle.ply", "ply/randomBig.ply", "ply/booksBinary.ply",
@@ -906,7 +906,7 @@ public class BinaryWriterTest {
             "obj/books.obj",
             "obj/pitcher.obj", "obj/potro.obj", "stl/booksBinary.stl", "stl/booksAscii.stl"})
     void write_whenMeshFileIsSupported_notifiesListenerWhileLocked(final String inputFile) throws IOException,
-            LockedException, LoaderException, NotReadyException {
+            LockedException, GeometryDataException, NotReadyException {
         final var source = TestFiles.get(inputFile);
         final var outF = tempDir.resolve(source.getName() + ".bin").toFile();
         final var loader = createLoader(source);
@@ -960,13 +960,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a material using every kind of texture map is written when a listener provides the files.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenAllTextureMapsAvailable_validatesEveryTexture() throws IOException, LoaderException,
+    void write_whenAllTextureMapsAvailable_validatesEveryTexture() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -988,13 +988,13 @@ public class BinaryWriterTest {
     /**
      * Checks that materials and textures are ignored when no listener is set.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenNoListener_ignoresMaterials() throws IOException, LoaderException, NotReadyException,
+    void write_whenNoListener_ignoresMaterials() throws IOException, GeometryDataException, NotReadyException,
             LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
@@ -1008,13 +1008,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a listener returning no material file results in the material being ignored.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenListenerProvidesNoMaterialFile_ignoresMaterials() throws IOException, LoaderException,
+    void write_whenListenerProvidesNoMaterialFile_ignoresMaterials() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -1030,13 +1030,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a listener returning a material file that does not exist results in the material being ignored.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenMaterialFileDoesNotExist_ignoresMaterials() throws IOException, LoaderException,
+    void write_whenMaterialFileDoesNotExist_ignoresMaterials() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -1056,7 +1056,7 @@ public class BinaryWriterTest {
      * @throws LockedException if the writer is locked.
      */
     @Test
-    void write_whenTextureIsInvalid_throwsLoaderException() throws IOException, LockedException {
+    void write_whenTextureIsInvalid_throwsGeometryDataException() throws IOException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
         doAnswer(invocation -> {
@@ -1067,7 +1067,7 @@ public class BinaryWriterTest {
         final var writer = new BinaryWriter(new OBJLoader(objFile), tempDir.resolve(OUTPUT_NAME).toFile(),
                 listener);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -1076,13 +1076,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a listener providing no texture file is accepted and the texture is skipped.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenListenerProvidesNoTextureFile_skipsTexture() throws IOException, LoaderException,
+    void write_whenListenerProvidesNoTextureFile_skipsTexture() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
@@ -1101,13 +1101,13 @@ public class BinaryWriterTest {
     /**
      * Checks that texture data coming from a binary file is dispatched to the listener.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenSourceIsBinaryWithTextures_notifiesTextureCallbacks() throws IOException, LoaderException,
+    void write_whenSourceIsBinaryWithTextures_notifiesTextureCallbacks() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
@@ -1124,14 +1124,14 @@ public class BinaryWriterTest {
     /**
      * Checks that a listener that does not provide files for received textures is not asked for texture data.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
     void write_whenNoFileIsProvidedForReceivedTexture_doesNotRequestTextureData() throws IOException,
-            LoaderException, NotReadyException, LockedException {
+            GeometryDataException, NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
@@ -1145,14 +1145,14 @@ public class BinaryWriterTest {
     /**
      * Checks that texture data is not processed when the listener returns no converted file.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
     void write_whenNoConvertedFileIsReturned_doesNotNotifyTextureDataProcessed() throws IOException,
-            LoaderException, NotReadyException, LockedException {
+            GeometryDataException, NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -1166,13 +1166,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a converted file that does not exist is still notified as processed.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenConvertedFileDoesNotExist_notifiesTextureDataProcessed() throws IOException, LoaderException,
+    void write_whenConvertedFileDoesNotExist_notifiesTextureDataProcessed() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var listener = createListener(tempDir);
@@ -1187,13 +1187,13 @@ public class BinaryWriterTest {
     /**
      * Checks that a binary mesh with textures is written when no listener is set.
      *
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
     @Test
-    void write_whenSourceIsBinaryWithTexturesAndNoListener_writesFile() throws IOException, LoaderException,
+    void write_whenSourceIsBinaryWithTexturesAndNoListener_writesFile() throws IOException, GeometryDataException,
             NotReadyException, LockedException {
         final var binaryFile = createBinaryWithTextures();
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
@@ -1753,14 +1753,14 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLinesHaveOddNumberOfIndices_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void write_whenLinesHaveOddNumberOfIndices_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0});
         chunk.setIndicesData(new int[]{0, 1, 2});
         chunk.setPrimitiveType(PrimitiveType.LINES);
         final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -1903,7 +1903,7 @@ public class BinaryWriterTest {
     @ParameterizedTest(name = "{index} - kind = {0}")
     @ValueSource(strings = {"coordinates", "normals", "textureCoordinates", "colors", "indicesCount", "indexTooHigh",
             "negativeIndex"})
-    void write_whenChunkIsNotConsistent_throwsLoaderException(final String kind) throws Exception {
+    void write_whenChunkIsNotConsistent_throwsGeometryDataException(final String kind) throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         switch (kind) {
             case "coordinates" -> chunk.setVerticesCoordinatesData(new float[]{0, 1, 2, 3});
@@ -1917,7 +1917,7 @@ public class BinaryWriterTest {
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -1929,13 +1929,13 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenVersion2AndChunkHasMoreThan65535Vertices_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void write_whenVersion2AndChunkHasMoreThan65535Vertices_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), WIDE_VERTICES, RGB, true);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
         writer.setVersion(BinaryWriter.VERSION_2);
 
-        final var ex = assertThrows(LoaderException.class, writer::write);
+        final var ex = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(ex.getMessage().contains(String.valueOf(GeometryLoader.MAX_VERTICES_16_BIT_INDICES)));
         assertTrue(ex.getMessage().contains("version 3"));
@@ -1957,7 +1957,7 @@ public class BinaryWriterTest {
         try (final var loader = new BinaryLoader(source)) {
             final var writer = new BinaryWriter(loader, outF);
             writer.setVersion(BinaryWriter.VERSION_2);
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
             assertFalse(loader.isLocked());
 
             loader.setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES);
@@ -1987,7 +1987,7 @@ public class BinaryWriterTest {
 
         try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
             final var writer = new BinaryWriter(loader, retried, listener);
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
 
             writer.setListener(null);
             writer.write();
@@ -2009,7 +2009,7 @@ public class BinaryWriterTest {
             loader.load();
             final var writer = new BinaryWriter(loader, tempDir.resolve("locked.bin").toFile());
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
 
             assertTrue(loader.isLocked());
         }
@@ -2021,14 +2021,14 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenVersion2AndIndexExceeds16Bits_throwsLoaderException() throws Exception {
+    void write_whenVersion2AndIndexExceeds16Bits_throwsGeometryDataException() throws Exception {
         final var chunk = new DataChunk();
         chunk.setIndicesData(new int[]{0, WIDE_VERTICES, 1});
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var writer = createWriter(outF, List.of(chunk), null);
         writer.setVersion(BinaryWriter.VERSION_2);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -2039,7 +2039,7 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenVersion2AndChunkHasLines_throwsLoaderException() throws Exception {
+    void write_whenVersion2AndChunkHasLines_throwsGeometryDataException() throws Exception {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0});
         chunk.setIndicesData(new int[]{0, 1});
@@ -2048,7 +2048,7 @@ public class BinaryWriterTest {
         final var writer = createWriter(outF, List.of(chunk), null);
         writer.setVersion(BinaryWriter.VERSION_2);
 
-        final var ex = assertThrows(LoaderException.class, writer::write);
+        final var ex = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(ex.getMessage().contains("version 3"));
         assertFalse(writer.isLocked());
@@ -2060,7 +2060,7 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenVersion2AndChunkHasIndexedPoints_throwsLoaderException() throws Exception {
+    void write_whenVersion2AndChunkHasIndexedPoints_throwsGeometryDataException() throws Exception {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0});
         chunk.setIndicesData(new int[]{0, 1});
@@ -2069,7 +2069,7 @@ public class BinaryWriterTest {
         final var writer = createWriter(outF, List.of(chunk), null);
         writer.setVersion(BinaryWriter.VERSION_2);
 
-        final var ex = assertThrows(LoaderException.class, writer::write);
+        final var ex = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(ex.getMessage().contains("version 3"));
         assertFalse(writer.isLocked());
@@ -2159,13 +2159,13 @@ public class BinaryWriterTest {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
         final var loader = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         when(iterator.hasNext()).thenReturn(true);
-        when(iterator.next()).thenReturn(chunk).thenThrow(new LoaderException());
+        when(iterator.next()).thenReturn(chunk).thenThrow(new GeometryDataException());
         doReturn(iterator).when(loader).load();
         final var writer = new BinaryWriter(loader, outF);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
         assertTrue(outF.exists());
@@ -2178,17 +2178,17 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that unexpected exceptions of the loader are wrapped into a {@link LoaderException}.
+     * Checks that unexpected exceptions of the loader are wrapped into a {@link GeometryDataException}.
      *
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLoaderFailsUnexpectedly_throwsLoaderException() throws Exception {
+    void write_whenLoaderFailsUnexpectedly_throwsGeometryDataException() throws Exception {
         final var loader = mock(GeometryLoader.class);
         doThrow(new IllegalStateException()).when(loader).load();
         final var writer = new BinaryWriter(loader, tempDir.resolve(OUTPUT_NAME).toFile());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -2756,12 +2756,13 @@ public class BinaryWriterTest {
      * Creates a binary mesh file with every texture map embedded, using a mesh with textures.
      *
      * @return created binary file.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException if the writer is not ready.
-     * @throws LockedException   if the writer is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     if the writer is not ready.
+     * @throws LockedException       if the writer is locked.
      */
-    private File createBinaryWithTextures() throws IOException, LoaderException, NotReadyException, LockedException {
+    private File createBinaryWithTextures()
+            throws IOException, GeometryDataException, NotReadyException, LockedException {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
@@ -2849,7 +2850,7 @@ public class BinaryWriterTest {
                 action.run(holder.get());
             }
             final var iterator = chunks.iterator();
-            return new GeometryLoaderIterator() {
+            return new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

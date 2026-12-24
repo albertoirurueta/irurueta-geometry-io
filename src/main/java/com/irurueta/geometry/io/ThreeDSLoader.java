@@ -50,8 +50,9 @@ import java.util.Map;
  * the faces that share its position and a smoothing group with its face. A face without smoothing group is flat.</li>
  * <li>Coordinates are returned as stored (world space, Z up, in the units of the file): {@code MASTER_SCALE} is not
  * applied. When the determinant of the mesh matrix is negative (a mirrored object), its vertices are reflected through
- * the plane of the local Y and Z axes of the object, as lib3ds, MeshLab and Assimp do. Texture coordinates are not flipped, because 3DS has the origin at the bottom as this library.
- * They are used only when there is one for each point.</li>
+ * the plane of the local Y and Z axes of the object, as lib3ds, MeshLab and Assimp do. Texture coordinates are not
+ * flipped, because 3DS has the origin at the bottom as this library. They are used only when there is one for each
+ * point.</li>
  * <li>Shininess {@code s} (0 to 1) is stored as the specular coefficient {@code 2^(10 s)} and transparency as the
  * percentage of the file (0 opaque, 100 transparent). Names are decoded as ISO-8859-1.</li>
  * <li>Texture maps are referred to by file name, as in PLY: the diffuse texture map of the material has the name
@@ -60,7 +61,7 @@ import java.util.Map;
  * Limits of the format: an object has at most 65535 vertices and 65535 faces, so each object is processed in memory
  * and the heap never grows with the size of the file. Only the materials and one object are kept at any time. Only the
  * first {@code MDATA} chunk of the file is read. A malformed chunk (smaller than its header, ending after its parent,
- * truncated or with a face index out of range) is a {@link LoaderException}.
+ * truncated or with a face index out of range) is a {@link GeometryDataException}.
  */
 public class ThreeDSLoader extends GeometryLoader {
 
@@ -235,17 +236,17 @@ public class ThreeDSLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         // do not leave this loader locked if file cannot be loaded
@@ -278,15 +279,15 @@ public class ThreeDSLoader extends GeometryLoader {
      * Reads the materials of the file and creates the iterator over its objects.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file data is corrupt or cannot be understood.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file data is corrupt or cannot be understood.
      */
-    private ThreeDSLoaderIterator createIterator() throws IOException, LoaderException {
+    private ThreeDSLoaderIterator createIterator() throws IOException, GeometryDataException {
         final var fileLength = file.length();
         fileAccess.seek(0);
         final var root = ThreeDSChunkReader.readChild(fileAccess, fileLength);
         if (root.getChunkId() != ThreeDSChunk.M3DMAGIC) {
-            throw new LoaderException("File does not start with a 3DS main chunk");
+            throw new GeometryDataException("File does not start with a 3DS main chunk");
         }
 
         final var loadedMaterials = new ArrayList<ThreeDSMaterial>();
@@ -314,11 +315,11 @@ public class ThreeDSLoader extends GeometryLoader {
      *
      * @param dataEnd  end of the mesh data chunk.
      * @param produced list where materials are added in file order.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file data is corrupt or cannot be understood.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file data is corrupt or cannot be understood.
      */
     private void readMaterials(final long dataEnd, final List<ThreeDSMaterial> produced)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         while (fileAccess.getPosition() < dataEnd) {
             final var child = ThreeDSChunkReader.readChild(fileAccess, dataEnd);
             if (child.getChunkId() == ThreeDSChunk.MAT_ENTRY) {
@@ -331,7 +332,7 @@ public class ThreeDSLoader extends GeometryLoader {
     /**
      * Iterator that reads the objects of the file one by one and returns their chunks.
      */
-    private static class ThreeDSLoaderIterator implements GeometryLoaderIterator {
+    private static class ThreeDSLoaderIterator implements DataChunkIterator {
 
         /**
          * Reference to loader loading the file.
@@ -381,7 +382,7 @@ public class ThreeDSLoader extends GeometryLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Constructor. It prepares the first chunk.
@@ -390,11 +391,11 @@ public class ThreeDSLoader extends GeometryLoader {
          * @param fileLength length of the file in bytes.
          * @param dataStart  start of the children of the mesh data chunk.
          * @param dataEnd    end of the mesh data chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          */
         ThreeDSLoaderIterator(final ThreeDSLoader loader, final long fileLength, final long dataStart,
-                              final long dataEnd) throws IOException, LoaderException {
+                              final long dataEnd) throws IOException, GeometryDataException {
             this.loader = loader;
             this.fileLength = fileLength;
             this.dataEnd = dataEnd;
@@ -414,7 +415,7 @@ public class ThreeDSLoader extends GeometryLoader {
          *
          * @param listener listener to be set.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -433,11 +434,11 @@ public class ThreeDSLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be understood.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (loader.fileAccess == null) {
                 throw new IOException();
             }
@@ -463,10 +464,10 @@ public class ThreeDSLoader extends GeometryLoader {
          * Builds the next chunk, prepares the following one and notifies progress and the end.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             final var chunk = builder.next();
             if (!builder.hasNext()) {
                 prepareNext();
@@ -489,10 +490,10 @@ public class ThreeDSLoader extends GeometryLoader {
         /**
          * Reads objects until one has faces and its chunks are ready, or the end of the mesh data is reached.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          */
-        private void prepareNext() throws IOException, LoaderException {
+        private void prepareNext() throws IOException, GeometryDataException {
             final var fileAccess = loader.fileAccess;
             while (childPosition < dataEnd) {
                 fileAccess.seek(childPosition);
@@ -511,11 +512,11 @@ public class ThreeDSLoader extends GeometryLoader {
          * @param fileAccess file access positioned after the header of the object.
          * @param object the {@code NAMED_OBJECT} chunk.
          * @return true if the object has a triangle mesh with faces, whose chunks are ready.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          */
         private boolean readObject(final AbstractFileAccess fileAccess, final ThreeDSChunk object)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             final var name = ThreeDSChunkReader.readName(fileAccess, object.getEndStreamPosition());
             final var end = object.getEndStreamPosition();
             while (fileAccess.getPosition() < end) {

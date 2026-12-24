@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.x3d;
 
 import com.irurueta.geometry.Quaternion;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -51,10 +51,10 @@ import java.util.function.Function;
  * Every node has a record. A {@code DEF} is registered when it begins and a {@code USE} resolves to that record: a used
  * group or shape gives again the instances it produced (so the file is not read twice), and a used array, appearance
  * or geometry is shared. A {@code USE} of a name that was not defined (for instance, inside a skipped node) is ignored,
- * and one of a node that is still open is a cycle and a {@link LoaderException}. The arrays and indices of the geometries
- * are kept in temporary files and the meshes are built when the geometry ends, so that they can come in any order;
- * only the records of the nodes are in memory. Nesting is limited to {@link #MAX_DEPTH} levels and the instances to
- * {@link #MAX_INSTANCES}.
+ * and one of a node that is still open is a cycle and a {@link GeometryDataException}. The arrays and indices of the
+ * geometries are kept in temporary files and the meshes are built when the geometry ends, so that they can come in any
+ * order; only the records of the nodes are in memory. Nesting is limited to {@link #MAX_DEPTH} levels and the instances
+ * to {@link #MAX_INSTANCES}.
  * <p>
  * After {@link #endDocument()}, {@link #getScene()} gives the scene, which the caller closes. Until then, and when a
  * failure happens, {@link #close()} deletes everything. Instances are not thread safe.
@@ -266,7 +266,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
     }
 
     @Override
-    public void beginNode(final String type) throws IOException, LoaderException {
+    public void beginNode(final String type) throws IOException, GeometryDataException {
         if (skipDepth > 0) {
             skipDepth++;
             return;
@@ -277,7 +277,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
             return;
         }
         if (depth >= MAX_DEPTH) {
-            throw new LoaderException("Nodes are nested deeper than " + MAX_DEPTH + " levels");
+            throw new GeometryDataException("Nodes are nested deeper than " + MAX_DEPTH + " levels");
         }
         final var node = new Node(kind, top);
         if (kind == Kind.GEOMETRY) {
@@ -300,7 +300,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
     }
 
     @Override
-    public void useNode(final String name) throws LoaderException {
+    public void useNode(final String name) throws GeometryDataException {
         if (skipDepth > 0) {
             return;
         }
@@ -309,7 +309,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
             return;
         }
         if (node.open) {
-            throw new LoaderException("The node " + name + " uses itself");
+            throw new GeometryDataException("The node " + name + " uses itself");
         }
         if (node.exported != null) {
             countInstances(node.exported.size());
@@ -318,7 +318,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
     }
 
     @Override
-    public void endNode() throws IOException, LoaderException {
+    public void endNode() throws IOException, GeometryDataException {
         if (skipDepth > 0) {
             skipDepth--;
             return;
@@ -405,7 +405,7 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
     }
 
     @Override
-    public void endDocument() throws IOException, LoaderException {
+    public void endDocument() throws IOException, GeometryDataException {
         final var placedMeshes = new IdentityHashMap<StagedMesh<Integer>, Boolean>();
         for (final var placed : root.placed) {
             placedMeshes.put(placed.mesh, Boolean.TRUE);
@@ -483,12 +483,12 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
      * Counts instances of meshes.
      *
      * @param count number of instances that are added.
-     * @throws LoaderException if there are too many.
+     * @throws GeometryDataException if there are too many.
      */
-    private void countInstances(final int count) throws LoaderException {
+    private void countInstances(final int count) throws GeometryDataException {
         instances += count;
         if (instances > MAX_INSTANCES) {
-            throw new LoaderException("The scene has more than " + MAX_INSTANCES + " instances of meshes");
+            throw new GeometryDataException("The scene has more than " + MAX_INSTANCES + " instances of meshes");
         }
     }
 
@@ -496,10 +496,10 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
      * Completes a node that has ended.
      *
      * @param node node.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the node is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the node is not valid.
      */
-    private void finish(final Node node) throws IOException, LoaderException {
+    private void finish(final Node node) throws IOException, GeometryDataException {
         switch (node.kind) {
             case GROUP, TRANSFORM, SWITCH, LOD -> finishGroup(node);
             case SHAPE -> finishShape(node);
@@ -543,9 +543,9 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
      * Computes the instance of a shape.
      *
      * @param node shape.
-     * @throws LoaderException if there are too many instances.
+     * @throws GeometryDataException if there are too many instances.
      */
-    private void finishShape(final Node node) throws LoaderException {
+    private void finishShape(final Node node) throws GeometryDataException {
         final var mesh = node.geometry == null ? null : node.geometry.mesh;
         if (mesh == null) {
             node.exported = List.of();
@@ -560,10 +560,10 @@ public final class X3DSceneReader implements X3DHandler, AutoCloseable {
      * Builds the mesh of a geometry.
      *
      * @param node geometry.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
      */
-    private void finishGeometry(final Node node) throws IOException, LoaderException {
+    private void finishGeometry(final Node node) throws IOException, GeometryDataException {
         try {
             node.mesh = node.data.build(stager);
             if (node.mesh != null) {

@@ -225,18 +225,18 @@ class ThreeMFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenInvalidFile_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenInvalidFile_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var broken = handMade("broken.3mf", "<object id=\"1\"><mesh><vertices/></mesh></object>"
                 + "</resources><build><item objectid=\"9\"/></build></model>");
         final var text = Files.writeString(tempDir.resolve("text.3mf"), "not a package").toFile();
         final var before = temporaryFiles();
 
         try (var loader = new ThreeMFLoader(broken); var other = new ThreeMFLoader(text)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
             assertNull(loader.getUnit());
-            assertThrows(LoaderException.class, other::load);
+            assertThrows(GeometryDataException.class, other::load);
             assertFalse(other.isLocked());
         }
         assertEquals(before, temporaryFiles());
@@ -377,7 +377,7 @@ class ThreeMFLoaderTest {
         colored.setColorData(new short[]{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 128});
         final var file = tempDir.resolve("written.3mf").toFile();
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, true, true, false).when(iterator).hasNext();
         doReturn(first, second, colored).when(iterator).next();
         doReturn(iterator).when(source).load();
@@ -508,7 +508,7 @@ class ThreeMFLoaderTest {
             verify(skipping).onTextureReceived(eq(skip), eq(0), anyInt(), anyInt());
             verify(skipping, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
 
-            assertThrows(LoaderException.class, reject::load);
+            assertThrows(GeometryDataException.class, reject::load);
             assertFalse(reject.isLocked());
             assertFalse(reject.hasTemporaryFiles());
             assertNull(reject.getTextureFileName());
@@ -612,7 +612,7 @@ class ThreeMFLoaderTest {
         try (var loader = new ThreeMFLoader(trianglePackage())) {
             loader.setMaxVerticesInChunk(1);
 
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -686,7 +686,7 @@ class ThreeMFLoaderTest {
      */
     private static GeometryLoader sourceOf(final DataChunk... chunks) throws Exception {
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var remaining = Arrays.asList(chunks).iterator();
         doAnswer(invocation -> remaining.hasNext()).when(iterator).hasNext();
         doAnswer(invocation -> remaining.next()).when(iterator).next();

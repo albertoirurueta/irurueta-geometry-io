@@ -19,7 +19,7 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.SfMCamera;
 import com.irurueta.geometry.io.SfMImage;
 import com.irurueta.geometry.io.SfMTrack;
@@ -41,7 +41,7 @@ import java.util.List;
  * {@link #nextPoint(boolean)} on a points file.
  * <p>
  * Text format: lines starting with {@code #} and blank lines between records are ignored. Binary format: little
- * endian, sizes are checked against the length of the file so that a truncated file is a {@link LoaderException}.
+ * endian, sizes are checked against the length of the file so that a truncated file is a {@link GeometryDataException}.
  * <p>
  * This class is needed because neither {@code irurueta-geometry} nor the JDK read COLMAP models.
  */
@@ -188,10 +188,10 @@ public final class COLMAPParser implements Closeable {
      * Reads all the cameras of a cameras file.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or truncated, or a camera model is not known.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or truncated, or a camera model is not known.
      */
-    public List<SfMCamera> readCameras() throws IOException, LoaderException {
+    public List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         try {
             final var cameras = new ArrayList<SfMCamera>();
             if (binary) {
@@ -216,10 +216,10 @@ public final class COLMAPParser implements Closeable {
      * Counts the images of an images file. The file access must not have been used.
      *
      * @return number of images.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or truncated.
      */
-    public long countImages() throws IOException, LoaderException {
+    public long countImages() throws IOException, GeometryDataException {
         if (binary) {
             return readCount(IMAGE_MIN_BYTES);
         }
@@ -236,10 +236,10 @@ public final class COLMAPParser implements Closeable {
      * Counts the points of a points file. The file access must not have been used.
      *
      * @return number of points.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or truncated.
      */
-    public long countPoints() throws IOException, LoaderException {
+    public long countPoints() throws IOException, GeometryDataException {
         if (binary) {
             return readCount(POINT_MIN_BYTES);
         }
@@ -254,10 +254,10 @@ public final class COLMAPParser implements Closeable {
      * Reads the next image of an images file.
      *
      * @return next image, or null when there are no more.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or truncated.
      */
-    public SfMImage nextImage() throws IOException, LoaderException {
+    public SfMImage nextImage() throws IOException, GeometryDataException {
         try {
             if (binary) {
                 if (!headerRead) {
@@ -281,10 +281,10 @@ public final class COLMAPParser implements Closeable {
      *
      * @param forTrack true to keep the observations of the track instead of skipping them.
      * @return next point, or null when there are no more.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or truncated.
      */
-    public SfMTrack nextPoint(final boolean forTrack) throws IOException, LoaderException {
+    public SfMTrack nextPoint(final boolean forTrack) throws IOException, GeometryDataException {
         try {
             if (binary) {
                 if (!headerRead) {
@@ -306,8 +306,8 @@ public final class COLMAPParser implements Closeable {
      * @return exception.
      * @throws IOException if the position cannot be obtained.
      */
-    private LoaderException malformed(final RuntimeException cause) throws IOException {
-        return new LoaderException("Malformed COLMAP file near position " + fileAccess.getPosition(), cause);
+    private GeometryDataException malformed(final RuntimeException cause) throws IOException {
+        return new GeometryDataException("Malformed COLMAP file near position " + fileAccess.getPosition(), cause);
     }
 
     /**
@@ -333,9 +333,9 @@ public final class COLMAPParser implements Closeable {
      *
      * @param line line.
      * @return camera.
-     * @throws LoaderException if the model is not known or the line is malformed.
+     * @throws GeometryDataException if the model is not known or the line is malformed.
      */
-    private static SfMCamera parseTextCamera(final String line) throws LoaderException {
+    private static SfMCamera parseTextCamera(final String line) throws GeometryDataException {
         final var tokens = new Tokens(line);
         final var id = Long.parseLong(tokens.next());
         final var modelName = tokens.next();
@@ -353,17 +353,17 @@ public final class COLMAPParser implements Closeable {
             final var modelId = Integer.parseInt(modelName.substring(COLMAPCameraModel.UNKNOWN_PREFIX.length()));
             return COLMAPCameraModel.unknownCamera(id, modelId, width, height, params);
         }
-        throw new LoaderException("Unknown COLMAP camera model " + modelName);
+        throw new GeometryDataException("Unknown COLMAP camera model " + modelName);
     }
 
     /**
      * Reads a camera of a binary file.
      *
      * @return camera.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the model is not known, or the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the model is not known, or the file is truncated.
      */
-    private SfMCamera readBinaryCamera() throws IOException, LoaderException {
+    private SfMCamera readBinaryCamera() throws IOException, GeometryDataException {
         need(CAMERA_FIXED_BYTES);
         final var id = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var modelId = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
@@ -371,7 +371,7 @@ public final class COLMAPParser implements Closeable {
         final var height = toInt(fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE));
         final var model = COLMAPCameraModel.fromId(modelId);
         if (model == null) {
-            throw new LoaderException("Unknown COLMAP camera model id " + modelId);
+            throw new GeometryDataException("Unknown COLMAP camera model id " + modelId);
         }
         need((long) model.getParameterCount() * Double.BYTES);
         final var params = new double[model.getParameterCount()];
@@ -386,10 +386,10 @@ public final class COLMAPParser implements Closeable {
      *
      * @param line first line of the image.
      * @return image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the lines are malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the lines are malformed.
      */
-    private SfMImage parseTextImage(final String line) throws IOException, LoaderException {
+    private SfMImage parseTextImage(final String line) throws IOException, GeometryDataException {
         final var tokens = new Tokens(line);
         final var id = Long.parseLong(tokens.next());
         final var pose = new double[POSE_COMPONENTS];
@@ -399,14 +399,14 @@ public final class COLMAPParser implements Closeable {
         final var cameraId = Long.parseLong(tokens.next());
         final var name = tokens.rest();
         if (tokens.consumed() < IMAGE_TOKENS) {
-            throw new LoaderException("Malformed COLMAP image line");
+            throw new GeometryDataException("Malformed COLMAP image line");
         }
 
         final var observations = fileAccess.readLine();
         final var obsTokens = new Tokens(observations != null ? observations.strip() : "");
         final var remainingTokens = obsTokens.remaining();
         if (remainingTokens % OBSERVATION_TOKENS != 0) {
-            throw new LoaderException("Malformed COLMAP observations of image " + id);
+            throw new GeometryDataException("Malformed COLMAP observations of image " + id);
         }
         final var count = remainingTokens / OBSERVATION_TOKENS;
         final var x = new double[count];
@@ -424,10 +424,10 @@ public final class COLMAPParser implements Closeable {
      * Reads an image of a binary file.
      *
      * @return image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
-    private SfMImage readBinaryImage() throws IOException, LoaderException {
+    private SfMImage readBinaryImage() throws IOException, GeometryDataException {
         need(IMAGE_FIXED_BYTES);
         final long id = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         final var pose = new double[POSE_COMPONENTS];
@@ -439,7 +439,7 @@ public final class COLMAPParser implements Closeable {
         need(Long.BYTES);
         final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         if (count < 0 || count > Integer.MAX_VALUE || count > (length - fileAccess.getPosition()) / OBSERVATION_BYTES) {
-            throw new LoaderException("Truncated COLMAP images file");
+            throw new GeometryDataException("Truncated COLMAP images file");
         }
         final var x = new double[(int) count];
         final var y = new double[(int) count];
@@ -457,10 +457,10 @@ public final class COLMAPParser implements Closeable {
      * Reads the NUL-terminated name of an image of a binary file.
      *
      * @return name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
-    private String readName() throws IOException, LoaderException {
+    private String readName() throws IOException, GeometryDataException {
         final var bytes = new ByteArrayOutputStream();
         need(1);
         var value = fileAccess.readByte();
@@ -483,11 +483,11 @@ public final class COLMAPParser implements Closeable {
      * @param y        vertical coordinates of the observations.
      * @param pointIds identifiers of the points of the observations.
      * @return image.
-     * @throws LoaderException if the quaternion is null or not finite.
+     * @throws GeometryDataException if the quaternion is null or not finite.
      */
     private static SfMImage buildImage(final long id, final double[] pose, final long cameraId,
                                        final String name, final double[] x, final double[] y,
-                                       final long[] pointIds) throws LoaderException {
+                                       final long[] pointIds) throws GeometryDataException {
         final var q = Arrays.copyOfRange(pose, 0, QUATERNION_COMPONENTS);
         final var t = Arrays.copyOfRange(pose, QUATERNION_COMPONENTS, POSE_COMPONENTS);
         var squares = 0.0;
@@ -496,7 +496,7 @@ public final class COLMAPParser implements Closeable {
         }
         final var norm = Math.sqrt(squares);
         if (!(norm > 0.0) || !Double.isFinite(norm)) {
-            throw new LoaderException("Invalid quaternion of image " + id);
+            throw new GeometryDataException("Invalid quaternion of image " + id);
         }
         final var w = q[0] / norm;
         final var qx = q[1] / norm;
@@ -531,9 +531,9 @@ public final class COLMAPParser implements Closeable {
      * @param line     line.
      * @param forTrack true to keep the track instead of the coordinates.
      * @return point.
-     * @throws LoaderException if the line is malformed.
+     * @throws GeometryDataException if the line is malformed.
      */
-    private SfMTrack parseTextPoint(final String line, final boolean forTrack) throws LoaderException {
+    private SfMTrack parseTextPoint(final String line, final boolean forTrack) throws GeometryDataException {
         final var tokens = new Tokens(line);
         final var id = Long.parseLong(tokens.next());
         final var x = Double.parseDouble(tokens.next());
@@ -545,7 +545,7 @@ public final class COLMAPParser implements Closeable {
         final var error = Double.parseDouble(tokens.next());
         final var elements = tokens.remaining();
         if (elements % TRACK_TOKENS != 0 || tokens.consumed() != POINT_HEADER_TOKENS) {
-            throw new LoaderException("Malformed COLMAP track of point " + id);
+            throw new GeometryDataException("Malformed COLMAP track of point " + id);
         }
         final var count = elements / TRACK_TOKENS;
         lastTrackLength = count;
@@ -567,10 +567,10 @@ public final class COLMAPParser implements Closeable {
      *
      * @param forTrack true to keep the track instead of the coordinates.
      * @return point.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
-    private SfMTrack readBinaryPoint(final boolean forTrack) throws IOException, LoaderException {
+    private SfMTrack readBinaryPoint(final boolean forTrack) throws IOException, GeometryDataException {
         need(POINT_MIN_BYTES);
         final var id = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         final var x = fileAccess.readDouble(EndianType.LITTLE_ENDIAN_TYPE);
@@ -583,7 +583,7 @@ public final class COLMAPParser implements Closeable {
         final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         if (count < 0 || count > Integer.MAX_VALUE
                 || count > (length - fileAccess.getPosition()) / TRACK_ENTRY_BYTES) {
-            throw new LoaderException("Truncated COLMAP points file");
+            throw new GeometryDataException("Truncated COLMAP points file");
         }
         lastTrackLength = (int) count;
         final var builder = new SfMTrack.Builder().pointId(id).color(red, green, blue).error(error);
@@ -606,14 +606,14 @@ public final class COLMAPParser implements Closeable {
      *
      * @param minBytes minimum size in bytes of a record.
      * @return number of records.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated or the count is not possible.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or the count is not possible.
      */
-    private long readCount(final long minBytes) throws IOException, LoaderException {
+    private long readCount(final long minBytes) throws IOException, GeometryDataException {
         need(Long.BYTES);
         final var count = fileAccess.readLong(EndianType.LITTLE_ENDIAN_TYPE);
         if (count < 0 || count > (length - fileAccess.getPosition()) / minBytes) {
-            throw new LoaderException("Truncated COLMAP file: it cannot hold " + count + " records");
+            throw new GeometryDataException("Truncated COLMAP file: it cannot hold " + count + " records");
         }
         headerRead = true;
         remaining = count;
@@ -624,12 +624,12 @@ public final class COLMAPParser implements Closeable {
      * Checks that the file has at least the given number of bytes left.
      *
      * @param bytes number of bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
-    private void need(final long bytes) throws IOException, LoaderException {
+    private void need(final long bytes) throws IOException, GeometryDataException {
         if (fileAccess.getPosition() + bytes > length) {
-            throw new LoaderException("Truncated COLMAP file");
+            throw new GeometryDataException("Truncated COLMAP file");
         }
     }
 
@@ -638,11 +638,11 @@ public final class COLMAPParser implements Closeable {
      *
      * @param value value read.
      * @return value as int.
-     * @throws LoaderException if the value does not fit.
+     * @throws GeometryDataException if the value does not fit.
      */
-    private static int toInt(final long value) throws LoaderException {
+    private static int toInt(final long value) throws GeometryDataException {
         if (value < 0 || value > Integer.MAX_VALUE) {
-            throw new LoaderException("COLMAP image size out of range");
+            throw new GeometryDataException("COLMAP image size out of range");
         }
         return (int) value;
     }
@@ -708,12 +708,12 @@ public final class COLMAPParser implements Closeable {
          * Gets the next token.
          *
          * @return token.
-         * @throws LoaderException if there are no more tokens.
+         * @throws GeometryDataException if there are no more tokens.
          */
-        private String next() throws LoaderException {
+        private String next() throws GeometryDataException {
             skipWhitespace();
             if (position >= text.length()) {
-                throw new LoaderException("Unexpected end of line in COLMAP file");
+                throw new GeometryDataException("Unexpected end of line in COLMAP file");
             }
             final var start = position;
             while (position < text.length() && !Character.isWhitespace(text.charAt(position))) {

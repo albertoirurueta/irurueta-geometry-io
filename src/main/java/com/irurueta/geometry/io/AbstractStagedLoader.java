@@ -114,13 +114,13 @@ abstract class AbstractStagedLoader extends GeometryLoader {
      * Loads the file: stages it, and returns an iterator over its chunks.
      *
      * @return iterator over the chunks.
-     * @throws LockedException   if this loader is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is corrupted or cannot be interpreted.
+     * @throws LockedException       if this loader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
         lastProgress = 0.0f;
 
@@ -177,19 +177,19 @@ abstract class AbstractStagedLoader extends GeometryLoader {
      *
      * @param progress object to notify the progress of reading.
      * @return scene with the staged meshes. This class deletes its temporary files.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
-    abstract StagedScene stage(Progress progress) throws IOException, LoaderException;
+    abstract StagedScene stage(Progress progress) throws IOException, GeometryDataException;
 
     /**
      * Starts the loading process.
      *
      * @return iterator over the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file cannot be loaded.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file cannot be loaded.
      */
-    private StagedIterator startLoading() throws IOException, LoaderException {
+    private StagedIterator startLoading() throws IOException, GeometryDataException {
         releaseResources();
         textureMaterials = List.of();
         try {
@@ -197,7 +197,7 @@ abstract class AbstractStagedLoader extends GeometryLoader {
             textureMaterials = List.copyOf(scene.getTextureMaterials());
             notifyProgress(STAGING_PROGRESS);
             return new StagedIterator(createRestartingIteratorListener());
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
         }
@@ -299,12 +299,12 @@ abstract class AbstractStagedLoader extends GeometryLoader {
     /**
      * Iterator over the chunks of the instances of the staged scene.
      */
-    private final class StagedIterator implements GeometryLoaderIterator {
+    private final class StagedIterator implements DataChunkIterator {
 
         /**
          * Listener to be notified when the iterator finishes.
          */
-        private final GeometryLoaderIteratorListener iteratorListener;
+        private final DataChunkIteratorListener iteratorListener;
 
         /**
          * Total number of primitives, to compute the progress.
@@ -331,7 +331,7 @@ abstract class AbstractStagedLoader extends GeometryLoader {
          *
          * @param iteratorListener listener to be notified when the iterator finishes.
          */
-        StagedIterator(final GeometryLoaderIteratorListener iteratorListener) {
+        StagedIterator(final DataChunkIteratorListener iteratorListener) {
             this.iteratorListener = iteratorListener;
             var units = 0.0;
             for (final var instance : scene.getInstances()) {
@@ -356,11 +356,11 @@ abstract class AbstractStagedLoader extends GeometryLoader {
          *
          * @return chunk.
          * @throws NotAvailableException if there are no more chunks.
-         * @throws LoaderException       if the staged data cannot be read.
+         * @throws GeometryDataException if the staged data cannot be read.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -386,14 +386,14 @@ abstract class AbstractStagedLoader extends GeometryLoader {
          * Reads the next chunk.
          *
          * @return chunk.
-         * @throws LoaderException if the data cannot be read.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 final var instance = scene.getInstances().get(index);
                 return nextChunkOf(instance);
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 index = scene.getInstances().size();
                 releaseResources();
                 throw e;
@@ -406,11 +406,11 @@ abstract class AbstractStagedLoader extends GeometryLoader {
          * @param instance instance.
          * @param <K>      type of the keys of the groups of its mesh.
          * @return chunk with the transform of the instance applied.
-         * @throws LoaderException if the data cannot be read.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
          */
         private <K> DataChunk nextChunkOf(final StagedScene.Instance<K> instance)
-                throws LoaderException, IOException {
+                throws GeometryDataException, IOException {
             if (builder == null) {
                 builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(),
                         getEffectiveMaxVerticesInChunk());

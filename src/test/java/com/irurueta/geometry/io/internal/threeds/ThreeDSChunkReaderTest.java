@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.File;
@@ -95,12 +95,12 @@ class ThreeDSChunkReaderTest {
      * Checks that a valid child is read with its position and size, and the file access is left after the header.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readChild_whenValid_returnsChunk(final boolean mapped) throws IOException, LoaderException {
+    void readChild_whenValid_returnsChunk(final boolean mapped) throws IOException, GeometryDataException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
@@ -122,11 +122,11 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readChild_whenSizeIsUnderHeader_throwsLoaderException(final boolean mapped) throws IOException {
+    void readChild_whenSizeIsUnderHeader_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, SMALL_SIZE, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
         }
     }
 
@@ -138,11 +138,11 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readChild_whenEndsAfterParent_throwsLoaderException(final boolean mapped) throws IOException {
+    void readChild_whenEndsAfterParent_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, HUGE_SIZE, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CHUNK_SIZE));
         }
     }
 
@@ -154,11 +154,11 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readChild_whenHeaderIsCutByParent_throwsLoaderException(final boolean mapped) throws IOException {
+    void readChild_whenHeaderIsCutByParent_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CUT_HEADER));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readChild(fileAccess, CUT_HEADER));
         }
     }
 
@@ -166,13 +166,13 @@ class ThreeDSChunkReaderTest {
      * Checks that a zero-terminated name is read and the file access is left after the zero byte.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void readName_whenZeroTerminated_returnsNameAndMovesAfterZero(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var bytes = ThreeDSTestFileBuilder.concat(ThreeDSTestFileBuilder.name(NAME), new byte[]{1});
         final var file = write(bytes);
 
@@ -186,12 +186,13 @@ class ThreeDSChunkReaderTest {
      * Checks that a name longer than the internal buffer is read completely.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenLongerThanBuffer_returnsWholeName(final boolean mapped) throws IOException, LoaderException {
+    void readName_whenLongerThanBuffer_returnsWholeName(final boolean mapped)
+            throws IOException, GeometryDataException {
         final var name = "a".repeat(LONG_NAME_LENGTH);
         final var bytes = ThreeDSTestFileBuilder.name(name);
         final var file = write(bytes);
@@ -206,12 +207,12 @@ class ThreeDSChunkReaderTest {
      * Checks that a name of the maximum length is read.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenMaximumLength_returnsWholeName(final boolean mapped) throws IOException, LoaderException {
+    void readName_whenMaximumLength_returnsWholeName(final boolean mapped) throws IOException, GeometryDataException {
         final var name = "a".repeat(ThreeDSChunkReader.MAX_NAME_LENGTH);
         final var bytes = ThreeDSTestFileBuilder.name(name);
         final var file = write(bytes);
@@ -229,12 +230,12 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenLongerThanMaximum_throwsLoaderException(final boolean mapped) throws IOException {
+    void readName_whenLongerThanMaximum_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var bytes = ThreeDSTestFileBuilder.name("a".repeat(2 * ThreeDSChunkReader.MAX_NAME_LENGTH));
         final var file = write(bytes);
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
             assertTrue(fileAccess.getPosition() < bytes.length);
         }
     }
@@ -247,12 +248,12 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenNoZeroByte_throwsLoaderException(final boolean mapped) throws IOException {
+    void readName_whenNoZeroByte_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var bytes = NAME.getBytes(StandardCharsets.ISO_8859_1);
         final var file = write(bytes);
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readName(fileAccess, bytes.length));
         }
     }
 
@@ -264,11 +265,11 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenZeroIsAfterEnd_throwsLoaderException(final boolean mapped) throws IOException {
+    void readName_whenZeroIsAfterEnd_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var file = write(ThreeDSTestFileBuilder.name(NAME));
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, NAME.length()));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readName(fileAccess, NAME.length()));
         }
     }
 
@@ -280,12 +281,12 @@ class ThreeDSChunkReaderTest {
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenFileEndsBeforeEndLimit_throwsLoaderException(final boolean mapped) throws IOException {
+    void readName_whenFileEndsBeforeEndLimit_throwsGeometryDataException(final boolean mapped) throws IOException {
         final var bytes = NAME.getBytes(StandardCharsets.ISO_8859_1);
         final var file = write(bytes);
 
         try (final var fileAccess = open(file, mapped)) {
-            assertThrows(LoaderException.class, () -> ThreeDSChunkReader.readName(fileAccess, HUGE_SIZE));
+            assertThrows(GeometryDataException.class, () -> ThreeDSChunkReader.readName(fileAccess, HUGE_SIZE));
         }
     }
 
@@ -293,12 +294,12 @@ class ThreeDSChunkReaderTest {
      * Checks that bytes over 127 are decoded as ISO-8859-1.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void readName_whenBytesOver127_decodesIso88591(final boolean mapped) throws IOException, LoaderException {
+    void readName_whenBytesOver127_decodesIso88591(final boolean mapped) throws IOException, GeometryDataException {
         final var bytes = new byte[]{'a', HIGH_BYTE, 0};
         final var file = write(bytes);
 
@@ -331,20 +332,20 @@ class ThreeDSChunkReaderTest {
      * Checks that require accepts exactly the bytes left in the chunk and rejects one more.
      *
      * @param mapped true to use the memory mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is invalid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is invalid.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void require_whenBytesLeftAreEnoughOrNot_acceptsOrThrows(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
             final var chunk = ThreeDSChunk.load(fileAccess);
 
             ThreeDSChunkReader.require(fileAccess, chunk, CONTENT_LENGTH);
-            assertThrows(LoaderException.class,
+            assertThrows(GeometryDataException.class,
                     () -> ThreeDSChunkReader.require(fileAccess, chunk, CONTENT_LENGTH + 1L));
         }
     }

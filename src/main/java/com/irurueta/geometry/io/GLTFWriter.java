@@ -48,13 +48,14 @@ import java.util.Set;
  * <ul>
  * <li>{@link GLTFStorageMode#GLB} (default): a single binary file. The JSON goes before the data, so the data is
  * staged in a temporary file that needs about the size of the mesh, and is deleted when writing ends (also after a
- * failure). A {@code .glb} cannot exceed 4 GiB (32-bit lengths): writing fails with a {@link LoaderException} as soon
- * as the data exceeds it, and the {@code SEPARATE} mode is recommended instead;</li>
+ * failure). A {@code .glb} cannot exceed 4 GiB (32-bit lengths): writing fails with a {@link GeometryDataException} as
+ * soon as the data exceeds it, and the {@code SEPARATE} mode is recommended instead;</li>
  * <li>{@link GLTFStorageMode#SEPARATE}: a {@code .gltf} file with the data in {@code <name>.bin},
- * {@code <name>_1.bin}... (another one is started before a buffer would exceed 1 GiB, because viewers cannot load larger
- * buffers) and the images next to it. The JSON is written last. When writing to a stream, the listener must be a
+ * {@code <name>_1.bin}... (another one is started before a buffer would exceed 1 GiB, because viewers cannot load
+ * larger buffers) and the images next to it. The JSON is written last. When writing to a stream, the listener must be a
  * {@link GLTFWriterListener}, which gives the streams of the buffers and the images;</li>
- * <li>{@link GLTFStorageMode#EMBEDDED}: a {@code .gltf} file whose single buffer, which contains the images, is a base64
+ * <li>{@link GLTFStorageMode#EMBEDDED}: a {@code .gltf} file whose single buffer, which contains the images, is a
+ *     base64
  * data URI. The JSON has to be written after the data, so the base64 text is staged in a temporary file.</li>
  * </ul>
  * A {@link File} that ends in {@code .gltf} uses {@code SEPARATE} by default, and anything else (also a stream) uses
@@ -62,8 +63,8 @@ import java.util.Set;
  * <p>
  * Images must be PNG or JPEG (found by their signature); other images are reported as lost. In {@code GLB} and
  * {@code EMBEDDED} modes they are copied to the buffer when they arrive, because a listener can delete them afterwards.
- * Images embedded in binary or JSON sources are kept in temporary files that are deleted once copied. Without a listener,
- * the material library and the images of an OBJ source are found next to it, as {@link OBJWriter} does.
+ * Images embedded in binary or JSON sources are kept in temporary files that are deleted once copied. Without a
+ * listener, the material library and the images of an OBJ source are found next to it, as {@link OBJWriter} does.
  * <p>
  * Features that glTF cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}). The
  * output is never written over the file read by the loader.
@@ -269,8 +270,8 @@ public class GLTFWriter extends GeometryWriter {
      *
      * @param loader   loader of the mesh to be written.
      * @param stream   stream where the glTF is written. It is not closed.
-     * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream in
-     *                 {@link GLTFStorageMode#SEPARATE} mode).
+     * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream
+     *                 in {@link GLTFStorageMode#SEPARATE} mode).
      */
     public GLTFWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
         super(loader, stream, listener);
@@ -351,14 +352,14 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Writes the mesh read by the loader.
      *
-     * @throws LoaderException   if loading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
-     *                           {@code SEPARATE} mode without a {@link GLTFWriterListener}.
-     * @throws IOException       if an I/O error occurs, or the output would overwrite the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if loading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
+     *                               {@code SEPARATE} mode without a {@link GLTFWriterListener}.
+     * @throws IOException           if an I/O error occurs, or the output would overwrite the file read by the loader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         checkTargets();
 
@@ -465,14 +466,14 @@ public class GLTFWriter extends GeometryWriter {
      * Checks that nothing will be written over the source and that the listener can provide the streams that are
      * needed, before anything is written.
      *
-     * @throws LoaderException if a stream cannot be provided.
-     * @throws IOException     if an output file is the file read by the loader.
+     * @throws GeometryDataException if a stream cannot be provided.
+     * @throws IOException           if an output file is the file read by the loader.
      */
-    private void checkTargets() throws LoaderException, IOException {
+    private void checkTargets() throws GeometryDataException, IOException {
         final var separate = getStorageMode() == GLTFStorageMode.SEPARATE;
         if (file == null) {
             if (separate && !(listener instanceof GLTFWriterListener)) {
-                throw new LoaderException("A GLTFWriterListener is needed to write to a stream in SEPARATE mode");
+                throw new GeometryDataException("A GLTFWriterListener is needed to write to a stream in SEPARATE mode");
             }
             return;
         }
@@ -554,7 +555,7 @@ public class GLTFWriter extends GeometryWriter {
      * @throws IOException           if the data cannot be written.
      * @throws NotAvailableException if a chunk is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter)
+    private void writeChunks(final DataChunkIterator iter)
             throws GeometryIOException, IOException, NotAvailableException {
         while (iter.hasNext()) {
             final var chunk = iter.next();
@@ -660,9 +661,9 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Finds out if the limit of the size of a {@code .glb} has been exceeded.
      *
-     * @throws LoaderException if it has.
+     * @throws GeometryDataException if it has.
      */
-    private void checkLimit() throws LoaderException {
+    private void checkLimit() throws GeometryDataException {
         if (limited != null && limited.exceeded) {
             throw limitError(null);
         }
@@ -674,9 +675,9 @@ public class GLTFWriter extends GeometryWriter {
      * @param cause cause, or null.
      * @return error.
      */
-    private static LoaderException limitError(final IOException cause) {
+    private static GeometryDataException limitError(final IOException cause) {
         final var message = "A GLB file cannot exceed 4 GiB: use GLTFStorageMode.SEPARATE for this mesh";
-        return cause != null ? new LoaderException(message, cause) : new LoaderException(message);
+        return cause != null ? new GeometryDataException(message, cause) : new GeometryDataException(message);
     }
 
     /**

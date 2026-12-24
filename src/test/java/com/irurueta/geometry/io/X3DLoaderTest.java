@@ -455,7 +455,7 @@ class X3DLoaderTest {
     void load_whenFailure_unlocksAndReleasesFiles() throws Exception {
         final var bad = write(VRML + "Shape { geometry IndexedFaceSet { coord Coordinate { point [ 0 0", "bad.wrl");
         try (var loader = new X3DLoader(bad)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -473,8 +473,8 @@ class X3DLoaderTest {
     @Test
     void load_whenVrml1_explainsWhy() throws Exception {
         final var text = "#VRML V1.0 ascii\nSeparator { Cube { } }\n";
-        final var plain = assertThrows(LoaderException.class, () -> load(write(text, "v1.wrl")));
-        final var gzipped = assertThrows(LoaderException.class, () -> load(gzip(text, "v1.wrz")));
+        final var plain = assertThrows(GeometryDataException.class, () -> load(write(text, "v1.wrl")));
+        final var gzipped = assertThrows(GeometryDataException.class, () -> load(gzip(text, "v1.wrz")));
 
         assertTrue(plain.getMessage().contains("VRML 1.0"));
         assertTrue(gzipped.getMessage().contains("VRML 1.0"));
@@ -487,8 +487,8 @@ class X3DLoaderTest {
      */
     @Test
     void load_whenBinaryEncoding_explainsWhy() throws Exception {
-        final var byExtension = assertThrows(LoaderException.class, () -> load(write("\u0001\u0002", "a.x3db")));
-        final var byCookie = assertThrows(LoaderException.class, () -> load(write("$EXI\u0000", "a.bin")));
+        final var byExtension = assertThrows(GeometryDataException.class, () -> load(write("\u0001\u0002", "a.x3db")));
+        final var byCookie = assertThrows(GeometryDataException.class, () -> load(write("$EXI\u0000", "a.bin")));
 
         assertTrue(byExtension.getMessage().contains(".x3db"));
         assertTrue(byCookie.getMessage().contains(".x3db"));
@@ -500,15 +500,15 @@ class X3DLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenNotX3dOrCorrupted_throwsLoaderException() throws Exception {
+    void load_whenNotX3dOrCorrupted_throwsGeometryDataException() throws Exception {
         final var corrupted = write("\u001f\u008b broken", "c.wrz");
         final var bytes = Files.readAllBytes(gzip(VRML + TRIANGLE, "t.wrz").toPath());
         Files.write(folder.resolve("truncated.wrz"), Arrays.copyOf(bytes, bytes.length / 2));
 
-        assertThrows(LoaderException.class, () -> load(write("hello", "x.wrl")));
-        assertThrows(LoaderException.class, () -> load(write(XML_TRIANGLE.replace("</Scene>", ""), "x.x3d")));
-        assertThrows(LoaderException.class, () -> load(corrupted));
-        assertThrows(LoaderException.class, () -> load(folder.resolve("truncated.wrz").toFile()));
+        assertThrows(GeometryDataException.class, () -> load(write("hello", "x.wrl")));
+        assertThrows(GeometryDataException.class, () -> load(write(XML_TRIANGLE.replace("</Scene>", ""), "x.x3d")));
+        assertThrows(GeometryDataException.class, () -> load(corrupted));
+        assertThrows(GeometryDataException.class, () -> load(folder.resolve("truncated.wrz").toFile()));
     }
 
     /**

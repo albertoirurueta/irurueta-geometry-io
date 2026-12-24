@@ -19,8 +19,8 @@ import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.FileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -417,10 +417,10 @@ class JsonV2ParserTest {
      * Checks that readStructure uses footer and reads all members when when footer is valid.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenFooterIsValid_usesFooterAndReadsAllMembers() throws IOException, LoaderException {
+    void readStructure_whenFooterIsValid_usesFooterAndReadsAllMembers() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
 
         parser.readStructure();
@@ -438,10 +438,10 @@ class JsonV2ParserTest {
      * Checks that readStructure uses footer when when streamed parser and footer is valid.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenStreamedReaderAndFooterIsValid_usesFooter() throws IOException, LoaderException {
+    void readStructure_whenStreamedReaderAndFooterIsValid_usesFooter() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), false);
 
         parser.readStructure();
@@ -453,10 +453,10 @@ class JsonV2ParserTest {
      * Checks that readStructure scans chunks and keeps members when when footer is missing.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenFooterIsMissing_scansChunksAndKeepsMembers() throws IOException, LoaderException {
+    void readStructure_whenFooterIsMissing_scansChunksAndKeepsMembers() throws IOException, GeometryDataException {
         final var text = fullBody().replace(",\"footerOffset\":" + FOOTER, "");
         final var parser = open(text, true);
 
@@ -472,13 +472,13 @@ class JsonV2ParserTest {
      * Checks that readStructure scans chunks instead when when footer is wrong.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      * @param footer value of the footer.
      */
     @ParameterizedTest
     @ValueSource(strings = {"-5", "999999999", "10", "0", "1.5", "\"12\"", "1e3", "null"})
     void readStructure_whenFooterIsWrong_scansChunksInstead(final String footer)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var parser = open(fullBody().replace(FOOTER, footer), true);
 
         parser.readStructure();
@@ -493,10 +493,10 @@ class JsonV2ParserTest {
      * Checks that readStructure scans chunks instead when when footer points into a string.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenFooterPointsIntoAString_scansChunksInstead() throws IOException, LoaderException {
+    void readStructure_whenFooterPointsIntoAString_scansChunksInstead() throws IOException, GeometryDataException {
         final var body = HEAD + "\"textures\":[],\"chunks\":[{\"name\":\"a materials: b\","
                 + "\"vertexCount\":0}],\"materials\":[],\"footerOffset\":";
         final var text = body + (body.indexOf("materials: b") - 1) + "}";
@@ -511,11 +511,11 @@ class JsonV2ParserTest {
      * Checks that readStructure scans chunks instead when when footer points to a key before the chunks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readStructure_whenFooterPointsToAKeyBeforeTheChunks_scansChunksInstead()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var body = HEAD + "\"materials\":[],\"chunks\":[],\"footerOffset\":";
         final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
 
@@ -528,11 +528,11 @@ class JsonV2ParserTest {
      * Checks that readStructure scans chunks instead when when footer points to a nested key after the chunks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readStructure_whenFooterPointsToANestedKeyAfterTheChunks_scansChunksInstead()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var body = HEAD + "\"chunks\":[],\"other\":{\"materials\":[]},\"materials\":[" + MATERIAL
                 + "],\"footerOffset\":";
         final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
@@ -548,11 +548,11 @@ class JsonV2ParserTest {
      * Checks that readStructure uses offsets relative to its start when when document is embedded in a larger file.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readStructure_whenDocumentIsEmbeddedInALargerFile_usesOffsetsRelativeToItsStart()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var text = fullDocument();
         final var bytes = text.getBytes(StandardCharsets.UTF_8);
         final var data = new byte[JUNK + bytes.length + JUNK];
@@ -575,11 +575,11 @@ class JsonV2ParserTest {
      * Checks that readStructure reads the document when when keys are in any order with white space and unknown keys.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readStructure_whenKeysAreInAnyOrderWithWhiteSpaceAndUnknownKeys_readsTheDocument()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var text = " \n{ \"unknown\" : [1, {\"a\": null}] , \"footerOffset\" : 5 ,\r\n\"textureCount\" : 0,"
                 + "\"materials\" : [ ] , \"chunks\" : [ " + POINTS + " ] , \"unknown\" : 2, \"textures\" : [ ],"
                 + "\"version\" : 2 , \"chunkCount\" : 1 , \"materialCount\" : 0,"
@@ -597,10 +597,10 @@ class JsonV2ParserTest {
      * Checks that readStructure reads an empty document when when only format and version.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenOnlyFormatAndVersion_readsAnEmptyDocument() throws IOException, LoaderException {
+    void readStructure_whenOnlyFormatAndVersion_readsAnEmptyDocument() throws IOException, GeometryDataException {
         final var parser = open(HEAD.substring(0, HEAD.length() - 1) + "}", true);
 
         parser.readStructure();
@@ -648,10 +648,10 @@ class JsonV2ParserTest {
             "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"maxCorner\":[0,0,0,0]}",
             "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"minCorner\":\"abc\"}",
             "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"chunks\":[{]}"})
-    void readStructure_whenDocumentIsInvalid_throwsLoaderException(final String text) throws IOException {
+    void readStructure_whenDocumentIsInvalid_throwsGeometryDataException(final String text) throws IOException {
         final var parser = open(text, true);
 
-        assertThrows(LoaderException.class, parser::readStructure);
+        assertThrows(GeometryDataException.class, parser::readStructure);
     }
 
     /**
@@ -664,17 +664,17 @@ class JsonV2ParserTest {
         final var text = fullDocument().replace("\"textureCount\":1", "\"textureCount\":1,\"chunkCount\":1");
         final var parser = open(text, true);
 
-        assertThrows(LoaderException.class, parser::readStructure);
+        assertThrows(GeometryDataException.class, parser::readStructure);
     }
 
     /**
      * Checks that readTextures gives its values and image when when texture has every member.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readTextures_whenTextureHasEveryMember_givesItsValuesAndImage() throws IOException, LoaderException {
+    void readTextures_whenTextureHasEveryMember_givesItsValuesAndImage() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
         parser.readStructure();
         final var handler = mock(JsonV2Parser.TextureHandler.class);
@@ -698,10 +698,10 @@ class JsonV2ParserTest {
      * Checks that readTextures gives defaults and no image when when texture has only an id.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readTextures_whenTextureHasOnlyAnId_givesDefaultsAndNoImage() throws IOException, LoaderException {
+    void readTextures_whenTextureHasOnlyAnId_givesDefaultsAndNoImage() throws IOException, GeometryDataException {
         final var parser = open(HEAD + "\"textures\":[{\"id\":9,\"extra\":[1]}]}", true);
         parser.readStructure();
         final var handler = mock(JsonV2Parser.TextureHandler.class);
@@ -715,11 +715,11 @@ class JsonV2ParserTest {
      * Checks that readTextures copies the image and keeps reading when when data goes before the other members.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readTextures_whenDataGoesBeforeTheOtherMembers_copiesTheImageAndKeepsReading()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var text = HEAD + "\"textures\":[{\"data\":\"AQID\",\"height\":6,\"width\":5,\"id\":1},"
                 + "{\"data\":\"BAU=\",\"id\":2}],\"chunks\":[" + POINTS + "]}";
         final var parser = open(text, false);
@@ -746,10 +746,10 @@ class JsonV2ParserTest {
      * Checks that readTextures does not call the handler when when no textures.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readTextures_whenNoTextures_doesNotCallTheHandler() throws IOException, LoaderException {
+    void readTextures_whenNoTextures_doesNotCallTheHandler() throws IOException, GeometryDataException {
         final var parser = open(HEAD + "\"textures\":[],\"chunks\":[]}", true);
         parser.readStructure();
         final var handler = mock(JsonV2Parser.TextureHandler.class);
@@ -763,7 +763,7 @@ class JsonV2ParserTest {
      * Checks that readTextures throws loader exception when when texture is invalid.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      * @param member members of the document.
      */
     @ParameterizedTest
@@ -783,24 +783,24 @@ class JsonV2ParserTest {
             "\"textures\":[{\"id\":1}],\"textureCount\":2",
             "\"textures\":[],\"textureCount\":1",
             "\"textureCount\":1"})
-    void readTextures_whenTextureIsInvalid_throwsLoaderException(final String member)
-            throws IOException, LoaderException {
+    void readTextures_whenTextureIsInvalid_throwsGeometryDataException(final String member)
+            throws IOException, GeometryDataException {
         final var parser = open(HEAD + member + "}", true);
         parser.readStructure();
         final var handler = mock(JsonV2Parser.TextureHandler.class);
 
-        assertThrows(LoaderException.class, () -> parser.readTextures(handler));
+        assertThrows(GeometryDataException.class, () -> parser.readTextures(handler));
     }
 
     /**
      * Checks that readTextures throws loader exception from the image source when when image is not base64.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readTextures_whenImageIsNotBase64_throwsLoaderExceptionFromTheImageSource()
-            throws IOException, LoaderException {
+    void readTextures_whenImageIsNotBase64_throwsGeometryDataExceptionFromTheImageSource()
+            throws IOException, GeometryDataException {
         final var parser = open(HEAD + "\"textures\":[{\"id\":1,\"data\":\"AQ\"}]}", true);
         parser.readStructure();
         final var handler = mock(JsonV2Parser.TextureHandler.class);
@@ -810,7 +810,7 @@ class JsonV2ParserTest {
             });
         }).when(handler).onTexture(anyInt(), anyInt(), anyInt(), any(), any(), any());
 
-        assertThrows(LoaderException.class, () -> parser.readTextures(handler));
+        assertThrows(GeometryDataException.class, () -> parser.readTextures(handler));
     }
 
     /**
@@ -831,10 +831,10 @@ class JsonV2ParserTest {
      * Checks that readMaterials reads every property when when material has every member.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readMaterials_whenMaterialHasEveryMember_readsEveryProperty() throws IOException, LoaderException {
+    void readMaterials_whenMaterialHasEveryMember_readsEveryProperty() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
         parser.readStructure();
         parser.readMaterials();
@@ -885,10 +885,10 @@ class JsonV2ParserTest {
      * Checks that readMaterials reads each map when when every texture map.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readMaterials_whenEveryTextureMap_readsEachMap() throws IOException, LoaderException {
+    void readMaterials_whenEveryTextureMap_readsEachMap() throws IOException, GeometryDataException {
         final var maps = new String[]{"ambient", "diffuse", "specular", "alpha", "bump", "baseColor", "metallic",
                 "roughness", "emissive", "normal", "occlusion"};
         final var builder = new StringBuilder(HEAD + "\"materials\":[{\"textures\":{");
@@ -919,10 +919,10 @@ class JsonV2ParserTest {
      * Checks that readMaterials reads na n when when float properties are null.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readMaterials_whenFloatPropertiesAreNull_readsNaN() throws IOException, LoaderException {
+    void readMaterials_whenFloatPropertiesAreNull_readsNaN() throws IOException, GeometryDataException {
         final var text = "{\"specularCoefficient\":null,\"metallic\":null,\"roughness\":null,\"alphaCutoff\":null,"
                 + "\"baseColor\":[null,0.5,null,1],\"emissiveColor\":[null,null,null],"
                 + "\"textures\":{\"diffuse\":{\"id\":1,\"scale\":[null,1],\"offset\":[0,null]}}}";
@@ -944,10 +944,10 @@ class JsonV2ParserTest {
      * Checks that readMaterials skips them when when unknown members and maps.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readMaterials_whenUnknownMembersAndMaps_skipsThem() throws IOException, LoaderException {
+    void readMaterials_whenUnknownMembersAndMaps_skipsThem() throws IOException, GeometryDataException {
         final var text = "{\"name\":\"ignored\",\"id\":5,\"textures\":{\"unknown\":{\"id\":1},"
                 + "\"diffuse\":{\"id\":2,\"other\":[1,2]}}}";
 
@@ -1000,10 +1000,10 @@ class JsonV2ParserTest {
             "{\"textures\":{\"diffuse\":{\"id\":1,\"id\":1}}}",
             "{\"textures\":{\"diffuse\":5}}",
             "5"})
-    void readMaterials_whenMaterialIsInvalid_throwsLoaderException(final String material) throws IOException {
+    void readMaterials_whenMaterialIsInvalid_throwsGeometryDataException(final String material) throws IOException {
         final var parser = open(HEAD + "\"materials\":[" + material + "]}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
         });
@@ -1021,11 +1021,11 @@ class JsonV2ParserTest {
             "\"materials\":[],\"materialCount\":1",
             "\"materialCount\":1",
             "\"materials\":{}"})
-    void readMaterials_whenCountIsNotTheDeclaredOne_throwsLoaderException(final String members)
+    void readMaterials_whenCountIsNotTheDeclaredOne_throwsGeometryDataException(final String members)
             throws IOException {
         final var parser = open(HEAD + members + "}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
         });
@@ -1035,10 +1035,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads every array when when chunk has every member.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenChunkHasEveryMember_readsEveryArray() throws IOException, LoaderException {
+    void readChunk_whenChunkHasEveryMember_readsEveryArray() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
         parser.readStructure();
         parser.readMaterials();
@@ -1081,13 +1081,13 @@ class JsonV2ParserTest {
      * Checks that readChunk give the same chunks when when both file accesses are used.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      * @param mapped true to use the mapped parser.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void readChunk_whenBothReadersAreUsed_giveTheSameChunks(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), mapped);
         parser.readStructure();
         parser.readMaterials();
@@ -1099,10 +1099,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads the same values when when arrays are base64.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenArraysAreBase64_readsTheSameValues() throws IOException, LoaderException {
+    void readChunk_whenArraysAreBase64_readsTheSameValues() throws IOException, GeometryDataException {
         final var text = "{\"primitiveType\":\"TRIANGLES\",\"vertexCount\":3,\"indexCount\":3,"
                 + "\"indexComponentType\":5123,\"indices\":\"" + shorts(0, 1, 2) + "\","
                 + "\"positions\":\"" + floats(TRIANGLE) + "\",\"normals\":\"" + floats(0, 0, 1, 0, 0, 1, 0, 0, 1)
@@ -1126,13 +1126,13 @@ class JsonV2ParserTest {
      * Checks that readChunk reads them when when base64 indices have any component type.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      * @param type component type of the indices.
      */
     @ParameterizedTest
     @ValueSource(ints = {TYPE_BYTE, TYPE_SHORT, TYPE_INT})
     void readChunk_whenBase64IndicesHaveAnyComponentType_readsThem(final int type)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var data = switch (type) {
             case TYPE_BYTE -> bytes(0, 1, 2);
             case TYPE_SHORT -> shorts(0, 1, 2);
@@ -1148,10 +1148,10 @@ class JsonV2ParserTest {
      * Checks that readChunk deduces the lengths when when base64 has no declared counts.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenBase64HasNoDeclaredCounts_deducesTheLengths() throws IOException, LoaderException {
+    void readChunk_whenBase64HasNoDeclaredCounts_deducesTheLengths() throws IOException, GeometryDataException {
         final var text = "{\"indexComponentType\":5125,\"indices\":\"" + ints(0, 1, 2) + "\",\"colors\":\""
                 + bytes(1, 2, 3, 4, 5, 6, 7, 8, 9) + "\",\"positions\":\"" + floats(TRIANGLE)
                 + "\",\"attributes\":[{\"values\":\"" + floats(1, 2, 3) + "\",\"components\":1,\"name\":\"n\"}]}";
@@ -1167,10 +1167,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads all the values when when base64 is larger than the blocks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenBase64IsLargerThanTheBlocks_readsAllTheValues() throws IOException, LoaderException {
+    void readChunk_whenBase64IsLargerThanTheBlocks_readsAllTheValues() throws IOException, GeometryDataException {
         final var count = 20000;
         final var coords = new float[count * RGB];
         for (var i = 0; i < coords.length; i++) {
@@ -1185,11 +1185,11 @@ class JsonV2ParserTest {
      * Checks that readChunk grows the arrays when when base64 is larger than the blocks and counts are missing.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readChunk_whenBase64IsLargerThanTheBlocksAndCountsAreMissing_growsTheArrays()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var count = 20000;
         final var coords = new float[count * RGB];
         final var indices = new int[count];
@@ -1212,10 +1212,10 @@ class JsonV2ParserTest {
      * Checks that readStructure uses footer when when white space follows the footer.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readStructure_whenWhiteSpaceFollowsTheFooter_usesFooter() throws IOException, LoaderException {
+    void readStructure_whenWhiteSpaceFollowsTheFooter_usesFooter() throws IOException, GeometryDataException {
         final var parser = open(fullDocument() + " \t\r\n ", true);
 
         parser.readStructure();
@@ -1227,10 +1227,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads empty arrays when when base64 is empty.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenBase64IsEmpty_readsEmptyArrays() throws IOException, LoaderException {
+    void readChunk_whenBase64IsEmpty_readsEmptyArrays() throws IOException, GeometryDataException {
         final var chunk = singleChunk("{\"positions\":\"\",\"colors\":\"\",\"indexComponentType\":5123,"
                 + "\"indices\":\"\",\"normals\":\"\"}");
 
@@ -1241,19 +1241,20 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception when when base64 has fewer values than expected in a large document.
+     * Checks that readChunk throws loader exception when when base64 has fewer values than expected in a large
+     * document.
      *
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void readChunk_whenBase64HasFewerValuesThanExpectedInALargeDocument_throwsLoaderException()
+    void readChunk_whenBase64HasFewerValuesThanExpectedInALargeDocument_throwsGeometryDataException()
             throws IOException {
         final var padding = "x".repeat(PADDING);
         final var text = HEAD + "\"chunks\":[{\"vertexCount\":3,\"positions\":\"AAAAAAAAAAAA\"}],\"padding\":\""
                 + padding + "\"}";
         final var parser = open(text, true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1264,10 +1265,10 @@ class JsonV2ParserTest {
      * Checks that readChunk skips them when when attribute has unknown members.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenAttributeHasUnknownMembers_skipsThem() throws IOException, LoaderException {
+    void readChunk_whenAttributeHasUnknownMembers_skipsThem() throws IOException, GeometryDataException {
         final var chunk = singleChunk("{\"positions\":[0,0,0,1,1,1],"
                 + "\"attributes\":[{\"other\":{\"a\":[1]},\"name\":\"a\",\"components\":1,"
                 + "\"values\":[1,2]}]}");
@@ -1279,10 +1280,10 @@ class JsonV2ParserTest {
      * Checks that readChunk deduces the lengths when when numbers are not declared.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenNumbersAreNotDeclared_deducesTheLengths() throws IOException, LoaderException {
+    void readChunk_whenNumbersAreNotDeclared_deducesTheLengths() throws IOException, GeometryDataException {
         final var text = "{\"positions\":[0,0,0,1,0,0,0,1,0],\"normals\":[0,0,1,0,0,1,0,0,1],"
                 + "\"indices\":[0,1,2],\"colors\":[1,2,3,4,5,6,7,8,9],\"colorComponents\":3}";
 
@@ -1296,10 +1297,10 @@ class JsonV2ParserTest {
      * Checks that readChunk checks them at the end when when colors come before their components.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenColorsComeBeforeTheirComponents_checksThemAtTheEnd() throws IOException, LoaderException {
+    void readChunk_whenColorsComeBeforeTheirComponents_checksThemAtTheEnd() throws IOException, GeometryDataException {
         final var text = "{\"vertexCount\":3,\"positions\":[0,0,0,1,0,0,0,1,0],\"colors\":[1,2,3,4,5,6,7,8,9,"
                 + "10,11,12],\"colorComponents\":4}";
 
@@ -1310,10 +1311,10 @@ class JsonV2ParserTest {
      * Checks that readChunk uses the default when when color components are missing.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenColorComponentsAreMissing_usesTheDefault() throws IOException, LoaderException {
+    void readChunk_whenColorComponentsAreMissing_usesTheDefault() throws IOException, GeometryDataException {
         final var text = "{\"vertexCount\":3,\"positions\":[0,0,0,1,0,0,0,1,0],\"colors\":[1,2,3,4,5,6,7,8,9]}";
 
         assertEquals(DataChunk.DEFAULT_COLOR_COMPONENTS, singleChunk(text).getColorComponents());
@@ -1323,10 +1324,10 @@ class JsonV2ParserTest {
      * Checks that readChunk derives it from the indices when when primitive type is missing.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenPrimitiveTypeIsMissing_derivesItFromTheIndices() throws IOException, LoaderException {
+    void readChunk_whenPrimitiveTypeIsMissing_derivesItFromTheIndices() throws IOException, GeometryDataException {
         assertEquals(PrimitiveType.POINTS, singleChunk(POINTS).getPrimitiveType());
         assertEquals(PrimitiveType.TRIANGLES, singleChunk(
                 "{\"positions\":[0,0,0,1,0,0,0,1,0],\"indices\":[0,1,2]}").getPrimitiveType());
@@ -1336,10 +1337,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads it when when every primitive type.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenEveryPrimitiveType_readsIt() throws IOException, LoaderException {
+    void readChunk_whenEveryPrimitiveType_readsIt() throws IOException, GeometryDataException {
         for (final var type : PrimitiveType.values()) {
             final var text = "{\"primitiveType\":\"" + type.name() + "\"}";
             assertEquals(type, singleChunk(text).getPrimitiveType());
@@ -1350,10 +1351,10 @@ class JsonV2ParserTest {
      * Checks that readChunk computes them from the positions when when corners are missing.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenCornersAreMissing_computesThemFromThePositions() throws IOException, LoaderException {
+    void readChunk_whenCornersAreMissing_computesThemFromThePositions() throws IOException, GeometryDataException {
         final var text = "{\"positions\":[1,2,3,-1,5,0,null,7,-8]}";
 
         final var chunk = singleChunk(text);
@@ -1370,10 +1371,10 @@ class JsonV2ParserTest {
      * Checks that readChunk computes the other when when only one corner is given.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenOnlyOneCornerIsGiven_computesTheOther() throws IOException, LoaderException {
+    void readChunk_whenOnlyOneCornerIsGiven_computesTheOther() throws IOException, GeometryDataException {
         final var min = singleChunk("{\"positions\":[1,2,3,4,5,6],\"minCorner\":[-1,-2,-3]}");
         final var max = singleChunk("{\"positions\":[1,2,3,4,5,6],\"maxCorner\":[10,20,30]}");
 
@@ -1387,10 +1388,10 @@ class JsonV2ParserTest {
      * Checks that readChunk does not compute them when when corners are given.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenCornersAreGiven_doesNotComputeThem() throws IOException, LoaderException {
+    void readChunk_whenCornersAreGiven_doesNotComputeThem() throws IOException, GeometryDataException {
         final var chunk = singleChunk("{\"positions\":[1,2,3],\"minCorner\":[-1,-2,-3],\"maxCorner\":[9,8,7]}");
 
         assertEquals(-1f, chunk.getMinX(), DELTA);
@@ -1401,10 +1402,10 @@ class JsonV2ParserTest {
      * Checks that readChunk has no computed corners when when chunk has no vertices.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenChunkHasNoVertices_hasNoComputedCorners() throws IOException, LoaderException {
+    void readChunk_whenChunkHasNoVertices_hasNoComputedCorners() throws IOException, GeometryDataException {
         final var chunk = singleChunk("{\"vertexCount\":0}");
 
         assertNull(chunk.getVerticesCoordinatesData());
@@ -1415,10 +1416,10 @@ class JsonV2ParserTest {
      * Checks that readChunk returns the same instance when when chunks share a material.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenChunksShareAMaterial_returnsTheSameInstance() throws IOException, LoaderException {
+    void readChunk_whenChunksShareAMaterial_returnsTheSameInstance() throws IOException, GeometryDataException {
         final var text = HEAD + "\"chunks\":[{\"materialIndex\":1},{\"materialIndex\":1},{\"materialIndex\":0},"
                 + "{}],\"materials\":[{\"id\":1},{\"id\":2}],\"chunkCount\":4}";
         final var parser = open(text, true);
@@ -1437,10 +1438,10 @@ class JsonV2ParserTest {
      * Checks that readChunk reads the chunk when when keys are in any order and unknown keys exist.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readChunk_whenKeysAreInAnyOrderAndUnknownKeysExist_readsTheChunk() throws IOException, LoaderException {
+    void readChunk_whenKeysAreInAnyOrderAndUnknownKeysExist_readsTheChunk() throws IOException, GeometryDataException {
         final var text = " { \"zzz\" : { \"a\" : [ 1 ] } , \"positions\" : [ 0 , 0 , 0 ] , \"zzz\" : 1 ,"
                 + " \"name\" : \"n\\u00e9\" , \"vertexCount\" : 1 } ";
 
@@ -1539,10 +1540,10 @@ class JsonV2ParserTest {
                     + "\"name\":\"a\"}]}",
             "5",
             "[]"})
-    void readChunk_whenChunkIsInvalid_throwsLoaderException(final String chunk) throws IOException {
+    void readChunk_whenChunkIsInvalid_throwsGeometryDataException(final String chunk) throws IOException {
         final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1577,11 +1578,11 @@ class JsonV2ParserTest {
             "\"indexComponentType\":5121,\"indices\":\"AAAAAAAA\"",
             "\"indexComponentType\":5121,\"indices\":\"AAAAAAAAAAAAAAAA\"",
             "\"indexComponentType\":5121,\"indices\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\""})
-    void readChunk_whenBase64IsInvalid_throwsLoaderException(final String members) throws IOException {
+    void readChunk_whenBase64IsInvalid_throwsGeometryDataException(final String members) throws IOException {
         final var chunk = "{\"vertexCount\":3,\"indexCount\":3," + members + "}";
         final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1589,7 +1590,8 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception before allocating when when counts are far larger than the document.
+     * Checks that readChunk throws loader exception before allocating when when counts are far larger than the
+     * document.
      *
      * @throws IOException if an I/O error occurs.
      * @param chunk text of the chunk.
@@ -1607,11 +1609,11 @@ class JsonV2ParserTest {
             "{\"vertexCount\":1000000000,\"colorComponents\":4,\"colors\":\"AAAA\"}",
             "{\"vertexCount\":1000000000,\"colorComponents\":4,\"floatColors\":[1]}",
             "{\"vertexCount\":1000000000,\"attributes\":[{\"name\":\"a\",\"components\":2,\"values\":[1]}]}"})
-    void readChunk_whenCountsAreFarLargerThanTheDocument_throwsLoaderExceptionBeforeAllocating(final String chunk)
+    void readChunk_whenCountsAreFarLargerThanTheDocument_throwsGeometryDataExceptionBeforeAllocating(final String chunk)
             throws IOException {
         final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[]}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1624,11 +1626,11 @@ class JsonV2ParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void readChunk_whenNameIsTooLong_throwsLoaderException() throws IOException {
+    void readChunk_whenNameIsTooLong_throwsGeometryDataException() throws IOException {
         final var name = "a".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
         final var parser = open(HEAD + "\"chunks\":[{\"name\":\"" + name + "\"}],\"materials\":[]}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1641,10 +1643,10 @@ class JsonV2ParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void hasNextChunk_whenThereAreMoreChunksThanDeclared_throwsLoaderException() throws IOException {
+    void hasNextChunk_whenThereAreMoreChunksThanDeclared_throwsGeometryDataException() throws IOException {
         final var parser = open(HEAD + "\"chunks\":[{},{}],\"materials\":[],\"chunkCount\":1}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1657,10 +1659,10 @@ class JsonV2ParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void hasNextChunk_whenThereAreFewerChunksThanDeclared_throwsLoaderException() throws IOException {
+    void hasNextChunk_whenThereAreFewerChunksThanDeclared_throwsGeometryDataException() throws IOException {
         final var parser = open(HEAD + "\"chunks\":[{}],\"materials\":[],\"chunkCount\":2}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1673,10 +1675,10 @@ class JsonV2ParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void hasNextChunk_whenChunksAreMissingButDeclared_throwsLoaderException() throws IOException {
+    void hasNextChunk_whenChunksAreMissingButDeclared_throwsGeometryDataException() throws IOException {
         final var parser = open(HEAD + "\"chunkCount\":1}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1689,10 +1691,10 @@ class JsonV2ParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void hasNextChunk_whenChunksAreNotAnArray_throwsLoaderException() throws IOException {
+    void hasNextChunk_whenChunksAreNotAnArray_throwsGeometryDataException() throws IOException {
         final var parser = open(HEAD + "\"chunks\":{}}", true);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.readStructure();
             parser.readMaterials();
             readAll(parser);
@@ -1703,11 +1705,11 @@ class JsonV2ParserTest {
      * Checks that hasNextChunk returns false after the last one and keeps returning false when when several chunks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void hasNextChunk_whenSeveralChunks_returnsFalseAfterTheLastOneAndKeepsReturningFalse()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var chunks = new StringBuilder();
         for (var i = 0; i < SEVERAL_CHUNKS; i++) {
             chunks.append(i > 0 ? "," : "").append(POINTS);
@@ -1724,10 +1726,10 @@ class JsonV2ParserTest {
      * Checks that hasNextChunk throws illegal state exception when when materials not read.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void hasNextChunk_whenMaterialsNotRead_throwsIllegalStateException() throws IOException, LoaderException {
+    void hasNextChunk_whenMaterialsNotRead_throwsIllegalStateException() throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
         parser.readStructure();
 
@@ -1738,10 +1740,11 @@ class JsonV2ParserTest {
      * Checks that readTextures throws illegal state exception when when chunks are being iterated.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void readTextures_whenChunksAreBeingIterated_throwsIllegalStateException() throws IOException, LoaderException {
+    void readTextures_whenChunksAreBeingIterated_throwsIllegalStateException()
+            throws IOException, GeometryDataException {
         final var parser = open(fullDocument(), true);
         parser.readStructure();
         parser.readMaterials();
@@ -1756,11 +1759,11 @@ class JsonV2ParserTest {
      * Checks that hasNextChunk throws loader exception when when footer is used and members follow the chunks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
-    void hasNextChunk_whenFooterIsUsedAndMembersFollowTheChunks_throwsLoaderException()
-            throws IOException, LoaderException {
+    void hasNextChunk_whenFooterIsUsedAndMembersFollowTheChunks_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"other\":1,\"materials\":[],"
                 + "\"footerOffset\":";
         final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
@@ -1768,18 +1771,18 @@ class JsonV2ParserTest {
         parser.readMaterials();
 
         assertTrue(parser.isFooterUsed());
-        assertThrows(LoaderException.class, () -> readAll(parser));
+        assertThrows(GeometryDataException.class, () -> readAll(parser));
     }
 
     /**
      * Checks that readChunk reads the chunks when when footer is used and the materials follow the chunks.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readChunk_whenFooterIsUsedAndTheMaterialsFollowTheChunks_readsTheChunks()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var body = HEAD + "\"textures\":[],\"chunks\":[" + POINTS + "],\"materials\":[],\"footerOffset\":";
         final var text = body + body.indexOf(MATERIALS_KEY) + "}";
         final var parser = open(text, true);
@@ -1794,11 +1797,11 @@ class JsonV2ParserTest {
      * Checks that readChunk still finds them when when textures are after the materials in a footer document.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the document is rejected unexpectedly.
+     * @throws GeometryDataException if the document is rejected unexpectedly.
      */
     @Test
     void readChunk_whenTexturesAreAfterTheMaterialsInAFooterDocument_stillFindsThem()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var body = HEAD + "\"chunks\":[" + POINTS + "],\"materials\":[],\"textures\":[{\"id\":4}],"
                 + "\"footerOffset\":";
         final var parser = open(body + body.indexOf(MATERIALS_KEY) + "}", true);
@@ -1876,10 +1879,10 @@ class JsonV2ParserTest {
      *
      * @param parser parser whose structure and materials have been read.
      * @return the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is not valid.
      */
-    private static List<DataChunk> readAll(final JsonV2Parser parser) throws IOException, LoaderException {
+    private static List<DataChunk> readAll(final JsonV2Parser parser) throws IOException, GeometryDataException {
         final var result = new ArrayList<DataChunk>();
         while (parser.hasNextChunk()) {
             result.add(parser.readChunk());
@@ -1892,10 +1895,10 @@ class JsonV2ParserTest {
      *
      * @param parser parser whose structure and materials have been read.
      * @return number of chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is not valid.
      */
-    private static int countChunks(final JsonV2Parser parser) throws IOException, LoaderException {
+    private static int countChunks(final JsonV2Parser parser) throws IOException, GeometryDataException {
         return readAll(parser).size();
     }
 
@@ -1904,10 +1907,10 @@ class JsonV2ParserTest {
      *
      * @param chunk text of the chunk.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
-    private DataChunk singleChunk(final String chunk) throws IOException, LoaderException {
+    private DataChunk singleChunk(final String chunk) throws IOException, GeometryDataException {
         final var parser = open(HEAD + "\"chunks\":[" + chunk + "],\"materials\":[],\"chunkCount\":1}", true);
         parser.readStructure();
         parser.readMaterials();
@@ -1921,10 +1924,10 @@ class JsonV2ParserTest {
      *
      * @param document text of the whole document, with materials.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
-    private DataChunk openChunkWithMaterial(final String document) throws IOException, LoaderException {
+    private DataChunk openChunkWithMaterial(final String document) throws IOException, GeometryDataException {
         final var text = document.substring(0, document.length() - 1) + ",\"chunks\":[{\"materialIndex\":0}]}";
         final var parser = open(text, true);
         parser.readStructure();
@@ -1937,10 +1940,10 @@ class JsonV2ParserTest {
      *
      * @param material text of the material.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
-    private DataChunk chunkWithMaterial(final String material) throws IOException, LoaderException {
+    private DataChunk chunkWithMaterial(final String material) throws IOException, GeometryDataException {
         final var parser = open(HEAD + "\"chunks\":[{\"materialIndex\":0}],\"materials\":[" + material + "]}",
                 true);
         parser.readStructure();

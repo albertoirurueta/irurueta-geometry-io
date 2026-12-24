@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
 
 /**
  * Computes the capacity of the buffers used to build chunks, so that they start
@@ -70,11 +70,11 @@ public final class ChunkArrays {
      * @param max      maximum capacity allowed.
      * @return new capacity: at least {@code required}, otherwise 1.5 times
      * {@code capacity}, never over {@code max}.
-     * @throws LoaderException if {@code required} is over {@code max}.
+     * @throws GeometryDataException if {@code required} is over {@code max}.
      */
-    public static int grow(final int capacity, final long required, final int max) throws LoaderException {
+    public static int grow(final int capacity, final long required, final int max) throws GeometryDataException {
         if (required > max) {
-            throw new LoaderException("Required capacity " + required + " exceeds maximum " + max);
+            throw new GeometryDataException("Required capacity " + required + " exceeds maximum " + max);
         }
         final var grown = capacity * GROWTH_NUMERATOR / GROWTH_DENOMINATOR;
         return (int) Math.min(Math.max(required, grown), max);

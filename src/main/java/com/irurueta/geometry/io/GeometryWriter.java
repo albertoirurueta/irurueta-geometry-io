@@ -221,13 +221,13 @@ public abstract class GeometryWriter {
     /**
      * Abstract method to process input file and write it into output stream.
      *
-     * @throws LoaderException   if 3D file loading fails.
-     * @throws IOException       if an I/O error occurs.
-     * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output stream has not been provided.
-     * @throws LockedException   if this mesh writer is locked processing a file.
+     * @throws GeometryDataException if 3D file loading fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if mesh writer is not ready because either a
+     *                               loader has not been provided or an output stream has not been provided.
+     * @throws LockedException       if this mesh writer is locked processing a file.
      */
-    public abstract void write() throws LoaderException, IOException, NotReadyException, LockedException;
+    public abstract void write() throws GeometryDataException, IOException, NotReadyException, LockedException;
 
     /**
      * Abstract method to processes texture file. Usually this will imply
@@ -351,16 +351,16 @@ public abstract class GeometryWriter {
     /**
      * Runs the life cycle shared by writers: checks, notification of start, attachment of the internal listeners to
      * the loader, the operation, and notification of end. Unexpected exceptions are wrapped in a
-     * {@link LoaderException}. The loader is abandoned if it was used and the writer is unlocked at the end.
+     * {@link GeometryDataException}. The loader is abandoned if it was used and the writer is unlocked at the end.
      *
      * @param operation operation that loads and writes the mesh.
-     * @throws LoaderException   if 3D file loading or writing fails, including {@link LostDataException}.
-     * @throws IOException       if an I/O error occurs.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if 3D file loading or writing fails, including {@link LostDataException}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     final void runWriting(final WritingOperation operation)
-            throws LoaderException, IOException, NotReadyException, LockedException {
+            throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
 
         locked = true;
@@ -392,10 +392,10 @@ public abstract class GeometryWriter {
             if (listener != null) {
                 listener.onWriteEnd(this);
             }
-        } catch (final LoaderException | IOException e) {
+        } catch (final GeometryDataException | IOException e) {
             throw e;
         } catch (final Exception e) {
-            throw new LoaderException(e);
+            throw new GeometryDataException(e);
         } finally {
             if (loaderUsed) {
                 // a failure leaves the iterator unfinished, which would keep the loader locked
@@ -499,11 +499,11 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Writes the textures declared by the source file (the header of a PLY file or the materials of a 3DS file). Unlike OBJ files, they are not announced by a material
-     * loader, so they are requested here to the listener once the file has started loading.
-     * Textures that are not provided or are not valid are removed from their material, so the output never refers to a
-     * texture that it does not contain, unless {@link #keepsTextureNames()} is true and the listener did not reject
-     * the texture. Removed textures are recorded as lost.
+     * Writes the textures declared by the source file (the header of a PLY file or the materials of a 3DS file). Unlike
+     * OBJ files, they are not announced by a material loader, so they are requested here to the listener once the file
+     * has started loading. Textures that are not provided or are not valid are removed from their material, so the
+     * output never refers to a texture that it does not contain, unless {@link #keepsTextureNames()} is true and the
+     * listener did not reject the texture. Removed textures are recorded as lost.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -538,7 +538,7 @@ public abstract class GeometryWriter {
         }
         try {
             return !sfmLoader.getCameras().isEmpty();
-        } catch (final IOException | LoaderException e) {
+        } catch (final IOException | GeometryDataException e) {
             return false;
         }
     }

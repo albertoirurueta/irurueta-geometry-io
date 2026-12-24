@@ -464,8 +464,8 @@ class GLTFWriterTest {
         final var withOther = new GLTFWriter(createLoader(triangle(0.0f)), out, listener);
         withOther.setStorageMode(GLTFStorageMode.SEPARATE);
 
-        assertThrows(LoaderException.class, withoutListener::write);
-        assertThrows(LoaderException.class, withOther::write);
+        assertThrows(GeometryDataException.class, withoutListener::write);
+        assertThrows(GeometryDataException.class, withOther::write);
 
         assertEquals(0, out.size());
         verify(listener, never()).onWriteStart(any());
@@ -739,8 +739,8 @@ class GLTFWriterTest {
     }
 
     /**
-     * Checks that the image of a glTF source that is an external file keeps its texture in every mode, without a listener and
-     * with one that receives the image.
+     * Checks that the image of a glTF source that is an external file keeps its texture in every mode, without a
+     * listener and with one that receives the image.
      *
      * @throws Exception never happens.
      */
@@ -770,8 +770,8 @@ class GLTFWriterTest {
     }
 
     /**
-     * Checks that the image of a glTF source that is an external file is copied next to an OBJ with the name that its library
-     * refers to.
+     * Checks that the image of a glTF source that is an external file is copied next to an OBJ with the name that its
+     * library refers to.
      *
      * @throws Exception never happens.
      */
@@ -797,13 +797,13 @@ class GLTFWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void write_whenExternalImageOfGltfSourceExceedsLimit_throwsLoaderException() throws Exception {
+    void write_whenExternalImageOfGltfSourceExceedsLimit_throwsGeometryDataException() throws Exception {
         final var source = gltfWithExternalImage();
         try (var loader = new GLTFLoader(source)) {
             final var writer = new GLTFWriter(loader, tempDir.resolve("limited.glb").toFile());
             writer.setMaxGlbLength(IMAGE_LIMIT);
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
             assertFalse(writer.isLocked());
         }
     }
@@ -1093,15 +1093,15 @@ class GLTFWriterTest {
     void write_whenLoadingFails_unlocksAndLeavesNoTemporaryFiles() throws Exception {
         final var staging = Files.createDirectory(tempDir.resolve("staging"));
         final var loader = mock(GeometryLoader.class);
-        doThrow(new LoaderException()).when(loader).load();
+        doThrow(new GeometryDataException()).when(loader).load();
         final var writer = new GLTFWriter(loader, new ByteArrayOutputStream());
         writer.setTemporaryFolder(staging.toFile());
         final var embedded = new GLTFWriter(loader, new ByteArrayOutputStream());
         embedded.setStorageMode(GLTFStorageMode.EMBEDDED);
         embedded.setTemporaryFolder(staging.toFile());
 
-        assertThrows(LoaderException.class, writer::write);
-        assertThrows(LoaderException.class, embedded::write);
+        assertThrows(GeometryDataException.class, writer::write);
+        assertThrows(GeometryDataException.class, embedded::write);
 
         assertFalse(writer.isLocked());
         assertFalse(embedded.isLocked());
@@ -1124,7 +1124,7 @@ class GLTFWriterTest {
         final var file = tempDir.resolve("failing.gltf").toFile();
         final var writer = new GLTFWriter(createLoader(triangle(0.0f), invalid), file);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(Files.exists(tempDir.resolve("failing.bin")));
         assertFalse(file.exists());
@@ -1138,7 +1138,7 @@ class GLTFWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void write_whenGlbExceedsLimit_throwsLoaderException() throws Exception {
+    void write_whenGlbExceedsLimit_throwsGeometryDataException() throws Exception {
         final var staging = Files.createDirectory(tempDir.resolve("staging"));
         final var small = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
         small.setMaxGlbLength(SMALL_GLB);
@@ -1151,8 +1151,8 @@ class GLTFWriterTest {
         final var fits = new GLTFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
         fits.setMaxGlbLength(exact.size());
 
-        final var error = assertThrows(LoaderException.class, small::write);
-        assertThrows(LoaderException.class, almost::write);
+        final var error = assertThrows(GeometryDataException.class, small::write);
+        assertThrows(GeometryDataException.class, almost::write);
         assertDoesNotThrow(fits::write);
 
         assertTrue(error.getMessage().contains("SEPARATE"));
@@ -1168,7 +1168,7 @@ class GLTFWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void write_whenImageExceedsGlbLimit_throwsLoaderException() throws Exception {
+    void write_whenImageExceedsGlbLimit_throwsGeometryDataException() throws Exception {
         final var obj = copyTexturedObj();
         final var staging = Files.createDirectory(tempDir.resolve("staging"));
 
@@ -1177,7 +1177,7 @@ class GLTFWriterTest {
             writer.setMaxGlbLength(Files.size(TestFiles.get("obj/" + JPEG_IMAGE).toPath()) / 2);
             writer.setTemporaryFolder(staging.toFile());
 
-            assertThrows(LoaderException.class, writer::write);
+            assertThrows(GeometryDataException.class, writer::write);
         }
 
         try (var files = Files.list(staging)) {
@@ -1470,7 +1470,7 @@ class GLTFWriterTest {
         final var loader = mock(GeometryLoader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
-            doReturn(new GeometryLoaderIterator() {
+            doReturn(new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

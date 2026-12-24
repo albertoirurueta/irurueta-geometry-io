@@ -851,12 +851,12 @@ class SPZWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void writeHeader_whenTooManySplats_throwsLoaderException() throws Exception {
+    void writeHeader_whenTooManySplats_throwsGeometryDataException() throws Exception {
         final var writer = new SPZWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
         final var summary = mock(PointCloudWriter.Summary.class);
         when(summary.getPointCount()).thenReturn(Integer.MAX_VALUE + 1L);
 
-        assertThrows(LoaderException.class, () -> writer.writeHeader(new ByteArrayOutputStream(), summary));
+        assertThrows(GeometryDataException.class, () -> writer.writeHeader(new ByteArrayOutputStream(), summary));
     }
 
     /**
@@ -1098,7 +1098,7 @@ class SPZWriterTest {
         final var loader = mock(GeometryLoader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);

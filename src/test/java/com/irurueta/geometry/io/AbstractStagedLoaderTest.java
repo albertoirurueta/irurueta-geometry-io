@@ -370,10 +370,10 @@ class AbstractStagedLoaderTest {
     void load_whenStagingFails_unlocksAndReleases() throws Exception {
         final var loader = createLoader(null, null);
         doAnswer(invocation -> {
-            throw new LoaderException("corrupted");
+            throw new GeometryDataException("corrupted");
         }).when(loader).stage(any());
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
 
         assertFalse(loader.isLocked());
         assertFalse(loader.hasTemporaryFiles());

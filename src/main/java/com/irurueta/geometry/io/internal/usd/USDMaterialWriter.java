@@ -17,8 +17,8 @@ package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -278,11 +278,11 @@ public class USDMaterialWriter {
      * @param hasOpacity true if the vertex colors of the chunk using the material are not all opaque.
      * @return the path and the lost features, or null if there is no material and the chunk has no colors (it needs
      * no binding).
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value of the material is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value of the material is not valid.
      */
     public Binding write(final Material material, final boolean hasSt, final boolean hasSt1, final boolean hasColors,
-                  final boolean hasOpacity) throws IOException, LoaderException {
+                  final boolean hasOpacity) throws IOException, GeometryDataException {
         if (material == null) {
             if (!hasColors) {
                 return null;
@@ -315,10 +315,11 @@ public class USDMaterialWriter {
      * @param material material.
      * @param flags    data of the chunk using the material.
      * @return the path and the lost features.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
-    private Binding writeMaterial(final Material material, final Flags flags) throws IOException, LoaderException {
+    private Binding writeMaterial(final Material material, final Flags flags)
+            throws IOException, GeometryDataException {
         final var lost = EnumSet.noneOf(GeometryFeature.class);
         final var phong = GLTFMaterialWriter.hasPhongProperty(material);
         if (phong) {
@@ -369,11 +370,11 @@ public class USDMaterialWriter {
      * @param phong  true if the base color comes from a Phong material.
      * @param inputs list where the inputs are added.
      * @return red, green, blue and alpha factors to be applied to the vertex colors, or null if there are none.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private float[] addBaseColor(final Material source, final Scope scope, final Flags flags, final boolean phong,
-                                 final List<Input> inputs) throws IOException, LoaderException {
+                                 final List<Input> inputs) throws IOException, GeometryDataException {
         final var color = MaterialColors.baseColorToWrite(source);
         final var map = source.getBaseColorTextureMap();
         final var visible = color != null && (color[0] > 0.0f || color[1] > 0.0f || color[2] > 0.0f);
@@ -450,11 +451,11 @@ public class USDMaterialWriter {
      * @param writesMissing true to write 1 for a factor that the material lacks, which is what it means in this
      *                      library and in glTF, as the fallbacks of USD are different (0 and 0.5).
      * @param inputs        list where the inputs are added.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private void addMetallicRoughness(final Material source, final Scope scope, final boolean writesMissing,
-                                      final List<Input> inputs) throws IOException, LoaderException {
+                                      final List<Input> inputs) throws IOException, GeometryDataException {
         final var metallicFactor = source.isMetallicFactorAvailable() ? clamp(source.getMetallicFactor()) : 1.0f;
         final var roughnessFactor = source.isRoughnessFactorAvailable() ? clamp(source.getRoughnessFactor()) : 1.0f;
         final var metallicMap = source.getMetallicTextureMap();
@@ -493,11 +494,11 @@ public class USDMaterialWriter {
      * @param source material with PBR fields.
      * @param scope  scope of the material.
      * @param inputs list where the inputs are added.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private void addNormal(final Material source, final Scope scope, final List<Input> inputs)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var map = source.getNormalTextureMap();
         if (map == null) {
             return;
@@ -516,11 +517,11 @@ public class USDMaterialWriter {
      * @param source material with PBR fields.
      * @param scope  scope of the material.
      * @param inputs list where the inputs are added.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private void addOcclusion(final Material source, final Scope scope, final List<Input> inputs)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var map = source.getOcclusionTextureMap();
         if (map == null) {
             return;
@@ -537,11 +538,11 @@ public class USDMaterialWriter {
      * @param source material with PBR fields.
      * @param scope  scope of the material.
      * @param inputs list where the inputs are added.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private void addEmissive(final Material source, final Scope scope, final List<Input> inputs)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var color = MaterialColors.emissiveColorToWrite(source);
         final var factor = color != null
                 ? new float[]{positive(color[0]), positive(color[1]), positive(color[2])}
@@ -583,12 +584,12 @@ public class USDMaterialWriter {
      * @param scale      scale of the values read, or null for none.
      * @param bias       bias of the values read, or null for none.
      * @return path of the shader of the texture, or null if the texture cannot be written (and it is reported as lost).
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private String writeTexture(final Scope scope, final String name, final Texture texture,
                                 final String colorSpace, final float[] scale, final float[] bias)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var set = texture.getTextureCoordinatesSet();
         final var asset = images.get(GLTFMaterialWriter.imageKeyOf(texture));
         if (asset == null || set < 0 || set >= SETS || !scope.sets[set]) {
@@ -633,10 +634,10 @@ public class USDMaterialWriter {
      * @param scope scope of the material.
      * @param set   number of the set.
      * @return path of the shader.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
-    private String writeReader(final Scope scope, final int set) throws IOException, LoaderException {
+    private String writeReader(final Scope scope, final int set) throws IOException, GeometryDataException {
         if (scope.readers[set] == null) {
             final var varName = set == SECOND_SET ? USDFormat.ST1 : USDFormat.ST;
             layer.beginPrim(USDFormat.TYPE_SHADER, varName + READER_SUFFIX, USDLayerWriter.PrimOptions.NONE);
@@ -657,11 +658,11 @@ public class USDMaterialWriter {
      * @param type    USD type of its output.
      * @param primvar primvar that it reads, without namespace.
      * @return path of the shader.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private String writePrimvarReader(final String name, final String id, final String type, final String primvar)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);
         final var path = layer.getCurrentPath();
         layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, id);
@@ -678,11 +679,11 @@ public class USDMaterialWriter {
      * @param texture     texture with the scale and the offset.
      * @param coordinates path of the output with the original coordinates.
      * @return path of the output with the transformed coordinates.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not valid.
      */
     private String writeTransform(final String name, final Texture texture, final String coordinates)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         layer.beginPrim(USDFormat.TYPE_SHADER, name, USDLayerWriter.PrimOptions.NONE);
         final var path = layer.getCurrentPath();
         layer.attribute(USDFormat.TYPE_TOKEN, USDFormat.INFO_ID, true, USDFormat.SHADER_TRANSFORM_2D);
@@ -789,8 +790,8 @@ public class USDMaterialWriter {
      *
      * @param path         path of the prim of the material, to be used as target of {@code material:binding}.
      * @param lostFeatures features of the material that the layer cannot hold.
-     * @param colorFactor  red, green, blue and alpha factors to be applied to the vertex colors of the chunk, or null if
-     *                     they are written as they are.
+     * @param colorFactor  red, green, blue and alpha factors to be applied to the vertex colors of the chunk, or null
+     *                     if they are written as they are.
      */
     public record Binding(String path, Set<GeometryFeature> lostFeatures, float[] colorFactor) {
 

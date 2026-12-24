@@ -965,17 +965,17 @@ public class OBJLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
         skippedFaces = 0;
 
@@ -1084,19 +1084,19 @@ public class OBJLoader extends GeometryLoader {
      * @param declaredCount number of items of the same kind declared before the
      *                      face.
      * @return zero-based index.
-     * @throws LoaderException if the index is zero, cannot be parsed or refers
+     * @throws GeometryDataException if the index is zero, cannot be parsed or refers
      *                         to data that was not declared yet.
      */
-    private static int resolveIndex(final String value, final long declaredCount) throws LoaderException {
+    private static int resolveIndex(final String value, final long declaredCount) throws GeometryDataException {
         final long index;
         try {
             index = Long.parseLong(value);
         } catch (final NumberFormatException e) {
-            throw new LoaderException(e);
+            throw new GeometryDataException(e);
         }
         final var resolved = index > 0 ? index - 1 : declaredCount + index;
         if (index == 0 || resolved < 0 || resolved > Integer.MAX_VALUE) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
         return (int) resolved;
     }
@@ -1108,7 +1108,7 @@ public class OBJLoader extends GeometryLoader {
      * indices when using Vertex Buffer Objects, which increase graphical
      * performance).
      */
-    private class OBJLoaderIterator implements GeometryLoaderIterator {
+    private class OBJLoaderIterator implements DataChunkIterator {
 
         /**
          * Reference to loader loading OBJ file.
@@ -1440,7 +1440,7 @@ public class OBJLoader extends GeometryLoader {
          * be notified when the loading process finishes so that resources can
          * be freed.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Array containing vertices coordinates to be added to current chunk
@@ -1557,11 +1557,11 @@ public class OBJLoader extends GeometryLoader {
          * Constructor.
          *
          * @param loader reference to loader loading binary file.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
          */
-        OBJLoaderIterator(final OBJLoader loader) throws IOException, LoaderException {
+        OBJLoaderIterator(final OBJLoader loader) throws IOException, GeometryDataException {
             this.loader = loader;
             faceTriangulator = loader.triangulationEnabled ? new FaceTriangulator(loader.triangulatorMethod) : null;
             nX = nY = nZ = 1.0f;
@@ -1611,7 +1611,7 @@ public class OBJLoader extends GeometryLoader {
          *
          * @param listener listener of this loader iterator.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -1630,12 +1630,12 @@ public class OBJLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null) {
                 throw new IOException();
             }
@@ -1653,10 +1653,10 @@ public class OBJLoader extends GeometryLoader {
          * to indices contained in OBJ file.
          *
          * @param index index corresponding to vertex being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        public void fetchVertex(final long index) throws LoaderException, IOException {
+        public void fetchVertex(final long index) throws GeometryDataException, IOException {
             fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositions, VERTEX_PREFIX);
         }
 
@@ -1665,10 +1665,10 @@ public class OBJLoader extends GeometryLoader {
          * to indices contained in OBJ file.
          *
          * @param index index corresponding to texture being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        public void fetchTexture(final long index) throws LoaderException, IOException {
+        public void fetchTexture(final long index) throws GeometryDataException, IOException {
             fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,
                     textureCoordsStreamPositions, TEXTURE_PREFIX);
         }
@@ -1678,10 +1678,10 @@ public class OBJLoader extends GeometryLoader {
          * to indices contained in OBJ file.
          *
          * @param index index corresponding to normal being fetched.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        public void fetchNormal(final long index) throws LoaderException, IOException {
+        public void fetchNormal(final long index) throws GeometryDataException, IOException {
             fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositions, NORMAL_PREFIX);
         }
 
@@ -1690,12 +1690,12 @@ public class OBJLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         private DataChunk readNextChunk()
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             if (!passStarted) {
                 startPass();
             }
@@ -1741,7 +1741,7 @@ public class OBJLoader extends GeometryLoader {
                         final var line = TextLines.readLogicalLine(fileAccess);
                         if (line == null) {
                             // unexpected end of file
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         // check if line corresponds to face or material, otherwise,
@@ -1788,7 +1788,7 @@ public class OBJLoader extends GeometryLoader {
                                 // triangulation is disabled, so polygon is skipped
                                 // or loading fails
                                 if (!continueIfTriangulationError) {
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
                                 loader.skippedFaces++;
                             } else if (valuesTemp.length > TRIPLET_SIZE) {
@@ -1799,7 +1799,7 @@ public class OBJLoader extends GeometryLoader {
                                 // triangulating it
                                 if (VERTICES_PER_TRIANGLE * (valuesTemp.length - 2L)
                                         > loader.getEffectiveMaxVerticesInChunk()) {
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
                                 final var verticesList = getFaceValues(valuesTemp);
                                 try {
@@ -1809,19 +1809,19 @@ public class OBJLoader extends GeometryLoader {
                                     // file reading continues if configured like that
                                     // (by default it is)
                                     if (!continueIfTriangulationError) {
-                                        throw new LoaderException(e);
+                                        throw new GeometryDataException(e);
                                     }
                                     loader.skippedFaces++;
                                 }
                             } else {
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
 
 
                             // a face that never fits in a chunk cannot be loaded
                             if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
                                     > loader.getEffectiveMaxVerticesInChunk()) {
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
 
                             // each word corresponds to a vertex/texture/normal index,
@@ -1868,7 +1868,7 @@ public class OBJLoader extends GeometryLoader {
                                     || loader.getEffectiveMaxVerticesInChunk() < MIN_LINE_VERTICES)) {
                                 // a line needs two vertices to form a segment, and
                                 // a chunk must be able to hold them
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
                             pendingElements = elements;
                             pendingNext = 0;
@@ -1887,7 +1887,7 @@ public class OBJLoader extends GeometryLoader {
                     }
                 }
             } catch (final NumberFormatException e) {
-                throw new LoaderException(e);
+                throw new GeometryDataException(e);
             }
 
             // trim arrays to store only needed data
@@ -1985,14 +1985,14 @@ public class OBJLoader extends GeometryLoader {
          *                             kind.
          * @param positions            cache of stream positions for this kind.
          * @param prefix               line prefix identifying this kind of data.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
         private void fetch(final long index, final long count, final long firstStreamPosition,
                            final StreamPositionIndex positions, final String prefix)
-                throws LoaderException, IOException {
+                throws GeometryDataException, IOException {
             if (index >= count) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             var startStreamPos = firstStreamPosition;
@@ -2037,7 +2037,7 @@ public class OBJLoader extends GeometryLoader {
 
                 // unexpected end
                 if (end) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
             }
 
@@ -2106,11 +2106,11 @@ public class OBJLoader extends GeometryLoader {
          *               Note that indices refer to the values contained in OBJ file, not the
          *               indices in the chunk of data.
          * @return a list of vertices forming a face (i.e, polygon).
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if loading fails because data is corrupted or
-         *                         cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if loading fails because data is corrupted or
+         *                               cannot be interpreted.
          */
-        private List<OBJVertex> getFaceValues(final String[] values) throws IOException, LoaderException {
+        private List<OBJVertex> getFaceValues(final String[] values) throws IOException, GeometryDataException {
 
             OBJVertex tmpVertex;
             Point3D point;
@@ -2142,7 +2142,7 @@ public class OBJLoader extends GeometryLoader {
                                     Double.parseDouble(vertexCoordinates[W_INDEX]));
                         } catch (final NumberFormatException e) {
                             // some vertex coordinate value could not be parsed
-                            throw new LoaderException(e);
+                            throw new GeometryDataException(e);
                         }
                     } else if (vertexCoordinates.length >= TRIPLET_SIZE) {
                         try {
@@ -2152,11 +2152,11 @@ public class OBJLoader extends GeometryLoader {
                                     Double.parseDouble(vertexCoordinates[2]));
                         } catch (final NumberFormatException e) {
                             // some vertex coordinate value could not be parsed
-                            throw new LoaderException(e);
+                            throw new GeometryDataException(e);
                         }
                     } else {
                         // unsupported length
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                 }
                 if (indices.length >= 2 && (!indices[1].isEmpty())) {
@@ -2202,10 +2202,10 @@ public class OBJLoader extends GeometryLoader {
          *
          * @param value element of a face, as found in the file or as generated
          *              by the triangulation of a polygon.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void addFaceElement(final String value) throws LoaderException, IOException {
+        private void addFaceElement(final String value) throws GeometryDataException, IOException {
             // value can be of the form v/vt/vn, where v stands for vertex index,
             // vt for texture index and vn for normal index, and where vt and vn
             // are optional
@@ -2254,10 +2254,10 @@ public class OBJLoader extends GeometryLoader {
         /**
          * Reads the coordinates of the vertex whose index is {@link #vertexIndex}.
          *
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void readVertex() throws LoaderException, IOException {
+        private void readVertex() throws GeometryDataException, IOException {
             fetchVertex(vertexIndex);
             final var vertexCoordinates = readDeclaration(VERTEX_PREFIX);
             Arrays.fill(vertexColor, MAX_COLOR);
@@ -2284,14 +2284,15 @@ public class OBJLoader extends GeometryLoader {
                 coordZ = Float.parseFloat(vertexCoordinates[2]);
             } else {
                 // unsupported length
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
         }
 
         /**
-         * Indicates whether the colors of the file are in the range 0-255 instead of 0-1. The format does not define it,
-         * so it is decided for the whole file: colors are in the range 0-255 when all the components are whole numbers
-         * and any of them is larger than 1. Hence, floating point colors slightly above 1 are still in the range 0-1.
+         * Indicates whether the colors of the file are in the range 0-255 instead of 0-1. The format does not define
+         * it, so it is decided for the whole file: colors are in the range 0-255 when all the components are whole
+         * numbers and any of them is larger than 1. Hence, floating point colors slightly above 1 are still in the
+         * range 0-1.
          *
          * @return true if colors are in the range 0-255, false if they are in the range 0-1.
          */
@@ -2300,8 +2301,8 @@ public class OBJLoader extends GeometryLoader {
         }
 
         /**
-         * Updates what is known about the range of the colors of the file. Nothing else is checked once a component that
-         * is not a whole number has been found.
+         * Updates what is known about the range of the colors of the file. Nothing else is checked once a component
+         * that is not a whole number has been found.
          *
          * @param values coordinates of a vertex followed by its color.
          */
@@ -2321,10 +2322,10 @@ public class OBJLoader extends GeometryLoader {
         /**
          * Reads the coordinates of the texture whose index is {@link #textureIndex}.
          *
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void readTexture() throws LoaderException, IOException {
+        private void readTexture() throws GeometryDataException, IOException {
             fetchTexture(textureIndex);
             // texture coordinates are either u, v or u, v, w
             final var textureCoordinates = readDeclaration(TEXTURE_PREFIX);
@@ -2346,22 +2347,22 @@ public class OBJLoader extends GeometryLoader {
                 textureV = Float.parseFloat(textureCoordinates[1]);
             } else {
                 // unsupported length
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
         }
 
         /**
          * Reads the coordinates of the normal whose index is {@link #normalIndex}.
          *
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void readNormal() throws LoaderException, IOException {
+        private void readNormal() throws GeometryDataException, IOException {
             fetchNormal(normalIndex);
             final var normalCoordinates = readDeclaration(NORMAL_PREFIX);
             if (normalCoordinates.length != TRIPLET_SIZE) {
                 // unsupported length
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             nX = Float.parseFloat(normalCoordinates[0]);
             nY = Float.parseFloat(normalCoordinates[1]);
@@ -2375,13 +2376,13 @@ public class OBJLoader extends GeometryLoader {
          *
          * @param keyword keyword the line must start with.
          * @return words following the keyword, none of which is empty.
-         * @throws LoaderException if line is not a declaration of the given kind.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if line is not a declaration of the given kind.
+         * @throws IOException           if an I/O error occurs.
          */
-        private String[] readDeclaration(final String keyword) throws LoaderException, IOException {
+        private String[] readDeclaration(final String keyword) throws GeometryDataException, IOException {
             final var arguments = TextLines.argumentsOf(TextLines.readLogicalLine(fileAccess), keyword);
             if (arguments == null) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             return TextLines.split(arguments);
         }
@@ -2499,10 +2500,10 @@ public class OBJLoader extends GeometryLoader {
          * @param chunkPass pass being read (lines or points).
          * @return true if the statement is completed, false if the chunk is
          * full.
-         * @throws LoaderException if data is corrupted or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private boolean addPendingElements(final int chunkPass) throws LoaderException, IOException {
+        private boolean addPendingElements(final int chunkPass) throws GeometryDataException, IOException {
             final var verticesPerPrimitive = chunkPass == PASS_LINES ? MIN_LINE_VERTICES : 1;
             final var last = chunkPass == PASS_LINES ? pendingElements.length - 1 : pendingElements.length;
             while (pendingNext < last) {
@@ -2515,7 +2516,7 @@ public class OBJLoader extends GeometryLoader {
                     final var element = pendingElements[pendingNext + i];
                     if (element.startsWith(INDEX_SEPARATOR)) {
                         // the vertex index is mandatory
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                     addFaceElement(element);
                 }
@@ -2528,9 +2529,9 @@ public class OBJLoader extends GeometryLoader {
          * Adds data of last vertex being loaded to current chunk of data as a
          * new vertex.
          *
-         * @throws LoaderException if arrays cannot grow any more.
+         * @throws GeometryDataException if arrays cannot grow any more.
          */
-        private void addNewVertexDataToChunk() throws LoaderException {
+        private void addNewVertexDataToChunk() throws GeometryDataException {
             if (verticesInChunk >= verticesCapacity) {
                 increaseVertexArraysSize();
             }
@@ -2599,9 +2600,9 @@ public class OBJLoader extends GeometryLoader {
          * existing vertex in the chunk.
          *
          * @param existingIndex index of vertex that already exists in the chunk.
-         * @throws LoaderException if arrays cannot grow any more.
+         * @throws GeometryDataException if arrays cannot grow any more.
          */
-        private void addExistingVertexToChunk(final int existingIndex) throws LoaderException {
+        private void addExistingVertexToChunk(final int existingIndex) throws GeometryDataException {
             // if arrays of indices become full, we need to resize them
             if (indicesInChunk >= indicesInChunkSize) {
                 increaseIndicesArraySize();
@@ -2615,10 +2616,10 @@ public class OBJLoader extends GeometryLoader {
          * Increases size of the array of indices. This method is called when
          * needed.
          *
-         * @throws LoaderException if the array would exceed the maximum length
+         * @throws GeometryDataException if the array would exceed the maximum length
          *                         of Java arrays.
          */
-        private void increaseIndicesArraySize() throws LoaderException {
+        private void increaseIndicesArraySize() throws GeometryDataException {
             indicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, (long) indicesInChunk + 1,
                     ChunkArrays.MAX_ARRAY_LENGTH);
             indicesInChunkArray = Arrays.copyOf(indicesInChunkArray, indicesInChunkSize);
@@ -2629,10 +2630,10 @@ public class OBJLoader extends GeometryLoader {
          * normals and colors) together. This method is called when a vertex
          * does not fit in the current arrays.
          *
-         * @throws LoaderException if the maximum number of vertices in a chunk
+         * @throws GeometryDataException if the maximum number of vertices in a chunk
          *                         would be exceeded.
          */
-        private void increaseVertexArraysSize() throws LoaderException {
+        private void increaseVertexArraysSize() throws GeometryDataException {
             verticesCapacity = ChunkArrays.grow(verticesCapacity, (long) verticesInChunk + 1,
                     loader.getEffectiveMaxVerticesInChunk());
             coordsInChunkArray = Arrays.copyOf(coordsInChunkArray, verticesCapacity * TRIPLET_SIZE);
@@ -2695,10 +2696,10 @@ public class OBJLoader extends GeometryLoader {
          * Setups loader iterator. This method is called when constructing
          * this iterator.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
          */
-        private void setUp() throws IOException, LoaderException {
+        private void setUp() throws IOException, GeometryDataException {
             numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;
 
             numberOfLines = numberOfPoints = 0;
@@ -2787,10 +2788,10 @@ public class OBJLoader extends GeometryLoader {
                             // to release file resources
                             materialLoader.close();
                         }
-                    } catch (final LoaderException e) {
+                    } catch (final GeometryDataException e) {
                         throw e;
                     } catch (final Exception e) {
-                        throw new LoaderException(e);
+                        throw new GeometryDataException(e);
                     }
 
                 } else if (TextLines.argumentsOf(str, USEMTL) != null) {
@@ -2820,7 +2821,7 @@ public class OBJLoader extends GeometryLoader {
 
             // a file needs faces, or lines or points if they are enabled
             if (!firstFaceStreamPositionAvailable && numberOfLines == 0 && numberOfPoints == 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // relative indices are resolved respect to the vertices, textures

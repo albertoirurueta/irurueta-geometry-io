@@ -444,12 +444,12 @@ class SPLATLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenLengthIsNotMultipleOf32_throwsLoaderException() throws Exception {
+    void load_whenLengthIsNotMultipleOf32_throwsGeometryDataException() throws Exception {
         final var bytes = records(SPLATS);
         Files.write(file.toPath(), Arrays.copyOf(bytes, bytes.length - 1));
         final var loader = new SPLATLoader(file);
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
         assertFalse(loader.isLocked());
     }
 

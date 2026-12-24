@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.internal.core.TestTransformations;
 import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.TestTransformations;
 import com.irurueta.geometry.io.internal.gltf.GLTFBufferOutput;
 import com.irurueta.geometry.io.internal.gltf.GLTFMaterialWriter;
 import java.io.ByteArrayOutputStream;
@@ -555,7 +555,7 @@ class GLTFChunkWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void writeChunk_whenNonFiniteCoordinates_throwsLoaderException() throws Exception {
+    void writeChunk_whenNonFiniteCoordinates_throwsGeometryDataException() throws Exception {
         for (final var value : new float[]{Float.NaN, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY}) {
             final var fixture = new Fixture();
             final var chunk = new DataChunk();
@@ -563,7 +563,7 @@ class GLTFChunkWriterTest {
             coordinates[coordinates.length - 1] = value;
             chunk.setVerticesCoordinatesData(coordinates);
 
-            final var ex = assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(chunk));
+            final var ex = assertThrows(GeometryDataException.class, () -> fixture.writer.writeChunk(chunk));
 
             assertTrue(ex.getMessage().contains("vertex 2"), ex.getMessage());
             assertEquals(0, fixture.bin().capacity());
@@ -650,7 +650,7 @@ class GLTFChunkWriterTest {
 
         assertTrue(fixture.writer.writeChunk(empty).isEmpty());
         assertTrue(fixture.writer.writeChunk(withoutIndices).isEmpty());
-        assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(inconsistent));
+        assertThrows(GeometryDataException.class, () -> fixture.writer.writeChunk(inconsistent));
         assertEquals("{\"asset\":{\"version\":\"2.0\",\"generator\":\"irurueta-geometry-io\"},\"scene\":0,"
                 + "\"scenes\":[{}]}", fixture.json());
     }
@@ -804,7 +804,7 @@ class GLTFChunkWriterTest {
 
         assertFalse(fixture.json().contains("\"matrix\""));
         assertArrayEquals(new float[]{1.0f, 2.0f, 1.0f}, floats(fixture.bin(), 0, VERTEX_FLOATS), ERROR);
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> writeWithTransform(TestTransformations.transformation(transformation)));
     }
 

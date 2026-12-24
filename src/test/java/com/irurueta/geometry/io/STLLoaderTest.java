@@ -1374,12 +1374,12 @@ class STLLoaderTest {
             "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\n",
             "solid a\nfacet normal 0 0 1\nouter loop\n"
     })
-    void next_whenAsciiMalformed_throwsLoaderException(final String content) throws Exception {
+    void next_whenAsciiMalformed_throwsGeometryDataException(final String content) throws Exception {
         final var f = writeAscii("bad.stl", content);
 
         try (final var loader = new STLLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1389,12 +1389,12 @@ class STLLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenAsciiVertexNotANumber_throwsLoaderException() throws Exception {
+    void next_whenAsciiVertexNotANumber_throwsGeometryDataException() throws Exception {
         final var f = writeAscii("nan.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex a b c\n");
 
         try (final var loader = new STLLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1404,11 +1404,11 @@ class STLLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenAsciiOnlyMagic_throwsLoaderException() throws Exception {
+    void load_whenAsciiOnlyMagic_throwsGeometryDataException() throws Exception {
         final var f = writeAscii("magic.stl", "solid");
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1418,11 +1418,11 @@ class STLLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenFileTooShort_throwsLoaderException() throws Exception {
+    void load_whenFileTooShort_throwsGeometryDataException() throws Exception {
         final var f = writeAscii("short.stl", "sol");
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1523,7 +1523,7 @@ class STLLoaderTest {
         final var f = writeBinary("bintrunc.stl", N_DECLARED_TRIANGLES, 2);
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1540,7 +1540,7 @@ class STLLoaderTest {
         Files.write(f.toPath(), Arrays.copyOf(bytes, bytes.length - TRUNCATED_BYTES));
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1559,7 +1559,7 @@ class STLLoaderTest {
         Files.write(f.toPath(), buffer.array());
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1572,7 +1572,8 @@ class STLLoaderTest {
     @ParameterizedTest
     @ValueSource(longs = {1L, 2L, MAX_SIGNED_INT, MIN_SIGNED_INT_UNSIGNED, MAX_UNSIGNED_INT_MINUS_ONE,
             MAX_UNSIGNED_INT})
-    void load_whenBinaryDeclaresMoreTrianglesThanFits_throwsLoaderException(final long declared) throws Exception {
+    void load_whenBinaryDeclaresMoreTrianglesThanFits_throwsGeometryDataException(final long declared)
+            throws Exception {
         final var buffer = ByteBuffer.allocate(BINARY_HEADER_SIZE + TRIANGLES_COUNT_SIZE + TINY_BODY_SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         buffer.position(BINARY_HEADER_SIZE);
@@ -1581,7 +1582,7 @@ class STLLoaderTest {
         Files.write(f.toPath(), buffer.array());
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1612,13 +1613,13 @@ class STLLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {BINARY_HEADER_SIZE + 1, BINARY_HEADER_SIZE + 2, BINARY_HEADER_SIZE + 3})
-    void load_whenBinaryShorterThanHeader_throwsLoaderException(final int length) throws Exception {
+    void load_whenBinaryShorterThanHeader_throwsGeometryDataException(final int length) throws Exception {
         final var bytes = new byte[length];
         final var f = tempDir.resolve("short" + length + ".stl").toFile();
         Files.write(f.toPath(), bytes);
 
         try (final var loader = new STLLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1634,7 +1635,7 @@ class STLLoaderTest {
                 + "   vertex 0 0 0\n   vertex 1 0 0\n   vertex a b c\n  endloop\n endfacet\nendsolid broken\n");
 
         try (final var loader = new STLLoader(ascii)) {
-            assertThrows(LoaderException.class, () -> iterateAll(loader));
+            assertThrows(GeometryDataException.class, () -> iterateAll(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1650,7 +1651,7 @@ class STLLoaderTest {
         final var binary = writeBinary("declared.stl", N_DECLARED_LARGE_TRIANGLES, 2);
 
         try (final var loader = new STLLoader(binary)) {
-            assertThrows(LoaderException.class, () -> iterateAll(loader));
+            assertThrows(GeometryDataException.class, () -> iterateAll(loader));
             assertFalse(loader.isLocked());
         }
     }

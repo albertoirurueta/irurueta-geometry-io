@@ -359,11 +359,12 @@ public class XYZWriter extends PointCloudWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if data is left out and this writer is strict.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if data is left out and this writer is strict.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         reportOmittedColumns(summary);
         if (pointCountHeader) {
             out.write((summary.getPointCount() + lineSeparator).getBytes(StandardCharsets.US_ASCII));

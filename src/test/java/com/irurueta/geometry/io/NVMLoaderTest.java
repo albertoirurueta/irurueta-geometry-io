@@ -24,7 +24,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +33,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -881,12 +881,12 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void getCameras_whenModelDoesNotExist_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void getCameras_whenModelDoesNotExist_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new NVMLoader(write(directory, newScene(IMAGE_COUNT, POINT_COUNT, 0.0)))) {
             loader.setModelIndex(1);
 
-            assertThrows(LoaderException.class, loader::getCameras);
-            assertThrows(LoaderException.class, loader::getImageCount);
+            assertThrows(GeometryDataException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getImageCount);
             assertFalse(loader.isLocked());
         }
     }
@@ -898,10 +898,10 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void getCameras_whenFileHasNoModel_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void getCameras_whenFileHasNoModel_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new NVMLoader(writeText(directory, "NVM_V3\n\n0\n\n0\n"))) {
             assertEquals(0, loader.getModelCount());
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -944,7 +944,7 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void images_whenNoMoreImages_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void images_whenNoMoreImages_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new NVMLoader(write(directory, newScene(IMAGE_COUNT, POINT_COUNT, 0.0)))) {
             final var iterator = loader.images();
             while (iterator.hasNext()) {
@@ -952,7 +952,7 @@ class NVMLoaderTest {
             }
 
             assertTrue(loader.isLocked());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
 
             iterator.close();
 
@@ -980,14 +980,14 @@ class NVMLoaderTest {
     @ValueSource(strings = {"a.jpg 500 1 0 0 0 0 0 -5 0", "500 1 0 0 0 0 0 -5 0 0 0", "a.jpg x 1 0 0 0 0 0 -5 0 0",
             "a.jpg 500 0 0 0 0 0 0 -5 0 0", "a.jpg 500 1 0 0 0 0 0 -5 nan 0", "a.jpg nan 1 0 0 0 0 0 -5 0 0",
             "a.jpg 500 1 0 0 0 0 0 -5 0 0 0 0"})
-    void images_whenMalformedCamera_throwsLoaderException(final String line, @TempDir final Path folder)
+    void images_whenMalformedCamera_throwsGeometryDataException(final String line, @TempDir final Path folder)
             throws Exception {
         final var text = "NVM_V3\n\n1\n" + line + "\n\n0\n\n0\n";
 
         try (var loader = new NVMLoader(writeText(folder, text))) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -1033,14 +1033,14 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void tracks_whenNoMoreTracks_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void tracks_whenNoMoreTracks_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new NVMLoader(write(directory, newScene(IMAGE_COUNT, POINT_COUNT, 0.0)))) {
             final var iterator = loader.tracks();
             while (iterator.hasNext()) {
                 iterator.next();
             }
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
 
             iterator.close();
         }
@@ -1058,12 +1058,12 @@ class NVMLoaderTest {
             "1 2 3 4 5 6 1 0 -1 1 1", "1 2 3 4 5 6 1 0 99999999999 1 1", "1 2 3 4 5 6 1 0 0 1 1 7",
             "1 2 3 4 5 6 1000000 0 0 1 1", "1 2 3 4 5 6 -1", "1 2 3 4 5 6 x", "1 2 3 4 5 300 0", "1 2 3 4 5 -1 0",
             "1 2 3 4 5 6 0 0 0 1 1", "1 2 3"})
-    void tracks_whenMalformedPoint_throwsLoaderException(final String point, @TempDir final Path folder)
+    void tracks_whenMalformedPoint_throwsGeometryDataException(final String point, @TempDir final Path folder)
             throws Exception {
         final var text = "NVM_V3\n\n1\n" + CAMERA_LINE + "\n\n1\n" + point + "\n\n0\n\n0\n";
 
         try (var loader = new NVMLoader(writeText(folder, text))) {
-            assertThrows(LoaderException.class, () -> readTracks(loader));
+            assertThrows(GeometryDataException.class, () -> readTracks(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1093,11 +1093,11 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void tracks_whenCamerasMalformed_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void tracks_whenCamerasMalformed_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = "NVM_V3\n\n1\nbroken\n\n1\n1 2 3 4 5 6 0\n\n0\n";
 
         try (var loader = new NVMLoader(writeText(directory, text))) {
-            assertThrows(LoaderException.class, loader::tracks);
+            assertThrows(GeometryDataException.class, loader::tracks);
             assertFalse(loader.isLocked());
         }
     }
@@ -1271,14 +1271,14 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenTruncated_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenTruncated_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = "NVM_V3\n\n1\n" + CAMERA_LINE + "\n\n2\n1.5 2.5 3.5 10 20 30 0      \n";
 
         try (var loader = new NVMLoader(writeText(directory, text))) {
             final var iterator = loader.load();
 
             assertTrue(iterator.hasNext());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(iterator.hasNext());
             assertFalse(loader.isLocked());
         }
@@ -1291,11 +1291,11 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenCountTooLarge_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenCountTooLarge_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = "NVM_V3\n\n1\n" + CAMERA_LINE + "\n\n1000000\n1 2 3 4 5 6 0\n";
 
         try (var loader = new NVMLoader(writeText(directory, text))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1309,14 +1309,14 @@ class NVMLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"1 2 3 4 5 6", "1 2 x 4 5 6 0", "1 2 3 4 5 300 0", "1 2 3 4 5 6 -1", "1 2 3 4 5 6 q"})
-    void load_whenMalformedPoint_throwsLoaderException(final String point, @TempDir final Path folder)
+    void load_whenMalformedPoint_throwsGeometryDataException(final String point, @TempDir final Path folder)
             throws Exception {
         final var text = "NVM_V3\n\n1\n" + CAMERA_LINE + "\n\n1\n" + point + "\n\n0\n\n0\n";
 
         try (var loader = new NVMLoader(writeText(folder, text))) {
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -1328,13 +1328,13 @@ class NVMLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenCamerasTruncated_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenCamerasTruncated_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = "NVM_V3\n\n2\n" + CAMERA_LINE + "\n";
 
         try (var loader = new NVMLoader(writeText(directory, text))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, loader::getPointCount);
+            assertThrows(GeometryDataException.class, loader::getPointCount);
         }
     }
 

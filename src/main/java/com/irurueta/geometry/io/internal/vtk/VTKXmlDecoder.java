@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -384,10 +384,10 @@ final class VTKXmlDecoder {
      * @param bytes  array containing the bytes.
      * @param offset index of the first byte.
      * @param length number of bytes.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the data is corrupted.
      */
-    void acceptRaw(final byte[] bytes, final int offset, final int length) throws IOException, LoaderException {
+    void acceptRaw(final byte[] bytes, final int offset, final int length) throws IOException, GeometryDataException {
         feed(bytes, offset, length);
     }
 
@@ -397,10 +397,11 @@ final class VTKXmlDecoder {
      * @param chars  array containing the characters.
      * @param offset index of the first character.
      * @param length number of characters.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the text is not valid base64 or the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the text is not valid base64 or the data is corrupted.
      */
-    void acceptBase64(final char[] chars, final int offset, final int length) throws IOException, LoaderException {
+    void acceptBase64(final char[] chars, final int offset, final int length)
+            throws IOException, GeometryDataException {
         final var end = offset + length;
         for (var i = offset; i < end && state != State.DONE; i++) {
             pushChar(chars[i]);
@@ -414,10 +415,11 @@ final class VTKXmlDecoder {
      * @param bytes  array containing the bytes.
      * @param offset index of the first byte.
      * @param length number of bytes.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the text is not valid base64 or the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the text is not valid base64 or the data is corrupted.
      */
-    void acceptBase64(final byte[] bytes, final int offset, final int length) throws IOException, LoaderException {
+    void acceptBase64(final byte[] bytes, final int offset, final int length)
+            throws IOException, GeometryDataException {
         final var end = offset + length;
         for (var i = offset; i < end && state != State.DONE; i++) {
             pushChar(bytes[i] & BYTE_MASK);
@@ -428,20 +430,20 @@ final class VTKXmlDecoder {
     /**
      * Finishes the array: checks that all the data was received and ends the sink.
      *
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the data is incomplete.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the data is incomplete.
      */
-    void end() throws IOException, LoaderException {
+    void end() throws IOException, GeometryDataException {
         try {
             if (state != State.DONE) {
                 flushBase64Tail();
                 flushDecoded();
             }
             if (state != State.DONE) {
-                throw new LoaderException("the binary data of an array is truncated");
+                throw new GeometryDataException("the binary data of an array is truncated");
             }
             if (partialLength != 0) {
-                throw new LoaderException("the binary data of an array ends inside a value");
+                throw new GeometryDataException("the binary data of an array ends inside a value");
             }
         } finally {
             if (inflater != null) {
@@ -456,10 +458,10 @@ final class VTKXmlDecoder {
      * Pushes one character of base64 text.
      *
      * @param c character.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the character is not valid.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the character is not valid.
      */
-    private void pushChar(final int c) throws IOException, LoaderException {
+    private void pushChar(final int c) throws IOException, GeometryDataException {
         final var v = c < TABLE_SIZE ? BASE64[c] : INVALID;
         if (v >= 0) {
             pendingBits = (pendingBits << BASE64_BITS) | v;
@@ -474,19 +476,19 @@ final class VTKXmlDecoder {
         } else if (v == PADDING) {
             flushBase64Tail();
         } else if (v == INVALID) {
-            throw new LoaderException("invalid character in base64 data");
+            throw new GeometryDataException("invalid character in base64 data");
         }
     }
 
     /**
      * Writes the bytes of an incomplete group of base64 (the group before a padding character, or at the end).
      *
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the group is not valid.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the group is not valid.
      */
-    private void flushBase64Tail() throws IOException, LoaderException {
+    private void flushBase64Tail() throws IOException, GeometryDataException {
         if (pendingChars == 1) {
-            throw new LoaderException("invalid length of base64 data");
+            throw new GeometryDataException("invalid length of base64 data");
         }
         if (pendingChars == TWO_CHARS) {
             pushByte(pendingBits >> TWO_CHARS_SHIFT);
@@ -502,10 +504,10 @@ final class VTKXmlDecoder {
      * Buffers a decoded byte of base64 text.
      *
      * @param value byte (only the low 8 bits are used).
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the data is corrupted.
      */
-    private void pushByte(final int value) throws IOException, LoaderException {
+    private void pushByte(final int value) throws IOException, GeometryDataException {
         decoded[decodedLength++] = (byte) value;
         if (decodedLength >= flushThreshold) {
             flushDecoded();
@@ -515,10 +517,10 @@ final class VTKXmlDecoder {
     /**
      * Consumes the decoded bytes of base64 text.
      *
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the data is corrupted.
      */
-    private void flushDecoded() throws IOException, LoaderException {
+    private void flushDecoded() throws IOException, GeometryDataException {
         final var n = decodedLength;
         decodedLength = 0;
         if (n > 0) {
@@ -549,10 +551,11 @@ final class VTKXmlDecoder {
      * @param bytes  array containing the bytes.
      * @param offset index of the first byte.
      * @param length number of bytes.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the data is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the data is corrupted.
      */
-    private void feed(final byte[] bytes, final int offset, final int length) throws IOException, LoaderException {
+    private void feed(final byte[] bytes, final int offset, final int length)
+            throws IOException, GeometryDataException {
         var p = offset;
         final var end = offset + length;
         while (p < end && state != State.DONE) {
@@ -579,9 +582,9 @@ final class VTKXmlDecoder {
      * @param start index of the first byte.
      * @param end   index after the last byte.
      * @return index of the first byte not consumed.
-     * @throws LoaderException if the value is not valid.
+     * @throws GeometryDataException if the value is not valid.
      */
-    private int collectHeader(final byte[] bytes, final int start, final int end) throws LoaderException {
+    private int collectHeader(final byte[] bytes, final int start, final int end) throws GeometryDataException {
         final var size = longHeader ? LONG_HEADER : SHORT_HEADER;
         final var n = Math.min(size - fieldLength, end - start);
         System.arraycopy(bytes, start, field, fieldLength, n);
@@ -590,7 +593,7 @@ final class VTKXmlDecoder {
             fieldLength = 0;
             final var value = longHeader ? (long) longs.get(field, 0) : (int) ints.get(field, 0) & INT_MASK;
             if (value < 0) {
-                throw new LoaderException("a header value of binary data is too large");
+                throw new GeometryDataException("a header value of binary data is too large");
             }
             onHeaderValue(value);
         }
@@ -601,13 +604,13 @@ final class VTKXmlDecoder {
      * Handles a complete value of the header.
      *
      * @param value value (not negative).
-     * @throws LoaderException if the value is not valid.
+     * @throws GeometryDataException if the value is not valid.
      */
-    private void onHeaderValue(final long value) throws LoaderException {
+    private void onHeaderValue(final long value) throws GeometryDataException {
         switch (state) {
             case TOTAL_SIZE -> {
                 if (value % type.size != 0) {
-                    throw new LoaderException("the size of binary data is not a multiple of the size of its type "
+                    throw new GeometryDataException("the size of binary data is not a multiple of the size of its type "
                             + type.vtkName);
                 }
                 remaining = value;
@@ -615,14 +618,14 @@ final class VTKXmlDecoder {
             }
             case NUM_BLOCKS -> {
                 if (value > MAX_BLOCKS) {
-                    throw new LoaderException("too many compressed blocks: " + value);
+                    throw new GeometryDataException("too many compressed blocks: " + value);
                 }
                 blocks = (int) value;
                 state = State.BLOCK_SIZE;
             }
             case BLOCK_SIZE -> {
                 if (value > MAX_BLOCK_BYTES) {
-                    throw new LoaderException(A_BLOCK_OF + value + " bytes exceeds the limit of "
+                    throw new GeometryDataException(A_BLOCK_OF + value + " bytes exceeds the limit of "
                             + MAX_BLOCK_BYTES);
                 }
                 blockSize = (int) value;
@@ -630,7 +633,7 @@ final class VTKXmlDecoder {
             }
             case LAST_SIZE -> {
                 if (value > blockSize || (blocks > 0 && blockSize == 0)) {
-                    throw new LoaderException("invalid size of the blocks of compressed data");
+                    throw new GeometryDataException("invalid size of the blocks of compressed data");
                 }
                 lastSize = (int) value;
                 if (blocks == 0) {
@@ -648,11 +651,11 @@ final class VTKXmlDecoder {
      * Handles the compressed size of a block.
      *
      * @param value compressed size.
-     * @throws LoaderException if the size exceeds the limit.
+     * @throws GeometryDataException if the size exceeds the limit.
      */
-    private void onCompressedSize(final long value) throws LoaderException {
+    private void onCompressedSize(final long value) throws GeometryDataException {
         if (value > 2L * MAX_BLOCK_BYTES) {
-            throw new LoaderException(A_BLOCK_OF + value + " bytes exceeds the limit");
+            throw new GeometryDataException(A_BLOCK_OF + value + " bytes exceeds the limit");
         }
         if (sizeCount == sizes.length) {
             sizes = Arrays.copyOf(sizes, (int) Math.min(blocks, 2L * sizes.length));
@@ -672,11 +675,11 @@ final class VTKXmlDecoder {
      * @param start index of the first byte.
      * @param end   index after the last byte.
      * @return index of the first byte not consumed.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the block is corrupted.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the block is corrupted.
      */
     private int collectBlock(final byte[] bytes, final int start, final int end) throws IOException,
-            LoaderException {
+            GeometryDataException {
         final var need = (int) sizes[blockIndex];
         final var n = Math.min(need - compressedLength, end - start);
         if (n > 0) {
@@ -699,10 +702,10 @@ final class VTKXmlDecoder {
      * Inflates the current block and gives its values to the sink.
      *
      * @param compressedSize number of compressed bytes.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the block is corrupted or has an unexpected size.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the block is corrupted or has an unexpected size.
      */
-    private void inflateBlock(final int compressedSize) throws IOException, LoaderException {
+    private void inflateBlock(final int compressedSize) throws IOException, GeometryDataException {
         final var expected = blockIndex == blocks - 1 && lastSize > 0 ? lastSize : blockSize;
         if (inflater == null) {
             inflater = new Inflater();
@@ -718,20 +721,20 @@ final class VTKXmlDecoder {
                 final var n = inflater.inflate(blockBuffer, total, blockBuffer.length - total);
                 total += n;
                 if (total > expected) {
-                    throw new LoaderException("a compressed block is larger than declared");
+                    throw new GeometryDataException("a compressed block is larger than declared");
                 }
                 if (inflater.finished()) {
                     break;
                 }
                 if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) {
-                    throw new LoaderException("a compressed block is truncated or corrupted");
+                    throw new GeometryDataException("a compressed block is truncated or corrupted");
                 }
             }
         } catch (final DataFormatException e) {
-            throw new LoaderException("a compressed block is corrupted", e);
+            throw new GeometryDataException("a compressed block is corrupted", e);
         }
         if (total != expected) {
-            throw new LoaderException("a compressed block has " + total + " bytes instead of " + expected);
+            throw new GeometryDataException("a compressed block has " + total + " bytes instead of " + expected);
         }
         accept(blockBuffer, 0, total);
     }
@@ -742,11 +745,11 @@ final class VTKXmlDecoder {
      * @param bytes  array containing the bytes.
      * @param offset index of the first byte.
      * @param length number of bytes.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the sink rejects a value.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the sink rejects a value.
      */
     private void accept(final byte[] bytes, final int offset, final int length) throws IOException,
-            LoaderException {
+            GeometryDataException {
         final var size = type.size;
         var p = offset;
         final var end = offset + length;
@@ -776,10 +779,10 @@ final class VTKXmlDecoder {
      *
      * @param bytes array containing the element.
      * @param index index of its first byte.
-     * @throws IOException     if the sink fails with an I/O error.
-     * @throws LoaderException if the sink rejects the value.
+     * @throws IOException           if the sink fails with an I/O error.
+     * @throws GeometryDataException if the sink rejects the value.
      */
-    private void deliver(final byte[] bytes, final int index) throws IOException, LoaderException {
+    private void deliver(final byte[] bytes, final int index) throws IOException, GeometryDataException {
         final double value = switch (type) {
             case INT8 -> bytes[index];
             case UINT8 -> bytes[index] & BYTE_MASK;
@@ -858,18 +861,18 @@ final class VTKXmlDecoder {
          * Receives a value.
          *
          * @param value value (integers are converted exactly up to 53 bits).
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the value is not acceptable.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not acceptable.
          */
-        void value(double value) throws IOException, LoaderException;
+        void value(double value) throws IOException, GeometryDataException;
 
         /**
          * Called when all the values were received.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not acceptable.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not acceptable.
          */
-        void end() throws IOException, LoaderException;
+        void end() throws IOException, GeometryDataException;
     }
 
     /**

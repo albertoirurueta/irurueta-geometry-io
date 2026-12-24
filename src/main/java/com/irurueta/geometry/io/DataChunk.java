@@ -23,7 +23,7 @@ import java.util.List;
 
 /**
  * Class containing a piece of 3D data loaded from a file.
- * This class is used along with a GeometryLoaderIterator so that very large 3D files
+ * This class is used along with a DataChunkIterator so that very large 3D files
  * can be read in a step-by-step process returning consecutive DataChunk's of
  * the file.
  */

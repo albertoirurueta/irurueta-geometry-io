@@ -465,7 +465,7 @@ class DXFLoaderTest {
         final var bad = folder.resolve("bad.dxf").toFile();
         Files.write(bad.toPath(), Arrays.copyOf(bytes, bytes.length - 20));
         try (var loader = new DXFLoader(bad)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -481,7 +481,7 @@ class DXFLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenFaceIndexOutOfRange_throwsLoaderException() throws Exception {
+    void load_whenFaceIndexOutOfRange_throwsGeometryDataException() throws Exception {
         final var body = "0 POLYLINE\n8 P\n66 1\n70 64\n"
                 + "0 VERTEX\n8 P\n70 192\n10 0\n20 0\n30 0\n"
                 + "0 VERTEX\n8 P\n70 192\n10 1\n20 0\n30 0\n"
@@ -490,19 +490,19 @@ class DXFLoaderTest {
                 + "0 SEQEND\n";
         final var file = write(entities(body), Encoding.TEXT);
         try (var loader = new DXFLoader(file)) {
-            assertThrows(LoaderException.class, () -> loadAll(loader));
+            assertThrows(GeometryDataException.class, () -> loadAll(loader));
             assertFalse(loader.hasTemporaryFiles());
         }
     }
 
     /**
      * Checks that a sample cut at any byte, in text and in both binary encodings of the same content, is either read
-     * or a {@link LoaderException}, never another exception.
+     * or a {@link GeometryDataException}, never another exception.
      *
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenSampleIsCutAtAnyByte_readsItOrThrowsLoaderException() throws Exception {
+    void load_whenSampleIsCutAtAnyByte_readsItOrThrowsGeometryDataException() throws Exception {
         final var data = Files.readAllBytes(TestFiles.get("dxf/assimp-lineTest.dxf").toPath());
         final var cut = folder.resolve("cut.dxf").toFile();
         var failures = 0;
@@ -510,7 +510,7 @@ class DXFLoaderTest {
             Files.write(cut.toPath(), Arrays.copyOf(data, length));
             try {
                 loadWithLimit(cut, MAPPED_LIMIT);
-            } catch (final LoaderException | IOException e) {
+            } catch (final GeometryDataException | IOException e) {
                 failures++;
             }
         }

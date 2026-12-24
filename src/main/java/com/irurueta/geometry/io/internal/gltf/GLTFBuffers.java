@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.internal.core.TextureOutput;
 import java.io.Closeable;
@@ -39,8 +39,8 @@ import javax.imageio.stream.ImageInputStreamImpl;
  * blocks to a temporary file that is then read in the same way. Memory does not depend on the size of the data.
  * <p>
  * External URIs are percent-decoded and must stay inside the folder of the glTF file (the same check as
- * {@link TextureOutput#findImage(GeometryLoader, File, Texture)}, which is shared). A remote URI, a missing file or a path
- * outside the folder is an error for a buffer, and makes an image unavailable.
+ * {@link TextureOutput#findImage(GeometryLoader, File, Texture)}, which is shared). A remote URI, a missing file or a
+ * path outside the folder is an error for a buffer, and makes an image unavailable.
  * <p>
  * Temporary files are deleted by {@link #close()}, and the ones of images by {@link #releaseImages()}. The main
  * file access to the glTF file is not closed. Instances are not thread safe.
@@ -148,9 +148,10 @@ public final class GLTFBuffers implements Closeable {
      * @param document document that describes the buffers.
      * @param file     file of the document.
      * @return external files that can be resolved, inside the folder of the document.
-     * @throws LoaderException if a URI is badly encoded.
+     * @throws GeometryDataException if a URI is badly encoded.
      */
-    public static List<File> externalBufferFiles(final GLTFDocument document, final File file) throws LoaderException {
+    public static List<File> externalBufferFiles(final GLTFDocument document, final File file)
+            throws GeometryDataException {
         final var result = new ArrayList<File>();
         for (final var buffer : document.getBuffers()) {
             if (buffer.uri() != null && !isRemote(buffer.uri())) {
@@ -169,16 +170,16 @@ public final class GLTFBuffers implements Closeable {
      * @param image image of the document.
      * @return source of the image, or null if its data is not in the file: it is remote, or it is a file that does
      * not exist or is not inside the folder.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a buffer view is not valid or a URI cannot be decoded.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a buffer view is not valid or a URI cannot be decoded.
      */
-    public Source image(final GLTFDocument.Image image) throws IOException, LoaderException {
+    public Source image(final GLTFDocument.Image image) throws IOException, GeometryDataException {
         if (image.bufferView() >= 0) {
             final var view = document.getBufferViews().get(image.bufferView());
             final var buffer = buffer(view.buffer());
             if (view.byteOffset() < 0 || view.byteLength() < 0 || view.byteOffset() > buffer.length()
                     || view.byteLength() > buffer.length() - view.byteOffset()) {
-                throw new LoaderException("The buffer view of an image is out of its buffer");
+                throw new GeometryDataException("The buffer view of an image is out of its buffer");
             }
             return new Source(buffer.fileAccess(), buffer.start() + view.byteOffset(), view.byteLength());
         }
@@ -233,11 +234,11 @@ public final class GLTFBuffers implements Closeable {
      *
      * @param index index of the buffer.
      * @return source of the buffer, whose length is the declared one.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data is not available: it is remote, it is not a file inside the folder, it is
-     *                         shorter than declared, or the buffer has no data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not available: it is remote, it is not a file inside the folder, it
+     *                               is shorter than declared, or the buffer has no data.
      */
-    Source buffer(final int index) throws IOException, LoaderException {
+    Source buffer(final int index) throws IOException, GeometryDataException {
         final var cached = buffers.get(index);
         if (cached != null) {
             return cached;
@@ -250,11 +251,11 @@ public final class GLTFBuffers implements Closeable {
             source = new Source(decoded.fileAccess(), 0, buffer.byteLength());
         } else if (buffer.uri() != null) {
             if (isRemote(buffer.uri())) {
-                throw new LoaderException(BUFFER + index + " is remote, which is not supported");
+                throw new GeometryDataException(BUFFER + index + " is remote, which is not supported");
             }
             final var resolved = TextureOutput.resolveInside(file, GLTFMaterialDecoder.decode(buffer.uri()));
             if (resolved == null) {
-                throw new LoaderException("The file of the buffer " + index
+                throw new GeometryDataException("The file of the buffer " + index
                         + " does not exist or is not inside the folder of the file");
             }
             checkLength(index, buffer.byteLength(), resolved.length());
@@ -263,7 +264,7 @@ public final class GLTFBuffers implements Closeable {
             checkLength(index, buffer.byteLength(), document.getBinaryChunkLength());
             source = new Source(document.getFileAccess(), document.getBinaryChunkStart(), buffer.byteLength());
         } else {
-            throw new LoaderException(BUFFER + index + " has no data");
+            throw new GeometryDataException(BUFFER + index + " has no data");
         }
         buffers.put(index, source);
         return source;
@@ -276,12 +277,12 @@ public final class GLTFBuffers implements Closeable {
      * @param files    list where the path of the temporary file is recorded.
      * @param images   list where the file access to the temporary file is recorded, or null to keep it by path.
      * @return file access to the decoded data, and its length.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the URI is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the URI is not valid.
      */
     private Decoded decodeDataUri(final long position, final List<Path> files,
                                   final List<AbstractFileAccess> images)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var path = Files.createTempFile(PREFIX, SUFFIX);
         files.add(path);
         var length = 0L;
@@ -326,11 +327,12 @@ public final class GLTFBuffers implements Closeable {
      * @param index    index of the buffer.
      * @param declared declared length.
      * @param actual   length of the data.
-     * @throws LoaderException if it is shorter.
+     * @throws GeometryDataException if it is shorter.
      */
-    private static void checkLength(final int index, final long declared, final long actual) throws LoaderException {
+    private static void checkLength(final int index, final long declared, final long actual)
+            throws GeometryDataException {
         if (actual < declared) {
-            throw new LoaderException("The data of the buffer " + index + " has " + actual
+            throw new GeometryDataException("The data of the buffer " + index + " has " + actual
                     + " bytes but it declares " + declared);
         }
     }

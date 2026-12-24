@@ -23,8 +23,8 @@ import java.io.File;
  * <p>
  * Every image used by a texture is delivered once, even when several textures refer to it. An image that is not in the
  * package (or next to the layer, for a plain layer) is not delivered. The name of the {@code Texture} of the chunks is
- * the asset path of its image as the layer writes it (for example {@code textures/a.png}), and its identifier is the one
- * of the image.
+ * the asset path of its image as the layer writes it (for example {@code textures/a.png}), and its identifier is the
+ * one of the image.
  */
 public interface USDZLoaderListener extends GeometryLoaderListener {
 
@@ -53,7 +53,7 @@ public interface USDZLoaderListener extends GeometryLoaderListener {
      * @param textureImageWidth  Texture image width in pixels, or -1 if it is not known.
      * @param textureImageHeight Texture image height in pixels, or -1 if it is not known.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process by raising a LoaderException.
+     * false otherwise. Returning false will halt the loading process by raising a GeometryDataException.
      * @see #onTextureReceived(USDZLoader, int, int, int)
      */
     boolean onTextureDataAvailable(USDZLoader loader, File textureFile, int textureId, int textureImageWidth,

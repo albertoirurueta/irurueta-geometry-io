@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.UTF8Encoder;
 import java.io.IOException;
 import java.io.InputStream;
@@ -482,8 +482,8 @@ final class USDATokenizer {
      * @param message description of the problem.
      * @return exception to throw.
      */
-    LoaderException error(final String message) {
-        return new LoaderException(LINE_PREFIX + line + BYTE_INFIX + getPosition() + MESSAGE_SEPARATOR + message);
+    GeometryDataException error(final String message) {
+        return new GeometryDataException(LINE_PREFIX + line + BYTE_INFIX + getPosition() + MESSAGE_SEPARATOR + message);
     }
 
     /**
@@ -492,8 +492,9 @@ final class USDATokenizer {
      * @param message description of the problem.
      * @return exception to throw.
      */
-    LoaderException errorAtToken(final String message) {
-        return new LoaderException(LINE_PREFIX + tokenLine + BYTE_INFIX + tokenPosition + MESSAGE_SEPARATOR + message);
+    GeometryDataException errorAtToken(final String message) {
+        return new GeometryDataException(LINE_PREFIX + tokenLine + BYTE_INFIX + tokenPosition + MESSAGE_SEPARATOR
+                + message);
     }
 
     /**
@@ -501,10 +502,10 @@ final class USDATokenizer {
      * order mark is skipped. It must be called before any token is read.
      *
      * @return the first line.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the line is too long.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the line is too long.
      */
-    String readFirstLine() throws IOException, LoaderException {
+    String readFirstLine() throws IOException, GeometryDataException {
         var index = 0;
         while (index < BOM.length && peekByte() == BOM[index]) {
             readByte();
@@ -532,10 +533,10 @@ final class USDATokenizer {
      * Gets the kind of the next token without consuming it.
      *
      * @return kind of token.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    Token peek() throws IOException, LoaderException {
+    Token peek() throws IOException, GeometryDataException {
         if (!loaded) {
             readToken();
             loaded = true;
@@ -555,10 +556,10 @@ final class USDATokenizer {
      * Reads and consumes the next token.
      *
      * @return kind of token.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    Token next() throws IOException, LoaderException {
+    Token next() throws IOException, GeometryDataException {
         final var result = peek();
         consume();
         return result;
@@ -567,10 +568,10 @@ final class USDATokenizer {
     /**
      * Reads the next token into the fields of this instance.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void readToken() throws IOException, LoaderException {
+    private void readToken() throws IOException, GeometryDataException {
         skipBlanks();
         tokenLine = line;
         tokenPosition = getPosition();
@@ -622,10 +623,10 @@ final class USDATokenizer {
     /**
      * Reads an identifier, or {@code inf} and {@code nan}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the identifier is too long.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the identifier is too long.
      */
-    private void scanIdentifier() throws IOException, LoaderException {
+    private void scanIdentifier() throws IOException, GeometryDataException {
         textLength = 0;
         while (isIdentifierPart(peekByte())) {
             appendText(readByte());
@@ -654,10 +655,10 @@ final class USDATokenizer {
     /**
      * Reads a number.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the number is malformed.
      */
-    private void scanNumber() throws IOException, LoaderException {
+    private void scanNumber() throws IOException, GeometryDataException {
         var count = 0;
         var negative = false;
         var c = peekByte();
@@ -770,10 +771,10 @@ final class USDATokenizer {
      * Reads {@code inf} or {@code nan} after a sign.
      *
      * @param negative true if the sign is a minus.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the word is not {@code inf} or {@code nan}.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the word is not {@code inf} or {@code nan}.
      */
-    private void scanSignedSpecial(final boolean negative) throws IOException, LoaderException {
+    private void scanSignedSpecial(final boolean negative) throws IOException, GeometryDataException {
         textLength = 0;
         while (isIdentifierPart(peekByte())) {
             appendText(readByte());
@@ -794,9 +795,9 @@ final class USDATokenizer {
      * @param count number of characters stored so far.
      * @param c     character to store.
      * @return new number of characters.
-     * @throws LoaderException if the number is too long.
+     * @throws GeometryDataException if the number is too long.
      */
-    private int store(final int count, final int c) throws LoaderException {
+    private int store(final int count, final int c) throws GeometryDataException {
         if (count >= MAX_NUMBER_LENGTH) {
             throw error("Number over the limit of " + MAX_NUMBER_LENGTH + " characters");
         }
@@ -808,10 +809,10 @@ final class USDATokenizer {
      * Reads a string after its opening quote.
      *
      * @param quote the quote character, which is one or three times at both ends.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the string is malformed.
      */
-    private void scanString(final int quote) throws IOException, LoaderException {
+    private void scanString(final int quote) throws IOException, GeometryDataException {
         textLength = 0;
         var triple = false;
         if (peekByte() == quote) {
@@ -852,10 +853,10 @@ final class USDATokenizer {
      *
      * @param quote the quote character already read.
      * @return true if the string is closed.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is too long.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is too long.
      */
-    private boolean closesTriple(final int quote) throws IOException, LoaderException {
+    private boolean closesTriple(final int quote) throws IOException, GeometryDataException {
         if (peekByte() != quote) {
             appendText(quote);
             return false;
@@ -873,10 +874,10 @@ final class USDATokenizer {
     /**
      * Reads an escape sequence after the backslash and adds its character to the text.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the escape is invalid.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the escape is invalid.
      */
-    private void scanEscape() throws IOException, LoaderException {
+    private void scanEscape() throws IOException, GeometryDataException {
         final var e = readByte();
         switch (e) {
             case 'n' -> appendText('\n');
@@ -903,10 +904,10 @@ final class USDATokenizer {
      *
      * @param count number of digits.
      * @return value.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if a digit is not hexadecimal.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if a digit is not hexadecimal.
      */
-    private int readHex(final int count) throws IOException, LoaderException {
+    private int readHex(final int count) throws IOException, GeometryDataException {
         var value = 0L;
         for (var i = 0; i < count; i++) {
             final var digit = Character.digit(readByte(), HEXADECIMAL);
@@ -922,9 +923,9 @@ final class USDATokenizer {
      * Appends a code point, replacing surrogates.
      *
      * @param codePoint code point.
-     * @throws LoaderException if the text is too long.
+     * @throws GeometryDataException if the text is too long.
      */
-    private void appendCodePoint(final int codePoint) throws LoaderException {
+    private void appendCodePoint(final int codePoint) throws GeometryDataException {
         final var valid = codePoint >= FIRST_SURROGATE && codePoint <= LAST_SURROGATE ? REPLACEMENT : codePoint;
         final var n = UTF8Encoder.encode(valid, encoded);
         for (var i = 0; i < n; i++) {
@@ -935,10 +936,10 @@ final class USDATokenizer {
     /**
      * Reads an asset path after its opening {@code @}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the asset path is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the asset path is malformed.
      */
-    private void scanAsset() throws IOException, LoaderException {
+    private void scanAsset() throws IOException, GeometryDataException {
         textLength = 0;
         var triple = false;
         if (peekByte() == '@') {
@@ -973,10 +974,10 @@ final class USDATokenizer {
     /**
      * Reads a path after its opening {@code <}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the path is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the path is malformed.
      */
-    private void scanPath() throws IOException, LoaderException {
+    private void scanPath() throws IOException, GeometryDataException {
         textLength = 0;
         while (true) {
             final var c = readByte();
@@ -1005,9 +1006,9 @@ final class USDATokenizer {
      * Appends a byte to the text of the token.
      *
      * @param c byte to append.
-     * @throws LoaderException if the text is too long.
+     * @throws GeometryDataException if the text is too long.
      */
-    private void appendText(final int c) throws LoaderException {
+    private void appendText(final int c) throws GeometryDataException {
         if (textLength == textBytes.length) {
             if (textLength >= MAX_TEXT_LENGTH) {
                 throw error(TEXT_TOO_LONG);

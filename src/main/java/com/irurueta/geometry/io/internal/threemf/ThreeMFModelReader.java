@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.ThreeMFUnit;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.TriangleBlocks;
@@ -58,7 +58,8 @@ import java.util.Set;
  *     their base materials.</li>
  *     <li>{@code requiredextensions} can name the materials, production and triangle sets extensions. Any other is an
  *     error. Elements of other namespaces (beam lattices, slices, triangle sets...) are skipped.</li>
- *     <li>Errors are {@link LoaderException}s with the line of the file and the part: an index out of range, a value
+ *     <li>Errors are {@link GeometryDataException}s with the line of the file and the part: an index out of range, a
+ *         value
  *     that is not finite, a repeated identifier, a missing resource, an unknown unit and malformed XML.</li>
  * </ul>
  * Coordinates are never scaled: the unit is given in {@link ThreeMFStagedModel#getUnit()}. Only the build of the
@@ -193,10 +194,10 @@ public final class ThreeMFModelReader {
      *
      * @param pkg package, which is not closed.
      * @return the staged model, whose {@link ThreeMFStagedModel#close()} deletes the temporary files.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if the package or any of its parts is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the package or any of its parts is invalid.
      */
-    public static ThreeMFStagedModel read(final ThreeMFPackage pkg) throws IOException, LoaderException {
+    public static ThreeMFStagedModel read(final ThreeMFPackage pkg) throws IOException, GeometryDataException {
         return read(pkg, DEFAULT_MAX_BUFFERED_INTS);
     }
 
@@ -207,11 +208,11 @@ public final class ThreeMFModelReader {
      * @param maxBufferedInts limit of the memory of the blocks of triangles of a mesh, in integers of 4 bytes.
      * @return the staged model, whose {@link ThreeMFStagedModel#close()} deletes the temporary files.
      * @throws IOException              if the data cannot be staged.
-     * @throws LoaderException          if the package or any of its parts is invalid.
+     * @throws GeometryDataException    if the package or any of its parts is invalid.
      * @throws IllegalArgumentException if the limit is not positive.
      */
     static ThreeMFStagedModel read(final ThreeMFPackage pkg, final long maxBufferedInts)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return new ThreeMFModelReader(pkg, maxBufferedInts).run();
     }
 
@@ -219,10 +220,10 @@ public final class ThreeMFModelReader {
      * Reads all the parts.
      *
      * @return the staged model.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if the package or any of its parts is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the package or any of its parts is invalid.
      */
-    private ThreeMFStagedModel run() throws IOException, LoaderException {
+    private ThreeMFStagedModel run() throws IOException, GeometryDataException {
         try {
             stagings.vertices().begin();
             stagings.colors().begin();
@@ -245,7 +246,7 @@ public final class ThreeMFModelReader {
             final var scene = new ThreeMFScene(meshes, assemblies, assemblyNames, items);
             return new ThreeMFStagedModel(scene, unit, propertyReader.getProperties(), triangleGroups, stagings,
                     repairedFeatures);
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             stagings.close();
             for (final var property : propertyReader.getProperties().values()) {
                 if (property instanceof MultiProperties multi) {
@@ -262,11 +263,11 @@ public final class ThreeMFModelReader {
      * @param entryName name of the entry of the part.
      * @param partKey   key of the part.
      * @param root      whether it is the root model, which has the unit and the build.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if the part is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the part is invalid.
      */
     private void readPart(final String entryName, final String partKey, final boolean root)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try (var xml = ThreeMFXml.open(pkg, entryName, partKey)) {
             xml.nextRoot();
             if (!xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_MODEL)) {
@@ -292,9 +293,9 @@ public final class ThreeMFModelReader {
      * Checks that the required extensions are supported.
      *
      * @param xml cursor, at the model element.
-     * @throws LoaderException if an extension is not supported.
+     * @throws GeometryDataException if an extension is not supported.
      */
-    private static void checkRequiredExtensions(final ThreeMFXml xml) throws LoaderException {
+    private static void checkRequiredExtensions(final ThreeMFXml xml) throws GeometryDataException {
         final var required = xml.attribute(ThreeMFFormat.ATTR_REQUIRED_EXTENSIONS);
         if (required == null) {
             return;
@@ -315,9 +316,9 @@ public final class ThreeMFModelReader {
      * Reads the unit.
      *
      * @param xml cursor, at the model element.
-     * @throws LoaderException if the unit is unknown.
+     * @throws GeometryDataException if the unit is unknown.
      */
-    private void readUnit(final ThreeMFXml xml) throws LoaderException {
+    private void readUnit(final ThreeMFXml xml) throws GeometryDataException {
         final var name = xml.attribute(ThreeMFFormat.ATTR_UNIT);
         if (name != null) {
             final var found = ThreeMFFormat.unitOf(name.strip());
@@ -332,10 +333,10 @@ public final class ThreeMFModelReader {
      * Reads the resources.
      *
      * @param xml cursor, at the {@code resources} element.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if a resource is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if a resource is invalid.
      */
-    private void readResources(final ThreeMFXml xml) throws IOException, LoaderException {
+    private void readResources(final ThreeMFXml xml) throws IOException, GeometryDataException {
         while (xml.nextChild()) {
             if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_OBJECT)) {
                 readObject(xml);
@@ -349,10 +350,10 @@ public final class ThreeMFModelReader {
      * Reads an object.
      *
      * @param xml cursor, at the {@code object} element.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if the object is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the object is invalid.
      */
-    private void readObject(final ThreeMFXml xml) throws IOException, LoaderException {
+    private void readObject(final ThreeMFXml xml) throws IOException, GeometryDataException {
         final var id = xml.requiredId(ThreeMFFormat.ATTR_ID);
         xml.registerId(id);
         final var key = new ObjectKey(xml.getPartKey(), id);
@@ -397,11 +398,11 @@ public final class ThreeMFModelReader {
      * @param pid    default property resource of its object.
      * @param pindex default property index of its object.
      * @return the mesh.
-     * @throws IOException     if the data cannot be staged.
-     * @throws LoaderException if the mesh is invalid.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the mesh is invalid.
      */
     private MeshData readMesh(final ThreeMFXml xml, final ObjectKey key, final String name, final int pid,
-                              final int pindex) throws IOException, LoaderException {
+                              final int pindex) throws IOException, GeometryDataException {
         final var vertexPosition = stagings.vertices().position();
         final var trianglePosition = stagings.triangles().position();
         var vertexCount = 0L;
@@ -424,10 +425,10 @@ public final class ThreeMFModelReader {
      *
      * @param xml cursor, at the {@code vertices} element.
      * @return number of vertices.
-     * @throws IOException     if the vertices cannot be staged.
-     * @throws LoaderException if a vertex is invalid.
+     * @throws IOException           if the vertices cannot be staged.
+     * @throws GeometryDataException if a vertex is invalid.
      */
-    private long readVertices(final ThreeMFXml xml) throws IOException, LoaderException {
+    private long readVertices(final ThreeMFXml xml) throws IOException, GeometryDataException {
         var count = 0L;
         while (xml.nextChild()) {
             if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_VERTEX)) {
@@ -449,11 +450,11 @@ public final class ThreeMFModelReader {
      * @param pid         default property resource of the object.
      * @param pindex      default property index of the object.
      * @return number of triangles.
-     * @throws IOException     if a block cannot be staged.
-     * @throws LoaderException if a triangle is invalid.
+     * @throws IOException           if a block cannot be staged.
+     * @throws GeometryDataException if a triangle is invalid.
      */
     private long readTriangles(final ThreeMFXml xml, final long vertexCount, final int pid, final int pindex)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var triangle = new int[ThreeMFStagedModel.TRIANGLE_INTS];
         var count = 0L;
         while (xml.nextChild()) {
@@ -476,10 +477,10 @@ public final class ThreeMFModelReader {
      * @param name        name of the attribute.
      * @param vertexCount number of vertices of the mesh.
      * @return index.
-     * @throws LoaderException if it is missing or out of range.
+     * @throws GeometryDataException if it is missing or out of range.
      */
     private static int vertexIndex(final ThreeMFXml xml, final String name, final long vertexCount)
-            throws LoaderException {
+            throws GeometryDataException {
         final var index = xml.optionalInt(name, ThreeMFModel.NO_PROPERTY);
         if (index < 0 || index >= vertexCount) {
             throw xml.fail("Vertex index " + xml.required(name) + " of the triangle is out of range, the mesh has "
@@ -495,11 +496,11 @@ public final class ThreeMFModelReader {
      * @param triangle the vertices of the triangle, in its first 3 values. The others are written.
      * @param pid      default property resource of the object.
      * @param pindex   default property index of the object.
-     * @throws IOException     if a block cannot be staged.
-     * @throws LoaderException if the properties are invalid.
+     * @throws IOException           if a block cannot be staged.
+     * @throws GeometryDataException if the properties are invalid.
      */
     private void addTriangle(final ThreeMFXml xml, final int[] triangle, final int pid, final int pindex)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var ownPid = xml.optionalInt(ThreeMFFormat.ATTR_PID, ThreeMFModel.NO_PROPERTY);
         // a triangle without p1 has the default property of the object, even if it has a pid
         final var hasP1 = xml.attribute(ThreeMFFormat.ATTR_P1) != null;
@@ -561,10 +562,10 @@ public final class ThreeMFModelReader {
      * @param xml      cursor, for the errors.
      * @param triangle triangle, with the indices in its last 3 values.
      * @param count    number of properties.
-     * @throws LoaderException if an index is out of range.
+     * @throws GeometryDataException if an index is out of range.
      */
     private static void checkIndices(final ThreeMFXml xml, final int[] triangle, final long count)
-            throws LoaderException {
+            throws GeometryDataException {
         checkIndex(xml, triangle[P1], count);
         checkIndex(xml, triangle[P2], count);
         checkIndex(xml, triangle[P3], count);
@@ -576,9 +577,10 @@ public final class ThreeMFModelReader {
      * @param xml   cursor, for the errors.
      * @param index index.
      * @param count number of properties.
-     * @throws LoaderException if the index is out of range.
+     * @throws GeometryDataException if the index is out of range.
      */
-    private static void checkIndex(final ThreeMFXml xml, final int index, final long count) throws LoaderException {
+    private static void checkIndex(final ThreeMFXml xml, final int index, final long count)
+            throws GeometryDataException {
         if (index < 0 || index >= count) {
             throw xml.fail("Property index " + index + " of the triangle is out of range, the resource has " + count
                     + " properties");
@@ -590,9 +592,9 @@ public final class ThreeMFModelReader {
      *
      * @param xml cursor, at the {@code components} element.
      * @return components.
-     * @throws LoaderException if a component is invalid.
+     * @throws GeometryDataException if a component is invalid.
      */
-    private List<Component> readComponents(final ThreeMFXml xml) throws LoaderException {
+    private List<Component> readComponents(final ThreeMFXml xml) throws GeometryDataException {
         final var result = new ArrayList<Component>();
         while (xml.nextChild()) {
             if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_COMPONENT)) {
@@ -607,9 +609,9 @@ public final class ThreeMFModelReader {
      * Reads the build.
      *
      * @param xml cursor, at the {@code build} element.
-     * @throws LoaderException if an item is invalid.
+     * @throws GeometryDataException if an item is invalid.
      */
-    private void readBuild(final ThreeMFXml xml) throws LoaderException {
+    private void readBuild(final ThreeMFXml xml) throws GeometryDataException {
         while (xml.nextChild()) {
             if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_ITEM)) {
                 items.add(new Item(readReference(xml), readTransform(xml)));
@@ -623,9 +625,9 @@ public final class ThreeMFModelReader {
      *
      * @param xml cursor, at a {@code component} or {@code item} element.
      * @return key of the object.
-     * @throws LoaderException if the identifier is invalid or the part does not exist.
+     * @throws GeometryDataException if the identifier is invalid or the part does not exist.
      */
-    private ObjectKey readReference(final ThreeMFXml xml) throws LoaderException {
+    private ObjectKey readReference(final ThreeMFXml xml) throws GeometryDataException {
         final var id = xml.requiredId(ThreeMFFormat.ATTR_OBJECT_ID);
         final var path = xml.attribute(ThreeMFFormat.NS_PRODUCTION, ThreeMFFormat.ATTR_PATH);
         if (path == null) {
@@ -649,9 +651,9 @@ public final class ThreeMFModelReader {
      *
      * @param xml cursor, at a {@code component} or {@code item} element.
      * @return transform, the identity if there is none.
-     * @throws LoaderException if it is invalid.
+     * @throws GeometryDataException if it is invalid.
      */
-    private static double[] readTransform(final ThreeMFXml xml) throws LoaderException {
+    private static double[] readTransform(final ThreeMFXml xml) throws GeometryDataException {
         final var text = xml.attribute(ThreeMFFormat.ATTR_TRANSFORM);
         if (text == null) {
             return ThreeMFModel.identity();

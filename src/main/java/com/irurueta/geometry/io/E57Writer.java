@@ -204,11 +204,12 @@ public class E57Writer extends PointCloudWriter {
      *
      * @param out     stream to write to.
      * @param summary summary of the data.
-     * @throws LoaderException if the XML cannot be built.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be built.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         final var fields = fields(summary);
         final var count = summary.getPointCount();
         final var sectionLength = E57VectorEncoder.sectionLength(fields, count);
@@ -381,10 +382,10 @@ public class E57Writer extends PointCloudWriter {
      * @param fields        fields of the scan.
      * @param sectionOffset physical offset of the binary section.
      * @return bytes of the XML.
-     * @throws LoaderException if the XML cannot be written.
+     * @throws GeometryDataException if the XML cannot be written.
      */
     private byte[] buildXml(final Summary summary, final List<E57Field> fields, final long sectionOffset)
-            throws LoaderException {
+            throws GeometryDataException {
         final double[] bounds = summary.getPointCount() > 0 ? new double[]{summary.getMinX(), summary.getMaxX(),
                 summary.getMinY(), summary.getMaxY(), summary.getMinZ(), summary.getMaxZ()} : null;
         final double[] colorLimits = summary.hasColors()

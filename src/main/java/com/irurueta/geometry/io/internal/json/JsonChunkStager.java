@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
@@ -33,12 +33,12 @@ import java.util.Set;
 /**
  * Copies the arrays of a chunk of a JSON document to a {@link ChunkStaging} file, by blocks and in little-endian, so
  * that a chunk with more vertices than the limit of the loader is never held in the heap. Once the chunk has been read
- * it either describes the stored chunk, to be divided by a {@link ChunkSplitter}, or, when the chunk turns out to fit in
- * the limit, reads the arrays back into a {@link DataChunk}.
+ * it either describes the stored chunk, to be divided by a {@link ChunkSplitter}, or, when the chunk turns out to fit
+ * in the limit, reads the arrays back into a {@link DataChunk}.
  * <p>
  * The numeric arrays of the document can be JSON arrays or base64 (when the version allows it). The number of values
  * is compared with the one expected from the scalars that precede the array (when they are known) while the values are
- * copied, and every violation is reported as a {@link LoaderException}. Instances are used for one chunk.
+ * copied, and every violation is reported as a {@link GeometryDataException}. Instances are used for one chunk.
  */
 final class JsonChunkStager {
 
@@ -177,11 +177,11 @@ final class JsonChunkStager {
      * @param indexCount      declared number of indices, or -1.
      * @param colorComponents declared number of colour components, or -1.
      * @param indexType       declared component type of base64 indices, or -1.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
     void stage(final String key, final int vertexCount, final int indexCount, final int colorComponents,
-               final int indexType) throws IOException, LoaderException {
+               final int indexType) throws IOException, GeometryDataException {
         if (!started) {
             staging.begin();
             started = true;
@@ -217,15 +217,15 @@ final class JsonChunkStager {
      * Gets the number of vertices of the staged chunk, deduced from its positions.
      *
      * @return number of vertices, which is zero if there are no positions.
-     * @throws LoaderException if the number of values of the positions is not a multiple of 3 or is too large.
+     * @throws GeometryDataException if the number of values of the positions is not a multiple of 3 or is too large.
      */
-    int getVertexCount() throws LoaderException {
+    int getVertexCount() throws GeometryDataException {
         if (positions == null) {
             return 0;
         }
         final var values = AbstractJsonGeometryParser.arrayLength(positions.count());
         if (values % XYZ != 0) {
-            throw new LoaderException("The length of the coordinates is not a multiple of 3");
+            throw new GeometryDataException("The length of the coordinates is not a multiple of 3");
         }
         return values / XYZ;
     }
@@ -234,9 +234,9 @@ final class JsonChunkStager {
      * Gets the number of indices of the staged chunk.
      *
      * @return number of indices, which is zero if there are none.
-     * @throws LoaderException if the number is too large.
+     * @throws GeometryDataException if the number is too large.
      */
-    int getIndexCount() throws LoaderException {
+    int getIndexCount() throws GeometryDataException {
         return indices == null ? 0 : AbstractJsonGeometryParser.arrayLength(indices.count());
     }
 
@@ -245,10 +245,10 @@ final class JsonChunkStager {
      * held in the heap. The consistency of the chunk is not checked here.
      *
      * @param chunk chunk to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging file is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging file is not valid.
      */
-    void fill(final DataChunk chunk) throws IOException, LoaderException {
+    void fill(final DataChunk chunk) throws IOException, GeometryDataException {
         staging.openFileAccess();
         try {
             if (positions != null) {
@@ -291,10 +291,10 @@ final class JsonChunkStager {
      * @param vertexCount     number of vertices.
      * @param colorComponents number of colour components, or -1 if they were not declared.
      * @return description of the chunk, whose arrays are in the staging file.
-     * @throws LoaderException if the lengths of the arrays are not consistent.
+     * @throws GeometryDataException if the lengths of the arrays are not consistent.
      */
     ChunkSplitter.StoredChunk describe(final DataChunk chunk, final int vertexCount, final int colorComponents)
-            throws LoaderException {
+            throws GeometryDataException {
         final var components = colorComponents >= 0 ? colorComponents : chunk.getColorComponents();
         final var indexCount = getIndexCount();
         final var type = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
@@ -310,7 +310,7 @@ final class JsonChunkStager {
         }
         final var primitives = type.verticesPerPrimitive();
         if (indexCount % primitives != 0 || (indexCount == 0 && vertexCount % primitives != 0)) {
-            throw new LoaderException("The number of " + (indexCount > 0 ? "indices" : "vertices")
+            throw new GeometryDataException("The number of " + (indexCount > 0 ? "indices" : "vertices")
                     + " is not a multiple of " + primitives);
         }
 
@@ -332,10 +332,10 @@ final class JsonChunkStager {
      *
      * @param values array.
      * @return the floats.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging file is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging file is not valid.
      */
-    private float[] readFloats(final StagedValues values) throws IOException, LoaderException {
+    private float[] readFloats(final StagedValues values) throws IOException, GeometryDataException {
         return staging.readFloats(values.offset(), AbstractJsonGeometryParser.arrayLength(values.count()));
     }
 
@@ -346,10 +346,10 @@ final class JsonChunkStager {
      * @param vertexCount number of vertices.
      * @param components  values of each vertex.
      * @param name        name of the array for messages.
-     * @throws LoaderException if the length is not the expected one.
+     * @throws GeometryDataException if the length is not the expected one.
      */
     private static void check(final StagedValues values, final int vertexCount, final int components,
-                              final String name) throws LoaderException {
+                              final String name) throws GeometryDataException {
         if (values != null) {
             ChunkChecks.requireLength(AbstractJsonGeometryParser.arrayLength(values.count()), vertexCount, components,
                     name);
@@ -362,10 +362,10 @@ final class JsonChunkStager {
      * @param values     array, or null.
      * @param components values of each element.
      * @return location, or null if there is no array.
-     * @throws LoaderException if the array is too large.
+     * @throws GeometryDataException if the array is too large.
      */
     private static ChunkSplitter.StoredArray array(final StagedValues values, final int components)
-            throws LoaderException {
+            throws GeometryDataException {
         return values == null ? null : new ChunkSplitter.StoredArray(values.offset(), values.size(), components,
                 AbstractJsonGeometryParser.arrayLength(values.count()));
     }
@@ -375,10 +375,10 @@ final class JsonChunkStager {
      *
      * @param elements expected number of values, or -1.
      * @return location of the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private StagedValues stageFloats(final long elements) throws IOException, LoaderException {
+    private StagedValues stageFloats(final long elements) throws IOException, GeometryDataException {
         final var expected = AbstractJsonGeometryParser.arrayLength(elements);
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
@@ -406,10 +406,10 @@ final class JsonChunkStager {
      *
      * @param elements expected number of values, or -1.
      * @return location of the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private StagedValues stageColors(final long elements) throws IOException, LoaderException {
+    private StagedValues stageColors(final long elements) throws IOException, GeometryDataException {
         final var expected = AbstractJsonGeometryParser.arrayLength(elements);
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
@@ -421,7 +421,7 @@ final class JsonChunkStager {
             checkNotFull(count, expected);
             final var value = parser.nextInt();
             if (value < 0 || value > MAX_COLOR) {
-                throw new LoaderException("Value out of the range 0 to 255");
+                throw new GeometryDataException("Value out of the range 0 to 255");
             }
             staging.putByte(value);
             count++;
@@ -437,16 +437,16 @@ final class JsonChunkStager {
      * @param indexCount declared number of indices, or -1.
      * @param indexType  declared component type of base64 indices, or -1.
      * @return location of the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
     private StagedValues stageIndices(final int indexCount, final int indexType)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var start = staging.position();
         if (base64Allowed && parser.peek() == JsonParser.Token.STRING) {
             final var size = AbstractJsonGeometryParser.indexSize(indexType);
             if (size == 0) {
-                throw new LoaderException("Base64 indices without a valid index component type");
+                throw new GeometryDataException("Base64 indices without a valid index component type");
             }
             return new StagedValues(start, size, stageBase64(size, indexCount));
         }
@@ -468,19 +468,19 @@ final class JsonChunkStager {
      * @param size     size of each value in bytes.
      * @param expected expected number of values, or -1.
      * @return number of values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is not valid or does not have the expected number of values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is not valid or does not have the expected number of values.
      */
-    private long stageBase64(final int size, final int expected) throws IOException, LoaderException {
+    private long stageBase64(final int size, final int expected) throws IOException, GeometryDataException {
         if (expected >= 0) {
             final var characters = ((long) expected * size + 2) / 3 * 4;
             if (characters > end - parser.getPosition()) {
-                throw new LoaderException(SHORTER + expected + VALUES);
+                throw new GeometryDataException(SHORTER + expected + VALUES);
             }
         }
         final var bytes = parser.nextBase64((block, length) -> staging.write(block, length));
         if (bytes % size != 0) {
-            throw new LoaderException("The base64 data is not a multiple of " + size + " bytes");
+            throw new GeometryDataException("The base64 data is not a multiple of " + size + " bytes");
         }
         checkCount(bytes / size, expected);
         return bytes / size;
@@ -490,16 +490,16 @@ final class JsonChunkStager {
      * Copies the extra attributes.
      *
      * @param vertexCount declared number of vertices, or -1.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an attribute is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an attribute is not valid.
      */
-    private void stageAttributes(final int vertexCount) throws IOException, LoaderException {
+    private void stageAttributes(final int vertexCount) throws IOException, GeometryDataException {
         final var names = new HashSet<String>();
         parser.beginArray();
         while (parser.hasNext()) {
             final var attribute = stageAttribute(vertexCount);
             if (!names.add(attribute.name())) {
-                throw new LoaderException("Duplicated attribute name " + attribute.name());
+                throw new GeometryDataException("Duplicated attribute name " + attribute.name());
             }
             attributes.add(attribute);
         }
@@ -511,10 +511,10 @@ final class JsonChunkStager {
      *
      * @param vertexCount declared number of vertices, or -1.
      * @return the attribute.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the attribute is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attribute is not valid.
      */
-    private StagedAttribute stageAttribute(final int vertexCount) throws IOException, LoaderException {
+    private StagedAttribute stageAttribute(final int vertexCount) throws IOException, GeometryDataException {
         String name = null;
         var components = -1;
         StagedValues values = null;
@@ -528,13 +528,13 @@ final class JsonChunkStager {
                 case JsonV2Format.KEY_COMPONENT_TYPE -> {
                     final var type = parser.nextInt();
                     if (type != JsonV2Format.COMPONENT_TYPE_FLOAT) {
-                        throw new LoaderException("Invalid component type " + type + " of an attribute");
+                        throw new GeometryDataException("Invalid component type " + type + " of an attribute");
                     }
                 }
                 case JsonV2Format.KEY_COMPONENTS -> {
                     components = parser.nextInt();
                     if (components < 1) {
-                        throw new LoaderException("Invalid number of components of an attribute");
+                        throw new GeometryDataException("Invalid number of components of an attribute");
                     }
                 }
                 case JsonV2Format.KEY_VALUES ->
@@ -544,7 +544,7 @@ final class JsonChunkStager {
         }
         parser.endObject();
         if (name == null || name.isEmpty() || components < 1 || values == null || values.count() % components != 0) {
-            throw new LoaderException("Invalid attribute");
+            throw new GeometryDataException("Invalid attribute");
         }
         return new StagedAttribute(name, components, values);
     }
@@ -553,13 +553,13 @@ final class JsonChunkStager {
      * Reads the name of an attribute.
      *
      * @return the name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is too long.
      */
-    private String readName() throws IOException, LoaderException {
+    private String readName() throws IOException, GeometryDataException {
         final var name = parser.nextString();
         if (name.length() > BinaryV3Format.MAX_NAME_LENGTH) {
-            throw new LoaderException("The name is too long");
+            throw new GeometryDataException("The name is too long");
         }
         return name;
     }
@@ -569,11 +569,11 @@ final class JsonChunkStager {
      *
      * @param count    number of values received.
      * @param expected expected number of values, or -1.
-     * @throws LoaderException if one more value would exceed the expected number.
+     * @throws GeometryDataException if one more value would exceed the expected number.
      */
-    private static void checkNotFull(final long count, final int expected) throws LoaderException {
+    private static void checkNotFull(final long count, final int expected) throws GeometryDataException {
         if (expected >= 0 && count >= expected) {
-            throw new LoaderException("The array has more than the expected " + expected + VALUES);
+            throw new GeometryDataException("The array has more than the expected " + expected + VALUES);
         }
     }
 
@@ -582,11 +582,11 @@ final class JsonChunkStager {
      *
      * @param count    number of values received.
      * @param expected expected number of values, or -1.
-     * @throws LoaderException if the number is not the expected one.
+     * @throws GeometryDataException if the number is not the expected one.
      */
-    private static void checkCount(final long count, final int expected) throws LoaderException {
+    private static void checkCount(final long count, final int expected) throws GeometryDataException {
         if (expected >= 0 && count != expected) {
-            throw new LoaderException("The array has " + count + " values instead of the expected " + expected);
+            throw new GeometryDataException("The array has " + count + " values instead of the expected " + expected);
         }
     }
 

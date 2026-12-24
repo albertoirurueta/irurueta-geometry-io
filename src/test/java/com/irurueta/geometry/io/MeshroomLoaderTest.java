@@ -902,58 +902,59 @@ class MeshroomLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void next_whenIteratorIsExhausted_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void next_whenIteratorIsExhausted_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new MeshroomLoader(write(directory, newScene(1, 0.0), new Style()))) {
             try (var images = loader.images()) {
                 for (var i = 0; i < IMAGE_COUNT; i++) {
                     images.next();
                 }
                 assertFalse(images.hasNext());
-                assertThrows(LoaderException.class, images::next);
+                assertThrows(GeometryDataException.class, images::next);
             }
             try (var tracks = loader.tracks()) {
                 tracks.next();
                 assertFalse(tracks.hasNext());
-                assertThrows(LoaderException.class, tracks::next);
+                assertThrows(GeometryDataException.class, tracks::next);
             }
         }
     }
 
     /**
-     * Checks that a malformed document is a LoaderException with the position of the error and releases the loader.
+     * Checks that a malformed document is a GeometryDataException with the position of the error and releases the
+     * loader.
      *
      * @param directory directory of the files.
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenJsonIsMalformed_throwsLoaderExceptionWithPosition(@TempDir final Path directory)
+    void load_whenJsonIsMalformed_throwsGeometryDataExceptionWithPosition(@TempDir final Path directory)
             throws Exception {
         final var valid = newScene(POINT_COUNT, 0.0).toJson(new Style());
         final var broken = List.of(valid.substring(0, valid.length() / 2), valid + "x", "[1]", "",
                 valid.replace("\"structure\":[", "\"structure\":[,"), "{\"views\":[],}");
         for (final var text : broken) {
             try (var loader = new MeshroomLoader(writeText(directory, text))) {
-                final var load = assertThrows(LoaderException.class, loader::load);
+                final var load = assertThrows(GeometryDataException.class, loader::load);
                 assertTrue(load.getMessage().contains("position"), load.getMessage());
                 assertFalse(loader.isLocked());
-                assertThrows(LoaderException.class, loader::getCameras);
-                assertThrows(LoaderException.class, loader::images);
-                assertThrows(LoaderException.class, loader::tracks);
-                assertThrows(LoaderException.class, loader::getImageCount);
-                assertThrows(LoaderException.class, loader::getPointCount);
+                assertThrows(GeometryDataException.class, loader::getCameras);
+                assertThrows(GeometryDataException.class, loader::images);
+                assertThrows(GeometryDataException.class, loader::tracks);
+                assertThrows(GeometryDataException.class, loader::getImageCount);
+                assertThrows(GeometryDataException.class, loader::getPointCount);
                 assertFalse(loader.isLocked());
             }
         }
     }
 
     /**
-     * Checks that a value of the wrong type is a LoaderException with a position.
+     * Checks that a value of the wrong type is a GeometryDataException with a position.
      *
      * @param directory directory of the files.
      * @throws Exception if the test fails.
      */
     @Test
-    void getCameras_whenValuesAreInvalid_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void getCameras_whenValuesAreInvalid_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var many = "0,".repeat(5000) + "0";
         final var invalid = List.of(
                 "{\"intrinsics\":[{\"width\":5}]}",
@@ -971,7 +972,7 @@ class MeshroomLoaderTest {
                 "{\"intrinsics\":5}");
         for (final var text : invalid) {
             try (var loader = new MeshroomLoader(writeText(directory, text))) {
-                final var error = assertThrows(LoaderException.class, loader::getCameras, text);
+                final var error = assertThrows(GeometryDataException.class, loader::getCameras, text);
                 assertTrue(error.getMessage().contains("position"), error.getMessage());
                 assertFalse(loader.isLocked());
             }
@@ -985,7 +986,7 @@ class MeshroomLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void images_whenValuesAreInvalid_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void images_whenValuesAreInvalid_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var rotation = "\"rotation\":[1,0,0,0,1,0,0,0,1],\"center\":[0,0,0]";
         final var view = "\"views\":[{\"viewId\":1,\"intrinsicId\":1}],";
         final var invalid = List.of(
@@ -999,7 +1000,7 @@ class MeshroomLoaderTest {
                         + "\"center\":[0,0,0]}}}]}");
         for (final var text : invalid) {
             try (var loader = new MeshroomLoader(writeText(directory, text))) {
-                final var error = assertThrows(LoaderException.class, () -> readImages(loader), text);
+                final var error = assertThrows(GeometryDataException.class, () -> readImages(loader), text);
                 assertTrue(error.getMessage().contains("position"), error.getMessage());
                 assertFalse(loader.isLocked());
             }
@@ -1014,7 +1015,7 @@ class MeshroomLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void tracks_whenLandmarkHasNoPosition_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void tracks_whenLandmarkHasNoPosition_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var good = "{\"landmarkId\":\"1\",\"color\":[\"1\",\"2\",\"3\"],\"X\":[0,1,2],"
                 + "\"observations\":[{\"observationId\":\"5\",\"featureId\":\"9\",\"x\":[1.5,2.5]}]}";
         final var bad = "{\"landmarkId\":\"2\"}";
@@ -1028,15 +1029,15 @@ class MeshroomLoaderTest {
                 assertEquals(PIXEL_X, first.getObservationX()[0], TOLERANCE);
                 assertEquals(PIXEL_Y, first.getObservationY()[0], TOLERANCE);
                 assertTrue(tracks.hasNext());
-                assertThrows(LoaderException.class, tracks::next);
+                assertThrows(GeometryDataException.class, tracks::next);
                 assertFalse(tracks.hasNext());
             }
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, () -> readChunks(loader));
+            assertThrows(GeometryDataException.class, () -> readChunks(loader));
             assertFalse(loader.isLocked());
         }
         try (var loader = new MeshroomLoader(writeText(directory, "{\"structure\":[" + bad + "]}"))) {
-            assertThrows(LoaderException.class, loader::tracks);
+            assertThrows(GeometryDataException.class, loader::tracks);
             assertFalse(loader.isLocked());
         }
     }

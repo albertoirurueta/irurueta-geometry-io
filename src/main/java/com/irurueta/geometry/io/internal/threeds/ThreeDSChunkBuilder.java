@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.ThreeDSMaterial;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
@@ -230,9 +230,9 @@ public final class ThreeDSChunkBuilder {
      * Builds the next chunk.
      *
      * @return next chunk.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    public DataChunk next() throws LoaderException {
+    public DataChunk next() throws GeometryDataException {
         while (cursor >= slotEnd[currentSlot]) {
             currentSlot++;
         }
@@ -391,9 +391,9 @@ public final class ThreeDSChunkBuilder {
      * Makes sure the indices array can hold one more index.
      *
      * @return indices array.
-     * @throws LoaderException if the array is too large.
+     * @throws GeometryDataException if the array is too large.
      */
-    private int[] ensureIndices() throws LoaderException {
+    private int[] ensureIndices() throws GeometryDataException {
         if (indicesInChunk + 1 > chunkIndices.length) {
             final var newCapacity = ChunkArrays.grow(chunkIndices.length, (long) indicesInChunk + 1,
                     ChunkArrays.MAX_ARRAY_LENGTH);
@@ -410,10 +410,10 @@ public final class ThreeDSChunkBuilder {
      * @param hasTex    true if there are texture coordinates.
      * @param limit     maximum number of vertices of the chunk.
      * @return index of the vertex in the chunk.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
     private int findOrAdd(final int original, final int normalPos, final boolean hasTex, final int limit)
-            throws LoaderException {
+            throws GeometryDataException {
         final var nx = Float.floatToRawIntBits(cornerNormals[normalPos]);
         final var ny = Float.floatToRawIntBits(cornerNormals[normalPos + 1]);
         final var nz = Float.floatToRawIntBits(cornerNormals[normalPos + 2]);

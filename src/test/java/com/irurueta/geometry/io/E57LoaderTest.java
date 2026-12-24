@@ -808,12 +808,12 @@ class E57LoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenDataPageIsCorrupted_throwsLoaderException() throws Exception {
+    void load_whenDataPageIsCorrupted_throwsGeometryDataException() throws Exception {
         final var file = write(FILE_NAME, PAGE_SIZE, random("A", MANY_POINTS, 6));
         final var loader = new E57Loader(file);
         flipByte(file, 2 * FILE_HEADER);
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
 
         assertFalse(loader.isLocked());
     }
@@ -824,14 +824,14 @@ class E57LoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void next_whenLaterPageIsCorrupted_throwsLoaderException() throws Exception {
+    void next_whenLaterPageIsCorrupted_throwsGeometryDataException() throws Exception {
         final var file = write(FILE_NAME, PAGE_SIZE, random("A", LARGE_POINTS, 7));
         final var loader = new E57Loader(file, LARGE_CHUNK);
         flipByte(file, LATE_PAGE * PAGE_SIZE + FILE_HEADER);
 
         final var iterator = loader.load();
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             while (iterator.hasNext()) {
                 iterator.next();
             }
@@ -845,7 +845,7 @@ class E57LoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenXmlPageIsCorrupted_throwsLoaderException() throws Exception {
+    void load_whenXmlPageIsCorrupted_throwsGeometryDataException() throws Exception {
         final var file = write(FILE_NAME, SMALL_PAGE_SIZE, random("A", CHUNK_POINTS, 8));
         final var bytes = Files.readAllBytes(file.toPath());
         final var xmlOffset = (int) ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong(XML_OFFSET_FIELD);
@@ -853,7 +853,7 @@ class E57LoaderTest {
         final var loader = new E57Loader(file);
 
         assertFalse(loader.isValidFile());
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
         assertFalse(loader.isLocked());
     }
 
@@ -863,11 +863,11 @@ class E57LoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenSectionHasFewerRecords_throwsLoaderException() throws Exception {
+    void load_whenSectionHasFewerRecords_throwsGeometryDataException() throws Exception {
         final var scan = random("A", CHUNK_POINTS, 0).declared(CHUNK_POINTS + MISSING_RECORDS);
         final var loader = new E57Loader(write(FILE_NAME, PAGE_SIZE, scan));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
 
         assertFalse(loader.isLocked());
     }
@@ -883,7 +883,7 @@ class E57LoaderTest {
         final var loader = new E57Loader(file);
 
         assertFalse(loader.isValidFile());
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
     }
 
     /**
@@ -901,7 +901,7 @@ class E57LoaderTest {
         assertTrue(new E57Loader(cartesian(1)).isValidFile());
         assertFalse(new E57Loader(text).isValidFile());
         assertFalse(new E57Loader(tiny).isValidFile());
-        assertThrows(LoaderException.class, () -> new E57Loader(text).load());
+        assertThrows(GeometryDataException.class, () -> new E57Loader(text).load());
     }
 
     /**
@@ -1040,13 +1040,13 @@ class E57LoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void getImageCount_whenXmlIsCorrupted_throwsLoaderException() throws Exception {
+    void getImageCount_whenXmlIsCorrupted_throwsGeometryDataException() throws Exception {
         final var file = write(FILE_NAME, PAGE_SIZE, "<broken".getBytes(StandardCharsets.US_ASCII));
         final var loader = new E57Loader(file);
 
-        assertThrows(LoaderException.class, loader::getImageCount);
-        assertThrows(LoaderException.class, loader::getCameras);
-        assertThrows(LoaderException.class, loader::images);
+        assertThrows(GeometryDataException.class, loader::getImageCount);
+        assertThrows(GeometryDataException.class, loader::getCameras);
+        assertThrows(GeometryDataException.class, loader::images);
         assertFalse(loader.isLocked());
     }
 
@@ -1292,10 +1292,11 @@ class E57LoaderTest {
      * @param images XML of the children of {@code images2D}.
      * @param scans  scans.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
-    private File writeWithImages(final String images, final ScanData... scans) throws IOException, LoaderException {
+    private File writeWithImages(final String images, final ScanData... scans)
+            throws IOException, GeometryDataException {
         return write(FILE_NAME, PAGE_SIZE, null, images, scans);
     }
 
@@ -1304,10 +1305,10 @@ class E57LoaderTest {
      *
      * @param points number of points.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
-    private File cartesian(final int points) throws IOException, LoaderException {
+    private File cartesian(final int points) throws IOException, GeometryDataException {
         return write(FILE_NAME, PAGE_SIZE, random("A", points, SEED));
     }
 
@@ -1433,11 +1434,11 @@ class E57LoaderTest {
      * @param pageSize page size.
      * @param scans    scans.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
     private File write(final String name, final int pageSize, final ScanData... scans)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return write(name, pageSize, null, scans);
     }
 
@@ -1448,10 +1449,11 @@ class E57LoaderTest {
      * @param pageSize page size.
      * @param xml      bytes of the XML section.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
-    private File write(final String name, final int pageSize, final byte[] xml) throws IOException, LoaderException {
+    private File write(final String name, final int pageSize, final byte[] xml)
+            throws IOException, GeometryDataException {
         return write(name, pageSize, xml, new ScanData[0]);
     }
 
@@ -1463,11 +1465,11 @@ class E57LoaderTest {
      * @param xmlBytes XML section, or null to generate it from the scans.
      * @param scans    scans.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
     private File write(final String name, final int pageSize, final byte[] xmlBytes, final ScanData[] scans)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return write(name, pageSize, xmlBytes, null, scans);
     }
 
@@ -1480,11 +1482,11 @@ class E57LoaderTest {
      * @param imagesXml XML of the children of the generated {@code images2D}, or null to leave it empty.
      * @param scans     scans.
      * @return file.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if the XML cannot be generated.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if the XML cannot be generated.
      */
     private File write(final String name, final int pageSize, final byte[] xmlBytes, final String imagesXml,
-                       final ScanData[] scans) throws IOException, LoaderException {
+                       final ScanData[] scans) throws IOException, GeometryDataException {
         final var payload = pageSize - E57Format.CRC_LENGTH;
         final var specs = new ArrayList<E57Scan>();
         var logical = (long) FILE_HEADER;

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -102,10 +102,10 @@ class NumberTokenizerTest {
     /**
      * Checks that every split of a text in two pieces gives the same numbers.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenTextCutAtEveryPoint_givesSameNumbers() throws LoaderException {
+    void accept_whenTextCutAtEveryPoint_givesSameNumbers() throws GeometryDataException {
         final var chars = TEXT.toCharArray();
         for (var cut = 0; cut <= chars.length; cut++) {
             final var values = new ArrayList<Object>();
@@ -120,10 +120,10 @@ class NumberTokenizerTest {
     /**
      * Checks that a text fed one character at a time gives the same numbers.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenOneCharacterAtATime_givesSameNumbers() throws LoaderException {
+    void accept_whenOneCharacterAtATime_givesSameNumbers() throws GeometryDataException {
         final var chars = TEXT.toCharArray();
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
@@ -137,10 +137,10 @@ class NumberTokenizerTest {
     /**
      * Checks that commas separate numbers when enabled.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenCommaSeparatorEnabled_commasSeparateNumbers() throws LoaderException {
+    void accept_whenCommaSeparatorEnabled_commasSeparateNumbers() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), true);
         final var chars = "1,2.5 ,,-3".toCharArray();
@@ -153,19 +153,19 @@ class NumberTokenizerTest {
      * Checks that a comma is an error when not enabled.
      */
     @Test
-    void accept_whenCommaNotEnabled_throwsLoaderException() {
+    void accept_whenCommaNotEnabled_throwsGeometryDataException() {
         final var tokenizer = new NumberTokenizer(sink(new ArrayList<>()), false);
         final var chars = "1,2 ".toCharArray();
-        assertThrows(LoaderException.class, () -> tokenizer.accept(chars, 0, chars.length));
+        assertThrows(GeometryDataException.class, () -> tokenizer.accept(chars, 0, chars.length));
     }
 
     /**
      * Checks that empty and blank text gives no numbers.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void end_whenOnlyWhiteSpace_givesNoNumbers() throws LoaderException {
+    void end_whenOnlyWhiteSpace_givesNoNumbers() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
         final var chars = " \n\t\r ".toCharArray();
@@ -178,10 +178,10 @@ class NumberTokenizerTest {
     /**
      * Checks that the last number is given by end.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void end_whenNumberPending_givesIt() throws LoaderException {
+    void end_whenNumberPending_givesIt() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
         final var chars = "42".toCharArray();
@@ -194,10 +194,10 @@ class NumberTokenizerTest {
     /**
      * Checks that random values give the same result as {@link Double#parseDouble(String)}.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenRandomValues_equalsParseDouble() throws LoaderException {
+    void accept_whenRandomValues_equalsParseDouble() throws GeometryDataException {
         final var random = new Random(SEED);
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
@@ -233,10 +233,10 @@ class NumberTokenizerTest {
     /**
      * Checks that a negative zero decimal keeps its sign.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenNegativeZeroDecimal_keepsSign() throws LoaderException {
+    void accept_whenNegativeZeroDecimal_keepsSign() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
         final var chars = "-0.0 ".toCharArray();
@@ -247,10 +247,10 @@ class NumberTokenizerTest {
     /**
      * Checks that integers beyond the limits of long are given as double.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenBeyondLongLimits_givesDouble() throws LoaderException {
+    void accept_whenBeyondLongLimits_givesDouble() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
         final var chars = "9223372036854775808 -9223372036854775809 99999999999999999999 ".toCharArray();
@@ -266,19 +266,19 @@ class NumberTokenizerTest {
     @ParameterizedTest
     @ValueSource(strings = {"-", "+", ".", "-.", "e5", "1e", "1e+", "1e-x", "1.2.3", "1x", "0x10", "1f", "1d", "--1",
             "nan1", "in", "infinit", "infinityy", "-e", "1e5.5", "abc", "1,5", "\u0661"})
-    void accept_whenMalformedNumber_throwsLoaderException(final String text) {
+    void accept_whenMalformedNumber_throwsGeometryDataException(final String text) {
         final var tokenizer = new NumberTokenizer(sink(new ArrayList<>()), false);
         final var chars = (text + " ").toCharArray();
-        assertThrows(LoaderException.class, () -> tokenizer.accept(chars, 0, chars.length));
+        assertThrows(GeometryDataException.class, () -> tokenizer.accept(chars, 0, chars.length));
     }
 
     /**
      * Checks that a number of exactly the maximum length is accepted.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void accept_whenMaximumLength_givesNumber() throws LoaderException {
+    void accept_whenMaximumLength_givesNumber() throws GeometryDataException {
         final var values = new ArrayList<Object>();
         final var tokenizer = new NumberTokenizer(sink(values), false);
         final var chars = ("0.".concat("0".repeat(NumberTokenizer.MAX_TOKEN_LENGTH - 3)).concat("1")).toCharArray();
@@ -292,40 +292,40 @@ class NumberTokenizerTest {
      * Checks that a number longer than the maximum is rejected.
      */
     @Test
-    void accept_whenEndlessNumber_throwsLoaderException() {
+    void accept_whenEndlessNumber_throwsGeometryDataException() {
         final var tokenizer = new NumberTokenizer(sink(new ArrayList<>()), false);
         final var chars = "1".repeat(NumberTokenizer.MAX_TOKEN_LENGTH + 1).toCharArray();
-        assertThrows(LoaderException.class, () -> tokenizer.accept(chars, 0, chars.length));
+        assertThrows(GeometryDataException.class, () -> tokenizer.accept(chars, 0, chars.length));
     }
 
     /**
      * Checks that an exception of the sink for a long is propagated.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void end_whenSinkRejectsLong_propagatesException() throws LoaderException {
+    void end_whenSinkRejectsLong_propagatesException() throws GeometryDataException {
         final var sink = mock(NumberTokenizer.Sink.class);
-        doThrow(new LoaderException("rejected")).when(sink).onLong(anyLong());
+        doThrow(new GeometryDataException("rejected")).when(sink).onLong(anyLong());
         final var tokenizer = new NumberTokenizer(sink, false);
         final var chars = "1".toCharArray();
         tokenizer.accept(chars, 0, chars.length);
-        assertThrows(LoaderException.class, tokenizer::end);
+        assertThrows(GeometryDataException.class, tokenizer::end);
     }
 
     /**
      * Checks that an exception of the sink for a double is propagated.
      *
-     * @throws LoaderException never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void end_whenSinkRejectsDouble_propagatesException() throws LoaderException {
+    void end_whenSinkRejectsDouble_propagatesException() throws GeometryDataException {
         final var sink = mock(NumberTokenizer.Sink.class);
-        doThrow(new LoaderException("rejected")).when(sink).onDouble(anyDouble());
+        doThrow(new GeometryDataException("rejected")).when(sink).onDouble(anyDouble());
         final var tokenizer = new NumberTokenizer(sink, false);
         final var chars = "1.5".toCharArray();
         tokenizer.accept(chars, 0, chars.length);
-        assertThrows(LoaderException.class, tokenizer::end);
+        assertThrows(GeometryDataException.class, tokenizer::end);
     }
 
     /**
@@ -342,7 +342,7 @@ class NumberTokenizerTest {
             doAnswer(invocation -> values.add(invocation.getArgument(0, Double.class)))
                     .when(sink).onDouble(anyDouble());
             return sink;
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             throw new IllegalStateException(e);
         }
     }

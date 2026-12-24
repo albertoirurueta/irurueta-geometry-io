@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -95,40 +95,40 @@ class ChunkArraysTest {
     /**
      * Checks growth by 1.5 times when it covers the required size.
      *
-     * @throws LoaderException if an unexpected error occurs.
+     * @throws GeometryDataException if an unexpected error occurs.
      */
     @Test
-    void grow_whenRequiredBelowGrown_returnsOneAndAHalfTimes() throws LoaderException {
+    void grow_whenRequiredBelowGrown_returnsOneAndAHalfTimes() throws GeometryDataException {
         assertEquals(GROWN_CAPACITY, ChunkArrays.grow(CAPACITY, SMALL_REQUIRED, BIG_MAX));
     }
 
     /**
      * Checks that the required size wins when above the grown capacity.
      *
-     * @throws LoaderException if an unexpected error occurs.
+     * @throws GeometryDataException if an unexpected error occurs.
      */
     @Test
-    void grow_whenRequiredAboveGrown_returnsRequired() throws LoaderException {
+    void grow_whenRequiredAboveGrown_returnsRequired() throws GeometryDataException {
         assertEquals(LARGE_REQUIRED, ChunkArrays.grow(CAPACITY, LARGE_REQUIRED, BIG_MAX));
     }
 
     /**
      * Checks that growth never exceeds the maximum.
      *
-     * @throws LoaderException if an unexpected error occurs.
+     * @throws GeometryDataException if an unexpected error occurs.
      */
     @Test
-    void grow_whenGrownAboveMax_returnsMax() throws LoaderException {
+    void grow_whenGrownAboveMax_returnsMax() throws GeometryDataException {
         assertEquals(MAX, ChunkArrays.grow(CAPACITY, SMALL_REQUIRED, MAX));
     }
 
     /**
      * Checks that growth is computed without int overflow.
      *
-     * @throws LoaderException if an unexpected error occurs.
+     * @throws GeometryDataException if an unexpected error occurs.
      */
     @Test
-    void grow_whenCapacityNearIntMax_doesNotOverflow() throws LoaderException {
+    void grow_whenCapacityNearIntMax_doesNotOverflow() throws GeometryDataException {
         assertEquals(ChunkArrays.MAX_ARRAY_LENGTH,
                 ChunkArrays.grow(Integer.MAX_VALUE - 100, Integer.MAX_VALUE - 99L, ChunkArrays.MAX_ARRAY_LENGTH));
     }
@@ -137,7 +137,7 @@ class ChunkArraysTest {
      * Checks that requiring more than the maximum fails.
      */
     @Test
-    void grow_whenRequiredAboveMax_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> ChunkArrays.grow(CAPACITY, MAX + 1L, MAX));
+    void grow_whenRequiredAboveMax_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> ChunkArrays.grow(CAPACITY, MAX + 1L, MAX));
     }
 }

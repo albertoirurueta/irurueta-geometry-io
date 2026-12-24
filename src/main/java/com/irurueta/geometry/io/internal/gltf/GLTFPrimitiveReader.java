@@ -17,8 +17,8 @@ package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
@@ -44,7 +44,8 @@ import java.util.TreeMap;
  * <p>
  * Conversions to the conventions of the library:
  * <ul>
- * <li>V of the texture coordinates is flipped ({@code 1 - v}): the library keeps the origin at the bottom as OBJ does.</li>
+ * <li>V of the texture coordinates is flipped ({@code 1 - v}): the library keeps the origin at the bottom as OBJ
+ *     does.</li>
  * <li>{@code COLOR_0} of normalised integers is linear in glTF and becomes sRGB from 0 to 255 (alpha stays linear).
  * Float colours are kept linear, as float colours of the library.</li>
  * <li>Normals are normalised. A zero or non-finite normal becomes (0, 0, 1) and {@link GeometryFeature#NORMALS} is
@@ -143,11 +144,11 @@ public final class GLTFPrimitiveReader {
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
      * @return the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the primitive is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
      */
     public DataChunk read(final GLTFDocument.Primitive primitive, final Material material, final String name,
-                   final ProjectiveTransformation3D transform) throws IOException, LoaderException {
+                   final ProjectiveTransformation3D transform) throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
         final var count = (int) layout.count();
         final var chunk = new DataChunk();
@@ -220,12 +221,13 @@ public final class GLTFPrimitiveReader {
      * @param name      name of the chunk, or null.
      * @param transform transform of the chunk, which is not applied, or null.
      * @return description of the staged chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the primitive is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
      */
     public ChunkSplitter.StoredChunk stage(final GLTFDocument.Primitive primitive, final ChunkStaging staging,
                                     final Material material, final String name,
-                                    final ProjectiveTransformation3D transform) throws IOException, LoaderException {
+                                    final ProjectiveTransformation3D transform)
+                                            throws IOException, GeometryDataException {
         final var layout = layoutOf(primitive);
         staging.begin();
         final var floatSink = new StagingFloatSink(staging);
@@ -291,10 +293,10 @@ public final class GLTFPrimitiveReader {
      * @param components values of each vertex.
      * @param vertices   number of vertices.
      * @return location of the array.
-     * @throws LoaderException if the array is too large.
+     * @throws GeometryDataException if the array is too large.
      */
     private static ChunkSplitter.StoredArray array(final ChunkStaging staging, final int components,
-                                                   final long vertices) throws LoaderException {
+                                                   final long vertices) throws GeometryDataException {
         return new ChunkSplitter.StoredArray(staging.position(), Float.BYTES, components,
                 AbstractJsonGeometryParser.arrayLength(vertices * components));
     }
@@ -304,9 +306,9 @@ public final class GLTFPrimitiveReader {
      *
      * @param length number of values.
      * @return the number as an int.
-     * @throws LoaderException if it is too large.
+     * @throws GeometryDataException if it is too large.
      */
-    private static int checkedLength(final long length) throws LoaderException {
+    private static int checkedLength(final long length) throws GeometryDataException {
         return AbstractJsonGeometryParser.arrayLength(length);
     }
 
@@ -345,11 +347,11 @@ public final class GLTFPrimitiveReader {
      * @param reader accessor.
      * @param fix    repair to be made.
      * @param sink   receives the blocks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not valid.
      */
     private void streamFloats(final GLTFAccessorReader reader, final Fix fix, final FloatSink sink)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var components = reader.getComponents();
         final var block = new float[BLOCK_ELEMENTS * components];
         for (var start = 0L; start < reader.getCount(); start += BLOCK_ELEMENTS) {
@@ -366,11 +368,11 @@ public final class GLTFPrimitiveReader {
      *
      * @param reader accessor.
      * @param sink   receives the blocks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
     private static void streamColors(final GLTFAccessorReader reader, final ShortSink sink)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var components = reader.getComponents();
         final var block = new float[BLOCK_ELEMENTS * components];
         final var converted = new short[BLOCK_ELEMENTS * components];
@@ -392,14 +394,14 @@ public final class GLTFPrimitiveReader {
      * @param fix        repair to be made.
      * @param block      values, which are modified.
      * @param length     number of valid values.
-     * @throws LoaderException if the values are positions and one of them is not finite.
+     * @throws GeometryDataException if the values are positions and one of them is not finite.
      */
-    private void repair(final Fix fix, final float[] block, final int length) throws LoaderException {
+    private void repair(final Fix fix, final float[] block, final int length) throws GeometryDataException {
         switch (fix) {
             case POSITION -> {
                 for (var i = 0; i < length; i++) {
                     if (!Float.isFinite(block[i])) {
-                        throw new LoaderException("A position is not finite");
+                        throw new GeometryDataException("A position is not finite");
                     }
                 }
             }
@@ -458,14 +460,14 @@ public final class GLTFPrimitiveReader {
      *
      * @param primitive primitive of the document.
      * @return layout of the primitive.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the primitive is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primitive is not valid.
      */
-    private Layout layoutOf(final GLTFDocument.Primitive primitive) throws IOException, LoaderException {
+    private Layout layoutOf(final GLTFDocument.Primitive primitive) throws IOException, GeometryDataException {
         final var attributes = primitive.attributes();
         final var positionIndex = attributes.get(GLTFFormat.ATTRIBUTE_POSITION);
         if (positionIndex == null) {
-            throw new LoaderException("A primitive has no positions");
+            throw new GeometryDataException("A primitive has no positions");
         }
         final var count = document.getAccessors().get(positionIndex).count();
         final var type = GLTFIndexExpander.typeOf(primitive.mode());
@@ -483,13 +485,13 @@ public final class GLTFPrimitiveReader {
         if (colorIndex != null) {
             final var accessor = document.getAccessors().get(colorIndex);
             if (!GLTFFormat.TYPE_VEC3.equals(accessor.type()) && !GLTFFormat.TYPE_VEC4.equals(accessor.type())) {
-                throw new LoaderException("COLOR_0 must be VEC3 or VEC4");
+                throw new GeometryDataException("COLOR_0 must be VEC3 or VEC4");
             }
             floatColor = accessor.componentType() == GLTFFormat.COMPONENT_TYPE_FLOAT;
             if (!floatColor && (!accessor.normalized() || (accessor.componentType()
                     != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE
                     && accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT))) {
-                throw new LoaderException("COLOR_0 must be float or normalised unsigned byte or short");
+                throw new GeometryDataException("COLOR_0 must be float or normalised unsigned byte or short");
             }
             color = open(colorIndex, accessor.type(), count);
         }
@@ -514,7 +516,7 @@ public final class GLTFPrimitiveReader {
                     || (accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE
                     && accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT
                     && accessor.componentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT)) {
-                throw new LoaderException("The indices must be unsigned scalars");
+                throw new GeometryDataException("The indices must be unsigned scalars");
             }
             indices = open(primitive.indices(), GLTFFormat.TYPE_SCALAR, accessor.count());
             indexCount = accessor.count();
@@ -531,11 +533,11 @@ public final class GLTFPrimitiveReader {
      * @param expectedType  type that the accessor must have.
      * @param expectedCount number of elements that the accessor must have.
      * @return reader, or null if there is no accessor.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the accessor is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
      */
     private GLTFAccessorReader openOptional(final Integer index, final String expectedType,
-                                            final long expectedCount) throws IOException, LoaderException {
+                                            final long expectedCount) throws IOException, GeometryDataException {
         return index == null ? null : open(index, expectedType, expectedCount);
     }
 
@@ -546,18 +548,18 @@ public final class GLTFPrimitiveReader {
      * @param expectedType  type that the accessor must have.
      * @param expectedCount number of elements that the accessor must have.
      * @return reader of the accessor.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the accessor is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
      */
     private GLTFAccessorReader open(final int index, final String expectedType, final long expectedCount)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var accessor = document.getAccessors().get(index);
         if (!expectedType.equals(accessor.type())) {
-            throw new LoaderException(ACCESSOR + index + " has type " + accessor.type() + " instead of "
+            throw new GeometryDataException(ACCESSOR + index + " has type " + accessor.type() + " instead of "
                     + expectedType);
         }
         if (accessor.count() != expectedCount) {
-            throw new LoaderException(ACCESSOR + index + " has " + accessor.count()
+            throw new GeometryDataException(ACCESSOR + index + " has " + accessor.count()
                     + " elements instead of " + expectedCount);
         }
 
@@ -578,7 +580,8 @@ public final class GLTFPrimitiveReader {
             final var valuesSource = buffers.buffer(valuesView.buffer());
             if (indicesSource.fileAccess() != valuesSource.fileAccess()
                     || fileAccess != null && fileAccess != indicesSource.fileAccess()) {
-                throw new LoaderException("The data of a sparse accessor must be in the same file as the accessor");
+                throw new GeometryDataException("The data of a sparse accessor must be in the same file as the "
+                        + "accessor");
             }
             fileAccess = indicesSource.fileAccess();
             sparse = new GLTFAccessorReader.Sparse(source.count(),

@@ -17,8 +17,8 @@ package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
@@ -198,10 +198,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that a material without properties gets the defaults of glTF, set explicitly.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenMaterialIsEmpty_setsDefaultsOfGltf() throws LoaderException {
+    void read_whenMaterialIsEmpty_setsDefaultsOfGltf() throws GeometryDataException {
         final var material = emptyDecoder().read(data());
 
         assertTrue(material.isBaseColorAvailable());
@@ -227,10 +227,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that every scalar field is read.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenEveryFieldIsPresent_readsEveryField() throws LoaderException {
+    void read_whenEveryFieldIsPresent_readsEveryField() throws GeometryDataException {
         final var source = new GLTFMaterialDecoder.MaterialData(List.of(1.0f, HALF, QUARTER, HALF), null, HALF,
                 QUARTER, null, null, null, null, List.of(HALF, 0.0f, 1.0f), "MASK", QUARTER, true, null, false, null);
 
@@ -253,10 +253,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks the blend mode and that an unknown mode is opaque.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenAlphaModeIsBlendOrUnknown_readsBlendAndOpaque() throws LoaderException {
+    void read_whenAlphaModeIsBlendOrUnknown_readsBlendAndOpaque() throws GeometryDataException {
         final var decoder = emptyDecoder();
 
         assertEquals(AlphaMode.BLEND, decoder.read(withAlphaMode("BLEND")).getAlphaMode());
@@ -267,10 +267,10 @@ class GLTFMaterialDecoderTest {
      * Checks that every map becomes its own texture, whose id is the index of the image, and that the file name is
      * the decoded URI of an external image.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenMapsUseImages_createsOneTexturePerMapWithImageIds() throws LoaderException {
+    void read_whenMapsUseImages_createsOneTexturePerMapWithImageIds() throws GeometryDataException {
         final var decoder = new GLTFMaterialDecoder(
                 List.of(new GLTFMaterialDecoder.Image("dir/my%20image%C3%A9+1.png"),
                         new GLTFMaterialDecoder.Image(null),
@@ -300,10 +300,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that the metallic and roughness maps are different textures that share the image.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenMetallicRoughnessMapIsPresent_createsTwoTexturesWithTheSameId() throws LoaderException {
+    void read_whenMetallicRoughnessMapIsPresent_createsTwoTexturesWithTheSameId() throws GeometryDataException {
         final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, info(THIRD), null, null,
                 null, null, null, null, false, null, false, null);
 
@@ -321,10 +321,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks the sampler and the texture transform, including the conversion of V.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenTextureHasSamplerAndTransform_convertsWrapModesAndV() throws LoaderException {
+    void read_whenTextureHasSamplerAndTransform_convertsWrapModesAndV() throws GeometryDataException {
         final var transform = new GLTFMaterialDecoder.TextureTransform(QUARTER, HALF, TWO, THREE, NONE);
         final var info = new GLTFMaterialDecoder.TextureInfo(SECOND, 1, transform);
         final var source = new GLTFMaterialDecoder.MaterialData(null, info, null, null, null, null, null, null, null,
@@ -345,10 +345,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that a sampler with the default wrap modes, or an unknown one, is repeat.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenSamplerWrapIsRepeatOrUnknown_readsRepeat() throws LoaderException {
+    void read_whenSamplerWrapIsRepeatOrUnknown_readsRepeat() throws GeometryDataException {
         final var source = new GLTFMaterialDecoder.MaterialData(null, info(THIRD), null, null, null, null, null,
                 null, null, null, null, false, null, false, null);
 
@@ -361,10 +361,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that the texture coordinates set of the transform overrides that of the reference.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenTransformHasTexCoord_overridesTheSet() throws LoaderException {
+    void read_whenTransformHasTexCoord_overridesTheSet() throws GeometryDataException {
         final var transform = new GLTFMaterialDecoder.TextureTransform(0.0f, 0.0f, 1.0f, 1.0f, 1);
         final var info = new GLTFMaterialDecoder.TextureInfo(FIRST, 0, transform);
         final var source = new GLTFMaterialDecoder.MaterialData(null, info, null, null, null, null, null, null, null,
@@ -381,10 +381,10 @@ class GLTFMaterialDecoderTest {
      * Checks that maps that cannot be held are ignored: a set of coordinates other than 0 and 1, and a texture
      * without image.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenMapCannotBeHeld_ignoresTheMap() throws LoaderException {
+    void read_whenMapCannotBeHeld_ignoresTheMap() throws GeometryDataException {
         final var decoder = new GLTFMaterialDecoder(List.of(new GLTFMaterialDecoder.Image(IMAGE_A)), List.of(),
                 List.of(new GLTFMaterialDecoder.TextureData(FIRST, NONE),
                         new GLTFMaterialDecoder.TextureData(NONE, NONE)));
@@ -401,10 +401,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that the emissive factor is multiplied by the strength.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenEmissiveStrengthIsPresent_multipliesEmissiveFactor() throws LoaderException {
+    void read_whenEmissiveStrengthIsPresent_multipliesEmissiveFactor() throws GeometryDataException {
         final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null,
                 List.of(HALF, QUARTER, 0.0f), null, null, false, EMISSIVE_STRENGTH, false, null);
 
@@ -418,10 +418,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that the unlit extension gives a constant color illumination.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenMaterialIsUnlit_setsConstantColorIllumination() throws LoaderException {
+    void read_whenMaterialIsUnlit_setsConstantColorIllumination() throws GeometryDataException {
         final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, true, null);
 
@@ -433,10 +433,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks the specular-glossiness extension.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenSpecularGlossinessIsPresent_fillsPbrAndPhongFields() throws LoaderException {
+    void read_whenSpecularGlossinessIsPresent_fillsPbrAndPhongFields() throws GeometryDataException {
         final var extension = new GLTFMaterialDecoder.SpecularGlossiness(List.of(1.0f, 0.0f, HALF, HALF), info(FIRST),
                 List.of(1.0f, 0.0f, DARK), GLOSSINESS, info(THIRD));
         final var source = new GLTFMaterialDecoder.MaterialData(List.of(DARK, DARK, DARK, 1.0f), null, HALF, HALF,
@@ -469,10 +469,10 @@ class GLTFMaterialDecoderTest {
      * Checks the defaults of the specular-glossiness extension and that a glossiness of 1 gives the largest
      * coefficient.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenSpecularGlossinessIsEmpty_usesDefaultsAndLargestCoefficient() throws LoaderException {
+    void read_whenSpecularGlossinessIsEmpty_usesDefaultsAndLargestCoefficient() throws GeometryDataException {
         final var extension = new GLTFMaterialDecoder.SpecularGlossiness(null, null, null, null, null);
         final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, false, extension);
@@ -490,10 +490,10 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that a rough specular-glossiness material has a coefficient of 0, not a negative one.
      *
-     * @throws LoaderException if the material cannot be read.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenGlossinessIsZero_coefficientIsZero() throws LoaderException {
+    void read_whenGlossinessIsZero_coefficientIsZero() throws GeometryDataException {
         final var extension = new GLTFMaterialDecoder.SpecularGlossiness(null, null, null, 0.0f, null);
         final var source = new GLTFMaterialDecoder.MaterialData(null, null, null, null, null, null, null, null, null,
                 null, null, false, null, false, extension);
@@ -508,39 +508,39 @@ class GLTFMaterialDecoderTest {
      * Checks that indices out of range are rejected.
      */
     @Test
-    void read_whenIndexIsOutOfRange_throwsLoaderException() {
+    void read_whenIndexIsOutOfRange_throwsGeometryDataException() {
         final var decoder = new GLTFMaterialDecoder(List.of(new GLTFMaterialDecoder.Image(IMAGE_A)),
                 List.of(new GLTFMaterialDecoder.Sampler(GLTFFormat.WRAP_REPEAT, GLTFFormat.WRAP_REPEAT)),
                 List.of(new GLTFMaterialDecoder.TextureData(MISSING, NONE),
                         new GLTFMaterialDecoder.TextureData(FIRST, MISSING)));
 
-        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(MISSING))));
-        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(NONE))));
-        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(FIRST))));
-        assertThrows(LoaderException.class, () -> decoder.read(withBaseColorMap(info(SECOND))));
+        assertThrows(GeometryDataException.class, () -> decoder.read(withBaseColorMap(info(MISSING))));
+        assertThrows(GeometryDataException.class, () -> decoder.read(withBaseColorMap(info(NONE))));
+        assertThrows(GeometryDataException.class, () -> decoder.read(withBaseColorMap(info(FIRST))));
+        assertThrows(GeometryDataException.class, () -> decoder.read(withBaseColorMap(info(SECOND))));
     }
 
     /**
      * Checks that badly encoded URIs are rejected.
      */
     @Test
-    void read_whenUriHasInvalidEscape_throwsLoaderException() {
+    void read_whenUriHasInvalidEscape_throwsGeometryDataException() {
         final var incomplete = imageDecoder("a%2");
         final var invalid = imageDecoder("a%zz.png");
 
-        assertThrows(LoaderException.class, () -> incomplete.read(withBaseColorMap(info(FIRST))));
-        assertThrows(LoaderException.class, () -> invalid.read(withBaseColorMap(info(FIRST))));
+        assertThrows(GeometryDataException.class, () -> incomplete.read(withBaseColorMap(info(FIRST))));
+        assertThrows(GeometryDataException.class, () -> invalid.read(withBaseColorMap(info(FIRST))));
     }
 
     /**
      * Checks that what {@link GLTFMaterialWriter} writes is read back equal, for a material with every PBR field,
      * maps with sampling, a texture transform and an emissive strength.
      *
-     * @throws IOException     if the written JSON cannot be parsed.
-     * @throws LoaderException if the written JSON is not valid or the material cannot be read.
+     * @throws IOException           if the written JSON cannot be parsed.
+     * @throws GeometryDataException if the written JSON is not valid or the material cannot be read.
      */
     @Test
-    void read_whenMaterialWasWrittenByWriter_readsItBackEqual() throws IOException, LoaderException {
+    void read_whenMaterialWasWrittenByWriter_readsItBackEqual() throws IOException, GeometryDataException {
         final var writer = new GLTFMaterialWriter();
         writer.registerImage(IMAGE_A, IMAGE_A, NONE, PNG);
         writer.registerImage("#" + SECOND, null, BUFFER_VIEW, JPEG);
@@ -580,11 +580,11 @@ class GLTFMaterialDecoderTest {
     /**
      * Checks that an empty material written by the writer is read with the defaults of glTF.
      *
-     * @throws IOException     if the written JSON cannot be parsed.
-     * @throws LoaderException if the material cannot be read.
+     * @throws IOException           if the written JSON cannot be parsed.
+     * @throws GeometryDataException if the material cannot be read.
      */
     @Test
-    void read_whenEmptyMaterialWasWrittenByWriter_readsDefaults() throws IOException, LoaderException {
+    void read_whenEmptyMaterialWasWrittenByWriter_readsDefaults() throws IOException, GeometryDataException {
         final var writer = new GLTFMaterialWriter();
         final var result = writer.register(new Material(), true, true);
         final var parsed = (Map<?, ?>) parse(writer.getMaterials().get(result.index()));
@@ -731,10 +731,10 @@ class GLTFMaterialDecoderTest {
      *
      * @param writer writer that holds the JSON.
      * @return decoder.
-     * @throws IOException     if the JSON cannot be parsed.
-     * @throws LoaderException if the JSON is not valid.
+     * @throws IOException           if the JSON cannot be parsed.
+     * @throws GeometryDataException if the JSON is not valid.
      */
-    private GLTFMaterialDecoder decoderOf(final GLTFMaterialWriter writer) throws IOException, LoaderException {
+    private GLTFMaterialDecoder decoderOf(final GLTFMaterialWriter writer) throws IOException, GeometryDataException {
         final var images = new ArrayList<GLTFMaterialDecoder.Image>();
         for (final var json : writer.getImages()) {
             final var map = (Map<?, ?>) parse(json);
@@ -856,10 +856,10 @@ class GLTFMaterialDecoderTest {
      *
      * @param json JSON text.
      * @return maps for objects, lists for arrays, and strings, numbers and booleans.
-     * @throws IOException     if the temporary file cannot be created.
-     * @throws LoaderException if the text is not valid JSON.
+     * @throws IOException           if the temporary file cannot be created.
+     * @throws GeometryDataException if the text is not valid JSON.
      */
-    private Object parse(final String json) throws IOException, LoaderException {
+    private Object parse(final String json) throws IOException, GeometryDataException {
         final var data = json.getBytes(StandardCharsets.UTF_8);
         final var file = Files.createTempFile(tempDir, "material", ".json").toFile();
         Files.write(file.toPath(), data);
@@ -873,10 +873,10 @@ class GLTFMaterialDecoderTest {
      *
      * @param parser parser.
      * @return maps for objects, lists for arrays, and strings, numbers, booleans and null.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is not valid JSON.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is not valid JSON.
      */
-    private static Object value(final JsonParser parser) throws IOException, LoaderException {
+    private static Object value(final JsonParser parser) throws IOException, GeometryDataException {
         switch (parser.peek()) {
             case BEGIN_OBJECT -> {
                 final var map = new LinkedHashMap<String, Object>();

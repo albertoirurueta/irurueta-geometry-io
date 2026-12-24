@@ -41,11 +41,11 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * {@link USDZWriter} produces: {@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside
  * {@code Xform} and {@code Scope} prims, and the materials that they are bound to ({@code UsdPreviewSurface}
  * networks). USDC layers (the binary crate encoding), references, variants, time samples, animation and skinning are
- * not supported and fail with a {@link LoaderException} that says what is not.
+ * not supported and fail with a {@link GeometryDataException} that says what is not.
  * <p>
  * The layer is parsed when {@link #load()} is called and the data that grows with the geometry (positions, normals,
  * texture coordinates, colors, other primvars and indices) is staged in a temporary file, because it can be written
- * in any order and faces can refer to any vertex. Each call to {@link GeometryLoaderIterator#next()} returns a chunk
+ * in any order and faces can refer to any vertex. Each call to {@link DataChunkIterator#next()} returns a chunk
  * of a prim, in the order of the layer, with the transforms of its ancestors applied to its data, so chunks have no
  * transform. Memory does not depend on the size of the file. Colors are linear floating point colors, with 4
  * components when the prim has {@code primvars:displayOpacity}.
@@ -188,7 +188,7 @@ public class USDZLoader extends GeometryLoader {
             try (var in = new FileInputStream(file)) {
                 return Arrays.equals(in.readNBytes(magic.length), magic);
             }
-        } catch (final LoaderException | RuntimeException e) {
+        } catch (final GeometryDataException | RuntimeException e) {
             return false;
         }
     }
@@ -215,17 +215,17 @@ public class USDZLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted, is a USDC layer or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted, is a USDC layer or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
         lastProgress = 0.0f;
 
@@ -291,10 +291,10 @@ public class USDZLoader extends GeometryLoader {
      * Reads the layer, stages the data, delivers the images and creates the iterator.
      *
      * @return iterator over the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    private USDZLoaderIterator startLoading() throws IOException, LoaderException {
+    private USDZLoaderIterator startLoading() throws IOException, GeometryDataException {
         releaseResources();
         metersPerUnit = null;
         upAxis = null;
@@ -318,7 +318,7 @@ public class USDZLoader extends GeometryLoader {
             metersPerUnit = model.getMetersPerUnit();
             upAxis = model.getUpAxis();
             return iterator;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
         }
@@ -329,10 +329,10 @@ public class USDZLoader extends GeometryLoader {
      * that is not in the package (or next to the layer) is not delivered. If the listener is not a
      * {@link USDZLoaderListener}, images are not delivered.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
      */
-    private void deliverImages() throws IOException, LoaderException {
+    private void deliverImages() throws IOException, GeometryDataException {
         if (!(listener instanceof final USDZLoaderListener usdzListener)) {
             return;
         }
@@ -358,11 +358,11 @@ public class USDZLoader extends GeometryLoader {
      * @param path         asset path of the image.
      * @param imageFile    file of the image next to the layer, or null if it is inside the package.
      * @param textureId    identifier of the image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
      */
     private void deliverImage(final USDZLoaderListener usdzListener, final String path, final File imageFile,
-                              final int textureId) throws IOException, LoaderException {
+                              final int textureId) throws IOException, GeometryDataException {
         final int[] size;
         try (var input = new MemoryCacheImageInputStream(openImage(path, imageFile))) {
             size = ImageSize.read(input);
@@ -379,7 +379,7 @@ public class USDZLoader extends GeometryLoader {
             }
         }
         if (!usdzListener.onTextureDataAvailable(this, textureFile, textureId, size[0], size[1])) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
     }
 
@@ -548,7 +548,7 @@ public class USDZLoader extends GeometryLoader {
     /**
      * Loader iterator in charge of returning the chunks of the model, one by one and in order.
      */
-    private class USDZLoaderIterator implements GeometryLoaderIterator {
+    private class USDZLoaderIterator implements DataChunkIterator {
 
         /**
          * Prims to be returned.
@@ -558,7 +558,7 @@ public class USDZLoader extends GeometryLoader {
         /**
          * Listener to be notified when all chunks have been read.
          */
-        private final GeometryLoaderIteratorListener iteratorListener;
+        private final DataChunkIteratorListener iteratorListener;
 
         /**
          * Number of elements of all the prims.
@@ -585,7 +585,7 @@ public class USDZLoader extends GeometryLoader {
          *
          * @param iteratorListener listener to be notified when all chunks have been read.
          */
-        USDZLoaderIterator(final GeometryLoaderIteratorListener iteratorListener) {
+        USDZLoaderIterator(final DataChunkIteratorListener iteratorListener) {
             this.iteratorListener = iteratorListener;
             primitives = model.getPrimitives();
             var units = 0.0;
@@ -613,11 +613,11 @@ public class USDZLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be understood.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -643,10 +643,10 @@ public class USDZLoader extends GeometryLoader {
          * Reads next chunk. The temporary files are deleted if reading fails.
          *
          * @return next chunk.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 final var primitive = primitives.get(index);
                 if (splitter == null) {
@@ -672,7 +672,7 @@ public class USDZLoader extends GeometryLoader {
                     notifyReturned(returnedUnits);
                 }
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 index = primitives.size();
                 releaseResources();
                 throw e;

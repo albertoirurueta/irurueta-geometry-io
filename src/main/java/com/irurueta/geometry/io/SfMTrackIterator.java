@@ -35,10 +35,10 @@ public interface SfMTrackIterator extends AutoCloseable {
      * Reads the next track.
      *
      * @return next track.
-     * @throws LoaderException if the file is malformed.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
      */
-    SfMTrack next() throws LoaderException, IOException;
+    SfMTrack next() throws GeometryDataException, IOException;
 
     /**
      * Releases the file and unlocks the loader.

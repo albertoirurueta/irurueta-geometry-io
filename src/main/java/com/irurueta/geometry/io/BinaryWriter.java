@@ -31,8 +31,8 @@ import java.util.EnumSet;
  * <p>
  * The output is a file, because the header of version 3 is completed at the end of the writing. Version 3 (the default)
  * chooses 16 or 32-bit indices for each chunk, stores materials and textures once and supports both byte orders.
- * Version 2 is kept to write files for old readers, and it fails with a {@link LoaderException} when a chunk has more
- * than {@link GeometryLoader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
+ * Version 2 is kept to write files for old readers, and it fails with a {@link GeometryDataException} when a chunk has
+ * more than {@link GeometryLoader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
  * <p>
  * The file can not be the one that the loader is reading.
  */
@@ -277,14 +277,14 @@ public class BinaryWriter extends GeometryWriter {
      * The loader is unlocked when this method ends, so it can be configured and
      * used again also after a failure.
      *
-     * @throws LoaderException   if 3D file loading fails, or a chunk cannot be stored in the version to write.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output file has not been provided.
-     * @throws LockedException   if this mesh writer is locked processing a file.
+     * @throws GeometryDataException if 3D file loading fails, or a chunk cannot be stored in the version to write.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if mesh writer is not ready because either a
+     *                               loader has not been provided or an output file has not been provided.
+     * @throws LockedException       if this mesh writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
 
         checkCanWrite();
         if (isLoaderFile(file)) {
@@ -785,25 +785,26 @@ public class BinaryWriter extends GeometryWriter {
      * @param type    primitive type of the chunk.
      * @param coords  coordinates of the chunk, or null.
      * @param indices indices of the chunk, or null.
-     * @throws LoaderException if the chunk has primitives that version 2 cannot hold, more vertices than 16-bit
+     * @throws GeometryDataException if the chunk has primitives that version 2 cannot hold, more vertices than 16-bit
      *                         indices can address, or an index does not fit in 16 bits.
      */
     private static void checkFitsVersion2(final PrimitiveType type, final float[] coords, final int[] indices)
-            throws LoaderException {
+            throws GeometryDataException {
         if ((coords != null || indices != null)
                 && !(type == PrimitiveType.TRIANGLES && indices != null
                 || type == PrimitiveType.POINTS && indices == null)) {
-            throw new LoaderException("Binary version 2 only stores indexed triangles or non-indexed points, not "
+            throw new GeometryDataException("Binary version 2 only stores indexed triangles or non-indexed points, not "
                     + type + (indices != null ? " with indices" : " without indices") + WRITE_VERSION_3_HINT);
         }
         if (coords != null && coords.length / XYZ > GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {
-            throw new LoaderException("Binary version 2 stores indices in 16 bits, so a chunk cannot have more than "
+            throw new GeometryDataException("Binary version 2 stores indices in 16 bits, so a chunk cannot have "
+                    + "more than "
                     + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + " vertices; write version 3 instead");
         }
         if (indices != null) {
             for (final var index : indices) {
                 if (index < 0 || index > GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {
-                    throw new LoaderException("Binary version 2 stores indices in 16 bits, so an index cannot "
+                    throw new GeometryDataException("Binary version 2 stores indices in 16 bits, so an index cannot "
                             + "exceed " + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + WRITE_VERSION_3_HINT);
                 }
             }

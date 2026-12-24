@@ -69,7 +69,7 @@ import java.util.Set;
  * slow and memory hungry in a hot path that handles millions of points.
  * <p>
  * Memory does not depend on the number of points: records are decoded in batches. The iterator looks one chunk
- * ahead, so that {@link GeometryLoaderIterator#hasNext()} is exact even if the last records of a scan are invalid,
+ * ahead, so that {@link DataChunkIterator#hasNext()} is exact even if the last records of a scan are invalid,
  * which means that an error in the file can be reported by the call that returns the previous chunk.
  * <p>
  * This loader is also an {@link SfMLoader}: the images of the {@code images2D} element give the cameras
@@ -353,7 +353,7 @@ public class E57Loader extends SfMLoader {
         try {
             readDocument(new E57PagedReader(fileAccess));
             return true;
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             return false;
         } finally {
             fileAccess.seek(0);
@@ -364,13 +364,13 @@ public class E57Loader extends SfMLoader {
      * Starts loading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException   if this loader is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is not a valid E57 file or a page does not match its CRC.
+     * @throws LockedException       if this loader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(() -> new E57LoaderIterator(this));
@@ -386,14 +386,14 @@ public class E57Loader extends SfMLoader {
      * Gets the number of images of the file ({@code images2D}).
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is not a valid E57 file or a page does not match its CRC.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
      */
     @Override
     public long getImageCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         return readDocumentLocked().getImages().size();
     }
 
@@ -402,14 +402,14 @@ public class E57Loader extends SfMLoader {
      * returns plus the ones that it skips because their invalid state is not 0 or their coordinates are not finite.
      *
      * @return number of records.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is not a valid E57 file or a page does not match its CRC.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
      */
     @Override
     public long getPointCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         var total = 0L;
         for (final var scan : readDocumentLocked().getScans()) {
             if (scan.recordCount() > 0 && !scan.fields().isEmpty()
@@ -444,11 +444,11 @@ public class E57Loader extends SfMLoader {
      * Reads the cameras from the images of the file, one per image.
      *
      * @return cameras of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not a valid E57 file or a page does not match its CRC.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
      */
     @Override
-    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+    protected List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         final var images = readCurrentDocument().getImages();
         final var result = new ArrayList<SfMCamera>(images.size());
         for (var i = 0; i < images.size(); i++) {
@@ -461,11 +461,11 @@ public class E57Loader extends SfMLoader {
      * Opens an iterator over the images of the file. The XML section is small and read at once.
      *
      * @return iterator over the images.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not a valid E57 file or a page does not match its CRC.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
      */
     @Override
-    protected SfMImageIterator openImages() throws IOException, LoaderException {
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
         return new E57ImageIterator(readCurrentDocument().getImages());
     }
 
@@ -507,13 +507,13 @@ public class E57Loader extends SfMLoader {
      * Reads the XML section of the file while this loader is not locked, and locks it meanwhile.
      *
      * @return document with the scans and the images.
-     * @throws LockedException   if this loader is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the XML cannot be read or a page does not match its CRC.
+     * @throws LockedException       if this loader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
      */
     private E57Document readDocumentLocked()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         if (isLocked()) {
             throw new LockedException();
         }
@@ -532,10 +532,10 @@ public class E57Loader extends SfMLoader {
      * Reads the XML section of the file and leaves the file access at the start. This loader must be locked.
      *
      * @return document with the scans and the images.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the XML cannot be read or a page does not match its CRC.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
      */
-    private E57Document readCurrentDocument() throws IOException, LoaderException {
+    private E57Document readCurrentDocument() throws IOException, GeometryDataException {
         try {
             return readDocument(new E57PagedReader(fileAccess));
         } finally {
@@ -618,15 +618,15 @@ public class E57Loader extends SfMLoader {
      *
      * @param paged reader of the pages of the file.
      * @return document with the scans.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the XML cannot be read or a page does not match its CRC.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
      */
-    private static E57Document readDocument(final E57PagedReader paged) throws IOException, LoaderException {
+    private static E57Document readDocument(final E57PagedReader paged) throws IOException, GeometryDataException {
         try (var xml = paged.newInputStream(paged.toLogical(paged.getXmlOffset()), paged.getXmlLength())) {
             return E57Document.read(xml);
         } catch (final IOException e) {
-            if (e.getCause() instanceof LoaderException loaderException) {
-                throw loaderException;
+            if (e.getCause() instanceof GeometryDataException geometryDataException) {
+                throw geometryDataException;
             }
             throw e;
         }
@@ -876,7 +876,7 @@ public class E57Loader extends SfMLoader {
     /**
      * Iterator that reads the points of the scans of an E57 file in chunks.
      */
-    private final class E57LoaderIterator implements GeometryLoaderIterator {
+    private final class E57LoaderIterator implements DataChunkIterator {
 
         /**
          * Reader of the pages.
@@ -966,7 +966,7 @@ public class E57Loader extends SfMLoader {
         /**
          * Listener notified when this iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Coordinates of the chunk being built.
@@ -997,10 +997,10 @@ public class E57Loader extends SfMLoader {
          * Constructor. Reads the header and the XML, and prepares the first chunk.
          *
          * @param loader loader that creates this iterator.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is not valid or a page does not match its CRC.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid or a page does not match its CRC.
          */
-        E57LoaderIterator(final E57Loader loader) throws IOException, LoaderException {
+        E57LoaderIterator(final E57Loader loader) throws IOException, GeometryDataException {
             paged = new E57PagedReader(fileAccess);
             var total = 0L;
             for (final var scan : readDocument(paged).getScans()) {
@@ -1032,11 +1032,11 @@ public class E57Loader extends SfMLoader {
          *
          * @return chunk of points.
          * @throws NotAvailableException if no more chunks are available.
-         * @throws LoaderException       if the file is corrupted.
+         * @throws GeometryDataException if the file is corrupted.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null) {
                 throw new IOException();
             }
@@ -1058,7 +1058,7 @@ public class E57Loader extends SfMLoader {
          *
          * @param listener listener to be set.
          */
-        void setListener(final GeometryLoaderIteratorListener listener) {
+        void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -1066,10 +1066,10 @@ public class E57Loader extends SfMLoader {
          * Reads the next chunk with points, moving to the following scans when needed.
          *
          * @return chunk, or null when there are no more.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is corrupted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted.
          */
-        private DataChunk fetch() throws IOException, LoaderException {
+        private DataChunk fetch() throws IOException, GeometryDataException {
             while (decoder != null || openNextScan()) {
                 final var chunk = readChunk();
                 if (chunk != null) {
@@ -1083,10 +1083,10 @@ public class E57Loader extends SfMLoader {
          * Opens the next scan, if any.
          *
          * @return true if a scan has been opened.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the binary section is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the binary section is not valid.
          */
-        private boolean openNextScan() throws IOException, LoaderException {
+        private boolean openNextScan() throws IOException, GeometryDataException {
             if (nextScan >= entries.size()) {
                 return false;
             }
@@ -1142,10 +1142,10 @@ public class E57Loader extends SfMLoader {
          * Reads the points of the current scan into a chunk, until the chunk is full or the scan ends.
          *
          * @return chunk, or null if the rest of the scan has no valid points.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is corrupted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted.
          */
-        private DataChunk readChunk() throws IOException, LoaderException {
+        private DataChunk readChunk() throws IOException, GeometryDataException {
             final var layout = current.layout();
             final var capacity = (int) Math.min(getEffectiveMaxVerticesInChunk(), scanRemaining);
             coords = new float[AXES * capacity];

@@ -782,14 +782,14 @@ class ThreeMFWriterTest {
     @Test
     void write_whenLoadingFails_unlocksDeletesFileAndKeepsStreamOpen() throws Exception {
         final var loader = mock(GeometryLoader.class);
-        doThrow(new LoaderException()).when(loader).load();
+        doThrow(new GeometryDataException()).when(loader).load();
         final var file = tempDir.resolve("failed.3mf").toFile();
         final var fileWriter = new ThreeMFWriter(loader, file);
         final var out = spy(new ByteArrayOutputStream());
         final var streamWriter = new ThreeMFWriter(loader, out);
 
-        assertThrows(LoaderException.class, fileWriter::write);
-        assertThrows(LoaderException.class, streamWriter::write);
+        assertThrows(GeometryDataException.class, fileWriter::write);
+        assertThrows(GeometryDataException.class, streamWriter::write);
 
         assertFalse(fileWriter.isLocked());
         assertFalse(streamWriter.isLocked());
@@ -808,7 +808,7 @@ class ThreeMFWriterTest {
         final var file = tempDir.resolve("nan.3mf").toFile();
         final var writer = new ThreeMFWriter(createLoader(triangle(0.0f), invalid), file);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(file.exists());
         assertFalse(writer.isLocked());
@@ -1187,7 +1187,7 @@ class ThreeMFWriterTest {
         final var loader = mock(GeometryLoader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
-            doReturn(new GeometryLoaderIterator() {
+            doReturn(new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

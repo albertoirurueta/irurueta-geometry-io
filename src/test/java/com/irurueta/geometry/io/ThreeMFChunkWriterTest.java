@@ -467,13 +467,13 @@ class ThreeMFChunkWriterTest {
      * A coordinate that is not finite is an error.
      */
     @Test
-    void writeChunk_whenCoordinateIsNotFinite_throwsLoaderException() {
+    void writeChunk_whenCoordinateIsNotFinite_throwsGeometryDataException() {
         for (final var value : new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
             final var fixture = new Fixture(ThreeMFUnit.MILLIMETER);
             final var chunk = triangle();
             chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, value, 0, 0, 1, 0});
 
-            assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(chunk));
+            assertThrows(GeometryDataException.class, () -> fixture.writer.writeChunk(chunk));
         }
     }
 
@@ -481,12 +481,12 @@ class ThreeMFChunkWriterTest {
      * Arrays that are not consistent are an error.
      */
     @Test
-    void writeChunk_whenArraysAreInconsistent_throwsLoaderException() {
+    void writeChunk_whenArraysAreInconsistent_throwsGeometryDataException() {
         final var fixture = new Fixture(ThreeMFUnit.MILLIMETER);
         final var chunk = triangle();
         chunk.setNormalsData(new float[]{0, 0, 1});
 
-        assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(chunk));
+        assertThrows(GeometryDataException.class, () -> fixture.writer.writeChunk(chunk));
     }
 
     /**
@@ -1342,14 +1342,14 @@ class ThreeMFChunkWriterTest {
      * A transform whose elements are not finite is applied, giving coordinates that are not finite.
      */
     @Test
-    void writeChunk_whenTransformIsNotFinite_throwsLoaderException() throws Exception {
+    void writeChunk_whenTransformIsNotFinite_throwsGeometryDataException() throws Exception {
         final var fixture = new Fixture(ThreeMFUnit.MILLIMETER);
         final var matrix = Matrix.identity(MATRIX, MATRIX);
         matrix.setElementAt(0, 0, Double.POSITIVE_INFINITY);
         final var chunk = triangle();
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
 
-        assertThrows(LoaderException.class, () -> fixture.writer.writeChunk(chunk));
+        assertThrows(GeometryDataException.class, () -> fixture.writer.writeChunk(chunk));
     }
 
     /**
@@ -1367,7 +1367,7 @@ class ThreeMFChunkWriterTest {
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
         try {
             fixture.writer.writeChunk(chunk);
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             assertTrue(e.getMessage().contains("not finite"));
         }
         assertFalse(fixture.output.toString("UTF-8").contains("transform="));

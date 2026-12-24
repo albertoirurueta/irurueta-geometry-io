@@ -37,8 +37,8 @@ import java.util.Locale;
  * Sparse points are returned by {@link #load()} as points chunks with colours and the extra attributes
  * {@link #ERROR_ATTRIBUTE} and {@link #TRACK_LENGTH_ATTRIBUTE}; their tracks are skipped. Cameras are returned by
  * {@link #getCameras()}. Images with their keypoints are streamed by {@link #images()} and the tracks of the points
- * (coordinates and observations, in {@code double} precision) by {@link #tracks()}, so memory does not depend on the size of the model.
- * Rigs and frames of recent COLMAP versions are ignored.
+ * (coordinates and observations, in {@code double} precision) by {@link #tracks()}, so memory does not depend on the
+ * size of the model. Rigs and frames of recent COLMAP versions are ignored.
  * <p>
  * Poses are converted to the convention of {@link SfMImage}: the quaternion of COLMAP is the world-to-camera
  * rotation and the center is {@code -R^T t}. Like for other point clouds, a far origin is subtracted from the
@@ -47,7 +47,7 @@ import java.util.Locale;
  * <p>
  * Camera models that {@code irurueta-geometry} cannot represent keep their raw parameters. In binary files an
  * unknown model id cannot be skipped, because its number of parameters is not known: it is a
- * {@link LoaderException}. In text files an unknown model named {@code UNKNOWN_n} is kept raw.
+ * {@link GeometryDataException}. In text files an unknown model named {@code UNKNOWN_n} is kept raw.
  */
 public class COLMAPLoader extends SfMLoader {
 
@@ -289,7 +289,7 @@ public class COLMAPLoader extends SfMLoader {
             images.nextImage();
             points.nextPoint(false);
             return true;
-        } catch (final IOException | LoaderException e) {
+        } catch (final IOException | GeometryDataException e) {
             return false;
         }
     }
@@ -298,14 +298,14 @@ public class COLMAPLoader extends SfMLoader {
      * Gets the number of images. In text files it is counted once by reading the file.
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getImageCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (imageCount < 0) {
             try (var images = open(IMAGES)) {
@@ -319,14 +319,14 @@ public class COLMAPLoader extends SfMLoader {
      * Gets the number of sparse points. In text files it is counted once by reading the file.
      *
      * @return number of points.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getPointCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (pointCount < 0) {
             try (var points = open(POINTS)) {
@@ -361,13 +361,13 @@ public class COLMAPLoader extends SfMLoader {
      *
      * @return iterator over chunks of points, with colours and the attributes {@link #ERROR_ATTRIBUTE} and
      * {@link #TRACK_LENGTH_ATTRIBUTE}.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(COLMAPLoaderIterator::new);
@@ -385,11 +385,11 @@ public class COLMAPLoader extends SfMLoader {
      * Reads the cameras file.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+    protected List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         try (var cameras = open(CAMERAS)) {
             return cameras.readCameras();
         }
@@ -399,11 +399,11 @@ public class COLMAPLoader extends SfMLoader {
      * Opens an iterator over the images.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMImageIterator openImages() throws IOException, LoaderException {
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
         return new ImageIterator(open(IMAGES));
     }
 
@@ -411,11 +411,11 @@ public class COLMAPLoader extends SfMLoader {
      * Opens an iterator over the tracks.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMTrackIterator openTracks() throws IOException, LoaderException {
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
         return new TrackIterator(open(POINTS));
     }
 
@@ -559,13 +559,13 @@ public class COLMAPLoader extends SfMLoader {
     /**
      * Rethrows an error stored by an iterator.
      *
-     * @param error IOException or LoaderException.
+     * @param error IOException or GeometryDataException.
      * @return the error as an IOException, when it is one.
-     * @throws LoaderException if the error is a LoaderException.
+     * @throws GeometryDataException if the error is a GeometryDataException.
      */
-    private static IOException rethrow(final Exception error) throws LoaderException {
-        if (error instanceof LoaderException loaderException) {
-            throw loaderException;
+    private static IOException rethrow(final Exception error) throws GeometryDataException {
+        if (error instanceof GeometryDataException geometryDataException) {
+            throw geometryDataException;
         }
         return (IOException) error;
     }
@@ -694,7 +694,7 @@ public class COLMAPLoader extends SfMLoader {
     /**
      * Iterator over the chunks of points.
      */
-    private final class COLMAPLoaderIterator implements GeometryLoaderIterator {
+    private final class COLMAPLoaderIterator implements DataChunkIterator {
 
         /**
          * Parser of the points file, null once released.
@@ -729,15 +729,15 @@ public class COLMAPLoader extends SfMLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener iteratorListener;
+        private DataChunkIteratorListener iteratorListener;
 
         /**
          * Constructor. It reads the first point to resolve the origin.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private COLMAPLoaderIterator() throws IOException, LoaderException {
+        private COLMAPLoaderIterator() throws IOException, GeometryDataException {
             fileLength = modelFile(POINTS).length();
             points = open(POINTS);
             try {
@@ -750,7 +750,7 @@ public class COLMAPLoader extends SfMLoader {
                 origin[0] = originX();
                 origin[1] = originY();
                 origin[2] = originZ();
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -768,7 +768,7 @@ public class COLMAPLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (points == null && pending == null) {
                 throw new NotAvailableException();
             }
@@ -780,7 +780,7 @@ public class COLMAPLoader extends SfMLoader {
          *
          * @param newListener listener.
          */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
+        private void setListener(final DataChunkIteratorListener newListener) {
             this.iteratorListener = newListener;
         }
 
@@ -800,10 +800,10 @@ public class COLMAPLoader extends SfMLoader {
         /**
          * Reads the next point into the lookahead.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private void advance() throws IOException, LoaderException {
+        private void advance() throws IOException, GeometryDataException {
             pending = points.nextPoint(false);
             pendingTrackLength = points.getLastTrackLength();
         }
@@ -812,10 +812,10 @@ public class COLMAPLoader extends SfMLoader {
          * Reads a chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             try {
                 final var buffer = new PointBuffer(getEffectiveMaxVerticesInChunk());
                 var sinceCheck = 0;
@@ -837,7 +837,7 @@ public class COLMAPLoader extends SfMLoader {
                     }
                 }
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 pending = null;
                 release();
                 throw e;
@@ -910,7 +910,7 @@ public class COLMAPLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws LoaderException, IOException {
+        public SfMImage next() throws GeometryDataException, IOException {
             fetch();
             if (failure != null) {
                 final var error = failure;
@@ -918,7 +918,7 @@ public class COLMAPLoader extends SfMLoader {
                 throw rethrow(error);
             }
             if (pending == null) {
-                throw new LoaderException("No more images");
+                throw new GeometryDataException("No more images");
             }
             final var image = pending;
             pending = null;
@@ -944,7 +944,7 @@ public class COLMAPLoader extends SfMLoader {
             fetched = true;
             try {
                 pending = images.nextImage();
-            } catch (final IOException | LoaderException e) {
+            } catch (final IOException | GeometryDataException e) {
                 failure = e;
             }
         }
@@ -997,7 +997,7 @@ public class COLMAPLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws LoaderException, IOException {
+        public SfMTrack next() throws GeometryDataException, IOException {
             fetch();
             if (failure != null) {
                 final var error = failure;
@@ -1005,7 +1005,7 @@ public class COLMAPLoader extends SfMLoader {
                 throw rethrow(error);
             }
             if (pending == null) {
-                throw new LoaderException("No more tracks");
+                throw new GeometryDataException("No more tracks");
             }
             final var track = pending;
             pending = null;
@@ -1031,7 +1031,7 @@ public class COLMAPLoader extends SfMLoader {
             fetched = true;
             try {
                 pending = points.nextPoint(true);
-            } catch (final IOException | LoaderException e) {
+            } catch (final IOException | GeometryDataException e) {
                 failure = e;
             }
         }

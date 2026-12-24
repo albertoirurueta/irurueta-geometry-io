@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import java.io.Closeable;
 import java.io.IOException;
@@ -77,10 +77,10 @@ public abstract class USDLayerWriter implements Closeable {
      * @param metersPerUnit number of meters of a unit of the scene; positive and finite.
      * @param upAxis        up axis of the scene.
      * @throws IOException if the data cannot be written.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
     public abstract void begin(String defaultPrim, double metersPerUnit, USDUpAxis upAxis)
-            throws IOException, LoaderException;
+            throws IOException, GeometryDataException;
 
     /**
      * Starts a prim, nested in the one that is open (if any). Implementations call {@link #pushPrim(String)}.
@@ -107,10 +107,10 @@ public abstract class USDLayerWriter implements Closeable {
      * @param uniform true for a uniform attribute.
      * @param value   value, of the Java type that the class description gives for {@code type}.
      * @throws IOException if the data cannot be written or the value does not fit the type.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
     public abstract void attribute(String type, String name, boolean uniform, Object value)
-            throws IOException, LoaderException;
+            throws IOException, GeometryDataException;
 
     /**
      * Writes an array of floats.
@@ -122,10 +122,10 @@ public abstract class USDLayerWriter implements Closeable {
      * @param count         number of floats to write, a multiple of {@code tupleSize}.
      * @param interpolation interpolation of a primvar, or {@code null} for none.
      * @throws IOException if the data cannot be written or a value is not finite.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
     public abstract void floatArray(String type, String name, int tupleSize, float[] values, int count,
-                             String interpolation) throws IOException, LoaderException;
+                             String interpolation) throws IOException, GeometryDataException;
 
     /**
      * Writes an array of {@code int}.
@@ -133,10 +133,10 @@ public abstract class USDLayerWriter implements Closeable {
      * @param name   name of the attribute.
      * @param values values; only the first {@code count} are used and the array is not kept.
      * @param count  number of values to write.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException never in practice for integers; part of the common contract.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException never in practice for integers; part of the common contract.
      */
-    public abstract void intArray(String name, int[] values, int count) throws IOException, LoaderException;
+    public abstract void intArray(String name, int[] values, int count) throws IOException, GeometryDataException;
 
     /**
      * Writes an array of {@code int} whose values are all equal, without building it ({@code faceVertexCounts} and

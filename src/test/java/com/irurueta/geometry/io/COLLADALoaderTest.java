@@ -325,16 +325,16 @@ class COLLADALoaderTest {
     }
 
     /**
-     * Checks that a malformed document is a {@link LoaderException} and leaves the loader usable.
+     * Checks that a malformed document is a {@link GeometryDataException} and leaves the loader usable.
      *
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenMalformedDocument_throwsLoaderException() throws Exception {
+    void load_whenMalformedDocument_throwsGeometryDataException() throws Exception {
         final var f = write("bad.dae", "<COLLADA><library_geometries><geometry id=\"g\"><mesh>");
 
         try (final var loader = new COLLADALoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }

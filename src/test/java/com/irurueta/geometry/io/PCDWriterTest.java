@@ -352,7 +352,7 @@ class PCDWriterTest {
         final var source = mock(PointCloudLoader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(source).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         when(iterator.hasNext()).thenReturn(true, false);
         when(iterator.next()).thenReturn(cloud(COORDINATES));
         when(source.load()).thenAnswer(invocation -> {
@@ -432,14 +432,14 @@ class PCDWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenNamesRepeatAfterReplacement_throwsLoaderException() throws Exception {
+    void write_whenNamesRepeatAfterReplacement_throwsGeometryDataException() throws Exception {
         final var chunk = cloud(COORDINATES);
         chunk.addVertexAttribute(new VertexAttribute("a b", 1, SCALARS.clone()));
         chunk.addVertexAttribute(new VertexAttribute("a_b", 1, SCALARS.clone()));
         final var file = tempDir.resolve("repeated.pcd").toFile();
         final var writer = new PCDWriter(createLoader(chunk), file);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(file.exists());
     }
 
@@ -449,12 +449,12 @@ class PCDWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenAttributeIsNamedX_throwsLoaderException() throws Exception {
+    void write_whenAttributeIsNamedX_throwsGeometryDataException() throws Exception {
         final var chunk = cloud(COORDINATES);
         chunk.addVertexAttribute(new VertexAttribute("x", 1, SCALARS.clone()));
         final var writer = new PCDWriter(createLoader(chunk), new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
     }
 
     /**
@@ -566,7 +566,7 @@ class PCDWriterTest {
         final var loader = mock(GeometryLoader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);

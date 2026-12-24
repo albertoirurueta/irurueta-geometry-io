@@ -20,7 +20,7 @@ import java.io.IOException;
 /**
  * Defines the interface to iterate on the loading process of a file.
  */
-public interface GeometryLoaderIterator {
+public interface DataChunkIterator {
 
     /**
      * Returns boolean indicating if there is more data to be read.
@@ -35,9 +35,9 @@ public interface GeometryLoaderIterator {
      * @return Chunk of data containing vertices, indices, colors, textures,
      * etc.
      * @throws NotAvailableException Raised if no more chunks are available.
-     * @throws LoaderException       Raised if file cannot be read because it is
+     * @throws GeometryDataException Raised if file cannot be read because it is
      *                               either corrupted or cannot be interpreted.
      * @throws IOException           if an I/O error occurs.
      */
-    DataChunk next() throws NotAvailableException, LoaderException, IOException;
+    DataChunk next() throws NotAvailableException, GeometryDataException, IOException;
 }

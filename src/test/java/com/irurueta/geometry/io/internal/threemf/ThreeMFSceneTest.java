@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Component;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Item;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.MeshData;
@@ -105,7 +105,7 @@ class ThreeMFSceneTest {
      * Verifies that the transforms are applied from the item to the mesh, and that the name comes from the object.
      */
     @Test
-    void iterator_whenNestedTransforms_returnsGlobalMatrixInOrder() throws LoaderException {
+    void iterator_whenNestedTransforms_returnsGlobalMatrixInOrder() throws GeometryDataException {
         final var mesh = key(1);
         final var assembly = key(2);
         meshes.put(mesh, meshData("mesh"));
@@ -131,7 +131,7 @@ class ThreeMFSceneTest {
      * the component but the item scales the translation of the component).
      */
     @Test
-    void iterator_whenItemScalesAndComponentTranslates_translationIsScaled() throws LoaderException {
+    void iterator_whenItemScalesAndComponentTranslates_translationIsScaled() throws GeometryDataException {
         final var mesh = key(1);
         final var assembly = key(2);
         meshes.put(mesh, meshData(null));
@@ -147,7 +147,7 @@ class ThreeMFSceneTest {
      * Verifies that a name is inherited from the closest parent with one.
      */
     @Test
-    void iterator_whenMeshHasNoName_usesClosestParentName() throws LoaderException {
+    void iterator_whenMeshHasNoName_usesClosestParentName() throws GeometryDataException {
         final var mesh = key(1);
         final var inner = key(2);
         final var outer = key(3);
@@ -166,7 +166,7 @@ class ThreeMFSceneTest {
      * Verifies that a nameless chain has no name.
      */
     @Test
-    void iterator_whenNobodyHasName_nameIsNull() throws LoaderException {
+    void iterator_whenNobodyHasName_nameIsNull() throws GeometryDataException {
         meshes.put(key(1), meshData(null));
 
         assertNull(list(scene(List.of())).get(0).name());
@@ -176,7 +176,7 @@ class ThreeMFSceneTest {
      * Verifies that repeated objects and items give one instance each, in order.
      */
     @Test
-    void iterator_whenObjectRepeated_returnsEachInstance() throws LoaderException {
+    void iterator_whenObjectRepeated_returnsEachInstance() throws GeometryDataException {
         final var mesh = key(1);
         final var assembly = key(2);
         meshes.put(mesh, meshData("m"));
@@ -197,7 +197,7 @@ class ThreeMFSceneTest {
      * Verifies that components can refer to objects of other parts.
      */
     @Test
-    void iterator_whenComponentReferencesOtherPart_returnsThatMesh() throws LoaderException {
+    void iterator_whenComponentReferencesOtherPart_returnsThatMesh() throws GeometryDataException {
         final var mesh = new ObjectKey(OTHER_PART, 1);
         final var assembly = key(1);
         meshes.put(mesh, meshData("far"));
@@ -214,7 +214,7 @@ class ThreeMFSceneTest {
      * Verifies that without items the objects that nobody refers to are returned once with the identity.
      */
     @Test
-    void iterator_whenNoItems_returnsUnreferencedObjectsOnce() throws LoaderException {
+    void iterator_whenNoItems_returnsUnreferencedObjectsOnce() throws GeometryDataException {
         final var leaf = key(1);
         final var alone = key(2);
         final var assembly = key(3);
@@ -240,7 +240,7 @@ class ThreeMFSceneTest {
      * Verifies the contract of the iterator.
      */
     @Test
-    void iterator_whenExhausted_throwsNoSuchElementException() throws LoaderException {
+    void iterator_whenExhausted_throwsNoSuchElementException() throws GeometryDataException {
         meshes.put(key(1), meshData(null));
         final var iterator = scene(List.of()).iterator();
 
@@ -255,7 +255,7 @@ class ThreeMFSceneTest {
      * Verifies that each call of the iterator starts again.
      */
     @Test
-    void iterator_whenCalledTwice_returnsSameInstances() throws LoaderException {
+    void iterator_whenCalledTwice_returnsSameInstances() throws GeometryDataException {
         meshes.put(key(1), meshData(null));
         final var scene = scene(List.of());
 
@@ -266,41 +266,41 @@ class ThreeMFSceneTest {
      * Verifies that a cycle is rejected.
      */
     @Test
-    void constructor_whenCycle_throwsLoaderException() {
+    void constructor_whenCycle_throwsGeometryDataException() {
         assemblies.put(key(1), List.of(new Component(key(2), ThreeMFModel.identity())));
         assemblies.put(key(2), List.of(new Component(key(1), ThreeMFModel.identity())));
 
-        assertThrows(LoaderException.class, () -> scene(List.of(new Item(key(1), ThreeMFModel.identity()))));
+        assertThrows(GeometryDataException.class, () -> scene(List.of(new Item(key(1), ThreeMFModel.identity()))));
     }
 
     /**
      * Verifies that an object that contains itself is rejected, also without items.
      */
     @Test
-    void constructor_whenSelfReference_throwsLoaderException() {
+    void constructor_whenSelfReference_throwsGeometryDataException() {
         assemblies.put(key(1), List.of(new Component(key(1), ThreeMFModel.identity())));
 
-        assertThrows(LoaderException.class, () -> scene(List.of()));
+        assertThrows(GeometryDataException.class, () -> scene(List.of()));
     }
 
     /**
      * Verifies that a reference to a missing object from a component is rejected.
      */
     @Test
-    void constructor_whenComponentReferencesMissingObject_throwsLoaderException() {
+    void constructor_whenComponentReferencesMissingObject_throwsGeometryDataException() {
         assemblies.put(key(1), List.of(new Component(key(9), ThreeMFModel.identity())));
 
-        assertThrows(LoaderException.class, () -> scene(List.of()));
+        assertThrows(GeometryDataException.class, () -> scene(List.of()));
     }
 
     /**
      * Verifies that a reference to a missing object from an item is rejected.
      */
     @Test
-    void constructor_whenItemReferencesMissingObject_throwsLoaderException() {
+    void constructor_whenItemReferencesMissingObject_throwsGeometryDataException() {
         meshes.put(key(1), meshData(null));
 
-        assertThrows(LoaderException.class, () -> scene(List.of(new Item(key(9), ThreeMFModel.identity()))));
+        assertThrows(GeometryDataException.class, () -> scene(List.of(new Item(key(9), ThreeMFModel.identity()))));
     }
 
     /**
@@ -334,7 +334,7 @@ class ThreeMFSceneTest {
      * Verifies that a chain of 10000 levels does not overflow the stack and keeps all the transforms.
      */
     @Test
-    void iterator_whenChainOfTenThousandLevels_returnsMeshWithAccumulatedTransform() throws LoaderException {
+    void iterator_whenChainOfTenThousandLevels_returnsMeshWithAccumulatedTransform() throws GeometryDataException {
         for (var i = 0; i < CHAIN_LEVELS; i++) {
             assemblies.put(key(i), List.of(new Component(key(i + 1), translation(1.0))));
         }
@@ -352,7 +352,7 @@ class ThreeMFSceneTest {
      * Verifies that 40 levels of doubled components give their first instances at once, and the total of triangles.
      */
     @Test
-    void iterator_whenFortyLevelsOfDoubledComponents_returnsFirstInstancesLazily() throws LoaderException {
+    void iterator_whenFortyLevelsOfDoubledComponents_returnsFirstInstancesLazily() throws GeometryDataException {
         for (var i = 0; i < DOUBLED_LEVELS; i++) {
             assemblies.put(key(i), List.of(new Component(key(i + 1), translation(1.0)),
                     new Component(key(i + 1), translation(-1.0))));
@@ -375,9 +375,9 @@ class ThreeMFSceneTest {
      *
      * @param items build items.
      * @return the scene.
-     * @throws LoaderException if the scene is not valid.
+     * @throws GeometryDataException if the scene is not valid.
      */
-    private ThreeMFScene scene(final List<Item> items) throws LoaderException {
+    private ThreeMFScene scene(final List<Item> items) throws GeometryDataException {
         return new ThreeMFScene(meshes, assemblies, names, items);
     }
 

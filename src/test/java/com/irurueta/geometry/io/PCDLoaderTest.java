@@ -743,7 +743,7 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenCompressedBlockIsCorrupted_throwsLoaderExceptionAndDeletesTheFile() throws Exception {
+    void load_whenCompressedBlockIsCorrupted_throwsGeometryDataExceptionAndDeletesTheFile() throws Exception {
         final var folder = Files.createDirectory(tempDir.resolve("tmp"));
         final var bytes = basicBytes(PCDDataKind.BINARY_COMPRESSED);
         // a back reference before the start of the output
@@ -752,7 +752,7 @@ class PCDLoaderTest {
         final var loader = new PCDLoader(writeFile(bytes));
         loader.setTemporaryFolder(folder.toFile());
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
         assertEquals(0, countFiles(folder));
         assertFalse(loader.isLocked());
     }
@@ -765,12 +765,12 @@ class PCDLoaderTest {
      */
     @ParameterizedTest
     @EnumSource(value = PCDDataKind.class, names = {"BINARY", "BINARY_COMPRESSED"})
-    void load_whenBinaryDataIsTruncated_throwsLoaderException(final PCDDataKind kind) throws Exception {
+    void load_whenBinaryDataIsTruncated_throwsGeometryDataException(final PCDDataKind kind) throws Exception {
         final var bytes = basicBytes(kind);
         final var truncated = Arrays.copyOf(bytes, bytes.length - 3);
         final var loader = new PCDLoader(writeFile(truncated));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
         assertFalse(loader.isLocked());
     }
 
@@ -780,11 +780,11 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenCompressedDataLacksSizes_throwsLoaderException() throws Exception {
+    void load_whenCompressedDataLacksSizes_throwsGeometryDataException() throws Exception {
         final var bytes = basicBytes(PCDDataKind.BINARY_COMPRESSED);
         final var loader = new PCDLoader(writeFile(Arrays.copyOf(bytes, indexOfData(bytes) + 4)));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
     }
 
     /**
@@ -793,12 +793,12 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenUncompressedSizeDoesNotMatch_throwsLoaderException() throws Exception {
+    void load_whenUncompressedSizeDoesNotMatch_throwsGeometryDataException() throws Exception {
         final var bytes = basicBytes(PCDDataKind.BINARY_COMPRESSED);
         bytes[indexOfData(bytes) + 4]++;
         final var loader = new PCDLoader(writeFile(bytes));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
     }
 
     /**
@@ -807,12 +807,12 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenCompressedSizeExceedsTheFile_throwsLoaderException() throws Exception {
+    void load_whenCompressedSizeExceedsTheFile_throwsGeometryDataException() throws Exception {
         final var bytes = basicBytes(PCDDataKind.BINARY_COMPRESSED);
         bytes[indexOfData(bytes) + 3] = 1;
         final var loader = new PCDLoader(writeFile(bytes));
 
-        assertThrows(LoaderException.class, loader::load);
+        assertThrows(GeometryDataException.class, loader::load);
     }
 
     /**
@@ -821,12 +821,12 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void next_whenAsciiHasFewerPointsThanDeclared_throwsLoaderException() throws Exception {
+    void next_whenAsciiHasFewerPointsThanDeclared_throwsGeometryDataException() throws Exception {
         final var fields = List.of(field("x", 4, 'F', 1), field("y", 4, 'F', 1), field("z", 4, 'F', 1));
         final var loader = new PCDLoader(writeFile(asciiFile(fields, 3, 1, 3, "1 2 3", "", "4 5 6")));
         final var iterator = loader.load();
 
-        assertThrows(LoaderException.class, iterator::next);
+        assertThrows(GeometryDataException.class, iterator::next);
         assertFalse(loader.isLocked());
     }
 
@@ -836,14 +836,14 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void next_whenAsciiValuesAreInvalid_throwsLoaderException() throws Exception {
+    void next_whenAsciiValuesAreInvalid_throwsGeometryDataException() throws Exception {
         final var fields = List.of(field("x", 4, 'F', 1), field("y", 4, 'F', 1), field("z", 4, 'F', 1));
 
         for (final var line : new String[]{"1 2", "1 2 abc", "1 2 -n", "1 2 nanx"}) {
             final var loader = new PCDLoader(writeFile(asciiFile(fields, 1, 1, 1, line)));
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -870,7 +870,7 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenHeaderIsInvalid_throwsLoaderException() throws Exception {
+    void load_whenHeaderIsInvalid_throwsGeometryDataException() throws Exception {
         final var noZ = List.of(field("x", 4, 'F', 1), field("y", 4, 'F', 1), field("w", 4, 'F', 1));
         final var severalX = List.of(field("x", 4, 'F', 2), field("y", 4, 'F', 1), field("z", 4, 'F', 1));
         final var noData = "VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nWIDTH 1\nHEIGHT 1\n";
@@ -883,7 +883,7 @@ class PCDLoaderTest {
         for (final var bytes : files) {
             final var loader = new PCDLoader(writeFile(bytes));
 
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -894,15 +894,15 @@ class PCDLoaderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void load_whenPointsAreTooMany_throwsLoaderException() throws Exception {
+    void load_whenPointsAreTooMany_throwsGeometryDataException() throws Exception {
         final var fields = List.of(field("x", 4, 'F', 1), field("y", 4, 'F', 1), field("z", 4, 'F', 1));
         final var hugeBinary = build(fields, new double[][]{{1, 2, 3}}, 1, 1, Long.MAX_VALUE / 4,
                 PCDDataKind.BINARY);
         final var hugeCompressed = build(fields, new double[][]{{1, 2, 3}}, 1, 1, Long.MAX_VALUE / 4,
                 PCDDataKind.BINARY_COMPRESSED);
 
-        assertThrows(LoaderException.class, () -> new PCDLoader(writeFile(hugeBinary)).load());
-        assertThrows(LoaderException.class, () -> new PCDLoader(writeFile(hugeCompressed)).load());
+        assertThrows(GeometryDataException.class, () -> new PCDLoader(writeFile(hugeBinary)).load());
+        assertThrows(GeometryDataException.class, () -> new PCDLoader(writeFile(hugeCompressed)).load());
     }
 
     /**
@@ -1166,7 +1166,7 @@ class PCDLoaderTest {
             final var out = new ByteArrayOutputStream();
             new PCDHeader(fields, width, height, points, kind).write(out);
             return out.toByteArray();
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             throw new IOException(e);
         }
     }

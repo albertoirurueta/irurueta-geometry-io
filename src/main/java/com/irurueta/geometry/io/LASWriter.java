@@ -38,13 +38,13 @@ import java.util.Set;
  * The point data record format comes from the data. Version 1.2 (the default, the most compatible) uses format 0, 1
  * (attribute {@code gps_time}), 2 (colors) or 3 (both). Version 1.4 uses format 6, 7 (colors) or 8 (colors and the
  * attribute {@code nir}). With {@link LASVersion#V1_2}, the attribute {@code nir}, a classification above 31 or more
- * points than 32 bits hold make {@link #write()} throw a {@link LoaderException} that says to use
+ * points than 32 bits hold make {@link #write()} throw a {@link GeometryDataException} that says to use
  * {@link LASVersion#V1_4}.
  * <p>
  * The offset of the header is the origin (see {@link PointCloudWriter}), and each coordinate is stored as
  * {@code round(value / scale)} in a 32-bit integer, where {@code value} is relative to the origin. A value that does
- * not fit makes {@link #write()} throw a {@link LoaderException} that says to use a larger scale. The header has the
- * bounds, the counts by return, {@code irurueta-geometry-io} and its version as the generating software, and the
+ * not fit makes {@link #write()} throw a {@link GeometryDataException} that says to use a larger scale. The header has
+ * the bounds, the counts by return, {@code irurueta-geometry-io} and its version as the generating software, and the
  * creation date. Colors are 8-bit values multiplied by 257, so that they fill the 16-bit fields.
  * <p>
  * The attributes named like {@link LASAttribute#getAttributeName()} are held. Their values are rounded and clamped
@@ -381,14 +381,14 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Loads the points and writes them.
      *
-     * @throws LoaderException   if loading fails, writing fails, a lost feature is found and this writer is strict, or
-     *                           the points cannot be written in the requested version or with the scale.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if loading fails, writing fails, a lost feature is found and this writer is strict,
+     *                               or the points cannot be written in the requested version or with the scale.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         Arrays.fill(returnCounts, 0L);
         try {
             super.write();
@@ -429,21 +429,23 @@ public class LASWriter extends PointCloudWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if the points cannot be written in the version.
-     * @throws IOException     if the temporary file cannot be created.
+     * @throws GeometryDataException if the points cannot be written in the version.
+     * @throws IOException           if the temporary file cannot be created.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         final var attributes = summary.getAttributes();
         final var hasGps = attributes.containsKey(LASAttribute.GPS_TIME.getAttributeName());
         final var hasNir = attributes.containsKey(LASAttribute.NIR.getAttributeName());
         final var hasColors = summary.hasColors();
         if (version == LASVersion.V1_2) {
             if (hasNir) {
-                throw new LoaderException("Attribute nir needs LAS 1.4: use LASVersion.V1_4");
+                throw new GeometryDataException("Attribute nir needs LAS 1.4: use LASVersion.V1_4");
             }
             if (summary.getPointCount() > MAX_UNSIGNED_INT) {
-                throw new LoaderException("LAS 1.2 holds up to " + MAX_UNSIGNED_INT + " points: use LASVersion.V1_4");
+                throw new GeometryDataException("LAS 1.2 holds up to " + MAX_UNSIGNED_INT
+                        + " points: use LASVersion.V1_4");
             }
             recordFormat = (hasGps ? 1 : 0) + (hasColors ? 2 : 0);
         } else if (hasNir) {
@@ -464,12 +466,12 @@ public class LASWriter extends PointCloudWriter {
      * @param out     output.
      * @param summary totals found while staging the points.
      * @param chunk   chunk of points whose missing data have been completed.
-     * @throws LoaderException if a coordinate does not fit with the scale, or a classification needs version 1.4.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if a coordinate does not fit with the scale, or a classification needs version 1.4.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
     protected void writePoints(final OutputStream out, final Summary summary, final DataChunk chunk)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         final var coords = chunk.getVerticesCoordinatesData();
         final var count = coords.length / AXES;
         final var recordLength = LASFormat.recordLength(recordFormat);
@@ -516,11 +518,11 @@ public class LASWriter extends PointCloudWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if the header cannot be created.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the header cannot be created.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
-    protected void writeEnd(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeEnd(final OutputStream out, final Summary summary) throws GeometryDataException, IOException {
         pointsOut.close();
         pointsOut = null;
 
@@ -565,10 +567,10 @@ public class LASWriter extends PointCloudWriter {
      * @param values     values of each attribute by ordinal, or null.
      * @param components components of each attribute by ordinal.
      * @param extended   true for record formats 6 to 10.
-     * @throws LoaderException if a value does not fit in version 1.2.
+     * @throws GeometryDataException if a value does not fit in version 1.2.
      */
     private void writeAttributes(final ByteBuffer buffer, final int at, final int point, final float[][] values,
-                                 final int[] components, final boolean extended) throws LoaderException {
+                                 final int[] components, final boolean extended) throws GeometryDataException {
         final var intensity = clamp(value(values, components, LASAttribute.INTENSITY, point), 0, MAX_16_BITS);
         buffer.putShort(at + INTENSITY_OFFSET, (short) intensity);
         final var returnNumber = clamp(value(values, components, LASAttribute.RETURN_NUMBER, point), 0,
@@ -606,7 +608,8 @@ public class LASWriter extends PointCloudWriter {
             }
         } else {
             if (classification > MAX_LEGACY_CLASSIFICATION) {
-                throw new LoaderException("Classification " + classification + " needs LAS 1.4: use LASVersion.V1_4");
+                throw new GeometryDataException("Classification " + classification
+                        + " needs LAS 1.4: use LASVersion.V1_4");
             }
             buffer.put(at + FLAGS_OFFSET, (byte) (returnNumber | returns << SHIFT_3 | direction << SHIFT_SCAN_DIRECTION
                     | edge << SHIFT_EDGE));
@@ -651,12 +654,12 @@ public class LASWriter extends PointCloudWriter {
      *
      * @param coordinate coordinate relative to the origin.
      * @return stored integer.
-     * @throws LoaderException if it does not fit in 32 bits.
+     * @throws GeometryDataException if it does not fit in 32 bits.
      */
-    private int toInteger(final float coordinate) throws LoaderException {
+    private int toInteger(final float coordinate) throws GeometryDataException {
         final var rounded = Math.round(coordinate / scale);
         if (rounded < Integer.MIN_VALUE || rounded > Integer.MAX_VALUE) {
-            throw new LoaderException("Coordinate " + coordinate + " does not fit in 32 bits with scale " + scale
+            throw new GeometryDataException("Coordinate " + coordinate + " does not fit in 32 bits with scale " + scale
                     + ": use a larger scale");
         }
         return (int) rounded;

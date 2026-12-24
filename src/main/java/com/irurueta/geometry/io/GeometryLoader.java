@@ -137,10 +137,10 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      *
      * @param file file to be loaded.
      * @return a loader ready to load provided file.
-     * @throws IOException     if file does not exist or an I/O error occurs.
-     * @throws LoaderException if the file format cannot be determined.
+     * @throws IOException           if file does not exist or an I/O error occurs.
+     * @throws GeometryDataException if the file format cannot be determined.
      */
-    public static GeometryLoader create(final File file) throws IOException, LoaderException {
+    public static GeometryLoader create(final File file) throws IOException, GeometryDataException {
         return create(file, null);
     }
 
@@ -152,14 +152,14 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      * @param file     file to be loaded.
      * @param listener listener to notify start, end and progress events.
      * @return a loader ready to load provided file.
-     * @throws IOException     if file does not exist or an I/O error occurs.
-     * @throws LoaderException if the file format cannot be determined.
+     * @throws IOException           if file does not exist or an I/O error occurs.
+     * @throws GeometryDataException if the file format cannot be determined.
      */
     public static GeometryLoader create(final File file, final GeometryLoaderListener listener)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var format = GeometryFormatDetector.detect(file);
         if (format == null) {
-            throw new LoaderException("Unknown mesh format of file " + file.getName());
+            throw new GeometryDataException("Unknown mesh format of file " + file.getName());
         }
         return switch (format) {
             case PLY -> new PLYLoader(file, listener);
@@ -271,40 +271,40 @@ public abstract class GeometryLoader extends AbstractFileLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    public abstract GeometryLoaderIterator load()
-            throws LockedException, NotReadyException, IOException, LoaderException;
+    public abstract DataChunkIterator load()
+            throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
      * Runs a step of the loading process (started while this loader is
      * locked) and releases the lock if the step fails, so that this loader
      * can be reused after a corrupted or unreadable file.
      * A premature end of data ({@link BufferUnderflowException}) is reported
-     * as a {@link LoaderException}, since it means that file is corrupted.
+     * as a {@link GeometryDataException}, since it means that file is corrupted.
      *
      * @param operation loading step to be executed.
      * @param <T>       type of result returned by the loading step.
      * @return result of the loading step.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     protected <T> T loadReleasingLockOnFailure(
             final LoadOperation<T> operation)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try {
             return operation.run();
         } catch (final BufferUnderflowException e) {
             setLocked(false);
-            throw new LoaderException(e);
-        } catch (final IOException | LoaderException | RuntimeException e) {
+            throw new GeometryDataException(e);
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             setLocked(false);
             throw e;
         }
@@ -315,24 +315,24 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      * this loader if reading fails, so that this loader can be reused after a
      * corrupted or unreadable file.
      * A premature end of data ({@link BufferUnderflowException}) is reported
-     * as a {@link LoaderException}, since it means that file is corrupted.
+     * as a {@link GeometryDataException}, since it means that file is corrupted.
      *
      * @param operation reading step to be executed.
      * @return read chunk of data.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if file is corrupted or cannot be
+     * @throws GeometryDataException if file is corrupted or cannot be
      *                               interpreted.
      * @throws NotAvailableException if no more data is available.
      */
     protected DataChunk readReleasingLockOnFailure(
             final ReadOperation operation)
-            throws IOException, LoaderException, NotAvailableException {
+            throws IOException, GeometryDataException, NotAvailableException {
         try {
             return operation.run();
         } catch (final BufferUnderflowException e) {
             setLocked(false);
-            throw new LoaderException(e);
-        } catch (final IOException | LoaderException
+            throw new GeometryDataException(e);
+        } catch (final IOException | GeometryDataException
                        | NotAvailableException | RuntimeException e) {
             setLocked(false);
             throw e;
@@ -454,7 +454,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
      *
      * @return listener to be set to the iterator.
      */
-    GeometryLoaderIteratorListener createRestartingIteratorListener() {
+    DataChunkIteratorListener createRestartingIteratorListener() {
         return new RestartingIteratorListener();
     }
 
@@ -470,11 +470,11 @@ public abstract class GeometryLoader extends AbstractFileLoader {
          * Executes loading step.
          *
          * @return result of the loading step.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file is corrupted or cannot be
-         *                         interpreted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file is corrupted or cannot be
+         *                               interpreted.
          */
-        T run() throws IOException, LoaderException;
+        T run() throws IOException, GeometryDataException;
     }
 
     /**
@@ -488,19 +488,19 @@ public abstract class GeometryLoader extends AbstractFileLoader {
          *
          * @return read chunk of data.
          * @throws IOException           if an I/O error occurs.
-         * @throws LoaderException       if file is corrupted or cannot be
+         * @throws GeometryDataException if file is corrupted or cannot be
          *                               interpreted.
          * @throws NotAvailableException if no more data is available.
          */
         DataChunk run()
-                throws IOException, LoaderException, NotAvailableException;
+                throws IOException, GeometryDataException, NotAvailableException;
     }
 
     /**
      * Internal listener to be notified when loading process finishes.
      * This listener is used to free resources when loading process finishes.
      */
-    private class RestartingIteratorListener implements GeometryLoaderIteratorListener {
+    private class RestartingIteratorListener implements DataChunkIteratorListener {
 
         /**
          * Method to be notified when the loading process finishes.
@@ -508,7 +508,7 @@ public abstract class GeometryLoader extends AbstractFileLoader {
          * @param iterator iterator loading the file in chunks.
          */
         @Override
-        public void onIteratorFinished(final GeometryLoaderIterator iterator) {
+        public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
             // load method
             try {

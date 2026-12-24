@@ -1001,10 +1001,10 @@ class PointCloudWriterTest {
     void write_whenLoadingFails_keepsExistingOutputAndDeletesTemporaryFile() throws Exception {
         final var output = Files.write(folder.resolve(OUTPUT_NAME), new byte[]{1, 2, 3}).toFile();
         final var loader = createLoader();
-        doThrow(new LoaderException("failure")).when(loader).load();
+        doThrow(new GeometryDataException("failure")).when(loader).load();
         final var writer = createWriter(loader, output, null, null, noFeatures());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertEquals(EXISTING_BYTES, Files.readAllBytes(output.toPath()).length);
         assertEquals(0, countFiles(folder.toFile(), "pointcloud-staging-"));
@@ -1016,13 +1016,13 @@ class PointCloudWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenChunkIsNotValid_throwsLoaderException() throws Exception {
+    void write_whenChunkIsNotValid_throwsGeometryDataException() throws Exception {
         final var chunk = points(THREE_POINTS);
         chunk.setNormalsData(new float[1]);
         final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.NORMALS));
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(writer.isLocked());
     }
 
@@ -1245,8 +1245,8 @@ class PointCloudWriterTest {
      * @return mocked iterator.
      * @throws Exception if something fails.
      */
-    private static GeometryLoaderIterator iteratorOf(final DataChunk... chunks) throws Exception {
-        final var iterator = mock(GeometryLoaderIterator.class);
+    private static DataChunkIterator iteratorOf(final DataChunk... chunks) throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);

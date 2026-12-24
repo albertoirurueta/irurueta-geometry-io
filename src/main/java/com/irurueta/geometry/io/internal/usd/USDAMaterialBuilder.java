@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.AlphaMode;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -105,9 +105,9 @@ final class USDAMaterialBuilder {
      *
      * @param network network of a {@code Material} prim.
      * @return the material, or null if it is the one of the chunks with vertex colors and no material.
-     * @throws LoaderException if a texture reads a set of texture coordinates that is not supported.
+     * @throws GeometryDataException if a texture reads a set of texture coordinates that is not supported.
      */
-    Material build(final USDAModel.Network network) throws LoaderException {
+    Material build(final USDAModel.Network network) throws GeometryDataException {
         final var material = new Material();
         final var surface = surfaceOf(network);
         if (surface == null) {
@@ -152,10 +152,10 @@ final class USDAMaterialBuilder {
      * @param surface surface shader.
      * @param scope   scope of the material.
      * @param target  material that is filled.
-     * @throws LoaderException if a texture is not supported.
+     * @throws GeometryDataException if a texture is not supported.
      */
     private void readBaseColor(final USDAModel.Shader surface, final Scope scope, final Material target)
-            throws LoaderException {
+            throws GeometryDataException {
         final var source = scope.shaderRead(surface, USDFormat.INPUT_DIFFUSE_COLOR);
         if (source != null && USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {
             target.setBaseColorTextureMap(textureOf(source, scope));
@@ -197,10 +197,10 @@ final class USDAMaterialBuilder {
      * @param surface surface shader.
      * @param scope   scope of the material.
      * @param target  material that is filled.
-     * @throws LoaderException if a texture is not supported.
+     * @throws GeometryDataException if a texture is not supported.
      */
     private void readMetallicAndRoughness(final USDAModel.Shader surface, final Scope scope, final Material target)
-            throws LoaderException {
+            throws GeometryDataException {
         final var metallic = scope.shaderRead(surface, USDFormat.INPUT_METALLIC);
         if (metallic != null && USDFormat.SHADER_UV_TEXTURE.equals(metallic.id())) {
             target.setMetallicTextureMap(textureOf(metallic, scope));
@@ -237,10 +237,10 @@ final class USDAMaterialBuilder {
      * @param input   name of the input.
      * @param scope   scope of the material.
      * @param setter  receives the texture, if there is one.
-     * @throws LoaderException if the texture is not supported.
+     * @throws GeometryDataException if the texture is not supported.
      */
     private void readTextureOnly(final USDAModel.Shader surface, final String input, final Scope scope,
-                                 final Consumer<Texture> setter) throws LoaderException {
+                                 final Consumer<Texture> setter) throws GeometryDataException {
         final var source = scope.shaderRead(surface, input);
         if (source != null && USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {
             final var texture = textureOf(source, scope);
@@ -256,10 +256,10 @@ final class USDAMaterialBuilder {
      * @param surface surface shader.
      * @param scope   scope of the material.
      * @param target  material that is filled.
-     * @throws LoaderException if a texture is not supported.
+     * @throws GeometryDataException if a texture is not supported.
      */
     private void readEmissive(final USDAModel.Shader surface, final Scope scope, final Material target)
-            throws LoaderException {
+            throws GeometryDataException {
         final var source = scope.shaderRead(surface, USDFormat.INPUT_EMISSIVE_COLOR);
         if (source != null && USDFormat.SHADER_UV_TEXTURE.equals(source.id())) {
             target.setEmissiveTextureMap(textureOf(source, scope));
@@ -281,9 +281,9 @@ final class USDAMaterialBuilder {
      * @param shader texture shader.
      * @param scope  scope of the material.
      * @return the texture, or null if the shader has no image.
-     * @throws LoaderException if it reads a set of texture coordinates that is not {@code st} or {@code st1}.
+     * @throws GeometryDataException if it reads a set of texture coordinates that is not {@code st} or {@code st1}.
      */
-    private Texture textureOf(final USDAModel.Shader shader, final Scope scope) throws LoaderException {
+    private Texture textureOf(final USDAModel.Shader shader, final Scope scope) throws GeometryDataException {
         final var file = assetOf(shader.values().get(USDFormat.INPUT_FILE));
         if (file == null) {
             return null;
@@ -319,9 +319,9 @@ final class USDAMaterialBuilder {
      * @param reader {@code UsdPrimvarReader_float2} shader.
      * @param scope  scope of the material.
      * @return 0 for {@code st} (or when the name is not known because it is connected) and 1 for {@code st1}.
-     * @throws LoaderException if it reads any other primvar.
+     * @throws GeometryDataException if it reads any other primvar.
      */
-    private static int setOf(final USDAModel.Shader reader, final Scope scope) throws LoaderException {
+    private static int setOf(final USDAModel.Shader reader, final Scope scope) throws GeometryDataException {
         final var name = reader.values().get(USDFormat.INPUT_VARNAME);
         if (name == null || USDFormat.ST.equals(name)) {
             return 0;
@@ -329,7 +329,7 @@ final class USDAMaterialBuilder {
         if (USDFormat.ST1.equals(name)) {
             return 1;
         }
-        throw new LoaderException(MATERIAL_PREFIX + scope.network.path()
+        throw new GeometryDataException(MATERIAL_PREFIX + scope.network.path()
                 + " reads texture coordinates from the primvar '" + name + "', and only '" + USDFormat.ST + "' and '"
                 + USDFormat.ST1 + "' are supported");
     }

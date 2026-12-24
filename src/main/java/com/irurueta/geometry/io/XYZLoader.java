@@ -354,13 +354,13 @@ public class XYZLoader extends PointCloudLoader {
      * Starts the loading process. The layout is detected from the first data lines unless columns are set.
      *
      * @return an iterator to read the file in chunks.
-     * @throws LockedException   if this instance is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file has no points or cannot be interpreted.
+     * @throws LockedException       if this instance is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file has no points or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         // do not leave this loader locked if file cannot be loaded
@@ -447,7 +447,7 @@ public class XYZLoader extends PointCloudLoader {
     /**
      * Iterator that reads the lines of the file and fills chunks of points.
      */
-    private static class XYZLoaderIterator implements GeometryLoaderIterator {
+    private static class XYZLoaderIterator implements DataChunkIterator {
 
         /**
          * Loader that owns this iterator.
@@ -507,7 +507,7 @@ public class XYZLoader extends PointCloudLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Number of lines read so far.
@@ -533,10 +533,10 @@ public class XYZLoader extends PointCloudLoader {
          * Constructor. Detects the layout and reads the first point.
          *
          * @param loader loader that owns this iterator.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file has no points or cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file has no points or cannot be interpreted.
          */
-        XYZLoaderIterator(final XYZLoader loader) throws IOException, LoaderException {
+        XYZLoaderIterator(final XYZLoader loader) throws IOException, GeometryDataException {
             this.loader = loader;
             this.separators = loader.separators;
             this.fileLength = loader.file.length();
@@ -546,7 +546,7 @@ public class XYZLoader extends PointCloudLoader {
             try {
                 detected = loader.columns != null ? XYZLayout.of(loader.columns) : detect();
             } catch (final IllegalArgumentException e) {
-                throw new LoaderException("Cannot determine the columns: " + e.getMessage(), e);
+                throw new GeometryDataException("Cannot determine the columns: " + e.getMessage(), e);
             }
             loader.fileAccess.seek(0);
             layout = detected;
@@ -578,7 +578,7 @@ public class XYZLoader extends PointCloudLoader {
 
             advance();
             if (!hasPending) {
-                throw new LoaderException("The file has no points");
+                throw new GeometryDataException("The file has no points");
             }
             loader.resolveOrigin(pending[xIndex], pending[yIndex], pending[zIndex]);
         }
@@ -588,7 +588,7 @@ public class XYZLoader extends PointCloudLoader {
          *
          * @param listener listener of this iterator.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -607,11 +607,11 @@ public class XYZLoader extends PointCloudLoader {
          *
          * @return next chunk of points.
          * @throws NotAvailableException if there are no more chunks.
-         * @throws LoaderException       if the file cannot be interpreted.
+         * @throws GeometryDataException if the file cannot be interpreted.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (loader.fileAccess == null) {
                 throw new IOException();
             }
@@ -645,10 +645,10 @@ public class XYZLoader extends PointCloudLoader {
          * Reads the points of the next chunk.
          *
          * @return the chunk.
-         * @throws LoaderException if the file cannot be interpreted.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if the file cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             final var max = loader.getEffectiveMaxVerticesInChunk();
             var capacity = ChunkArrays.initialCapacity(max);
             var coords = new float[capacity * COORDS];
@@ -750,10 +750,10 @@ public class XYZLoader extends PointCloudLoader {
         /**
          * Reads lines until a point with finite coordinates is stored in {@link #pending}, or the file ends.
          *
-         * @throws LoaderException if a line cannot be interpreted.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if a line cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void advance() throws LoaderException, IOException {
+        private void advance() throws GeometryDataException, IOException {
             hasPending = false;
             String line;
             while ((line = loader.fileAccess.readLine()) != null) {
@@ -790,9 +790,9 @@ public class XYZLoader extends PointCloudLoader {
          *
          * @param line line to be parsed.
          * @return what the line is.
-         * @throws LoaderException if the line has fewer columns than the layout or a value is not a number.
+         * @throws GeometryDataException if the line has fewer columns than the layout or a value is not a number.
          */
-        private LineStatus parse(final String line) throws LoaderException {
+        private LineStatus parse(final String line) throws GeometryDataException {
             final var length = line.length();
             var i = 0;
             while (i < length && Character.isWhitespace(line.charAt(i))) {
@@ -832,7 +832,7 @@ public class XYZLoader extends PointCloudLoader {
                     // PTS point count
                     return LineStatus.SKIPPED;
                 }
-                throw new LoaderException(LINE + lineNumber + " has " + tokens + " columns, but " + size
+                throw new GeometryDataException(LINE + lineNumber + " has " + tokens + " columns, but " + size
                         + " are required");
             }
 
@@ -848,17 +848,17 @@ public class XYZLoader extends PointCloudLoader {
          * @param start start of the token.
          * @param end   end of the token (exclusive).
          * @param index index of the column.
-         * @throws LoaderException if the value is not a number.
+         * @throws GeometryDataException if the value is not a number.
          */
         private void store(final String line, final int start, final int end, final int index)
-                throws LoaderException {
+                throws GeometryDataException {
             if (layout.column(index) == XYZColumn.SKIP) {
                 return;
             }
             try {
                 pending[index] = Double.parseDouble(line.substring(start, end));
             } catch (final NumberFormatException e) {
-                throw new LoaderException(LINE + lineNumber + ", column " + (index + 1) + " is not a number", e);
+                throw new GeometryDataException(LINE + lineNumber + ", column " + (index + 1) + " is not a number", e);
             }
         }
 

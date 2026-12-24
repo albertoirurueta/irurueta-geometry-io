@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.pcd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -105,18 +105,18 @@ public final class PCDLzf {
     /**
      * Decodes an LZF block keeping only a window of the output in memory.
      *
-     * @param in               stream with the compressed block, which is read for exactly
-     *                         {@code compressedSize} bytes.
-     * @param compressedSize   size in bytes of the compressed block.
-     * @param out              stream where the decoded bytes are written.
-     * @param uncompressedSize expected size in bytes of the decoded block.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the input ends before {@code compressedSize} bytes or in the middle of an
-     *                         instruction, a reference points before the start of the output, or the decoded
-     *                         size is not {@code uncompressedSize}.
+     * @param in                     stream with the compressed block, which is read for exactly
+     *                               {@code compressedSize} bytes.
+     * @param compressedSize         size in bytes of the compressed block.
+     * @param out                    stream where the decoded bytes are written.
+     * @param uncompressedSize       expected size in bytes of the decoded block.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the input ends before {@code compressedSize} bytes or in the middle of an
+     *                               instruction, a reference points before the start of the output, or the decoded
+     *                               size is not {@code uncompressedSize}.
      */
     public static void decode(final InputStream in, final long compressedSize, final OutputStream out,
-                       final long uncompressedSize) throws IOException, LoaderException {
+                       final long uncompressedSize) throws IOException, GeometryDataException {
         final var decoder = new Decoder(in, compressedSize, out, uncompressedSize);
         decoder.run();
     }
@@ -302,10 +302,10 @@ public final class PCDLzf {
         /**
          * Decodes the whole block.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the block is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the block is not valid.
          */
-        void run() throws IOException, LoaderException {
+        void run() throws IOException, GeometryDataException {
             while (consumed < compressedSize) {
                 final var control = next();
                 if (control < MAX_LITERALS) {
@@ -322,7 +322,7 @@ public final class PCDLzf {
                     length += 2;
                     final var offset = ((control & OFFSET_MASK) << BYTE_BITS) + next() + 1;
                     if (offset > produced) {
-                        throw new LoaderException("LZF reference before the start of the data");
+                        throw new GeometryDataException("LZF reference before the start of the data");
                     }
                     ensureOutput(length);
                     for (var k = 0; k < length; k++) {
@@ -331,7 +331,7 @@ public final class PCDLzf {
                 }
             }
             if (produced != uncompressedSize) {
-                throw new LoaderException("LZF size does not match: expected " + uncompressedSize + " but got "
+                throw new GeometryDataException("LZF size does not match: expected " + uncompressedSize + " but got "
                         + produced);
             }
             out.write(pending, 0, pendingCount);
@@ -342,11 +342,11 @@ public final class PCDLzf {
          * Checks that a number of bytes can still be written.
          *
          * @param count number of bytes about to be written.
-         * @throws LoaderException if they exceed the expected size.
+         * @throws GeometryDataException if they exceed the expected size.
          */
-        private void ensureOutput(final int count) throws LoaderException {
+        private void ensureOutput(final int count) throws GeometryDataException {
             if (produced + count > uncompressedSize) {
-                throw new LoaderException("LZF data is longer than the expected " + uncompressedSize + " bytes");
+                throw new GeometryDataException("LZF data is longer than the expected " + uncompressedSize + " bytes");
             }
         }
 
@@ -370,18 +370,18 @@ public final class PCDLzf {
          * Reads the next compressed byte.
          *
          * @return the unsigned byte.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the block ends.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the block ends.
          */
-        private int next() throws IOException, LoaderException {
+        private int next() throws IOException, GeometryDataException {
             if (consumed >= compressedSize) {
-                throw new LoaderException(TRUNCATED);
+                throw new GeometryDataException(TRUNCATED);
             }
             if (inputPos == inputLimit) {
                 final var wanted = (int) Math.min(input.length, compressedSize - consumed);
                 final var read = in.read(input, 0, wanted);
                 if (read <= 0) {
-                    throw new LoaderException(TRUNCATED);
+                    throw new GeometryDataException(TRUNCATED);
                 }
                 inputLimit = read;
                 inputPos = 0;

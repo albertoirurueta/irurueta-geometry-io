@@ -338,13 +338,13 @@ class GeometryLoaderTest {
      * Checks that a PLY file is loaded by a PLY loader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @Test
     void create_whenPlyContent_returnsPlyLoaderThatLoadsFile()
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = copyFixture("ply/pilarAscii.ply", "mesh.dat");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -362,14 +362,14 @@ class GeometryLoaderTest {
      * @param text   file content.
      * @param type   expected loader type.
      * @param format expected format.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @ParameterizedTest
     @MethodSource("sfmFiles")
     void create_whenSfmContent_returnsMatchingLoader(final String name, final String text,
                                                      final Class<?> type, final GeometryFormat format)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var f = tempDir.resolve(name);
         Files.writeString(f, text, StandardCharsets.US_ASCII);
 
@@ -382,11 +382,11 @@ class GeometryLoaderTest {
     /**
      * Checks that a directory with a COLMAP model gets a COLMAP loader.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenColmapDirectory_returnsColmapLoader() throws IOException, LoaderException {
+    void create_whenColmapDirectory_returnsColmapLoader() throws IOException, GeometryDataException {
         Files.writeString(tempDir.resolve("cameras.txt"), "# cameras\n", StandardCharsets.US_ASCII);
 
         try (final var loader = GeometryLoader.create(tempDir.toFile())) {
@@ -398,13 +398,13 @@ class GeometryLoaderTest {
      * Checks that an ASCII STL file is loaded by an STL loader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @Test
     void create_whenAsciiStlContent_returnsStlLoaderThatLoadsFile()
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = copyFixture("stl/pitcher-ascii.stl", "mesh.obj");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -417,14 +417,14 @@ class GeometryLoaderTest {
     /**
      * Checks that a 3DS file is loaded by a 3DS loader, whatever its extension.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @Test
     void create_whenThreeDSContent_returnsThreeDSLoader()
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = copyFixture("3ds/assimp-RotatingCube.3DS", "mesh.dat");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -439,9 +439,9 @@ class GeometryLoaderTest {
      *
      * @param fixture fixture file.
      * @param format  expected format.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @ParameterizedTest
@@ -451,7 +451,7 @@ class GeometryLoaderTest {
             "x3d/authored-cube.x3d,X3D", "splat/spz-hornedlizard-150.spz,SPZ",
             "splat/spz-hornedlizard-150.splat,SPLAT"})
     void create_whenScientificContent_returnsLoaderOfFormat(final String fixture, final GeometryFormat format)
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = copyFixture(fixture, fixture.endsWith(".splat") ? "mesh.splat" : "mesh.dat");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -464,13 +464,13 @@ class GeometryLoaderTest {
      * Checks that a binary STL file is loaded by an STL loader, even without extension.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @Test
     void create_whenBinaryStlContentWithoutExtension_returnsStlLoaderThatLoadsFile()
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = copyFixture("stl/pitcher-bin.stl", "mesh");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -483,10 +483,10 @@ class GeometryLoaderTest {
      * Checks that a binary STL file with a {@code solid} header is loaded by an STL loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenBinaryStlWithSolidHeader_returnsStlLoader() throws IOException, LoaderException {
+    void create_whenBinaryStlWithSolidHeader_returnsStlLoader() throws IOException, GeometryDataException {
         final var content = new byte[EMPTY_BINARY_STL_SIZE];
         final var header = "solid tool".getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(header, 0, content, 0, header.length);
@@ -502,13 +502,13 @@ class GeometryLoaderTest {
      * Checks that an OBJ file is loaded by an OBJ loader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException if the loader is locked.
+     * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
+     * @throws LockedException       if the loader is locked.
      * @throws NotReadyException if the loader is not ready.
      */
     @Test
     void create_whenObjContent_returnsObjLoaderThatLoadsFile()
-            throws IOException, LoaderException, LockedException, NotReadyException {
+            throws IOException, GeometryDataException, LockedException, NotReadyException {
         final var f = tempDir.resolve("mesh.ply");
         Files.writeString(f, OBJ_CONTENT);
 
@@ -523,11 +523,11 @@ class GeometryLoaderTest {
      * Checks that a binary file is read by a binary loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
-     * @throws LockedException if the loader is locked.
+     * @throws GeometryDataException if the format cannot be determined.
+     * @throws LockedException       if the loader is locked.
      */
     @Test
-    void create_whenBinaryContent_returnsBinaryLoader() throws IOException, LoaderException, LockedException {
+    void create_whenBinaryContent_returnsBinaryLoader() throws IOException, GeometryDataException, LockedException {
         final var f = tempDir.resolve("mesh.stl");
         Files.write(f, new byte[]{BINARY_VERSION, 1, 2, 3});
 
@@ -542,10 +542,10 @@ class GeometryLoaderTest {
      * Checks that a binary v3 file is read by a binary loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenBinaryV3Content_returnsBinaryLoader() throws IOException, LoaderException {
+    void create_whenBinaryV3Content_returnsBinaryLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("mesh.stl");
         Files.write(f, new BinaryV3TestFileBuilder().addChunk(BinaryV3TestFileBuilder.Chunk.triangle()).build());
 
@@ -558,10 +558,10 @@ class GeometryLoaderTest {
      * Checks that a JSON v2 file is read by a JSON loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenJsonContent_returnsJsonLoader() throws IOException, LoaderException {
+    void create_whenJsonContent_returnsJsonLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("mesh.txt");
         Files.writeString(f, "{\"format\":\"irurueta-geometry-io\",\"version\":2,\"chunks\":[]}");
 
@@ -575,10 +575,10 @@ class GeometryLoaderTest {
      * Checks that a glTF file is read by a glTF loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenGltfContent_returnsGltfLoader() throws IOException, LoaderException {
+    void create_whenGltfContent_returnsGltfLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("mesh.txt");
         Files.writeString(f, "{\"asset\":{\"version\":\"2.0\"}}");
 
@@ -601,7 +601,7 @@ class GeometryLoaderTest {
         chunk.setIndicesData(new int[]{0, 1, 2});
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, false).when(iterator).hasNext();
         doReturn(chunk).when(iterator).next();
         doReturn(iterator).when(source).load();
@@ -634,11 +634,11 @@ class GeometryLoaderTest {
     /**
      * Checks that a text point cloud is loaded by an {@link XYZLoader}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenNumericTable_returnsXyzLoader() throws IOException, LoaderException {
+    void create_whenNumericTable_returnsXyzLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("cloud.dat");
         Files.writeString(f, "1 2 3\n4 5 6\n7 8 9\n");
 
@@ -650,11 +650,11 @@ class GeometryLoaderTest {
     /**
      * Checks that a PCD file is loaded by a {@link PCDLoader}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenPcdContent_returnsPcdLoader() throws IOException, LoaderException {
+    void create_whenPcdContent_returnsPcdLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("cloud.dat");
         Files.writeString(f, "# .PCD v0.7 - Point Cloud Data file format\nVERSION 0.7\n");
 
@@ -666,11 +666,11 @@ class GeometryLoaderTest {
     /**
      * Checks that an E57 file is loaded by an {@link E57Loader}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenE57Content_returnsE57Loader() throws IOException, LoaderException {
+    void create_whenE57Content_returnsE57Loader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("cloud.dat");
         Files.writeString(f, "ASTM-E57 content");
 
@@ -682,11 +682,11 @@ class GeometryLoaderTest {
     /**
      * Checks that a LAS file is loaded by a {@link LASLoader}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenLasContent_returnsLasLoader() throws IOException, LoaderException {
+    void create_whenLasContent_returnsLasLoader() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("cloud.dat");
         Files.writeString(f, "LASF content");
 
@@ -698,11 +698,11 @@ class GeometryLoaderTest {
     /**
      * Checks that a LAZ file is detected as LAS and that loading it gives a clear error.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenLazFile_loadFailsWithClearError() throws IOException, LoaderException {
+    void create_whenLazFile_loadFailsWithClearError() throws IOException, GeometryDataException {
         final var header = new byte[LAS_HEADER_SIZE];
         System.arraycopy("LASF".getBytes(StandardCharsets.US_ASCII), 0, header, 0, LAS_MAGIC_LENGTH);
         header[LAS_VERSION_MAJOR_OFFSET] = 1;
@@ -720,7 +720,7 @@ class GeometryLoaderTest {
 
         try (final var loader = GeometryLoader.create(f.toFile())) {
             assertInstanceOf(LASLoader.class, loader);
-            final var e = assertThrows(LoaderException.class, loader::load);
+            final var e = assertThrows(GeometryDataException.class, loader::load);
             assertEquals(LASLoader.LAZ_NOT_SUPPORTED, e.getMessage());
         }
     }
@@ -729,10 +729,10 @@ class GeometryLoaderTest {
      * Checks that the extension is used, ignoring case, when content is not recognised.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenUnrecognisedContentAndMixedCaseExtension_usesExtension() throws IOException, LoaderException {
+    void create_whenUnrecognisedContentAndMixedCaseExtension_usesExtension() throws IOException, GeometryDataException {
         final var f = tempDir.resolve("mesh.PlY");
         Files.writeString(f, "not a mesh\n");
 
@@ -745,10 +745,10 @@ class GeometryLoaderTest {
      * Checks that the provided listener is set on the created loader.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenListener_setsListener() throws IOException, LoaderException {
+    void create_whenListener_setsListener() throws IOException, GeometryDataException {
         final var f = createSmallFile("mesh.obj");
         final var listener = mock(GeometryLoaderListener.class);
 
@@ -761,10 +761,10 @@ class GeometryLoaderTest {
      * Checks that no listener is set when none is provided.
      *
      * @throws IOException if an I/O error occurs.
-     * @throws LoaderException if the format cannot be determined.
+     * @throws GeometryDataException if the format cannot be determined.
      */
     @Test
-    void create_whenNoListener_leavesListenerUnset() throws IOException, LoaderException {
+    void create_whenNoListener_leavesListenerUnset() throws IOException, GeometryDataException {
         final var f = createSmallFile("mesh.obj");
 
         try (final var loader = GeometryLoader.create(f)) {
@@ -778,10 +778,10 @@ class GeometryLoaderTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void create_whenUnknownFormat_throwsLoaderException() throws IOException {
+    void create_whenUnknownFormat_throwsGeometryDataException() throws IOException {
         final var f = createSmallFile("mesh.txt");
 
-        assertThrows(LoaderException.class, () -> GeometryLoader.create(f));
+        assertThrows(GeometryDataException.class, () -> GeometryLoader.create(f));
     }
 
     /**

@@ -65,7 +65,7 @@ import static org.mockito.Mockito.mock;
  * is written in every target format. The features reported as lost are compared with {@link #EXPECTED_LOST}, which is
  * the table of {@code conversion.adoc}: one row for each source format and one column for each target format. A cell
  * lists the features that the target cannot hold and the writer must report, and {@link #UNSUPPORTED} marks the
- * pairs that fail with a {@link LoaderException}.
+ * pairs that fail with a {@link GeometryDataException}.
  * <p>
  * Notes on the sources: the transform of the binary source is the identity, so the triangles can be compared without
  * applying it. Textures of the binary sources have an image but no file name. A source with a material library is
@@ -1932,7 +1932,7 @@ class FormatConversionTest {
         final var file = createSource(folder, source);
 
         if (expected == UNSUPPORTED) {
-            assertThrows(LoaderException.class, () -> convert(file, target, true));
+            assertThrows(GeometryDataException.class, () -> convert(file, target, true));
         } else {
             assertEquals(expected, convert(file, target, true).lost());
         }
@@ -2197,8 +2197,8 @@ class FormatConversionTest {
     }
 
     /**
-     * Checks that infinite values, which are written as {@code null} in plain text and kept in base64, survive the round
-     * trip to JSON with base64 arrays.
+     * Checks that infinite values, which are written as {@code null} in plain text and kept in base64, survive the
+     * round trip to JSON with base64 arrays.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2588,8 +2588,9 @@ class FormatConversionTest {
 
     /**
      * Checks that a chunk read back after a conversion to USDA has the data of the original one, once the transform
-     * has been applied to both. The names that the source lacks are given by the writer. The 8-bit colours of the source are lost, because the same chunk has float colours,
-     * which the mapping writes instead, multiplied by the base colour.
+     * has been applied to both. The names that the source lacks are given by the writer. The 8-bit colours of the
+     * source are lost, because the same chunk has float colours, which the mapping writes instead, multiplied by the
+     * base colour.
      *
      * @param original chunk of the source.
      * @param actual   chunk read back.

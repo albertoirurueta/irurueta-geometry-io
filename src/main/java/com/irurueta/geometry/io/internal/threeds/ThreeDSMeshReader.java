@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -140,14 +140,15 @@ public final class ThreeDSMeshReader {
      * @param materialIndices index of each material by name.
      * @param mesh            mesh where data is stored; it is reset first and its arrays are reused.
      * @return true if the object has points and faces, false otherwise.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed, a coordinate is not finite (also after reflecting a mirrored
-     *                         object), a face refers to a point that does not exist, a material group refers to a
-     *                         face that does not exist or the smoothing groups are fewer than the faces.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed, a coordinate is not finite (also after reflecting a
+     *                               mirrored object), a face refers to a point that does not exist, a material group
+     *                               refers to a face that does not exist or the smoothing groups are fewer than the
+     *                               faces.
      */
     public boolean read(final AbstractFileAccess fileAccess, final ThreeDSChunk triObject, final String name,
                  final Map<String, Integer> materialIndices, final ThreeDSMesh mesh)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         mesh.reset();
         mesh.setName(name);
 
@@ -181,7 +182,8 @@ public final class ThreeDSMeshReader {
         final var length = faceCount * CORNERS;
         for (var i = 0; i < length; i++) {
             if (faces[i] >= vertexCount) {
-                throw new LoaderException("Face index " + faces[i] + " out of range of " + vertexCount + " points");
+                throw new GeometryDataException("Face index " + faces[i] + " out of range of " + vertexCount
+                        + " points");
             }
         }
         if (mesh.isMirrored()) {
@@ -196,11 +198,11 @@ public final class ThreeDSMeshReader {
      * @param fileAccess file access to read from.
      * @param chunk      chunk being read.
      * @param mesh       mesh to store the points in.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is too short or a coordinate is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short or a coordinate is not finite.
      */
     private void readPoints(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk, final ThreeDSMesh mesh)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);
         final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
         ThreeDSChunkReader.require(fileAccess, chunk, (long) count * POSITION_BYTES);
@@ -210,7 +212,7 @@ public final class ThreeDSMeshReader {
         readFloats(fileAccess, coords, count * CORNERS);
         for (var i = 0; i < count * CORNERS; i++) {
             if (!Float.isFinite(coords[i])) {
-                throw new LoaderException("Non finite coordinate in chunk at position "
+                throw new GeometryDataException("Non finite coordinate in chunk at position "
                         + chunk.getStartStreamPosition());
             }
         }
@@ -224,11 +226,11 @@ public final class ThreeDSMeshReader {
      * @param chunk      chunk being read.
      * @param mesh       mesh to store the texture coordinates in.
      * @return number of texture coordinates read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is too short.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
      */
     private int readTexCoords(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
-                              final ThreeDSMesh mesh) throws IOException, LoaderException {
+                              final ThreeDSMesh mesh) throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);
         final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
         ThreeDSChunkReader.require(fileAccess, chunk, (long) count * TEX_COORD_BYTES);
@@ -245,11 +247,11 @@ public final class ThreeDSMeshReader {
      * @param fileAccess file access to read from.
      * @param chunk      chunk being read.
      * @param mesh       mesh whose mirrored flag is set.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is too short.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
      */
     private void readMatrix(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
-                            final ThreeDSMesh mesh) throws IOException, LoaderException {
+                            final ThreeDSMesh mesh) throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, MATRIX_BYTES);
         readBlock(fileAccess, MATRIX_BYTES);
         final var m = new float[MATRIX_FLOATS];
@@ -289,9 +291,9 @@ public final class ThreeDSMeshReader {
      *
      * @param coords      coordinates, three floats per point, modified in place.
      * @param vertexCount number of points.
-     * @throws LoaderException if a reflected coordinate is not finite.
+     * @throws GeometryDataException if a reflected coordinate is not finite.
      */
-    private void reflect(final float[] coords, final int vertexCount) throws LoaderException {
+    private void reflect(final float[] coords, final int vertexCount) throws GeometryDataException {
         for (var v = 0; v < vertexCount; v++) {
             final var pos = v * CORNERS;
             var local = 0.0;
@@ -301,7 +303,7 @@ public final class ThreeDSMeshReader {
             for (var k = 0; k < MATRIX_ROW; k++) {
                 final var value = (float) (coords[pos + k] - REFLECTION * local * mirrorAxis[k]);
                 if (!Float.isFinite(value)) {
-                    throw new LoaderException("Non finite coordinate after reflecting a mirrored object");
+                    throw new GeometryDataException("Non finite coordinate after reflecting a mirrored object");
                 }
                 coords[pos + k] = value;
             }
@@ -315,12 +317,12 @@ public final class ThreeDSMeshReader {
      * @param chunk           chunk being read.
      * @param materialIndices index of each material by name.
      * @param mesh            mesh to store the faces in.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk or one of its children is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk or one of its children is malformed.
      */
     private void readFaces(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
                            final Map<String, Integer> materialIndices, final ThreeDSMesh mesh)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);
         final var count = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
         ThreeDSChunkReader.require(fileAccess, chunk, (long) count * FACE_BYTES);
@@ -365,12 +367,12 @@ public final class ThreeDSMeshReader {
      * @param chunk           chunk being read.
      * @param materialIndices index of each material by name.
      * @param mesh            mesh whose face materials are set.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is malformed or a face index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is malformed or a face index is out of range.
      */
     private void readMaterialGroup(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
                                    final Map<String, Integer> materialIndices, final ThreeDSMesh mesh)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var materialName = ThreeDSChunkReader.readName(fileAccess, chunk.getEndStreamPosition());
         final int material = materialIndices.getOrDefault(materialName, -1);
         ThreeDSChunkReader.require(fileAccess, chunk, COUNT_BYTES);
@@ -386,7 +388,7 @@ public final class ThreeDSMeshReader {
             for (var i = 0; i < n; i++) {
                 final var face = Short.toUnsignedInt(buffer.getShort(i * INDEX_BYTES));
                 if (face >= faceCount) {
-                    throw new LoaderException("Material group refers to face " + face + " of " + faceCount);
+                    throw new GeometryDataException("Material group refers to face " + face + " of " + faceCount);
                 }
                 materials[face] = material;
             }
@@ -400,11 +402,11 @@ public final class ThreeDSMeshReader {
      * @param fileAccess file access to read from.
      * @param chunk      chunk being read.
      * @param mesh       mesh whose smoothing groups are set.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk has fewer masks than faces.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk has fewer masks than faces.
      */
     private void readSmoothGroups(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk,
-                                  final ThreeDSMesh mesh) throws IOException, LoaderException {
+                                  final ThreeDSMesh mesh) throws IOException, GeometryDataException {
         final var faceCount = mesh.getFaceCount();
         ThreeDSChunkReader.require(fileAccess, chunk, (long) faceCount * MASK_BYTES);
 
@@ -427,11 +429,11 @@ public final class ThreeDSMeshReader {
      * @param fileAccess file access to read from.
      * @param target     array where floats are stored from index 0.
      * @param count      number of floats to read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data ends prematurely.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data ends prematurely.
      */
     private void readFloats(final AbstractFileAccess fileAccess, final float[] target, final int count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var done = 0;
         while (done < count) {
             final var n = Math.min(count - done, BLOCK_SIZE / Float.BYTES);
@@ -447,16 +449,16 @@ public final class ThreeDSMeshReader {
      *
      * @param fileAccess file access to read from.
      * @param length number of bytes to read, at most {@link #BLOCK_SIZE}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data ends prematurely.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data ends prematurely.
      */
     private void readBlock(final AbstractFileAccess fileAccess, final int length)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var done = 0;
         while (done < length) {
             final var read = fileAccess.read(block, done, length - done);
             if (read <= 0) {
-                throw new LoaderException("Unexpected end of file");
+                throw new GeometryDataException("Unexpected end of file");
             }
             done += read;
         }

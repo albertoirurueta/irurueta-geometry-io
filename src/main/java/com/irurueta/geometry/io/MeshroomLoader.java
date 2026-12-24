@@ -77,7 +77,7 @@ import java.util.Map;
  * landmarks with their observations. A file without {@code structure} (such as {@code cameras.sfm}) has no points.
  * Meshroom stores observations per landmark, so {@link #images()} returns images without observations
  * ({@link #hasImageObservations()} is false). A far origin is subtracted from the coordinates of {@link #load()}.
- * A malformed document is a {@link LoaderException} with the byte position of the error.
+ * A malformed document is a {@link GeometryDataException} with the byte position of the error.
  * <p>
  * This class is needed because neither {@code irurueta-geometry} nor the JDK read these files.
  */
@@ -385,7 +385,7 @@ public class MeshroomLoader extends SfMLoader {
                 parser.skipValue();
             }
             return false;
-        } catch (final IOException | LoaderException e) {
+        } catch (final IOException | GeometryDataException e) {
             return false;
         }
     }
@@ -394,14 +394,14 @@ public class MeshroomLoader extends SfMLoader {
      * Gets the number of images, which are the views that have a pose.
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getImageCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (imageCount < 0) {
             final var found = layout();
@@ -421,14 +421,14 @@ public class MeshroomLoader extends SfMLoader {
      * Gets the number of sparse points, which are the landmarks of {@code structure}.
      *
      * @return number of points.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getPointCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (pointCount < 0) {
             final var found = layout();
@@ -471,13 +471,13 @@ public class MeshroomLoader extends SfMLoader {
      * Starts loading the sparse points.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(MeshroomLoaderIterator::new);
@@ -495,11 +495,11 @@ public class MeshroomLoader extends SfMLoader {
      * Reads the cameras from {@code intrinsics}.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+    protected List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         final var found = layout();
         final var result = new ArrayList<SfMCamera>();
         if (found.intrinsics() >= 0) {
@@ -519,17 +519,17 @@ public class MeshroomLoader extends SfMLoader {
      * Opens an iterator over the images.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMImageIterator openImages() throws IOException, LoaderException {
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
         final var found = layout();
         final var poses = readPoses(found);
         final var session = new Session();
         try {
             return new ImageIterator(new Lookahead<>(new ImageSource(session.parser, poses, found.views()), session));
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             session.close();
             throw e;
         }
@@ -539,16 +539,16 @@ public class MeshroomLoader extends SfMLoader {
      * Opens an iterator over the tracks.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMTrackIterator openTracks() throws IOException, LoaderException {
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
         final var found = layout();
         final var session = new Session();
         try {
             return new TrackIterator(new Lookahead<>(new TrackSource(session.parser, found.structure()), session));
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             session.close();
             throw e;
         }
@@ -572,8 +572,8 @@ public class MeshroomLoader extends SfMLoader {
      * @param message description of the error.
      * @return exception that includes the position.
      */
-    private static LoaderException errorAt(final JsonParser parser, final String message) {
-        return new LoaderException(message + " at byte position " + parser.getPosition());
+    private static GeometryDataException errorAt(final JsonParser parser, final String message) {
+        return new GeometryDataException(message + " at byte position " + parser.getPosition());
     }
 
     /**
@@ -581,10 +581,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the number.
      * @return the number, which is finite.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not a finite number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not a finite number.
      */
-    private static double nextNumber(final JsonParser parser) throws IOException, LoaderException {
+    private static double nextNumber(final JsonParser parser) throws IOException, GeometryDataException {
         final double value;
         switch (parser.peek()) {
             case NUMBER -> value = parser.nextDouble();
@@ -603,9 +603,9 @@ public class MeshroomLoader extends SfMLoader {
      * @param parser parser, for the position of errors.
      * @param text   text.
      * @return the number.
-     * @throws LoaderException if the text is not a number.
+     * @throws GeometryDataException if the text is not a number.
      */
-    private static double parseNumber(final JsonParser parser, final String text) throws LoaderException {
+    private static double parseNumber(final JsonParser parser, final String text) throws GeometryDataException {
         try {
             return Double.parseDouble(text);
         } catch (final NumberFormatException e) {
@@ -618,10 +618,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the integer.
      * @return the integer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not an integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer.
      */
-    private static long nextInteger(final JsonParser parser) throws IOException, LoaderException {
+    private static long nextInteger(final JsonParser parser) throws IOException, GeometryDataException {
         switch (parser.peek()) {
             case NUMBER -> {
                 return parser.nextLong();
@@ -643,10 +643,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the integer.
      * @return the integer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not an integer or is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer or is out of range.
      */
-    private static int nextInt(final JsonParser parser) throws IOException, LoaderException {
+    private static int nextInt(final JsonParser parser) throws IOException, GeometryDataException {
         final var value = nextInteger(parser);
         if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
             throw errorAt(parser, "Integer out of range");
@@ -659,10 +659,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the value.
      * @return values, one if the value is a number.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a value is not a number or the array is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not a number or the array is too long.
      */
-    private static double[] nextNumbers(final JsonParser parser) throws IOException, LoaderException {
+    private static double[] nextNumbers(final JsonParser parser) throws IOException, GeometryDataException {
         if (parser.peek() == JsonParser.Token.STRING) {
             // AliceVision writes an empty string where there are no values (e.g. the distortion of a pinhole)
             final var text = parser.nextString().trim();
@@ -697,11 +697,11 @@ public class MeshroomLoader extends SfMLoader {
      * @param count  expected number of values.
      * @param what   description of the values, for errors.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array has another length.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array has another length.
      */
     private static double[] nextExactNumbers(final JsonParser parser, final int count, final String what)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var values = nextNumbers(parser);
         if (values.length != count) {
             throw errorAt(parser, "Expected " + count + " values in " + what);
@@ -728,9 +728,10 @@ public class MeshroomLoader extends SfMLoader {
      * @param parser   parser, for the position of errors.
      * @param rotation 9 values.
      * @return normalised quaternion.
-     * @throws LoaderException if it is not a rotation.
+     * @throws GeometryDataException if it is not a rotation.
      */
-    private static Quaternion toQuaternion(final JsonParser parser, final double[] rotation) throws LoaderException {
+    private static Quaternion toQuaternion(final JsonParser parser, final double[] rotation)
+            throws GeometryDataException {
         try {
             final var matrix = new Matrix(AXES, AXES);
             for (var i = 0; i < AXES; i++) {
@@ -742,7 +743,7 @@ public class MeshroomLoader extends SfMLoader {
             q.normalize();
             return q;
         } catch (final InvalidRotationMatrixException | WrongSizeException e) {
-            throw new LoaderException("Invalid rotation at byte position " + parser.getPosition(), e);
+            throw new GeometryDataException("Invalid rotation at byte position " + parser.getPosition(), e);
         }
     }
 
@@ -766,10 +767,10 @@ public class MeshroomLoader extends SfMLoader {
      * document and stores the positions of the arrays and the version.
      *
      * @return layout.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    private synchronized Layout layout() throws IOException, LoaderException {
+    private synchronized Layout layout() throws IOException, GeometryDataException {
         if (layout == null) {
             layout = scan();
         }
@@ -780,10 +781,10 @@ public class MeshroomLoader extends SfMLoader {
      * Makes one pass over the top-level object.
      *
      * @return layout of the document.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    private Layout scan() throws IOException, LoaderException {
+    private Layout scan() throws IOException, GeometryDataException {
         var version = new int[0];
         var views = -1L;
         var intrinsics = -1L;
@@ -814,10 +815,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the value.
      * @return position of the array, or -1 if the value is null.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is neither an array nor null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is neither an array nor null.
      */
-    private static long arrayPosition(final JsonParser parser) throws IOException, LoaderException {
+    private static long arrayPosition(final JsonParser parser) throws IOException, GeometryDataException {
         final var token = parser.peek();
         if (token == JsonParser.Token.NULL) {
             parser.nextNull();
@@ -837,10 +838,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param parser parser, positioned at the value.
      * @return major and minor numbers, or an empty array if the version is unknown.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
      */
-    private static int[] readVersion(final JsonParser parser) throws IOException, LoaderException {
+    private static int[] readVersion(final JsonParser parser) throws IOException, GeometryDataException {
         final var token = parser.peek();
         if (token == JsonParser.Token.STRING) {
             final var parts = parser.nextString().trim().split("\\.");
@@ -867,10 +868,10 @@ public class MeshroomLoader extends SfMLoader {
      *
      * @param found layout of the document.
      * @return map of poses.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the poses are malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the poses are malformed.
      */
-    private Map<Long, Pose> readPoses(final Layout found) throws IOException, LoaderException {
+    private Map<Long, Pose> readPoses(final Layout found) throws IOException, GeometryDataException {
         final var poses = new HashMap<Long, Pose>();
         if (found.poses() >= 0) {
             try (var session = new Session()) {
@@ -919,11 +920,11 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param parser parser, positioned at the element.
          * @param poses  map where the pose is added.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the element is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed.
          */
         private static void parse(final JsonParser parser, final Map<Long, Pose> poses)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             parser.beginObject();
             var id = 0L;
             var hasId = false;
@@ -1030,10 +1031,10 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param parser parser, positioned at the element.
          * @return the values.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the element is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed.
          */
-        private static Intrinsic parse(final JsonParser parser) throws IOException, LoaderException {
+        private static Intrinsic parse(final JsonParser parser) throws IOException, GeometryDataException {
             final var result = new Intrinsic();
             var hasId = false;
             parser.beginObject();
@@ -1070,10 +1071,10 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param parser parser, positioned at the value.
          * @return null.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the value is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is malformed.
          */
-        private static String skipped(final JsonParser parser) throws IOException, LoaderException {
+        private static String skipped(final JsonParser parser) throws IOException, GeometryDataException {
             parser.skipValue();
             return null;
         }
@@ -1194,11 +1195,11 @@ public class MeshroomLoader extends SfMLoader {
          * @param parser       parser, positioned at the element.
          * @param observations true to keep the observations, false to only count them.
          * @return the landmark.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the element is malformed or has no position.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed or has no position.
          */
         private static Landmark parse(final JsonParser parser, final boolean observations)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             final var result = new Landmark();
             parser.beginObject();
             while (parser.hasNext()) {
@@ -1228,11 +1229,11 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param parser parser, positioned at the array.
          * @param keep   true to keep the observations, false to only count them.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is malformed.
          */
         private void parseObservations(final JsonParser parser, final boolean keep)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             parser.beginArray();
             while (parser.hasNext()) {
                 if (keep) {
@@ -1249,10 +1250,10 @@ public class MeshroomLoader extends SfMLoader {
          * Reads and stores an observation.
          *
          * @param parser parser, positioned at the observation.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the observation is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the observation is malformed.
          */
-        private void parseObservation(final JsonParser parser) throws IOException, LoaderException {
+        private void parseObservation(final JsonParser parser) throws IOException, GeometryDataException {
             var image = 0L;
             var feature = -1;
             var x = Double.NaN;
@@ -1339,10 +1340,10 @@ public class MeshroomLoader extends SfMLoader {
          * Positions the parser at the first element of an array that is a member of the top-level object.
          *
          * @param position position of the array.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the value is not an array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
          */
-        private void openArray(final long position) throws IOException, LoaderException {
+        private void openArray(final long position) throws IOException, GeometryDataException {
             parser.seek(position, 1);
             parser.beginArray();
         }
@@ -1360,10 +1361,10 @@ public class MeshroomLoader extends SfMLoader {
          * Reads the next element.
          *
          * @return the element, or null at the end.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the document is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document is malformed.
          */
-        T next() throws IOException, LoaderException;
+        T next() throws IOException, GeometryDataException;
     }
 
     /**
@@ -1392,11 +1393,11 @@ public class MeshroomLoader extends SfMLoader {
          * @param parser   parser.
          * @param poses    poses by pose id.
          * @param position position of the array of views, negative if absent.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the value is not an array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
          */
         private ImageSource(final JsonParser parser, final Map<Long, Pose> poses, final long position)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             this.parser = parser;
             this.poses = poses;
             this.present = position >= 0;
@@ -1410,7 +1411,7 @@ public class MeshroomLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws IOException, LoaderException {
+        public SfMImage next() throws IOException, GeometryDataException {
             while (present && parser.hasNext()) {
                 parser.beginObject();
                 var viewId = 0L;
@@ -1483,10 +1484,10 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param parser   parser.
          * @param position position of the array of landmarks, negative if absent.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the value is not an array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
          */
-        private TrackSource(final JsonParser parser, final long position) throws IOException, LoaderException {
+        private TrackSource(final JsonParser parser, final long position) throws IOException, GeometryDataException {
             this.parser = parser;
             this.present = position >= 0;
             if (present) {
@@ -1499,7 +1500,7 @@ public class MeshroomLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws IOException, LoaderException {
+        public SfMTrack next() throws IOException, GeometryDataException {
             if (present && parser.hasNext()) {
                 return Landmark.parse(parser, true).toTrack();
             }
@@ -1540,10 +1541,10 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param source   source of elements.
          * @param resource resource released when closed.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the document is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document is malformed.
          */
-        private Lookahead(final Source<T> source, final Closeable resource) throws IOException, LoaderException {
+        private Lookahead(final Source<T> source, final Closeable resource) throws IOException, GeometryDataException {
             this.source = source;
             this.resource = resource;
             this.pending = source.next();
@@ -1562,25 +1563,25 @@ public class MeshroomLoader extends SfMLoader {
          * Returns the next element and reads the following one.
          *
          * @return next element.
-         * @throws LoaderException if there is no more or the document is malformed.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if there is no more or the document is malformed.
+         * @throws IOException           if an I/O error occurs.
          */
-        private T next() throws LoaderException, IOException {
+        private T next() throws GeometryDataException, IOException {
             if (failure != null) {
                 final var error = failure;
                 failure = null;
                 if (error instanceof IOException io) {
                     throw io;
                 }
-                throw (LoaderException) error;
+                throw (GeometryDataException) error;
             }
             if (pending == null) {
-                throw new LoaderException("No more elements");
+                throw new GeometryDataException("No more elements");
             }
             final var result = pending;
             try {
                 pending = source.next();
-            } catch (final IOException | LoaderException e) {
+            } catch (final IOException | GeometryDataException e) {
                 pending = null;
                 failure = e;
             }
@@ -1630,7 +1631,7 @@ public class MeshroomLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws LoaderException, IOException {
+        public SfMImage next() throws GeometryDataException, IOException {
             return elements.next();
         }
 
@@ -1674,7 +1675,7 @@ public class MeshroomLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws LoaderException, IOException {
+        public SfMTrack next() throws GeometryDataException, IOException {
             return elements.next();
         }
 
@@ -1692,7 +1693,7 @@ public class MeshroomLoader extends SfMLoader {
     /**
      * Iterator over the chunks of points.
      */
-    private final class MeshroomLoaderIterator implements GeometryLoaderIterator {
+    private final class MeshroomLoaderIterator implements DataChunkIterator {
 
         /**
          * Session, null once released.
@@ -1727,15 +1728,15 @@ public class MeshroomLoader extends SfMLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener iteratorListener;
+        private DataChunkIteratorListener iteratorListener;
 
         /**
          * Constructor. It positions the parser at the first landmark.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private MeshroomLoaderIterator() throws IOException, LoaderException {
+        private MeshroomLoaderIterator() throws IOException, GeometryDataException {
             final var found = layout();
             fileLength = file.length();
             session = new Session();
@@ -1744,7 +1745,7 @@ public class MeshroomLoader extends SfMLoader {
                     session.openArray(found.structure());
                     more = session.parser.hasNext();
                 }
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -1762,7 +1763,7 @@ public class MeshroomLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!more) {
                 throw new NotAvailableException();
             }
@@ -1774,7 +1775,7 @@ public class MeshroomLoader extends SfMLoader {
          *
          * @param newListener listener.
          */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
+        private void setListener(final DataChunkIteratorListener newListener) {
             this.iteratorListener = newListener;
         }
 
@@ -1795,10 +1796,10 @@ public class MeshroomLoader extends SfMLoader {
          * Reads a chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             try {
                 final var parser = session.parser;
                 final var max = getEffectiveMaxVerticesInChunk();
@@ -1842,7 +1843,7 @@ public class MeshroomLoader extends SfMLoader {
                     }
                 }
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 more = false;
                 release();
                 throw e;

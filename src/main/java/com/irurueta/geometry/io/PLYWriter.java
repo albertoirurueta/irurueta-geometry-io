@@ -49,8 +49,8 @@ import java.util.Set;
  * Positions, normals, colors (with alpha if any chunk has it), texture coordinates, extra vertex attributes, triangles,
  * lines (as edges) and points are written, with the transform of each chunk applied. The image of a texture is
  * referenced by a {@code comment TextureFile} line of the header and, when writing to a file, it is copied next to the
- * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when only some
- * of the faces have a texture (-1 for the faces without it).
+ * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when
+ * only some of the faces have a texture (-1 for the faces without it).
  * Features that PLY cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}).
  * <p>
  * Chunks that lack a property that other chunks have get 0 in normals, texture coordinates and attributes, and 255 in
@@ -448,14 +448,14 @@ public class PLYWriter extends GeometryWriter {
     /**
      * Loads the mesh and writes it as a PLY file.
      *
-     * @throws LoaderException   if loading fails, the mesh cannot be written (more than 2^32 - 1 vertices) or a lost
-     *                           feature is found and this writer is strict.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if loading fails, the mesh cannot be written (more than 2^32 - 1 vertices) or a
+     *                               lost feature is found and this writer is strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
@@ -617,7 +617,8 @@ public class PLYWriter extends GeometryWriter {
                     summary.untexturedPoints |= textureNumber == NO_TEXTURE
                             && applied.getPrimitiveType() == PrimitiveType.POINTS;
                     if (summary.vertexCount > MAX_VERTICES) {
-                        throw new LoaderException("PLY files cannot have more than " + MAX_VERTICES + " vertices");
+                        throw new GeometryDataException("PLY files cannot have more than " + MAX_VERTICES
+                                + " vertices");
                     }
                     writer.writeChunk(reduce(applied, textureNumber));
                 }

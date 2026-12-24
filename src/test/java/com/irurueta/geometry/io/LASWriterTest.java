@@ -824,12 +824,12 @@ class LASWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenVersion12AndNir_throwsLoaderExceptionThatSaysV14() throws Exception {
+    void write_whenVersion12AndNir_throwsGeometryDataExceptionThatSaysV14() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("nir", 1, new float[]{1, 2, 3}));
         final var writer = new LASWriter(createLoader(chunk), output);
 
-        final var e = assertThrows(LoaderException.class, writer::write);
+        final var e = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(e.getMessage().contains("V1_4"));
         assertFalse(output.exists());
@@ -842,12 +842,12 @@ class LASWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenVersion12AndClassificationAbove31_throwsLoaderExceptionThatSaysV14() throws Exception {
+    void write_whenVersion12AndClassificationAbove31_throwsGeometryDataExceptionThatSaysV14() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("classification", 1, new float[]{1, 32, 3}));
         final var writer = new LASWriter(createLoader(chunk), output);
 
-        final var e = assertThrows(LoaderException.class, writer::write);
+        final var e = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(e.getMessage().contains("V1_4"));
         assertFalse(output.exists());
@@ -877,13 +877,13 @@ class LASWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void writeHeader_whenVersion12AndTooManyPoints_throwsLoaderExceptionThatSaysV14() throws Exception {
+    void writeHeader_whenVersion12AndTooManyPoints_throwsGeometryDataExceptionThatSaysV14() throws Exception {
         final var summary = mock(PointCloudWriter.Summary.class);
         when(summary.getPointCount()).thenReturn(0xFFFFFFFFL + 1);
         when(summary.getAttributes()).thenReturn(new HashMap<>());
         final var writer = new LASWriter(createLoader(), output);
 
-        final var e = assertThrows(LoaderException.class,
+        final var e = assertThrows(GeometryDataException.class,
                 () -> writer.writeHeader(new ByteArrayOutputStream(), summary));
 
         assertTrue(e.getMessage().contains("V1_4"));
@@ -895,10 +895,10 @@ class LASWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenCoordinateDoesNotFit_throwsLoaderExceptionThatSaysLargerScale() throws Exception {
+    void write_whenCoordinateDoesNotFit_throwsGeometryDataExceptionThatSaysLargerScale() throws Exception {
         final var writer = new LASWriter(createLoader(points(new float[]{LARGE_COORDINATE, 0.0f, 0.0f})), output);
 
-        final var e = assertThrows(LoaderException.class, writer::write);
+        final var e = assertThrows(GeometryDataException.class, writer::write);
 
         assertTrue(e.getMessage().contains("larger scale"));
         assertFalse(output.exists());
@@ -1188,8 +1188,8 @@ class LASWriterTest {
      * @return mocked iterator.
      * @throws Exception if something fails.
      */
-    private static GeometryLoaderIterator iteratorOf(final DataChunk... chunks) throws Exception {
-        final var iterator = mock(GeometryLoaderIterator.class);
+    private static DataChunkIterator iteratorOf(final DataChunk... chunks) throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);

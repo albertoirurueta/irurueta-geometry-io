@@ -406,14 +406,14 @@ public class JsonWriter extends GeometryWriter {
      * This writer and its loader are unlocked when this method ends, also after
      * a failure.
      *
-     * @throws LoaderException   if 3D file loading fails, or version 2 is written with a charset that is not UTF-8.
-     * @throws IOException       if an I/O error occurs.
-     * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output stream has not been provided.
-     * @throws LockedException   if this mesh writer is locked processing a file.
+     * @throws GeometryDataException if 3D file loading fails, or version 2 is written with a charset that is not UTF-8.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if mesh writer is not ready because either a
+     *                               loader has not been provided or an output stream has not been provided.
+     * @throws LockedException       if this mesh writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         runWriting(version == VERSION_2 ? this::writeMeshV2 : this::writeMesh);
     }
 
@@ -474,7 +474,7 @@ public class JsonWriter extends GeometryWriter {
      */
     private void writeMeshV2() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         if (charset != null && !StandardCharsets.UTF_8.equals(charset)) {
-            throw new LoaderException("JSON version 2 is always UTF-8 but the charset is " + charset);
+            throw new GeometryDataException("JSON version 2 is always UTF-8 but the charset is " + charset);
         }
 
         v2Writer = new JsonV2Writer(stream, base64ArraysEnabled);

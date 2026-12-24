@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.pcd;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.TextLines;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -101,10 +101,10 @@ public final class PCDHeader {
      * @param height height of the cloud.
      * @param points number of points.
      * @param data   way in which the points are stored.
-     * @throws LoaderException if a field is not valid or a value is negative.
+     * @throws GeometryDataException if a field is not valid or a value is negative.
      */
     public PCDHeader(final List<PCDField> fields, final long width, final long height, final long points,
-              final PCDDataKind data) throws LoaderException {
+              final PCDDataKind data) throws GeometryDataException {
         this(PCDFormat.VERSION_WRITTEN, fields, width, height, points, data, 0L);
     }
 
@@ -118,15 +118,15 @@ public final class PCDHeader {
      * @param points       number of points.
      * @param data         way in which the points are stored.
      * @param dataPosition position in the file where the data starts.
-     * @throws LoaderException if a field is not valid, a value is negative or there are no fields.
+     * @throws GeometryDataException if a field is not valid, a value is negative or there are no fields.
      */
     private PCDHeader(final String version, final List<PCDField> fields, final long width, final long height,
-                      final long points, final PCDDataKind data, final long dataPosition) throws LoaderException {
+                      final long points, final PCDDataKind data, final long dataPosition) throws GeometryDataException {
         if (fields.isEmpty()) {
-            throw new LoaderException("PCD header has no fields");
+            throw new GeometryDataException("PCD header has no fields");
         }
         if (width < 0 || height < 0 || points < 0) {
-            throw new LoaderException("PCD header has a negative WIDTH, HEIGHT or POINTS");
+            throw new GeometryDataException("PCD header has a negative WIDTH, HEIGHT or POINTS");
         }
         final var list = new ArrayList<PCDField>(fields.size());
         var offset = 0;
@@ -136,7 +136,7 @@ public final class PCDHeader {
             list.add(placed);
             offset += placed.bytes();
             if (offset > MAX_RECORD_SIZE) {
-                throw new LoaderException("PCD record is larger than " + MAX_RECORD_SIZE + " bytes");
+                throw new GeometryDataException("PCD record is larger than " + MAX_RECORD_SIZE + " bytes");
             }
         }
         this.version = version;
@@ -156,12 +156,12 @@ public final class PCDHeader {
      *
      * @param fileAccess file access positioned at the start of the file.
      * @return the header, whose {@link #getDataPosition()} is the position of the first byte of data.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is not valid: no {@code FIELDS}, lists of different lengths, a size
-     *                         that the type does not allow, a negative count, a number that cannot be read, an
-     *                         unknown {@code DATA} or no {@code DATA} line.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid: no {@code FIELDS}, lists of different lengths, a size
+     *                               that the type does not allow, a negative count, a number that cannot be read, an
+     *                               unknown {@code DATA} or no {@code DATA} line.
      */
-    public static PCDHeader read(final AbstractFileAccess fileAccess) throws IOException, LoaderException {
+    public static PCDHeader read(final AbstractFileAccess fileAccess) throws IOException, GeometryDataException {
         String version = null;
         String[] names = null;
         String[] sizes = null;
@@ -174,7 +174,7 @@ public final class PCDHeader {
         while (true) {
             final var line = fileAccess.readLine();
             if (line == null) {
-                throw new LoaderException("PCD header has no DATA line");
+                throw new GeometryDataException("PCD header has no DATA line");
             }
             final var tokens = TextLines.split(line);
             if (tokens.length == 0 || tokens[0].charAt(0) == PCDFormat.COMMENT) {
@@ -183,11 +183,11 @@ public final class PCDHeader {
             final var keyword = tokens[0].toUpperCase(Locale.ROOT);
             if (PCDFormat.KEY_DATA.equals(keyword)) {
                 if (tokens.length < 2) {
-                    throw new LoaderException("PCD DATA line has no value");
+                    throw new GeometryDataException("PCD DATA line has no value");
                 }
                 final var data = PCDDataKind.of(tokens[1]);
                 if (data == null) {
-                    throw new LoaderException("Unknown PCD DATA value: " + tokens[1]);
+                    throw new GeometryDataException("Unknown PCD DATA value: " + tokens[1]);
                 }
                 return build(new RawLines(version, names, sizes, types, counts, width, height, points), data,
                         fileAccess.getPosition());
@@ -338,29 +338,29 @@ public final class PCDHeader {
      * @param data         kind of data.
      * @param dataPosition position where the data starts.
      * @return the header.
-     * @throws LoaderException if the header is not valid.
+     * @throws GeometryDataException if the header is not valid.
      */
     private static PCDHeader build(final RawLines lines, final PCDDataKind data,
-                                   final long dataPosition) throws LoaderException {
+                                   final long dataPosition) throws GeometryDataException {
         final var names = lines.names();
         final var sizes = lines.sizes();
         final var types = lines.types();
         final var counts = lines.counts();
         if (names == null || names.length == 0) {
-            throw new LoaderException("PCD header has no FIELDS");
+            throw new GeometryDataException("PCD header has no FIELDS");
         }
         if (sizes == null || types == null) {
-            throw new LoaderException("PCD header has no SIZE or TYPE");
+            throw new GeometryDataException("PCD header has no SIZE or TYPE");
         }
         final var n = names.length;
         if (sizes.length != n || types.length != n || (counts != null && counts.length != n)) {
-            throw new LoaderException("PCD header lists have different lengths");
+            throw new GeometryDataException("PCD header lists have different lengths");
         }
 
         final var list = new ArrayList<PCDField>(n);
         for (var i = 0; i < n; i++) {
             if (types[i].length() != 1) {
-                throw new LoaderException("Invalid PCD TYPE: " + types[i]);
+                throw new GeometryDataException("Invalid PCD TYPE: " + types[i]);
             }
             final var size = (int) parse(sizes[i], PCDFormat.KEY_SIZE);
             final var count = counts != null ? (int) parse(counts[i], PCDFormat.KEY_COUNT) : 1;
@@ -371,7 +371,7 @@ public final class PCDHeader {
         var h = lines.height();
         var p = lines.points();
         if (w < 0 && h < 0 && p < 0) {
-            throw new LoaderException("PCD header has no WIDTH, HEIGHT nor POINTS");
+            throw new GeometryDataException("PCD header has no WIDTH, HEIGHT nor POINTS");
         }
         if (w < 0) {
             w = p >= 0 ? p : 1L;
@@ -383,7 +383,7 @@ public final class PCDHeader {
             try {
                 p = Math.multiplyExact(w, h);
             } catch (final ArithmeticException e) {
-                throw new LoaderException("PCD WIDTH * HEIGHT is too large", e);
+                throw new GeometryDataException("PCD WIDTH * HEIGHT is too large", e);
             }
         }
         return new PCDHeader(lines.version(), list, w, h, p, data, dataPosition);
@@ -393,29 +393,29 @@ public final class PCDHeader {
      * Checks that a field is valid.
      *
      * @param field field to check.
-     * @throws LoaderException if the name is empty, the type is unknown, the size is not allowed by the type or
+     * @throws GeometryDataException if the name is empty, the type is unknown, the size is not allowed by the type or
      *                         the count is below 1 or too large.
      */
-    private static void checkField(final PCDField field) throws LoaderException {
+    private static void checkField(final PCDField field) throws GeometryDataException {
         if (field.name() == null || field.name().isEmpty()) {
-            throw new LoaderException("PCD field has no name");
+            throw new GeometryDataException("PCD field has no name");
         }
         if (field.count() < 1) {
-            throw new LoaderException(FIELD_PREFIX + field.name() + " has a COUNT below 1");
+            throw new GeometryDataException(FIELD_PREFIX + field.name() + " has a COUNT below 1");
         }
         if (field.count() > MAX_RECORD_SIZE) {
-            throw new LoaderException(FIELD_PREFIX + field.name() + " has a COUNT that is too large");
+            throw new GeometryDataException(FIELD_PREFIX + field.name() + " has a COUNT that is too large");
         }
         final var size = field.size();
         final var valid = switch (field.type()) {
             case PCDFormat.TYPE_FLOAT -> size == PCDFormat.SIZE_4 || size == PCDFormat.SIZE_8;
             case PCDFormat.TYPE_SIGNED, PCDFormat.TYPE_UNSIGNED -> size == PCDFormat.SIZE_1
                     || size == PCDFormat.SIZE_2 || size == PCDFormat.SIZE_4 || size == PCDFormat.SIZE_8;
-            default -> throw new LoaderException(
+            default -> throw new GeometryDataException(
                     "Invalid PCD TYPE of field " + field.name() + SEPARATOR + field.type());
         };
         if (!valid) {
-            throw new LoaderException(FIELD_PREFIX + field.name() + " of type " + field.type()
+            throw new GeometryDataException(FIELD_PREFIX + field.name() + " of type " + field.type()
                     + " cannot have SIZE " + size);
         }
     }
@@ -438,15 +438,15 @@ public final class PCDHeader {
      * @param tokens  tokens of the line.
      * @param keyword keyword of the line.
      * @return the number.
-     * @throws LoaderException if there is no number or it is not a non-negative whole number.
+     * @throws GeometryDataException if there is no number or it is not a non-negative whole number.
      */
-    private static long number(final String[] tokens, final String keyword) throws LoaderException {
+    private static long number(final String[] tokens, final String keyword) throws GeometryDataException {
         if (tokens.length < 2) {
-            throw new LoaderException(PCD_PREFIX + keyword + " line has no value");
+            throw new GeometryDataException(PCD_PREFIX + keyword + " line has no value");
         }
         final var value = parse(tokens[1], keyword);
         if (value < 0) {
-            throw new LoaderException(PCD_PREFIX + keyword + " is negative");
+            throw new GeometryDataException(PCD_PREFIX + keyword + " is negative");
         }
         return value;
     }
@@ -457,19 +457,19 @@ public final class PCDHeader {
      * @param text    text to parse.
      * @param keyword keyword of the line, for the message.
      * @return the number; it can be negative.
-     * @throws LoaderException if the text is not a whole number in the range of an {@code int}, or for
+     * @throws GeometryDataException if the text is not a whole number in the range of an {@code int}, or for
      *                         {@code WIDTH}, {@code HEIGHT} and {@code POINTS}, of a {@code long}.
      */
-    private static long parse(final String text, final String keyword) throws LoaderException {
+    private static long parse(final String text, final String keyword) throws GeometryDataException {
         try {
             final var value = Long.parseLong(text);
             final var isSmall = PCDFormat.KEY_SIZE.equals(keyword) || PCDFormat.KEY_COUNT.equals(keyword);
             if (isSmall && (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE)) {
-                throw new LoaderException(PCD_PREFIX + keyword + " is out of range: " + text);
+                throw new GeometryDataException(PCD_PREFIX + keyword + " is out of range: " + text);
             }
             return value;
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Invalid PCD " + keyword + SEPARATOR + text, e);
+            throw new GeometryDataException("Invalid PCD " + keyword + SEPARATOR + text, e);
         }
     }
 

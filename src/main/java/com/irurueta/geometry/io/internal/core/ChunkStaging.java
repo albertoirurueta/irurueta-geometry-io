@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -215,10 +215,10 @@ public final class ChunkStaging {
      * @param offset position of the first float.
      * @param count  number of floats.
      * @return the floats.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
      */
-    public float[] readFloats(final long offset, final int count) throws IOException, LoaderException {
+    public float[] readFloats(final long offset, final int count) throws IOException, GeometryDataException {
         final var result = new float[count];
         final var perBlock = BinaryV3Decoder.BUFFER_SIZE / Float.BYTES;
         final var block = new byte[Math.min(perBlock, count) * Float.BYTES];
@@ -244,10 +244,11 @@ public final class ChunkStaging {
      * @param size   size of each value in bytes.
      * @param count  number of values.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
      */
-    public int[] readInts(final long offset, final int size, final int count) throws IOException, LoaderException {
+    public int[] readInts(final long offset, final int size, final int count)
+            throws IOException, GeometryDataException {
         final var result = new int[count];
         final var perBlock = BinaryV3Decoder.BUFFER_SIZE / size;
         final var block = new byte[Math.min(perBlock, count) * size];
@@ -275,10 +276,10 @@ public final class ChunkStaging {
      * @param offset position of the first value.
      * @param count  number of values.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before the values.
      */
-    public short[] readBytes(final long offset, final int count) throws IOException, LoaderException {
+    public short[] readBytes(final long offset, final int count) throws IOException, GeometryDataException {
         final var result = new short[count];
         final var block = new byte[Math.min(BinaryV3Decoder.BUFFER_SIZE, count)];
         var done = 0;
@@ -412,15 +413,15 @@ public final class ChunkStaging {
      *
      * @param block block that receives the bytes.
      * @param bytes number of bytes to be read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private void readBlock(final byte[] block, final int bytes) throws IOException, LoaderException {
+    private void readBlock(final byte[] block, final int bytes) throws IOException, GeometryDataException {
         var read = 0;
         while (read < bytes) {
             final var n = fileAccess.read(block, read, bytes - read);
             if (n <= 0) {
-                throw new LoaderException("Unexpected end of the temporary file");
+                throw new GeometryDataException("Unexpected end of the temporary file");
             }
             read += n;
         }

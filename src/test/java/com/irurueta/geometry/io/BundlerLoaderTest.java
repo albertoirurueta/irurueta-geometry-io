@@ -24,7 +24,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -35,6 +34,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -715,7 +715,7 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void tracks_whenViewOfUnregisteredCamera_throwsLoaderException(@TempDir final Path directory)
+    void tracks_whenViewOfUnregisteredCamera_throwsGeometryDataException(@TempDir final Path directory)
             throws Exception {
         final var body = UNREGISTERED + CAMERA + POINT;
         final var text = text(2, 1, body);
@@ -723,7 +723,7 @@ class BundlerLoaderTest {
         try (var loader = new BundlerLoader(writeText(directory, text))) {
             final var iterator = loader.tracks();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             iterator.close();
             assertFalse(loader.isLocked());
         }
@@ -794,14 +794,14 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void images_whenNoMoreImages_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void images_whenNoMoreImages_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new BundlerLoader(write(directory, newScene(1, 0.0, true)))) {
             try (var iterator = loader.images()) {
                 assertTrue(loader.isLocked());
                 assertTrue(iterator.hasNext());
                 assertNotNull(iterator.next());
                 assertFalse(iterator.hasNext());
-                assertThrows(LoaderException.class, iterator::next);
+                assertThrows(GeometryDataException.class, iterator::next);
             }
             assertFalse(loader.isLocked());
         }
@@ -819,12 +819,12 @@ class BundlerLoaderTest {
             "500 0 0\n1 0 0\n0 1 0\n0 0 1\n0 0\n",
             "500 0 0\n1 0 0\n0 1 0\n0 0 x\n0 0 -5\n", "500 0 0\n1 0 0\n0 1 0\n0 0 1\n0 NaN -5\n",
             "500 0 0\n1 1 1\n0 1 0\n0 0 1\n0 0 -5\n", "500 0 0\n1 0 0\n0 1 0\n"})
-    void images_whenMalformedCamera_throwsLoaderException(final String camera, @TempDir final Path folder)
+    void images_whenMalformedCamera_throwsGeometryDataException(final String camera, @TempDir final Path folder)
             throws Exception {
         try (var loader = new BundlerLoader(writeText(folder, text(1, 0, camera + "\n\n\n\n\n\n")))) {
-            assertThrows(LoaderException.class, () -> readImages(loader));
+            assertThrows(GeometryDataException.class, () -> readImages(loader));
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::getCameras);
         }
     }
 
@@ -835,12 +835,12 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void getCameras_whenCamerasTruncated_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void getCameras_whenCamerasTruncated_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = text(2, 0, CAMERA + "500 0 0\n1 0 0\n0 1 0\n0 0 1\n");
 
         try (var loader = new BundlerLoader(writeText(directory, text))) {
-            assertThrows(LoaderException.class, loader::getCameras);
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::getCameras);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -888,7 +888,7 @@ class BundlerLoaderTest {
             assertTrue(iterator.hasNext());
             assertEquals(0, iterator.next().getLength());
             assertFalse(iterator.hasNext());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -906,11 +906,11 @@ class BundlerLoaderTest {
             "1 2 3\n10 20 30\n1 0 7 1.5 2.5 3\n", "1 2 3\n10 20 30\n1 1 7 1.5 2.5\n",
             "1 2 3\n10 20 30\n1 -1 7 1.5 2.5\n", "1 2 3\n10 20 30\n1 0 -7 1.5 2.5\n",
             "1 2 3\n10 20 30\n1 0 7 x 2.5\n", "1 2 3\n10 20 30\n1 0 7 1.5 Infinity\n"})
-    void tracks_whenMalformedPoint_throwsLoaderException(final String point, @TempDir final Path folder)
+    void tracks_whenMalformedPoint_throwsGeometryDataException(final String point, @TempDir final Path folder)
             throws Exception {
         try (var loader = new BundlerLoader(writeText(folder, text(1, 1, CAMERA + point + "\n\n\n\n")));
              var iterator = loader.tracks()) {
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
         }
     }
 
@@ -1084,7 +1084,7 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenTruncated_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenTruncated_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = text(1, 2, CAMERA + POINT + "1 2 3\n10 20 30\n");
 
         try (var loader = new BundlerLoader(writeText(directory, text), 1)) {
@@ -1093,7 +1093,7 @@ class BundlerLoaderTest {
             assertTrue(iterator.hasNext());
             iterator.next();
             assertTrue(iterator.hasNext());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(iterator.hasNext());
             assertFalse(loader.isLocked());
         }
@@ -1106,13 +1106,13 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenCountTooLarge_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenCountTooLarge_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         final var text = text(1, 1000000, CAMERA + POINT);
 
         try (var loader = new BundlerLoader(writeText(directory, text))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
-            assertThrows(LoaderException.class, loader::getPointCount);
+            assertThrows(GeometryDataException.class, loader::getPointCount);
         }
     }
 
@@ -1123,11 +1123,11 @@ class BundlerLoaderTest {
      * @throws Exception if the file cannot be written.
      */
     @Test
-    void load_whenNotBundler_throwsLoaderException(@TempDir final Path directory) throws Exception {
+    void load_whenNotBundler_throwsGeometryDataException(@TempDir final Path directory) throws Exception {
         try (var loader = new BundlerLoader(writeText(directory, "NVM_V3\n0\n"))) {
-            assertThrows(LoaderException.class, loader::load);
-            assertThrows(LoaderException.class, loader::images);
-            assertThrows(LoaderException.class, loader::tracks);
+            assertThrows(GeometryDataException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::images);
+            assertThrows(GeometryDataException.class, loader::tracks);
             assertFalse(loader.isLocked());
         }
     }
@@ -1142,12 +1142,12 @@ class BundlerLoaderTest {
     @ParameterizedTest
     @ValueSource(strings = {"1 2 x\n10 20 30\n0\n", "1 2 3\n10 20 300\n0\n", "1 2 3\n10 20 30\nx\n",
             "1 2 3\n10 20 30\n2 0 7 1.5 2.5\n"})
-    void load_whenMalformedPoint_throwsLoaderException(final String point, @TempDir final Path folder)
+    void load_whenMalformedPoint_throwsGeometryDataException(final String point, @TempDir final Path folder)
             throws Exception {
         try (var loader = new BundlerLoader(writeText(folder, text(1, 1, CAMERA + point + "\n\n\n\n")))) {
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }

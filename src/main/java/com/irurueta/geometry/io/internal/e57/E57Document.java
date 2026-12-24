@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.XmlReaders;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -396,11 +396,11 @@ public final class E57Document {
      *
      * @param xml stream with the XML. It is not closed.
      * @return document.
-     * @throws LoaderException if the XML is malformed, a {@code points} element has no {@code fileOffset},
+     * @throws GeometryDataException if the XML is malformed, a {@code points} element has no {@code fileOffset},
      *                         {@code recordCount} or {@code prototype}, an integer field has more than 64 bits, or a
      *                         field has another type (e.g. {@code String}).
      */
-    public static E57Document read(final InputStream xml) throws LoaderException {
+    public static E57Document read(final InputStream xml) throws GeometryDataException {
         final var result = new ArrayList<E57Scan>();
         final var imageList = new ArrayList<E57Image>();
         try {
@@ -410,7 +410,7 @@ public final class E57Document {
                     reader.next();
                 }
                 if (!reader.isStartElement()) {
-                    throw new LoaderException("The E57 XML has no root element");
+                    throw new GeometryDataException("The E57 XML has no root element");
                 }
                 children(reader, name -> {
                     if (DATA_3D.equals(name)) {
@@ -425,7 +425,7 @@ public final class E57Document {
                 reader.close();
             }
         } catch (final XMLStreamException e) {
-            throw new LoaderException("Malformed E57 XML: " + e.getMessage(), e);
+            throw new GeometryDataException("Malformed E57 XML: " + e.getMessage(), e);
         }
         return new E57Document(result, imageList);
     }
@@ -435,9 +435,9 @@ public final class E57Document {
      * {@code images2D}, and the declaration of the namespace of the normals when a field is a normal.
      *
      * @param out stream to write to. It is not closed.
-     * @throws LoaderException if the XML cannot be written.
+     * @throws GeometryDataException if the XML cannot be written.
      */
-    public void write(final OutputStream out) throws LoaderException {
+    public void write(final OutputStream out) throws GeometryDataException {
         try {
             final var writer = XMLOutputFactory.newFactory().createXMLStreamWriter(out, StandardCharsets.UTF_8.name());
             try {
@@ -470,7 +470,7 @@ public final class E57Document {
                 writer.close();
             }
         } catch (final XMLStreamException e) {
-            throw new LoaderException("The E57 XML cannot be written: " + e.getMessage(), e);
+            throw new GeometryDataException("The E57 XML cannot be written: " + e.getMessage(), e);
         }
     }
 
@@ -630,10 +630,10 @@ public final class E57Document {
      *
      * @param reader reader.
      * @return scan.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if the scan is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the scan is not valid.
      */
-    private static E57Scan readScan(final XMLStreamReader reader) throws XMLStreamException, LoaderException {
+    private static E57Scan readScan(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
         final var name = new String[1];
         final var guid = new String[1];
         final var pose = new double[2][];
@@ -654,7 +654,7 @@ public final class E57Document {
             }
         });
         if (points[0] == null) {
-            throw new LoaderException("An E57 scan has no points element");
+            throw new GeometryDataException("An E57 scan has no points element");
         }
         return new E57Scan(name[0], guid[0], pose[0], pose[1], bounds[0], color[0], intensity[0],
                 points[0].fileOffset, points[0].recordCount, points[0].fields);
@@ -666,10 +666,10 @@ public final class E57Document {
      *
      * @param reader reader.
      * @return image.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if a number is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
      */
-    private static E57Image readImage(final XMLStreamReader reader) throws XMLStreamException, LoaderException {
+    private static E57Image readImage(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
         final var name = new String[1];
         final var guid = new String[1];
         final var associated = new String[1];
@@ -708,11 +708,11 @@ public final class E57Document {
      *
      * @param reader reader at the start of the representation. It ends after its end.
      * @param values map that receives the numbers by name.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if a number is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
      */
     private static void readRepresentation(final XMLStreamReader reader, final Map<String, Double> values)
-            throws XMLStreamException, LoaderException {
+            throws XMLStreamException, GeometryDataException {
         children(reader, element -> {
             final var type = reader.getAttributeValue(null, ATTR_TYPE);
             if (TYPE_FLOAT.equals(type) || TYPE_INTEGER.equals(type)) {
@@ -739,11 +739,11 @@ public final class E57Document {
      *
      * @param reader reader.
      * @param pose   array of two elements that receives the rotation and the translation.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if a number is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
      */
     private static void readPose(final XMLStreamReader reader, final double[][] pose)
-            throws XMLStreamException, LoaderException {
+            throws XMLStreamException, GeometryDataException {
         pose[0] = new double[]{1.0, 0.0, 0.0, 0.0};
         pose[1] = new double[TRANSLATION_NAMES.length];
         children(reader, element -> {
@@ -761,11 +761,11 @@ public final class E57Document {
      * @param reader reader at the start of the structure. It ends after its end.
      * @param names  names of the numbers.
      * @return values.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if a number is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
      */
     private static double[] readFloats(final XMLStreamReader reader, final String[] names)
-            throws XMLStreamException, LoaderException {
+            throws XMLStreamException, GeometryDataException {
         return readFloats(reader, names, new double[names.length]);
     }
 
@@ -776,11 +776,11 @@ public final class E57Document {
      * @param names    names of the numbers.
      * @param defaults values of the numbers that the structure does not have. It is not modified.
      * @return values.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if a number is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if a number is not valid.
      */
     private static double[] readFloats(final XMLStreamReader reader, final String[] names, final double[] defaults)
-            throws XMLStreamException, LoaderException {
+            throws XMLStreamException, GeometryDataException {
         final var result = defaults.clone();
         children(reader, element -> {
             for (var i = 0; i < names.length; i++) {
@@ -799,10 +799,10 @@ public final class E57Document {
      *
      * @param reader reader.
      * @return points.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if the points are not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the points are not valid.
      */
-    private static Points readPoints(final XMLStreamReader reader) throws XMLStreamException, LoaderException {
+    private static Points readPoints(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
         final var offset = parseLong(reader.getAttributeValue(null, ATTR_FILE_OFFSET), ATTR_FILE_OFFSET);
         final var count = parseLong(reader.getAttributeValue(null, ATTR_RECORD_COUNT), ATTR_RECORD_COUNT);
         final var fields = new ArrayList<E57Field>();
@@ -816,7 +816,7 @@ public final class E57Document {
             }
         });
         if (!found[0]) {
-            throw new LoaderException("The E57 points element has no prototype");
+            throw new GeometryDataException("The E57 points element has no prototype");
         }
         return new Points(offset, count, fields);
     }
@@ -826,10 +826,10 @@ public final class E57Document {
      *
      * @param reader reader.
      * @return field.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if the field is not valid.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the field is not valid.
      */
-    private static E57Field readField(final XMLStreamReader reader) throws XMLStreamException, LoaderException {
+    private static E57Field readField(final XMLStreamReader reader) throws XMLStreamException, GeometryDataException {
         final var prefix = reader.getPrefix();
         final var name = prefix == null || prefix.isEmpty() ? reader.getLocalName()
                 : prefix + PREFIX_SEPARATOR + reader.getLocalName();
@@ -843,14 +843,14 @@ public final class E57Document {
             final var min = parseBound(reader.getAttributeValue(null, ATTR_MINIMUM), Long.MIN_VALUE, name);
             final var max = parseBound(reader.getAttributeValue(null, ATTR_MAXIMUM), Long.MAX_VALUE, name);
             if (max.compareTo(min) < 0) {
-                throw new LoaderException(FIELD_MESSAGE + name + " has a maximum below its minimum");
+                throw new GeometryDataException(FIELD_MESSAGE + name + " has a maximum below its minimum");
             }
             final var scale = scaled ? parseOptional(reader.getAttributeValue(null, ATTR_SCALE), 1.0) : 1.0;
             final var offset = scaled ? parseOptional(reader.getAttributeValue(null, ATTR_OFFSET), 0.0) : 0.0;
             result = new E57Field(name, scaled ? E57Field.Kind.SCALED_INTEGER : E57Field.Kind.INTEGER, false,
                     min.longValue(), max.longValue(), scale, offset);
         } else {
-            throw new LoaderException(FIELD_MESSAGE + name + " has an unsupported type: " + type);
+            throw new GeometryDataException(FIELD_MESSAGE + name + " has an unsupported type: " + type);
         }
         skip(reader);
         return result;
@@ -863,10 +863,10 @@ public final class E57Document {
      * @param defaultValue value when it is missing.
      * @param name         name of the field.
      * @return value.
-     * @throws LoaderException if it is not a number or does not fit in 64 bits.
+     * @throws GeometryDataException if it is not a number or does not fit in 64 bits.
      */
     private static BigInteger parseBound(final String text, final long defaultValue, final String name)
-            throws LoaderException {
+            throws GeometryDataException {
         if (text == null) {
             return BigInteger.valueOf(defaultValue);
         }
@@ -874,10 +874,10 @@ public final class E57Document {
         try {
             value = new BigInteger(text.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException(FIELD_MESSAGE + name + " has an invalid limit: " + text, e);
+            throw new GeometryDataException(FIELD_MESSAGE + name + " has an invalid limit: " + text, e);
         }
         if (value.bitLength() >= Long.SIZE) {
-            throw new LoaderException(FIELD_MESSAGE + name + " has more than 64 bits");
+            throw new GeometryDataException(FIELD_MESSAGE + name + " has more than 64 bits");
         }
         return value;
     }
@@ -888,9 +888,9 @@ public final class E57Document {
      * @param text         text, or null.
      * @param defaultValue value when the text is null.
      * @return value.
-     * @throws LoaderException if it is not a number.
+     * @throws GeometryDataException if it is not a number.
      */
-    private static double parseOptional(final String text, final double defaultValue) throws LoaderException {
+    private static double parseOptional(final String text, final double defaultValue) throws GeometryDataException {
         return text == null ? defaultValue : parseDouble(text);
     }
 
@@ -900,16 +900,16 @@ public final class E57Document {
      *
      * @param text text.
      * @return value.
-     * @throws LoaderException if it is not a number.
+     * @throws GeometryDataException if it is not a number.
      */
-    private static double parseDouble(final String text) throws LoaderException {
+    private static double parseDouble(final String text) throws GeometryDataException {
         if (text.isBlank()) {
             return 0.0;
         }
         try {
             return Double.parseDouble(text.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Invalid number in the E57 XML: " + text, e);
+            throw new GeometryDataException("Invalid number in the E57 XML: " + text, e);
         }
     }
 
@@ -919,16 +919,16 @@ public final class E57Document {
      * @param text text, or null when the attribute is missing.
      * @param name name of the attribute.
      * @return value.
-     * @throws LoaderException if it is missing or not a number.
+     * @throws GeometryDataException if it is missing or not a number.
      */
-    private static long parseLong(final String text, final String name) throws LoaderException {
+    private static long parseLong(final String text, final String name) throws GeometryDataException {
         if (text == null) {
-            throw new LoaderException("The E57 points element has no " + name);
+            throw new GeometryDataException("The E57 points element has no " + name);
         }
         try {
             return Long.parseLong(text.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException("The E57 points element has an invalid " + name + ": " + text, e);
+            throw new GeometryDataException("The E57 points element has an invalid " + name + ": " + text, e);
         }
     }
 
@@ -938,11 +938,11 @@ public final class E57Document {
      *
      * @param reader  reader at the start of an element.
      * @param handler handler, which receives the local name of the child.
-     * @throws XMLStreamException if the XML is malformed.
-     * @throws LoaderException    if the handler fails.
+     * @throws XMLStreamException    if the XML is malformed.
+     * @throws GeometryDataException if the handler fails.
      */
     private static void children(final XMLStreamReader reader, final Handler handler)
-            throws XMLStreamException, LoaderException {
+            throws XMLStreamException, GeometryDataException {
         while (reader.hasNext()) {
             final var event = reader.next();
             if (event == XMLStreamReader.START_ELEMENT) {
@@ -981,10 +981,10 @@ public final class E57Document {
          * Handles a child element, consuming it through its end.
          *
          * @param name local name of the child.
-         * @throws XMLStreamException if the XML is malformed.
-         * @throws LoaderException    if the child is not valid.
+         * @throws XMLStreamException    if the XML is malformed.
+         * @throws GeometryDataException if the child is not valid.
          */
-        void handle(String name) throws XMLStreamException, LoaderException;
+        void handle(String name) throws XMLStreamException, GeometryDataException;
     }
 
     /**

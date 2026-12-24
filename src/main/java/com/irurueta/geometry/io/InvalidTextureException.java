@@ -19,7 +19,7 @@ package com.irurueta.geometry.io;
  * Raised if a material loader fails to validate a texture. This is usually
  * because image file cannot be found or is corrupted.
  */
-public class InvalidTextureException extends LoaderException {
+public class InvalidTextureException extends GeometryDataException {
 
     /**
      * Constructor.

@@ -117,13 +117,13 @@ public abstract class SfMLoader extends PointCloudLoader {
      * Gets the cameras of the reconstruction. They are read once and kept in memory.
      *
      * @return unmodifiable list of cameras.
-     * @throws LockedException   raised if this instance is locked and the cameras were not read yet.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked and the cameras were not read yet.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     public synchronized List<SfMCamera> getCameras()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         if (cameras != null) {
             return cameras;
         }
@@ -149,13 +149,13 @@ public abstract class SfMLoader extends PointCloudLoader {
      *
      * @param id identifier of the camera.
      * @return the camera, or null if there is none with that identifier.
-     * @throws LockedException   raised if this instance is locked and the cameras were not read yet.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked and the cameras were not read yet.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     public synchronized SfMCamera getCamera(final long id)
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         getCameras();
         return camerasById.get(id);
     }
@@ -164,39 +164,39 @@ public abstract class SfMLoader extends PointCloudLoader {
      * Gets the number of images of the reconstruction.
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    public abstract long getImageCount() throws LockedException, NotReadyException, IOException, LoaderException;
+    public abstract long getImageCount() throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
      * Gets the number of sparse 3D points of the reconstruction.
      *
      * @return number of points.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    public abstract long getPointCount() throws LockedException, NotReadyException, IOException, LoaderException;
+    public abstract long getPointCount() throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
      * Opens an iterator over the images. This loader remains locked until the iterator is closed.
      *
      * @return iterator over the images, which must be closed.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    public SfMImageIterator images() throws LockedException, NotReadyException, IOException, LoaderException {
+    public SfMImageIterator images() throws LockedException, NotReadyException, IOException, GeometryDataException {
         acquire();
         final SfMImageIterator iterator;
         try {
             iterator = openImages();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             setLocked(false);
             throw e;
         }
@@ -208,17 +208,17 @@ public abstract class SfMLoader extends PointCloudLoader {
      * closed.
      *
      * @return iterator over the tracks, which must be closed.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    public SfMTrackIterator tracks() throws LockedException, NotReadyException, IOException, LoaderException {
+    public SfMTrackIterator tracks() throws LockedException, NotReadyException, IOException, GeometryDataException {
         acquire();
         final SfMTrackIterator iterator;
         try {
             iterator = openTracks();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             setLocked(false);
             throw e;
         }
@@ -244,30 +244,30 @@ public abstract class SfMLoader extends PointCloudLoader {
      * Reads the cameras from the file. It is called once, while this loader is locked.
      *
      * @return cameras of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    protected abstract List<SfMCamera> readCameras() throws IOException, LoaderException;
+    protected abstract List<SfMCamera> readCameras() throws IOException, GeometryDataException;
 
     /**
      * Opens an iterator over the images, using its own file access over the file. It is called while this loader is
      * locked, which is released by closing the iterator returned by {@link #images()}.
      *
      * @return iterator over the images.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    protected abstract SfMImageIterator openImages() throws IOException, LoaderException;
+    protected abstract SfMImageIterator openImages() throws IOException, GeometryDataException;
 
     /**
      * Opens an iterator over the tracks, using its own file access over the file. It is called while this loader is
      * locked, which is released by closing the iterator returned by {@link #tracks()}.
      *
      * @return iterator over the tracks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    protected abstract SfMTrackIterator openTracks() throws IOException, LoaderException;
+    protected abstract SfMTrackIterator openTracks() throws IOException, GeometryDataException;
 
     /**
      * Builds a chunk of points with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
@@ -352,7 +352,7 @@ public abstract class SfMLoader extends PointCloudLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws LoaderException, IOException {
+        public SfMImage next() throws GeometryDataException, IOException {
             return iterator.next();
         }
 
@@ -400,7 +400,7 @@ public abstract class SfMLoader extends PointCloudLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws LoaderException, IOException {
+        public SfMTrack next() throws GeometryDataException, IOException {
             return iterator.next();
         }
 

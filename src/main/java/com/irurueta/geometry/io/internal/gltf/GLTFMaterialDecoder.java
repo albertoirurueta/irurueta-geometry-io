@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.MaterialConverter;
 import com.irurueta.geometry.io.Texture;
@@ -142,9 +142,10 @@ public class GLTFMaterialDecoder {
      *
      * @param data parsed material.
      * @return material, with the defaults of glTF set explicitly.
-     * @throws LoaderException if an index of a texture, sampler or image is out of range, or a URI is badly encoded.
+     * @throws GeometryDataException if an index of a texture, sampler or image is out of range, or a URI is badly
+     *                               encoded.
      */
-    public Material read(final MaterialData data) throws LoaderException {
+    public Material read(final MaterialData data) throws GeometryDataException {
         final var material = new Material();
         applyDefaults(material);
 
@@ -196,9 +197,9 @@ public class GLTFMaterialDecoder {
      *
      * @param uri URI of the image as written in the file, or null.
      * @return decoded URI, or null if the image is stored in the file (in a buffer view or in a data URI).
-     * @throws LoaderException if the URI has a malformed escape.
+     * @throws GeometryDataException if the URI has a malformed escape.
      */
-    public static String fileNameOf(final String uri) throws LoaderException {
+    public static String fileNameOf(final String uri) throws GeometryDataException {
         return uri == null || uri.startsWith(GLTFFormat.DATA_URI_PREFIX) ? null : decode(uri);
     }
 
@@ -207,9 +208,9 @@ public class GLTFMaterialDecoder {
      *
      * @param uri encoded URI.
      * @return decoded text, from UTF-8.
-     * @throws LoaderException if an escape is incomplete or is not hexadecimal.
+     * @throws GeometryDataException if an escape is incomplete or is not hexadecimal.
      */
-    static String decode(final String uri) throws LoaderException {
+    static String decode(final String uri) throws GeometryDataException {
         if (uri.indexOf('%') < 0) {
             return uri;
         }
@@ -223,12 +224,12 @@ public class GLTFMaterialDecoder {
                 continue;
             }
             if (i + ESCAPE_LENGTH > bytes.length) {
-                throw new LoaderException("incomplete percent escape in URI: " + uri);
+                throw new GeometryDataException("incomplete percent escape in URI: " + uri);
             }
             final var high = Character.digit(bytes[i + 1], HEX_RADIX);
             final var low = Character.digit(bytes[i + 2], HEX_RADIX);
             if (high < 0 || low < 0) {
-                throw new LoaderException("invalid percent escape in URI: " + uri);
+                throw new GeometryDataException("invalid percent escape in URI: " + uri);
             }
             out.write(high * HEX_RADIX + low);
             i += ESCAPE_LENGTH;
@@ -256,10 +257,10 @@ public class GLTFMaterialDecoder {
      *
      * @param material material to be updated.
      * @param extension parsed extension.
-     * @throws LoaderException if a texture cannot be resolved.
+     * @throws GeometryDataException if a texture cannot be resolved.
      */
     private void applySpecularGlossiness(final Material material, final SpecularGlossiness extension)
-            throws LoaderException {
+            throws GeometryDataException {
         final var diffuse = extension.diffuseFactor();
         final var red = diffuse != null ? diffuse.get(0) : 1.0f;
         final var green = diffuse != null ? diffuse.get(1) : 1.0f;
@@ -295,21 +296,21 @@ public class GLTFMaterialDecoder {
      *
      * @param info reference, which can be null.
      * @return texture, or null if there is no reference or the map cannot be held.
-     * @throws LoaderException if an index is out of range or the URI is badly encoded.
+     * @throws GeometryDataException if an index is out of range or the URI is badly encoded.
      */
-    private Texture textureOf(final TextureInfo info) throws LoaderException {
+    private Texture textureOf(final TextureInfo info) throws GeometryDataException {
         if (info == null) {
             return null;
         }
         if (info.index() < 0 || info.index() >= textures.size()) {
-            throw new LoaderException("texture index out of range: " + info.index());
+            throw new GeometryDataException("texture index out of range: " + info.index());
         }
         final var data = textures.get(info.index());
         if (data.source() < 0) {
             return null;
         }
         if (data.source() >= images.size()) {
-            throw new LoaderException("image index out of range: " + data.source());
+            throw new GeometryDataException("image index out of range: " + data.source());
         }
         final var transform = info.transform();
         final var set = transform != null && transform.texCoord() >= 0 ? transform.texCoord() : info.texCoord();
@@ -328,7 +329,7 @@ public class GLTFMaterialDecoder {
         }
         if (data.sampler() >= 0) {
             if (data.sampler() >= samplers.size()) {
-                throw new LoaderException("sampler index out of range: " + data.sampler());
+                throw new GeometryDataException("sampler index out of range: " + data.sampler());
             }
             final var sampler = samplers.get(data.sampler());
             texture.setWrapModeU(wrapModeOf(sampler.wrapS()));

@@ -804,14 +804,14 @@ class XYZLoaderTest {
      * @throws Exception if an error occurs.
      */
     @Test
-    void load_whenNoPoints_throwsLoaderException() throws Exception {
+    void load_whenNoPoints_throwsGeometryDataException() throws Exception {
         final var empty = write("a.xyz", "# only a comment\n\n");
         final var notFinite = write("b.xyz", "NaN 1 2\n");
         try (var loader = new XYZLoader(empty)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
             loader.setFile(notFinite);
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -822,11 +822,11 @@ class XYZLoaderTest {
      * @throws Exception if loading fails.
      */
     @Test
-    void next_whenLineHasFewerColumns_throwsLoaderExceptionWithLine() throws Exception {
+    void next_whenLineHasFewerColumns_throwsGeometryDataExceptionWithLine() throws Exception {
         final var file = write("a.xyz", "1 2 3\n4 5 6\n# c\n7 8\n");
         try (var loader = new XYZLoader(file)) {
             loader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
-            final var ex = assertThrows(LoaderException.class, () -> drain(loader));
+            final var ex = assertThrows(GeometryDataException.class, () -> drain(loader));
 
             assertTrue(ex.getMessage().contains("Line 4"), ex.getMessage());
             assertFalse(loader.isLocked());
@@ -839,18 +839,18 @@ class XYZLoaderTest {
      * @throws Exception if loading fails.
      */
     @Test
-    void next_whenValueNotNumber_throwsLoaderExceptionWithLine() throws Exception {
+    void next_whenValueNotNumber_throwsGeometryDataExceptionWithLine() throws Exception {
         final var late = write("a.xyz", "1 2 3\n4 abc 6\n");
         final var first = write("b.xyz", "1 x 3\n");
         try (var loader = new XYZLoader(late)) {
             loader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
-            final var ex = assertThrows(LoaderException.class, () -> drain(loader));
+            final var ex = assertThrows(GeometryDataException.class, () -> drain(loader));
 
             assertTrue(ex.getMessage().contains("Line 2"), ex.getMessage());
             assertFalse(loader.isLocked());
 
             loader.setFile(first);
-            final var ex2 = assertThrows(LoaderException.class, loader::load);
+            final var ex2 = assertThrows(GeometryDataException.class, loader::load);
             assertTrue(ex2.getMessage().contains("Line 1"), ex2.getMessage());
         }
     }
@@ -861,9 +861,9 @@ class XYZLoaderTest {
      * @throws Exception if loading fails.
      */
     @Test
-    void load_whenTwoColumns_throwsLoaderException() throws Exception {
+    void load_whenTwoColumns_throwsGeometryDataException() throws Exception {
         try (var loader = new XYZLoader(write("a.xyz", "1 2\n3 4\n"))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -915,7 +915,7 @@ class XYZLoaderTest {
         try (var loader = new XYZLoader(write("a.xyz", text.toString()))) {
             assertTrue(loader.isValidFile());
             assertTrue(loader.isValidFile());
-            assertThrows(LoaderException.class, () -> drain(loader));
+            assertThrows(GeometryDataException.class, () -> drain(loader));
         }
     }
 

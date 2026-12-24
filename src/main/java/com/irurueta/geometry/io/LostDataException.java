@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 /**
  * Raised by a strict writer when the output format cannot hold a feature of the mesh that is being written.
  */
-public class LostDataException extends LoaderException {
+public class LostDataException extends GeometryDataException {
 
     /**
      * Feature that cannot be held by the output.

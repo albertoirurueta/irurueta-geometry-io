@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.threemf;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -44,11 +44,11 @@ import java.util.NoSuchElementException;
  * <p>
  * Each chunk has the triangles of one material (a {@link TriangleGroup}) and no more vertices than a limit. Properties
  * belong to the corners of the triangles in 3MF, so a vertex of a chunk is the pair of a position and a property
- * (colors or texture coordinates), kept in a map of primitive arrays: one position can become several vertices. Triangles
- * are taken in order, while their new vertices fit. Memory is bounded by the limit and not by the size of the mesh:
- * triangles are read in small blocks and, for each chunk, positions and properties are read sorted by index, through
- * windows that cover the runs of close elements, so there is one read per window and not one per value, and random
- * order is not quadratic (as in {@link ChunkSplitter}).
+ * (colors or texture coordinates), kept in a map of primitive arrays: one position can become several vertices.
+ * Triangles are taken in order, while their new vertices fit. Memory is bounded by the limit and not by the size of the
+ * mesh: triangles are read in small blocks and, for each chunk, positions and properties are read sorted by index,
+ * through windows that cover the runs of close elements, so there is one read per window and not one per value, and
+ * random order is not quadratic (as in {@link ChunkSplitter}).
  * <p>
  * Mapping: the base material gives the diffuse color and the transparency, a color group gives the colors of the
  * vertices (4 components only if any is not opaque), and a group of texture coordinates gives the coordinates and the
@@ -265,12 +265,12 @@ public final class ThreeMFChunkBuilder {
      * @param mesh        mesh whose chunks are built.
      * @param maxVertices maximum number of vertices of a chunk.
      * @param resources   materials and textures, shared with the chunks of other meshes.
-     * @throws LoaderException if the limit cannot hold a triangle.
+     * @throws GeometryDataException if the limit cannot hold a triangle.
      */
     public ThreeMFChunkBuilder(final ThreeMFStagedModel model, final ObjectKey key, final MeshData mesh,
-                        final int maxVertices, final Resources resources) throws LoaderException {
+                        final int maxVertices, final Resources resources) throws GeometryDataException {
         if (maxVertices < ChunkSplitter.TRIANGLE_SIZE) {
-            throw new LoaderException("The limit of vertices cannot hold a triangle");
+            throw new GeometryDataException("The limit of vertices cannot hold a triangle");
         }
         this.model = model;
         this.mesh = mesh;
@@ -302,10 +302,10 @@ public final class ThreeMFChunkBuilder {
      *
      * @return next chunk.
      * @throws IOException            if an I/O error occurs.
-     * @throws LoaderException        if the staged data is corrupted.
+     * @throws GeometryDataException  if the staged data is corrupted.
      * @throws NoSuchElementException if there are no more chunks.
      */
-    public DataChunk next() throws IOException, LoaderException {
+    public DataChunk next() throws IOException, GeometryDataException {
         if (!hasNext()) {
             throw new NoSuchElementException();
         }
@@ -343,10 +343,10 @@ public final class ThreeMFChunkBuilder {
      * Indicates if the current group has triangles that have not been taken.
      *
      * @return true if there are more triangles.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
      */
-    private boolean hasMoreTriangles() throws IOException, LoaderException {
+    private boolean hasMoreTriangles() throws IOException, GeometryDataException {
         if (bufferPosition < bufferCount) {
             return true;
         }
@@ -372,10 +372,10 @@ public final class ThreeMFChunkBuilder {
      *
      * @param triangle array where the 6 values of the triangle are copied.
      * @return true if there was a triangle, false if the group has no more.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
      */
-    private boolean peekTriangle(final int[] triangle) throws IOException, LoaderException {
+    private boolean peekTriangle(final int[] triangle) throws IOException, GeometryDataException {
         if (!hasMoreTriangles()) {
             return false;
         }
@@ -390,19 +390,19 @@ public final class ThreeMFChunkBuilder {
      * @param triangle staged triangle: 3 vertices and 3 properties.
      * @param current  description of the group.
      * @return true if the triangle has been added, false if it does not fit.
-     * @throws LoaderException if an index is out of range.
+     * @throws GeometryDataException if an index is out of range.
      */
-    private boolean addTriangle(final int[] triangle, final Layout current) throws LoaderException {
+    private boolean addTriangle(final int[] triangle, final Layout current) throws GeometryDataException {
         final var keys = new long[ChunkSplitter.TRIANGLE_SIZE];
         var needed = 0;
         for (var k = 0; k < keys.length; k++) {
             final var vertex = triangle[k];
             if (vertex < 0 || vertex >= mesh.vertexCount()) {
-                throw new LoaderException(INDEX + vertex + OUT_OF_RANGE);
+                throw new GeometryDataException(INDEX + vertex + OUT_OF_RANGE);
             }
             final var property = current.perCorner() ? triangle[FIRST_PROPERTY + k] : ThreeMFModel.NO_PROPERTY;
             if (current.perCorner() && property < 0) {
-                throw new LoaderException("Corner without property in a mesh with properties");
+                throw new GeometryDataException("Corner without property in a mesh with properties");
             }
             keys[k] = keyOf(vertex, property);
             if (lookup(keys[k]) == (int) EMPTY && !isRepeated(keys, k)) {
@@ -477,9 +477,9 @@ public final class ThreeMFChunkBuilder {
      *
      * @param key key of the vertex.
      * @return new index of the vertex.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private int addVertex(final long key) throws LoaderException {
+    private int addVertex(final long key) throws GeometryDataException {
         if (vertexCount + 1 > storedPositions.length) {
             final var capacity = ChunkArrays.grow(storedPositions.length, vertexCount + 1L, maxVertices);
             storedPositions = Arrays.copyOf(storedPositions, capacity);
@@ -503,9 +503,9 @@ public final class ThreeMFChunkBuilder {
      * Makes room for indices.
      *
      * @param required number of indices required.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private void ensureIndexCapacity(final int required) throws LoaderException {
+    private void ensureIndexCapacity(final int required) throws GeometryDataException {
         if (required > newIndices.length) {
             final var capacity = ChunkArrays.grow(newIndices.length, required, ChunkArrays.MAX_ARRAY_LENGTH);
             newIndices = Arrays.copyOf(newIndices, capacity);
@@ -568,10 +568,10 @@ public final class ThreeMFChunkBuilder {
      *
      * @param current description of the group.
      * @return built chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staged data is corrupted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data is corrupted.
      */
-    private DataChunk buildChunk(final Layout current) throws IOException, LoaderException {
+    private DataChunk buildChunk(final Layout current) throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setMaterial(current.material());
@@ -590,10 +590,10 @@ public final class ThreeMFChunkBuilder {
      * Reads the positions of the chunk being built and computes its bounding box.
      *
      * @param chunk chunk to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated.
      */
-    private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
         final var staging = model.getVertices();
         final var result = new float[vertexCount * XYZ_COMPONENTS];
         StagedGather.gather(mesh.vertexPosition(), storedPositions, vertexCount, ThreeMFStagedModel.VERTEX_BYTES,
@@ -606,10 +606,10 @@ public final class ThreeMFChunkBuilder {
      *
      * @param chunk   chunk to be updated.
      * @param current description of the group.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated or an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
      */
-    private void readProperties(final DataChunk chunk, final Layout current) throws IOException, LoaderException {
+    private void readProperties(final DataChunk chunk, final Layout current) throws IOException, GeometryDataException {
         var colorIndices = Arrays.copyOf(storedProperties, vertexCount);
         var textureIndices = colorIndices;
         if (current.multi() != null) {
@@ -641,11 +641,11 @@ public final class ThreeMFChunkBuilder {
      * @param chunk   chunk to be updated.
      * @param group   group of colors.
      * @param indices index of the color of each vertex, or {@link ThreeMFModel#NO_PROPERTY}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated or an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
      */
     private void readColors(final DataChunk chunk, final ColorGroup group, final int[] indices)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         checkRange(indices, group.count());
         final var staging = model.getColors();
         staging.openFileAccess();
@@ -677,11 +677,11 @@ public final class ThreeMFChunkBuilder {
      * @param chunk   chunk to be updated.
      * @param group   group of texture coordinates.
      * @param indices index of the coordinates of each vertex, or {@link ThreeMFModel#NO_PROPERTY}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staging is truncated or an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging is truncated or an index is out of range.
      */
     private void readTextureCoordinates(final DataChunk chunk, final TextureGroup group, final int[] indices)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         checkRange(indices, group.count());
         final var staging = model.getTextureCoordinates();
         staging.openFileAccess();
@@ -697,12 +697,12 @@ public final class ThreeMFChunkBuilder {
      *
      * @param indices indices, where negative ones mean none.
      * @param count   number of elements of the group.
-     * @throws LoaderException if an index is out of range.
+     * @throws GeometryDataException if an index is out of range.
      */
-    private void checkRange(final int[] indices, final long count) throws LoaderException {
+    private void checkRange(final int[] indices, final long count) throws GeometryDataException {
         for (var i = 0; i < vertexCount; i++) {
             if (indices[i] >= count) {
-                throw new LoaderException("Property " + indices[i] + OUT_OF_RANGE);
+                throw new GeometryDataException("Property " + indices[i] + OUT_OF_RANGE);
             }
         }
     }
@@ -713,9 +713,9 @@ public final class ThreeMFChunkBuilder {
      *
      * @param group current group.
      * @return description.
-     * @throws LoaderException if the group refers to a missing resource.
+     * @throws GeometryDataException if the group refers to a missing resource.
      */
-    private Layout layoutOf(final TriangleGroup group) throws LoaderException {
+    private Layout layoutOf(final TriangleGroup group) throws GeometryDataException {
         if (layout == null) {
             layout = createLayout(group);
         }
@@ -727,9 +727,9 @@ public final class ThreeMFChunkBuilder {
      *
      * @param group group.
      * @return description.
-     * @throws LoaderException if the group refers to a missing resource.
+     * @throws GeometryDataException if the group refers to a missing resource.
      */
-    private Layout createLayout(final TriangleGroup group) throws LoaderException {
+    private Layout createLayout(final TriangleGroup group) throws GeometryDataException {
         final var properties = model.getProperties();
         final var key = group.getProperty();
         final var property = key == null ? null : properties.get(key);
@@ -755,7 +755,7 @@ public final class ThreeMFChunkBuilder {
                 textures = textureKey != null && properties.get(textureKey) instanceof TextureGroup t ? t : null;
                 colors = m.colorGroup() != null && properties.get(m.colorGroup()) instanceof ColorGroup c ? c : null;
             }
-            default -> throw new LoaderException("Triangles refer to a resource that has no properties");
+            default -> throw new GeometryDataException("Triangles refer to a resource that has no properties");
         }
         final var base = baseKey == null ? null : properties.get(baseKey);
         return new Layout(materialOf(base, group.getBaseIndex(), baseKey, textureKey, textures),
@@ -771,10 +771,10 @@ public final class ThreeMFChunkBuilder {
      * @param textureKey key of the group of texture coordinates, or {@code null}.
      * @param textures   group of texture coordinates, or {@code null}.
      * @return material, or {@code null} if the group has no base material or texture.
-     * @throws LoaderException if a resource is missing or an index is out of range.
+     * @throws GeometryDataException if a resource is missing or an index is out of range.
      */
     private Material materialOf(final ThreeMFStagedModel.Property base, final int baseIndex, final ObjectKey baseKey,
-                                final ObjectKey textureKey, final TextureGroup textures) throws LoaderException {
+                                final ObjectKey textureKey, final TextureGroup textures) throws GeometryDataException {
         final var usesBase = base instanceof BaseMaterials && baseIndex >= 0;
         if (!usesBase && textures == null) {
             return null;
@@ -801,12 +801,12 @@ public final class ThreeMFChunkBuilder {
      * @param material material to be updated.
      * @param base     base materials.
      * @param index    index of the base material.
-     * @throws LoaderException if the index is out of range.
+     * @throws GeometryDataException if the index is out of range.
      */
     private static void applyBase(final Material material, final BaseMaterials base, final int index)
-            throws LoaderException {
+            throws GeometryDataException {
         if (index >= base.materials().size()) {
-            throw new LoaderException("Base material " + index + OUT_OF_RANGE);
+            throw new GeometryDataException("Base material " + index + OUT_OF_RANGE);
         }
         final var color = base.materials().get(index);
         material.setDiffuseColor((short) color.red(), (short) color.green(), (short) color.blue());
@@ -820,14 +820,14 @@ public final class ThreeMFChunkBuilder {
      *
      * @param textures group of texture coordinates.
      * @return texture, named as the part of its image and with the identifier given to the listener with the image.
-     * @throws LoaderException if the texture resource is missing.
+     * @throws GeometryDataException if the texture resource is missing.
      */
-    private Texture textureOf(final TextureGroup textures) throws LoaderException {
+    private Texture textureOf(final TextureGroup textures) throws GeometryDataException {
         final var key = textures.texture();
         var texture = resources.textures.get(key);
         if (texture == null) {
             if (!(model.getProperties().get(textures.texture()) instanceof ThreeMFStagedModel.Texture resource)) {
-                throw new LoaderException("Missing texture resource " + textures.texture().id());
+                throw new GeometryDataException("Missing texture resource " + textures.texture().id());
             }
             final var path = resource.resource().path();
             texture = new Texture(path, model.getImageIds().get(path));

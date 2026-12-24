@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.dxf;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -258,10 +258,10 @@ public final class DXFGroupReader {
      * Reads the next group.
      *
      * @return true if a group was read, false at the end of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated or malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed.
      */
-    boolean next() throws IOException, LoaderException {
+    boolean next() throws IOException, GeometryDataException {
         return binary ? nextBinary() : nextText();
     }
 
@@ -290,16 +290,16 @@ public final class DXFGroupReader {
      * Gets the value of the current group as a double.
      *
      * @return value.
-     * @throws LoaderException if a text value is not a number.
+     * @throws GeometryDataException if a text value is not a number.
      */
-    double getDouble() throws LoaderException {
+    double getDouble() throws GeometryDataException {
         if (text == null) {
             return typeOf(code) == DOUBLE ? doubleValue : (double) longValue;
         }
         try {
             return Double.parseDouble(text.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException(VALUE_MESSAGE + code + " is not a number: " + text, e);
+            throw new GeometryDataException(VALUE_MESSAGE + code + " is not a number: " + text, e);
         }
     }
 
@@ -307,16 +307,16 @@ public final class DXFGroupReader {
      * Gets the value of the current group as a long.
      *
      * @return value.
-     * @throws LoaderException if a text value is not an integer.
+     * @throws GeometryDataException if a text value is not an integer.
      */
-    long getLong() throws LoaderException {
+    long getLong() throws GeometryDataException {
         if (text == null) {
             return typeOf(code) == DOUBLE ? (long) doubleValue : longValue;
         }
         try {
             return Long.parseLong(text.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException(VALUE_MESSAGE + code + " is not an integer: " + text, e);
+            throw new GeometryDataException(VALUE_MESSAGE + code + " is not an integer: " + text, e);
         }
     }
 
@@ -324,9 +324,9 @@ public final class DXFGroupReader {
      * Gets the value of the current group as an int.
      *
      * @return value, saturated to the range of an int.
-     * @throws LoaderException if a text value is not an integer.
+     * @throws GeometryDataException if a text value is not an integer.
      */
-    int getInt() throws LoaderException {
+    int getInt() throws GeometryDataException {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, getLong()));
     }
 
@@ -334,10 +334,10 @@ public final class DXFGroupReader {
      * Reads the next group of a text file.
      *
      * @return true if a group was read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated or malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed.
      */
-    private boolean nextText() throws IOException, LoaderException {
+    private boolean nextText() throws IOException, GeometryDataException {
         var line = fileAccess.readLine();
         while (line != null && line.isBlank()) {
             line = fileAccess.readLine();
@@ -348,11 +348,11 @@ public final class DXFGroupReader {
         try {
             code = Integer.parseInt(line.trim());
         } catch (final NumberFormatException e) {
-            throw new LoaderException("DXF group code is not an integer: " + line, e);
+            throw new GeometryDataException("DXF group code is not an integer: " + line, e);
         }
         final var value = fileAccess.readLine();
         if (value == null) {
-            throw new LoaderException("DXF file is truncated: the group " + code + " has no value");
+            throw new GeometryDataException("DXF file is truncated: the group " + code + " has no value");
         }
         text = value;
         return true;
@@ -362,10 +362,10 @@ public final class DXFGroupReader {
      * Reads the next group of a binary file.
      *
      * @return true if a group was read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
-    private boolean nextBinary() throws IOException, LoaderException {
+    private boolean nextBinary() throws IOException, GeometryDataException {
         final var first = fileAccess.read();
         if (first < 0) {
             return false;
@@ -407,10 +407,10 @@ public final class DXFGroupReader {
      * Reads a byte that must exist.
      *
      * @return unsigned value of the byte.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private int readByte() throws IOException, LoaderException {
+    private int readByte() throws IOException, GeometryDataException {
         final var value = fileAccess.read();
         if (value < 0) {
             throw truncated();
@@ -422,10 +422,10 @@ public final class DXFGroupReader {
      * Reads bytes into the buffer of fixed size values, starting at its first position.
      *
      * @param count number of bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private void fill(final int count) throws IOException, LoaderException {
+    private void fill(final int count) throws IOException, GeometryDataException {
         final var array = fixed.array();
         var done = 0;
         while (done < count) {
@@ -441,10 +441,10 @@ public final class DXFGroupReader {
      * Skips the bytes of a chunk of binary data.
      *
      * @param length number of bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private void skipChunk(final int length) throws IOException, LoaderException {
+    private void skipChunk(final int length) throws IOException, GeometryDataException {
         for (var i = 0; i < length; i++) {
             readByte();
         }
@@ -454,15 +454,15 @@ public final class DXFGroupReader {
      * Reads a NUL terminated string.
      *
      * @return string.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends or the string is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends or the string is too long.
      */
-    private String readString() throws IOException, LoaderException {
+    private String readString() throws IOException, GeometryDataException {
         var length = 0;
         var value = readByte();
         while (value != 0) {
             if (length >= MAX_STRING_BYTES) {
-                throw new LoaderException("DXF string is too long");
+                throw new GeometryDataException("DXF string is too long");
             }
             if (length == stringBytes.length) {
                 stringBytes = Arrays.copyOf(stringBytes, length * 2);
@@ -478,7 +478,7 @@ public final class DXFGroupReader {
      *
      * @return exception.
      */
-    private static LoaderException truncated() {
-        return new LoaderException("DXF file is truncated");
+    private static GeometryDataException truncated() {
+        return new GeometryDataException("DXF file is truncated");
     }
 }

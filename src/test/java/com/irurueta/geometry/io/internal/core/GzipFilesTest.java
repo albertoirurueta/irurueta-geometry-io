@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -173,11 +173,11 @@ class GzipFilesTest {
      * @throws IOException if the file cannot be written.
      */
     @Test
-    void decompress_whenTruncated_throwsLoaderException() throws IOException {
+    void decompress_whenTruncated_throwsGeometryDataException() throws IOException {
         final var gz = gzip(data());
         final var file = write("a.gz", Arrays.copyOf(gz, gz.length / 2));
 
-        assertThrows(LoaderException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
+        assertThrows(GeometryDataException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
     }
 
     /**
@@ -186,13 +186,13 @@ class GzipFilesTest {
      * @throws IOException if the file cannot be written.
      */
     @Test
-    void decompress_whenCorrupted_throwsLoaderException() throws IOException {
+    void decompress_whenCorrupted_throwsGeometryDataException() throws IOException {
         final var gz = gzip(data());
         // damages the CRC-32 stored in the trailer
         gz[gz.length - 8] ^= CRC_DAMAGE;
         final var file = write("a.gz", gz);
 
-        assertThrows(LoaderException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
+        assertThrows(GeometryDataException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
     }
 
     /**
@@ -201,10 +201,10 @@ class GzipFilesTest {
      * @throws IOException if the file cannot be written.
      */
     @Test
-    void decompress_whenNotGzip_throwsLoaderException() throws IOException {
+    void decompress_whenNotGzip_throwsGeometryDataException() throws IOException {
         final var file = write("a.txt", data());
 
-        assertThrows(LoaderException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
+        assertThrows(GeometryDataException.class, () -> GzipFiles.decompress(file, Long.MAX_VALUE));
     }
 
     /**
@@ -213,10 +213,10 @@ class GzipFilesTest {
      * @throws IOException if the file cannot be written.
      */
     @Test
-    void decompress_whenOverLimit_throwsLoaderException() throws IOException {
+    void decompress_whenOverLimit_throwsGeometryDataException() throws IOException {
         final var file = write("a.gz", gzip(data()));
 
-        assertThrows(LoaderException.class, () -> GzipFiles.decompress(file, SIZE - 1L));
+        assertThrows(GeometryDataException.class, () -> GzipFiles.decompress(file, SIZE - 1L));
     }
 
     /**

@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 
 /**
@@ -46,10 +46,11 @@ public final class ChunkChecks {
      *
      * @param chunk chunk to check.
      * @return number of vertices of the chunk.
-     * @throws LoaderException if the length of any array does not match the number of vertices, or the indices are not
+     * @throws GeometryDataException if the length of any array does not match the number of vertices, or the indices
+     *                               are not
      *                         valid for the primitive type.
      */
-    public static int check(final DataChunk chunk) throws LoaderException {
+    public static int check(final DataChunk chunk) throws GeometryDataException {
         final var indices = chunk.getIndicesData();
         final var colorComponents = chunk.getColorComponents();
         final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()
@@ -74,14 +75,14 @@ public final class ChunkChecks {
      *
      * @param coords coordinates, which can be null.
      * @return number of vertices.
-     * @throws LoaderException if the length is not a multiple of 3.
+     * @throws GeometryDataException if the length is not a multiple of 3.
      */
-    public static int checkVertexCount(final float[] coords) throws LoaderException {
+    public static int checkVertexCount(final float[] coords) throws GeometryDataException {
         if (coords == null) {
             return 0;
         }
         if (coords.length % XYZ != 0) {
-            throw new LoaderException("The length of the coordinates is not a multiple of 3");
+            throw new GeometryDataException("The length of the coordinates is not a multiple of 3");
         }
         return coords.length / XYZ;
     }
@@ -93,12 +94,12 @@ public final class ChunkChecks {
      * @param vertexCount number of vertices.
      * @param components  components per vertex.
      * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
      */
     public static void requireLength(final int length, final int vertexCount, final int components,
-                                      final String name) throws LoaderException {
+                                      final String name) throws GeometryDataException {
         if (length != (long) vertexCount * components) {
-            throw new LoaderException("The length of the " + name + " is not " + components
+            throw new GeometryDataException("The length of the " + name + " is not " + components
                     + " times the number of vertices");
         }
     }
@@ -110,10 +111,10 @@ public final class ChunkChecks {
      * @param vertexCount number of vertices.
      * @param components  components per vertex.
      * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
      */
     static void checkLength(final float[] array, final int vertexCount, final int components,
-                                    final String name) throws LoaderException {
+                                    final String name) throws GeometryDataException {
         if (array != null) {
             requireLength(array.length, vertexCount, components, name);
         }
@@ -126,10 +127,10 @@ public final class ChunkChecks {
      * @param vertexCount number of vertices.
      * @param components  components per vertex.
      * @param name        name of the array for the message.
-     * @throws LoaderException if the length of the array does not match the vertices.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
      */
     static void checkLength(final short[] array, final int vertexCount, final int components,
-                                    final String name) throws LoaderException {
+                                    final String name) throws GeometryDataException {
         if (array != null) {
             requireLength(array.length, vertexCount, components, name);
         }
@@ -141,24 +142,25 @@ public final class ChunkChecks {
      * @param indices              indices or null.
      * @param vertexCount          number of vertices.
      * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
-     * @throws LoaderException if the number of indices (or the number of vertices when there are no indices) is not a
+     * @throws GeometryDataException if the number of indices (or the number of vertices when there are no indices) is
+     *                               not a
      *                         multiple of the vertices of a primitive, or an index is not lower than the number of
      *                         vertices.
      */
     static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
-            throws LoaderException {
+            throws GeometryDataException {
         if (indices == null) {
             if (vertexCount % verticesPerPrimitive != 0) {
-                throw new LoaderException("The number of vertices is not a multiple of " + verticesPerPrimitive);
+                throw new GeometryDataException("The number of vertices is not a multiple of " + verticesPerPrimitive);
             }
             return;
         }
         if (indices.length % verticesPerPrimitive != 0) {
-            throw new LoaderException("The number of indices is not a multiple of " + verticesPerPrimitive);
+            throw new GeometryDataException("The number of indices is not a multiple of " + verticesPerPrimitive);
         }
         for (final var index : indices) {
             if (index < 0 || index >= vertexCount) {
-                throw new LoaderException("Index " + index + " is not lower than the number of vertices "
+                throw new GeometryDataException("Index " + index + " is not lower than the number of vertices "
                         + vertexCount);
             }
         }

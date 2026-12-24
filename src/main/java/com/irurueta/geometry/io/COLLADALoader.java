@@ -229,11 +229,11 @@ public class COLLADALoader extends AbstractStagedLoader {
      *
      * @param progress reports the progress of the staging.
      * @return staged scene, which the caller must close.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    StagedScene stage(final Progress progress) throws IOException, LoaderException {
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
         metersPerUnit = DEFAULT_METERS_PER_UNIT;
         upAxis = COLLADAUpAxis.Y;
         final var colladaReader = new COLLADASceneReader(MAX_BUFFERED_INTS);

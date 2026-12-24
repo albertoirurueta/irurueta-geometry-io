@@ -372,7 +372,7 @@ public class PCDLoader extends PointCloudLoader {
             fileAccess.seek(0);
             checkCoordinates(PCDHeader.read(fileAccess));
             return true;
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             return false;
         } finally {
             fileAccess.seek(0);
@@ -381,17 +381,17 @@ public class PCDLoader extends PointCloudLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         // do not leave this loader locked if file cannot be loaded
@@ -473,16 +473,16 @@ public class PCDLoader extends PointCloudLoader {
      * Checks that the header has the fields {@code x}, {@code y} and {@code z} with a count of 1.
      *
      * @param header header to be checked.
-     * @throws LoaderException if any of them is missing or has another count.
+     * @throws GeometryDataException if any of them is missing or has another count.
      */
-    private static void checkCoordinates(final PCDHeader header) throws LoaderException {
+    private static void checkCoordinates(final PCDHeader header) throws GeometryDataException {
         for (final var name : List.of(PCDFormat.FIELD_X, PCDFormat.FIELD_Y, PCDFormat.FIELD_Z)) {
             final var field = header.find(name);
             if (field == null) {
-                throw new LoaderException("PCD header has no field " + name);
+                throw new GeometryDataException("PCD header has no field " + name);
             }
             if (field.count() != 1) {
-                throw new LoaderException("PCD field " + name + " must have a COUNT of 1");
+                throw new GeometryDataException("PCD field " + name + " must have a COUNT of 1");
             }
         }
     }
@@ -493,16 +493,16 @@ public class PCDLoader extends PointCloudLoader {
      * @param source file access to read from.
      * @param buffer array where bytes are stored.
      * @param length number of bytes to read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if data ends before the requested bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if data ends before the requested bytes.
      */
     private static void readFully(final AbstractFileAccess source, final byte[] buffer, final int length)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var done = 0;
         while (done < length) {
             final var n = source.read(buffer, done, length - done);
             if (n < 0) {
-                throw new LoaderException(TRUNCATED_MESSAGE);
+                throw new GeometryDataException(TRUNCATED_MESSAGE);
             }
             done += n;
         }
@@ -552,9 +552,9 @@ public class PCDLoader extends PointCloudLoader {
      * @param start index of the first character of the token.
      * @param end   index after the last character of the token.
      * @return the number.
-     * @throws LoaderException if the token is not a number.
+     * @throws GeometryDataException if the token is not a number.
      */
-    private static double parseNumber(final String line, final int start, final int end) throws LoaderException {
+    private static double parseNumber(final String line, final int start, final int end) throws GeometryDataException {
         final var token = line.substring(start, end);
         final var signed = token.charAt(0) == '-' || token.charAt(0) == '+';
         final var first = token.charAt(signed ? Math.min(1, token.length() - 1) : 0);
@@ -570,14 +570,14 @@ public class PCDLoader extends PointCloudLoader {
         try {
             return Double.parseDouble(token);
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Invalid PCD number: " + token, e);
+            throw new GeometryDataException("Invalid PCD number: " + token, e);
         }
     }
 
     /**
      * Iterator that loads the points of a PCD file in chunks.
      */
-    private class PCDLoaderIterator implements GeometryLoaderIterator {
+    private class PCDLoaderIterator implements DataChunkIterator {
 
         /**
          * Reference to the loader.
@@ -702,7 +702,7 @@ public class PCDLoader extends PointCloudLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Length of the file.
@@ -763,10 +763,10 @@ public class PCDLoader extends PointCloudLoader {
          * Constructor.
          *
          * @param loader reference to the loader.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted or cannot be understood.
          */
-        PCDLoaderIterator(final PCDLoader loader) throws IOException, LoaderException {
+        PCDLoaderIterator(final PCDLoader loader) throws IOException, GeometryDataException {
             this.loader = loader;
             fileAccess.seek(0);
             header = PCDHeader.read(fileAccess);
@@ -807,7 +807,7 @@ public class PCDLoader extends PointCloudLoader {
             fieldStride = new int[fields.size()];
             try {
                 setUpData();
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -818,7 +818,7 @@ public class PCDLoader extends PointCloudLoader {
          *
          * @param listener listener of this iterator.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -837,11 +837,11 @@ public class PCDLoader extends PointCloudLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be understood.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null) {
                 throw new IOException();
             }
@@ -852,7 +852,7 @@ public class PCDLoader extends PointCloudLoader {
             // do not leave loader locked if file cannot be read
             try {
                 return readReleasingLockOnFailure(this::readNextChunk);
-            } catch (final IOException | LoaderException | NotAvailableException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | NotAvailableException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -966,10 +966,10 @@ public class PCDLoader extends PointCloudLoader {
         /**
          * Prepares the reading of the data section.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if data is corrupted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted.
          */
-        private void setUpData() throws IOException, LoaderException {
+        private void setUpData() throws IOException, GeometryDataException {
             if (points == 0) {
                 return;
             }
@@ -982,7 +982,7 @@ public class PCDLoader extends PointCloudLoader {
                 }
                 case BINARY -> {
                     if (expectedBytes() > fileLength - dataPosition) {
-                        throw new LoaderException(TRUNCATED_MESSAGE);
+                        throw new GeometryDataException(TRUNCATED_MESSAGE);
                     }
                     recordBytes = new byte[blockPoints() * recordSize];
                     final var buffer = ByteBuffer.wrap(recordBytes).order(ByteOrder.LITTLE_ENDIAN);
@@ -993,7 +993,7 @@ public class PCDLoader extends PointCloudLoader {
                     }
                 }
                 case BINARY_COMPRESSED -> setUpCompressed();
-                default -> throw new LoaderException("Unsupported PCD data");
+                default -> throw new GeometryDataException("Unsupported PCD data");
             }
         }
 
@@ -1001,34 +1001,34 @@ public class PCDLoader extends PointCloudLoader {
          * Computes the size of the binary data.
          *
          * @return size in bytes of the data of all points.
-         * @throws LoaderException if the size is too large.
+         * @throws GeometryDataException if the size is too large.
          */
-        private long expectedBytes() throws LoaderException {
+        private long expectedBytes() throws GeometryDataException {
             try {
                 return Math.multiplyExact(points, (long) header.getRecordSize());
             } catch (final ArithmeticException e) {
-                throw new LoaderException("PCD data is too large", e);
+                throw new GeometryDataException("PCD data is too large", e);
             }
         }
 
         /**
          * Decodes {@code binary_compressed} data into a temporary file and opens it.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if data is corrupted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted.
          */
-        private void setUpCompressed() throws IOException, LoaderException {
+        private void setUpCompressed() throws IOException, GeometryDataException {
             final var dataPosition = header.getDataPosition();
             if (fileLength - dataPosition < COMPRESSED_PREFIX_SIZE) {
-                throw new LoaderException(TRUNCATED_MESSAGE);
+                throw new GeometryDataException(TRUNCATED_MESSAGE);
             }
             final var compressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
             final var uncompressedSize = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
             if (uncompressedSize != expectedBytes()) {
-                throw new LoaderException("PCD uncompressed size does not match the points");
+                throw new GeometryDataException("PCD uncompressed size does not match the points");
             }
             if (compressedSize > fileLength - dataPosition - COMPRESSED_PREFIX_SIZE) {
-                throw new LoaderException(TRUNCATED_MESSAGE);
+                throw new GeometryDataException(TRUNCATED_MESSAGE);
             }
 
             final var folder = temporaryFolder;
@@ -1082,10 +1082,10 @@ public class PCDLoader extends PointCloudLoader {
          * Reads next chunk of data.
          *
          * @return next chunk of data.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             final var widest = Math.max(1, MAX_CHUNK_VALUES / totalValues);
             final var capacity = (int) Math.min(Math.min(getEffectiveMaxVerticesInChunk(), widest),
                     points - pointsRead);
@@ -1134,13 +1134,14 @@ public class PCDLoader extends PointCloudLoader {
         /**
          * Reads a line of an ASCII file and stores its point.
          *
-         * @throws LoaderException if the file ends or the line cannot be read.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if the file ends or the line cannot be read.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void readAsciiPoint() throws LoaderException, IOException {
+        private void readAsciiPoint() throws GeometryDataException, IOException {
             final var line = fileAccess.readLine();
             if (line == null) {
-                throw new LoaderException("PCD data has " + pointsRead + " points, but " + points + " are declared");
+                throw new GeometryDataException("PCD data has " + pointsRead + " points, but " + points
+                        + " are declared");
             }
             if (line.isBlank()) {
                 return;
@@ -1154,9 +1155,9 @@ public class PCDLoader extends PointCloudLoader {
          * Parses the values of a line.
          *
          * @param line line of the file.
-         * @throws LoaderException if it has fewer values than the fields or a value is not a number.
+         * @throws GeometryDataException if it has fewer values than the fields or a value is not a number.
          */
-        private void parseLine(final String line) throws LoaderException {
+        private void parseLine(final String line) throws GeometryDataException {
             final var length = line.length();
             final var fields = header.getFields();
             var column = 0;
@@ -1180,7 +1181,7 @@ public class PCDLoader extends PointCloudLoader {
                 column++;
             }
             if (column < totalValues) {
-                throw new LoaderException("PCD point " + (pointsRead + 1) + " has " + column
+                throw new GeometryDataException("PCD point " + (pointsRead + 1) + " has " + column
                         + " values, but " + totalValues + " are expected");
             }
         }
@@ -1203,10 +1204,10 @@ public class PCDLoader extends PointCloudLoader {
          * Reads and stores a block of binary points.
          *
          * @param n number of points of the block.
-         * @throws LoaderException if data ends before the block.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if data ends before the block.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void readBlock(final int n) throws LoaderException, IOException {
+        private void readBlock(final int n) throws GeometryDataException, IOException {
             final var fields = header.getFields();
             if (dataAccess == null) {
                 readFully(fileAccess, recordBytes, n * header.getRecordSize());

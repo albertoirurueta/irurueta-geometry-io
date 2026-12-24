@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.pcd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.statistics.UniformRandomizer;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -170,30 +170,30 @@ class PCDLzfTest {
      * Checks that a reference before the start of the output fails.
      */
     @Test
-    void decode_whenReferenceBeforeStart_throwsLoaderException() {
+    void decode_whenReferenceBeforeStart_throwsGeometryDataException() {
         final var compressed = new byte[]{SHORT_REFERENCE, 0};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, THREE_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, THREE_BYTES));
     }
 
     /**
      * Checks that a reference further than what was written fails.
      */
     @Test
-    void decode_whenOffsetExceedsProducedBytes_throwsLoaderException() {
+    void decode_whenOffsetExceedsProducedBytes_throwsGeometryDataException() {
         final var compressed = new byte[]{0, 'a', SHORT_REFERENCE, 1};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, FOUR_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, FOUR_BYTES));
     }
 
     /**
      * Checks that a stream shorter than the compressed size fails.
      */
     @Test
-    void decode_whenStreamEndsBeforeCompressedSize_throwsLoaderException() {
+    void decode_whenStreamEndsBeforeCompressedSize_throwsGeometryDataException() {
         final var compressed = new byte[]{2, 'a', 'b', 'c'};
 
-        assertThrows(LoaderException.class, () -> decode(new ByteArrayInputStream(compressed),
+        assertThrows(GeometryDataException.class, () -> decode(new ByteArrayInputStream(compressed),
                 compressed.length + 1L, new ByteArrayOutputStream(), THREE_BYTES));
     }
 
@@ -201,50 +201,50 @@ class PCDLzfTest {
      * Checks that a literal run longer than the compressed size fails.
      */
     @Test
-    void decode_whenLiteralRunIsTruncated_throwsLoaderException() {
+    void decode_whenLiteralRunIsTruncated_throwsGeometryDataException() {
         final var compressed = new byte[]{5, 'a'};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, SIX_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, SIX_BYTES));
     }
 
     /**
      * Checks that a reference without its last byte fails.
      */
     @Test
-    void decode_whenReferenceIsTruncated_throwsLoaderException() {
+    void decode_whenReferenceIsTruncated_throwsGeometryDataException() {
         final var compressed = new byte[]{0, 'a', (byte) LONG_REFERENCE};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, SIX_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, SIX_BYTES));
     }
 
     /**
      * Checks that an output shorter than expected fails.
      */
     @Test
-    void decode_whenOutputIsShorterThanExpected_throwsLoaderException() {
+    void decode_whenOutputIsShorterThanExpected_throwsGeometryDataException() {
         final var compressed = new byte[]{2, 'a', 'b', 'c'};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, FOUR_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, FOUR_BYTES));
     }
 
     /**
      * Checks that an output longer than expected fails.
      */
     @Test
-    void decode_whenOutputIsLongerThanExpected_throwsLoaderException() {
+    void decode_whenOutputIsLongerThanExpected_throwsGeometryDataException() {
         final var compressed = new byte[]{2, 'a', 'b', 'c'};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, 2));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, 2));
     }
 
     /**
      * Checks that a reference longer than the expected output fails.
      */
     @Test
-    void decode_whenReferenceExceedsExpectedSize_throwsLoaderException() {
+    void decode_whenReferenceExceedsExpectedSize_throwsGeometryDataException() {
         final var compressed = new byte[]{0, 'a', REFERENCE_5, 0};
 
-        assertThrows(LoaderException.class, () -> decode(compressed, THREE_BYTES));
+        assertThrows(GeometryDataException.class, () -> decode(compressed, THREE_BYTES));
     }
 
     /**
@@ -327,14 +327,14 @@ class PCDLzfTest {
     /**
      * Decodes a block held in memory.
      *
-     * @param compressed       compressed block.
-     * @param uncompressedSize expected size.
+     * @param compressed             compressed block.
+     * @param uncompressedSize       expected size.
      * @return decoded bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the block is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the block is not valid.
      */
     private static byte[] decode(final byte[] compressed, final long uncompressedSize)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         PCDLzf.decode(new ByteArrayInputStream(compressed), compressed.length, out, uncompressedSize);
         return out.toByteArray();
@@ -343,16 +343,16 @@ class PCDLzfTest {
     /**
      * Decodes a block read from a stream.
      *
-     * @param in               stream with the block.
-     * @param compressedSize   size of the block.
-     * @param out              stream to write to.
-     * @param uncompressedSize expected size.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the block is not valid.
+     * @param in                     stream with the block.
+     * @param compressedSize         size of the block.
+     * @param out                    stream to write to.
+     * @param uncompressedSize       expected size.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the block is not valid.
      */
     private static void decode(final ByteArrayInputStream in, final long compressedSize,
                                final ByteArrayOutputStream out, final long uncompressedSize)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         PCDLzf.decode(in, compressedSize, out, uncompressedSize);
     }
 }

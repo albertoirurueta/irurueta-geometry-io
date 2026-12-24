@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MeshStager;
@@ -623,32 +623,32 @@ class VTKLegacyParserTest {
 
     /**
      * Checks that a token or a line over the limit and cells that are more than the values that declare them are a
-     * {@link LoaderException}.
+     * {@link GeometryDataException}.
      */
     @Test
-    void read_whenTokenLineOrCellsAreTooLarge_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "A".repeat(LONG_TEXT), "\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\n" + "t".repeat(LONG_TEXT)
+    void read_whenTokenLineOrCellsAreTooLarge_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "A".repeat(LONG_TEXT), "\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\n" + "t".repeat(LONG_TEXT)
                 + "\nASCII\nDATASET POLYDATA\n", ASCII_POINTS)));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1000 10\n3 0 1 2 3 0 1 2 3 0\n")));
     }
 
     /**
-     * Checks that a sample cut at any byte is either read or a {@link LoaderException}, never another exception.
+     * Checks that a sample cut at any byte is either read or a {@link GeometryDataException}, never another exception.
      *
      * @param name name of the sample.
      * @throws Exception if the test fails.
      */
     @ParameterizedTest
     @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtk", "vtk/vtk-sphere-binary.vtk", "vtk/vtk-strings-binary.vtk"})
-    void read_whenSampleIsCutAtAnyByte_readsItOrThrowsLoaderException(final String name) throws Exception {
+    void read_whenSampleIsCutAtAnyByte_readsItOrThrowsGeometryDataException(final String name) throws Exception {
         final var data = Files.readAllBytes(TestFiles.get(name).toPath());
         var failures = 0;
         for (var length = 0; length < data.length; length++) {
             try {
                 read(Arrays.copyOf(data, length));
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -698,10 +698,10 @@ class VTKLegacyParserTest {
      * Checks that a binary string whose length is cut is a truncated file.
      */
     @Test
-    void read_whenBinaryStringLengthIsCut_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+    void read_whenBinaryStringLengthIsCut_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nPOINT_DATA 3\nFIELD F 1\nt 1 1 string\n", "\u0081")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nPOINT_DATA 3\nFIELD F 1\nt 1 1 string\n", "\u00c9abc")));
     }
 
@@ -827,8 +827,8 @@ class VTKLegacyParserTest {
      * Checks that a data set that is not polygonal is an error that names it.
      */
     @Test
-    void read_whenOtherDataSet_throwsLoaderExceptionWithItsName() {
-        final var e = assertThrows(LoaderException.class,
+    void read_whenOtherDataSet_throwsGeometryDataExceptionWithItsName() {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\nDATASET STRUCTURED_POINTS\n")));
 
         assertTrue(e.getMessage().contains("STRUCTURED_POINTS"));
@@ -838,42 +838,45 @@ class VTKLegacyParserTest {
      * Checks the errors of the header and the structure of the file.
      */
     @Test
-    void read_whenStructureIsWrong_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin("")));
-        assertThrows(LoaderException.class, () -> read(bin("not a vtk file\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nTEXT\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\nDATASET\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "DATASET POLYDATA\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, ASCII_POINTS)));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "UNKNOWN 1\n")));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\n", ASCII_POINTS)));
-        assertThrows(LoaderException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\n", ASCII_TRIANGLE)));
+    void read_whenStructureIsWrong_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin("")));
+        assertThrows(GeometryDataException.class, () -> read(bin("not a vtk file\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nTEXT\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin("# vtk DataFile Version 3.0\nt\nASCII\nDATASET\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "DATASET POLYDATA\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, ASCII_POINTS)));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "UNKNOWN 1\n")));
+        assertThrows(GeometryDataException.class, () ->
+                read(bin("# vtk DataFile Version 3.0\nt\nASCII\n", ASCII_POINTS)));
+        assertThrows(GeometryDataException.class, () ->
+                read(bin("# vtk DataFile Version 3.0\nt\nASCII\n", ASCII_TRIANGLE)));
     }
 
     /**
      * Checks the errors of the counts, the types and the numbers.
      */
     @Test
-    void read_whenCountsOrTypesAreWrong_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS -1 float\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS x float\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 1 quaternion\n0 0 0\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 1 float\n0 x 0\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 3000000000 float\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 9223372036854775807 float\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nSCALARS a float x\n")));
-        assertThrows(LoaderException.class,
+    void read_whenCountsOrTypesAreWrong_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS -1 float\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS x float\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 1 quaternion\n0 0 0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 1 float\n0 x 0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 3000000000 float\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 9223372036854775807 float\n")));
+        assertThrows(GeometryDataException.class, () ->
+                read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nSCALARS a float x\n")));
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nSCALARS a float 0\nLOOKUP_TABLE default\n")));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nSCALARS a float 99999999\n")));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nVECTORS a quaternion\n")));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 1\nf 1 9223372036854775807 float\n")));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 1\nf 2 4611686018427387904 float\n")));
     }
 
@@ -882,28 +885,30 @@ class VTKLegacyParserTest {
      * than the file.
      */
     @Test
-    void read_whenFileIsTruncated_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 3 float\n0 0 0\n1 0")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, "POINTS 1000 float\n0 0 0\n")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, new float[]{0, 0, 0, 1})));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, "POINTS 1000000 double\n", new double[]{1})));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, "POINTS")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS, "\nPOLYGONS 1 4\n",
+    void read_whenFileIsTruncated_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 3 float\n0 0 0\n1 0")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, "POINTS 1000 float\n0 0 0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, new float[]{0, 0, 0, 1})));
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, "POINTS 1000000 double\n", new double[]{1})));
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, "POINTS")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1")));
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS, "\nPOLYGONS 1 4\n",
                 new int[]{3, 0})));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1000 4000\n3 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+        assertThrows(GeometryDataException.class, () ->
+                read(bin(ASCII, ASCII_POINTS, "POLYGONS 1000 4000\n3 0 1 2\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nPOINT_DATA 3\nSCALARS a bit 1\nLOOKUP_TABLE default\n")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nPOINT_DATA 3\nSCALARS a float 1\nLOOKUP_TABLE default\n", new float[]{1})));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nCELL_DATA 1\nSCALARS a float 1\nLOOKUP_TABLE default\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 1\n"
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 1\n"
                 + "t 1 1 string\n")));
-        assertThrows(LoaderException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
+        assertThrows(GeometryDataException.class, () -> read(bin(BINARY, BINARY_POINTS, POSITIONS,
                 "\nPOINT_DATA 3\nFIELD F 1\nt 1 1 string\nabc")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "LOOKUP_TABLE t 1000\n1 2 3 4\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 2\n"
+        assertThrows(GeometryDataException.class, () ->
+                read(bin(ASCII, ASCII_POINTS, "LOOKUP_TABLE t 1000\n1 2 3 4\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nFIELD F 2\n"
                 + "t 1 1 float\n1\n")));
     }
 
@@ -911,38 +916,39 @@ class VTKLegacyParserTest {
      * Checks the errors of the cells.
      */
     @Test
-    void read_whenCellsAreWrong_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 7\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 -1\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 5000000000\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 x\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n9 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n-3 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 2 6\n3 0 1 2\n0\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 3 4\n3 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 5\n3 0 1 2\n0\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 2 3\n3 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS x 4\n")));
+    void read_whenCellsAreWrong_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 7\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 -1\n")));
+        assertThrows(GeometryDataException.class, () ->
+                read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 5000000000\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n3 0 1 x\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n9 0 1 2\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 4\n-3 0 1 2\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 2 6\n3 0 1 2\n0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 3 4\n3 0 1 2\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 1 5\n3 0 1 2\n0\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS 2 3\n3 0 1 2\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POLYGONS x 4\n")));
     }
 
     /**
      * Checks the errors of the layout of offsets and connectivity.
      */
     @Test
-    void read_whenOffsetsAreWrong_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+    void read_whenOffsetsAreWrong_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS int\n1 3\nCONNECTIVITY int\n0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 3 6\nOFFSETS int\n0 3 1\nCONNECTIVITY int\n0 1 2 0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS int\n0 2\nCONNECTIVITY int\n0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS int\n0 3\nOTHER int\n0 1 2\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS int\n0 3\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS quaternion\n0 3\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS int\n0 3\nCONNECTIVITY int\n0 1 9\n")));
     }
 
@@ -950,10 +956,10 @@ class VTKLegacyParserTest {
      * Checks the errors of the point data.
      */
     @Test
-    void read_whenPointDataIsWrong_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 4\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA -1\n")));
-        assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nNORMALS n float\n"
+    void read_whenPointDataIsWrong_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 4\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA -1\n")));
+        assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS, "POINT_DATA 3\nNORMALS n float\n"
                 + "0 0 1\n0 0 1\n0 0 x\n")));
     }
 
@@ -963,7 +969,7 @@ class VTKLegacyParserTest {
      */
     @Test
     void read_whenOffsetsExceedIntegerRange_acceptsThemAndChecksConnectivity() {
-        final var e = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        final var e = assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3000000000\nOFFSETS vtktypeint64\n0 3000000000\n"
                         + "CONNECTIVITY vtktypeint64\n0 1 2\n")));
 
@@ -974,12 +980,12 @@ class VTKLegacyParserTest {
      * Checks that offsets beyond the range of an integer are still validated.
      */
     @Test
-    void read_whenLargeOffsetsAreWrong_throwsLoaderException() {
-        final var beyond = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+    void read_whenLargeOffsetsAreWrong_throwsGeometryDataException() {
+        final var beyond = assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 3\nOFFSETS vtktypeint64\n0 3000000000\n")));
-        final var decreasing = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        final var decreasing = assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 3 3000000000\nOFFSETS vtktypeint64\n0 3000000000 3\n")));
-        final var last = assertThrows(LoaderException.class, () -> read(bin(ASCII, ASCII_POINTS,
+        final var last = assertThrows(GeometryDataException.class, () -> read(bin(ASCII, ASCII_POINTS,
                 "POLYGONS 2 5000000000\nOFFSETS vtktypeint64\n0 3000000000\n")));
 
         assertTrue(beyond.getMessage().startsWith("VTK offset 1 is not valid"));
@@ -1028,8 +1034,8 @@ class VTKLegacyParserTest {
      * Checks that a cell that does not fit in an array is rejected.
      */
     @Test
-    void cellSize_whenCellDoesNotFitInArray_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> VTKLegacyParser.cellSize(0, LARGE_OFFSET));
+    void cellSize_whenCellDoesNotFitInArray_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> VTKLegacyParser.cellSize(0, LARGE_OFFSET));
     }
 
     /**
@@ -1037,10 +1043,10 @@ class VTKLegacyParserTest {
      *
      * @param data file.
      * @return the mesh, which is closed after the test.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the file is not valid.
      */
-    private StagedMesh<Integer> read(final byte[] data) throws IOException, LoaderException {
+    private StagedMesh<Integer> read(final byte[] data) throws IOException, GeometryDataException {
         return read(new ByteArrayInputStream(data), data.length);
     }
 
@@ -1050,10 +1056,11 @@ class VTKLegacyParserTest {
      * @param in     stream.
      * @param length length of the file.
      * @return the mesh, which is closed after the test.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the file is not valid.
      */
-    private StagedMesh<Integer> read(final InputStream in, final long length) throws IOException, LoaderException {
+    private StagedMesh<Integer> read(final InputStream in, final long length)
+            throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(LIMIT)) {
             final var mesh = new VTKLegacyParser(in, length).read(stager);
             meshes.add(mesh);
@@ -1168,10 +1175,10 @@ class VTKLegacyParserTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static float[] floats(final StagedArray array) throws IOException, LoaderException {
+    private static float[] floats(final StagedArray array) throws IOException, GeometryDataException {
         array.staging().openFileAccess();
         return array.staging().readFloats(array.offset(), (int) (array.count() * array.components()));
     }
@@ -1181,10 +1188,10 @@ class VTKLegacyParserTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static short[] bytes(final StagedArray array) throws IOException, LoaderException {
+    private static short[] bytes(final StagedArray array) throws IOException, GeometryDataException {
         array.staging().openFileAccess();
         return array.staging().readBytes(array.offset(), (int) (array.count() * array.components()));
     }
@@ -1195,11 +1202,11 @@ class VTKLegacyParserTest {
      * @param mesh mesh.
      * @param type type of primitive.
      * @return indices of the corners, in order.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     private static int[] primitives(final StagedMesh<Integer> mesh, final PrimitiveType type)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new ArrayList<Integer>();
         mesh.getPrimitives().openFileAccess();
         for (final var group : mesh.getGroups()) {

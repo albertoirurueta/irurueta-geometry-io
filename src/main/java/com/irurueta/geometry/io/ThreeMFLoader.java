@@ -38,7 +38,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * The structure of the model is read when {@link #load()} is called, and the data that grows with the meshes
  * (positions, triangles, colors and texture coordinates) is staged in temporary files, because ZIP entries can only
  * be read in order and triangles can refer to any vertex. The images used by the textures are delivered to the
- * listener (when it is a {@link ThreeMFLoaderListener}). Each call to {@link GeometryLoaderIterator#next()} returns
+ * listener (when it is a {@link ThreeMFLoaderListener}). Each call to {@link DataChunkIterator#next()} returns
  * a chunk of a mesh of a build item (or of an object that no other refers to if there are no items), in depth-first
  * order, with the transforms of the components and the item applied to its data, so chunks have no transform.
  * Memory does not depend on the size of the file.
@@ -182,17 +182,17 @@ public class ThreeMFLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
         lastProgress = 0.0f;
 
@@ -259,10 +259,10 @@ public class ThreeMFLoader extends GeometryLoader {
      * Reads the structure, stages the data, delivers the images and creates the iterator.
      *
      * @return iterator over the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    private ThreeMFLoaderIterator startLoading() throws IOException, LoaderException {
+    private ThreeMFLoaderIterator startLoading() throws IOException, GeometryDataException {
         releaseResources();
         repairedFeatures.clear();
         unit = null;
@@ -275,7 +275,7 @@ public class ThreeMFLoader extends GeometryLoader {
             final var iterator = new ThreeMFLoaderIterator(createRestartingIteratorListener());
             unit = model.getUnit();
             return iterator;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
         }
@@ -286,10 +286,10 @@ public class ThreeMFLoader extends GeometryLoader {
      * An image that is not in the package is not delivered. If the listener is not a {@link ThreeMFLoaderListener},
      * images are not delivered.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
      */
-    private void deliverImages() throws IOException, LoaderException {
+    private void deliverImages() throws IOException, GeometryDataException {
         if (!(listener instanceof final ThreeMFLoaderListener threeMFListener)) {
             return;
         }
@@ -312,11 +312,11 @@ public class ThreeMFLoader extends GeometryLoader {
      * @param threeMFListener listener.
      * @param path            name of the part of the image.
      * @param textureId       identifier of the image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
      */
     private void deliverImage(final ThreeMFLoaderListener threeMFListener, final String path, final int textureId)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final int[] size;
         try (var input = new MemoryCacheImageInputStream(threeMFPackage.open(path))) {
             size = ImageSize.read(input);
@@ -333,7 +333,7 @@ public class ThreeMFLoader extends GeometryLoader {
             }
         }
         if (!threeMFListener.onTextureDataAvailable(this, textureFile, textureId, size[0], size[1])) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
     }
 
@@ -370,7 +370,7 @@ public class ThreeMFLoader extends GeometryLoader {
     /**
      * Loader iterator in charge of returning the chunks of the model, one by one and in order.
      */
-    private class ThreeMFLoaderIterator implements GeometryLoaderIterator {
+    private class ThreeMFLoaderIterator implements DataChunkIterator {
 
         /**
          * Instances of the meshes to be returned.
@@ -380,7 +380,7 @@ public class ThreeMFLoader extends GeometryLoader {
         /**
          * Listener to be notified when all chunks have been read.
          */
-        private final GeometryLoaderIteratorListener iteratorListener;
+        private final DataChunkIteratorListener iteratorListener;
 
         /**
          * Materials and textures, shared by all the chunks.
@@ -410,10 +410,10 @@ public class ThreeMFLoader extends GeometryLoader {
         /**
          * Constructor.
          *
-         * @param iteratorListener listener to be notified when all chunks have been read.
-         * @throws LoaderException if the first mesh cannot be read.
+         * @param iteratorListener       listener to be notified when all chunks have been read.
+         * @throws GeometryDataException if the first mesh cannot be read.
          */
-        ThreeMFLoaderIterator(final GeometryLoaderIteratorListener iteratorListener) throws LoaderException {
+        ThreeMFLoaderIterator(final DataChunkIteratorListener iteratorListener) throws GeometryDataException {
             this.iteratorListener = iteratorListener;
             instances = model.getScene().iterator();
             totalTriangles = model.getScene().getTotalTriangles();
@@ -435,11 +435,11 @@ public class ThreeMFLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be understood.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -465,10 +465,10 @@ public class ThreeMFLoader extends GeometryLoader {
          * Reads next chunk. The temporary files are deleted if reading fails.
          *
          * @return next chunk.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 final var chunk = builder.next();
                 if (!chunk.isNameAvailable() && current.name() != null) {
@@ -484,7 +484,7 @@ public class ThreeMFLoader extends GeometryLoader {
                 }
                 advance();
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 builder = null;
                 releaseResources();
                 throw e;
@@ -494,9 +494,9 @@ public class ThreeMFLoader extends GeometryLoader {
         /**
          * Moves to the next instance with chunks left, if the current one has none.
          *
-         * @throws LoaderException if the limit of vertices cannot hold a triangle.
+         * @throws GeometryDataException if the limit of vertices cannot hold a triangle.
          */
-        private void advance() throws LoaderException {
+        private void advance() throws GeometryDataException {
             while (builder == null || !builder.hasNext()) {
                 if (!instances.hasNext()) {
                     builder = null;

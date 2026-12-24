@@ -1469,7 +1469,7 @@ class PLYLoaderIteratorTest {
      */
     @Test
     @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
-    void next_whenTriangulationIsDisabledAndLastFaceIsTruncated_throwsLoaderException(@TempDir final Path dir)
+    void next_whenTriangulationIsDisabledAndLastFaceIsTruncated_throwsGeometryDataException(@TempDir final Path dir)
             throws Exception {
         final var file = dir.resolve("huge-last-face.ply").toFile();
         Files.writeString(file.toPath(), HUGE_LAST_FACE_PLY, StandardCharsets.US_ASCII);
@@ -1478,7 +1478,7 @@ class PLYLoaderIteratorTest {
             loader.setTriangulationEnabled(false);
             final var it = loader.load();
 
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1491,7 +1491,7 @@ class PLYLoaderIteratorTest {
      */
     @Test
     @Timeout(CORRUPT_FILE_TIMEOUT_SECONDS)
-    void next_whenTriangulatedSizeOverflowsWithDuplicates_throwsLoaderException(@TempDir final Path dir)
+    void next_whenTriangulatedSizeOverflowsWithDuplicates_throwsGeometryDataException(@TempDir final Path dir)
             throws Exception {
         final var file = dir.resolve("huge-face.ply").toFile();
         Files.writeString(file.toPath(), HUGE_FACE_OVERFLOW_PLY, StandardCharsets.US_ASCII);
@@ -1499,7 +1499,7 @@ class PLYLoaderIteratorTest {
         try (final var loader = new PLYLoader(file, MAX_VERTICES, true)) {
             final var it = loader.load();
 
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1512,7 +1512,7 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenTriangulationIsDisabledAndNotContinuing_throwsLoaderException(final String format,
+    void next_whenTriangulationIsDisabledAndNotContinuing_throwsGeometryDataException(final String format,
                                                                                @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2}, {0, 1, 2, 3}})
@@ -1523,7 +1523,7 @@ class PLYLoaderIteratorTest {
             loader.setContinueIfTriangulationError(false);
             final var it = loader.load();
 
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1558,7 +1558,7 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenPolygonIsDegenerateAndNotContinuing_throwsLoaderException(final String format,
+    void next_whenPolygonIsDegenerateAndNotContinuing_throwsGeometryDataException(final String format,
                                                                            @TempDir final Path dir)
             throws Exception {
         final var file = writeFile(format, dir, "degenerate.ply", DEGENERATE_VERTICES, DEGENERATE_FACES);
@@ -1567,7 +1567,7 @@ class PLYLoaderIteratorTest {
             loader.setContinueIfTriangulationError(false);
             final var it = loader.load();
 
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1581,7 +1581,7 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenTriangulatedPolygonNeverFitsWithDuplicates_throwsLoaderException(final String format,
+    void next_whenTriangulatedPolygonNeverFitsWithDuplicates_throwsGeometryDataException(final String format,
                                                                                   @TempDir final Path dir)
             throws Exception {
         final var file = writeFile(format, dir, "never.ply", PENTAGON_VERTICES, new int[][]{{0, 1, 2, 3, 4}});
@@ -1589,7 +1589,7 @@ class PLYLoaderIteratorTest {
         try (final var loader = new PLYLoader(file, PENTAGON_NOT_TRIANGULATED_MAX_VERTICES, true)) {
             final var it = loader.load();
 
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1625,14 +1625,14 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenFaceHasTwoIndices_throwsLoaderException(final String format, @TempDir final Path dir)
+    void next_whenFaceHasTwoIndices_throwsGeometryDataException(final String format, @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1}, {0, 1, 2}})
                 .write(dir, "two.ply");
 
         try (final var loader = new PLYLoader(file, MAX_VERTICES, false)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1645,13 +1645,13 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenFaceDoesNotFitInChunk_throwsLoaderException(final String format, @TempDir final Path dir)
+    void next_whenFaceDoesNotFitInChunk_throwsGeometryDataException(final String format, @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 2, 3}}).write(dir, "large.ply");
 
         try (final var loader = new PLYLoader(file, SMALL_CHUNK_VERTICES, false)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1664,13 +1664,13 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void next_whenFaceIndexIsOutOfRange_throwsLoaderException(final String format, @TempDir final Path dir)
+    void next_whenFaceIndexIsOutOfRange_throwsGeometryDataException(final String format, @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).faces(new int[][]{{0, 1, 9}}).write(dir, "range.ply");
 
         try (final var loader = new PLYLoader(file, MAX_VERTICES, false)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1748,7 +1748,7 @@ class PLYLoaderIteratorTest {
 
         try (final var loader = new PLYLoader(file, MAX_VERTICES, false)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -1762,14 +1762,14 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("types")
-    void next_whenAsciiCoordinateIsNotANumber_throwsLoaderException(final String type, @TempDir final Path dir)
+    void next_whenAsciiCoordinateIsNotANumber_throwsGeometryDataException(final String type, @TempDir final Path dir)
             throws Exception {
         final var text = new String(new PLYTestFileBuilder(PLYTestFileBuilder.ASCII).coordType(type).build(),
                 StandardCharsets.US_ASCII).replace("end_header\n0", "end_header\nabc");
         final var file = PLYTestFileBuilder.writeText(dir, "badcoord.ply", text);
 
         try (final var loader = new PLYLoader(file, MAX_VERTICES, false)) {
-            assertThrows(LoaderException.class, () -> loader.load().next());
+            assertThrows(GeometryDataException.class, () -> loader.load().next());
             assertFalse(loader.isLocked());
         }
     }
@@ -1907,12 +1907,12 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @MethodSource("formats")
-    void load_whenFacesHaveNoIndexList_throwsLoaderException(final String format, @TempDir final Path dir)
+    void load_whenFacesHaveNoIndexList_throwsGeometryDataException(final String format, @TempDir final Path dir)
             throws Exception {
         final var file = new PLYTestFileBuilder(format).indexListName("something").write(dir, "noindex.ply");
 
         try (final var loader = new PLYLoader(file, MAX_VERTICES, false)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2107,12 +2107,12 @@ class PLYLoaderIteratorTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenThereAreNoVertices_throwsLoaderException(@TempDir final Path dir) throws Exception {
+    void load_whenThereAreNoVertices_throwsGeometryDataException(@TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "novertices.ply", "ply\nformat ascii 1.0\n"
                 + "element vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n");
 
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2123,12 +2123,12 @@ class PLYLoaderIteratorTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenThereIsNoVertexElement_throwsLoaderException(@TempDir final Path dir) throws Exception {
+    void load_whenThereIsNoVertexElement_throwsGeometryDataException(@TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "novertexelement.ply", "ply\nformat ascii 1.0\n"
                 + "element face 0\nproperty list uchar int vertex_indices\nend_header\n");
 
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2713,13 +2713,13 @@ class PLYLoaderIteratorTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"", "element face 0\nproperty list uchar int vertex_indices\n"})
-    void load_whenTriangleStripsWithoutFaces_throwsLoaderException(final String faceElement,
+    void load_whenTriangleStripsWithoutFaces_throwsGeometryDataException(final String faceElement,
                                                                    @TempDir final Path dir) throws Exception {
         final var file = PLYTestFileBuilder.writeText(dir, "strips.ply", stripsFile(faceElement, 1)
                 + "4 0 1 2 -1\n");
 
         try (final var loader = new PLYLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }

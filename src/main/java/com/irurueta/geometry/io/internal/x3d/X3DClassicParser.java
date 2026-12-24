@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -175,17 +175,17 @@ public final class X3DClassicParser {
     /**
      * Reads the whole stream.
      *
-     * @throws IOException     if an I/O error occurs, or the handler fails with one.
-     * @throws LoaderException if the text is malformed, is VRML 1.0, or the handler rejects an event.
+     * @throws IOException           if an I/O error occurs, or the handler fails with one.
+     * @throws GeometryDataException if the text is malformed, is VRML 1.0, or the handler rejects an event.
      */
-    public void parse() throws IOException, LoaderException {
+    public void parse() throws IOException, GeometryDataException {
         while (true) {
             final var kind = next();
             if (kind == T_END) {
                 break;
             }
             if (kind != T_WORD) {
-                throw new LoaderException(UNEXPECTED + describe(kind) + " outside of a node");
+                throw new GeometryDataException(UNEXPECTED + describe(kind) + " outside of a node");
             }
             statement(text.toString());
         }
@@ -196,10 +196,10 @@ public final class X3DClassicParser {
      * Reads a statement of the file, whose first word has been read.
      *
      * @param word first word.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void statement(final String word) throws IOException, LoaderException {
+    private void statement(final String word) throws IOException, GeometryDataException {
         switch (word) {
             case DEF -> {
                 final var name = expectWord();
@@ -240,16 +240,16 @@ public final class X3DClassicParser {
      *
      * @param type type of the node.
      * @param name name of the node, or {@code null}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void node(final String type, final String name) throws IOException, LoaderException {
+    private void node(final String type, final String name) throws IOException, GeometryDataException {
         if (next() != T_OPEN_BRACE) {
-            throw new LoaderException("Expected { after the node " + type);
+            throw new GeometryDataException("Expected { after the node " + type);
         }
         depth++;
         if (depth > MAX_DEPTH) {
-            throw new LoaderException("Nodes are nested deeper than " + MAX_DEPTH + " levels");
+            throw new GeometryDataException("Nodes are nested deeper than " + MAX_DEPTH + " levels");
         }
         handler.beginNode(type);
         if (name != null) {
@@ -261,7 +261,7 @@ public final class X3DClassicParser {
                 break;
             }
             if (kind != T_WORD) {
-                throw new LoaderException(UNEXPECTED + describe(kind) + " in the node " + type);
+                throw new GeometryDataException(UNEXPECTED + describe(kind) + " in the node " + type);
             }
             field(text.toString());
         }
@@ -273,10 +273,10 @@ public final class X3DClassicParser {
      * Reads a field or a declaration of a script, whose first word has been read.
      *
      * @param word first word.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void field(final String word) throws IOException, LoaderException {
+    private void field(final String word) throws IOException, GeometryDataException {
         switch (word) {
             case "field", "exposedField", "initializeOnly", "inputOutput" -> {
                 expectWord();
@@ -294,10 +294,10 @@ public final class X3DClassicParser {
      * Reads the value of a field, whose name has been read.
      *
      * @param name name of the field.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void assign(final String name) throws IOException, LoaderException {
+    private void assign(final String name) throws IOException, GeometryDataException {
         final var kind = next();
         if (kind == T_WORD && "IS".equals(text.toString())) {
             expectWord();
@@ -312,25 +312,25 @@ public final class X3DClassicParser {
      * Reads a value, whose first token has been read.
      *
      * @param kind kind of the first token.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void value(final int kind) throws IOException, LoaderException {
+    private void value(final int kind) throws IOException, GeometryDataException {
         switch (kind) {
             case T_STRING -> handler.string(text.toString());
             case T_OPEN_BRACKET -> list();
             case T_WORD -> word(text.toString());
-            default -> throw new LoaderException(UNEXPECTED + describe(kind) + " in a field");
+            default -> throw new GeometryDataException(UNEXPECTED + describe(kind) + " in a field");
         }
     }
 
     /**
      * Reads the values of a list, whose opening bracket has been read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void list() throws IOException, LoaderException {
+    private void list() throws IOException, GeometryDataException {
         var kind = next();
         while (kind != T_CLOSE_BRACKET) {
             value(kind);
@@ -342,10 +342,10 @@ public final class X3DClassicParser {
      * Reads a value that starts with a word.
      *
      * @param word the word.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void word(final String word) throws IOException, LoaderException {
+    private void word(final String word) throws IOException, GeometryDataException {
         switch (word) {
             case DEF -> {
                 final var name = expectWord();
@@ -376,10 +376,10 @@ public final class X3DClassicParser {
      * not between brackets.
      *
      * @param first first number.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void numbers(final String first) throws IOException, LoaderException {
+    private void numbers(final String first) throws IOException, GeometryDataException {
         handler.number(parseNumber(first));
         while (true) {
             final var kind = next();
@@ -395,10 +395,10 @@ public final class X3DClassicParser {
      * Skips a {@code PROTO} or {@code EXTERNPROTO}, whose keyword has been read.
      *
      * @param external true for {@code EXTERNPROTO}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void skipProto(final boolean external) throws IOException, LoaderException {
+    private void skipProto(final boolean external) throws IOException, GeometryDataException {
         expectWord();
         skipBlock(T_OPEN_BRACKET);
         if (external) {
@@ -407,7 +407,7 @@ public final class X3DClassicParser {
                 pending = kind;
                 skipBlock(T_OPEN_BRACKET);
             } else if (kind != T_STRING) {
-                throw new LoaderException("Expected the url of an EXTERNPROTO");
+                throw new GeometryDataException("Expected the url of an EXTERNPROTO");
             }
         } else {
             skipBlock(T_OPEN_BRACE);
@@ -418,17 +418,17 @@ public final class X3DClassicParser {
      * Skips a block between brackets or braces, with whatever it contains.
      *
      * @param open kind of the opening token.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void skipBlock(final int open) throws IOException, LoaderException {
+    private void skipBlock(final int open) throws IOException, GeometryDataException {
         expectKind(open);
         var levels = 1;
         while (levels > 0) {
             switch (next()) {
                 case T_OPEN_BRACE, T_OPEN_BRACKET -> levels++;
                 case T_CLOSE_BRACE, T_CLOSE_BRACKET -> levels--;
-                case T_END -> throw new LoaderException("Unexpected end of the file in a PROTO");
+                case T_END -> throw new GeometryDataException("Unexpected end of the file in a PROTO");
                 default -> {
                     // contents are skipped
                 }
@@ -440,10 +440,10 @@ public final class X3DClassicParser {
      * Reads a word.
      *
      * @return the word.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a word.
      */
-    private String expectWord() throws IOException, LoaderException {
+    private String expectWord() throws IOException, GeometryDataException {
         expectKind(T_WORD);
         return text.toString();
     }
@@ -452,13 +452,13 @@ public final class X3DClassicParser {
      * Reads a token of a kind.
      *
      * @param expected kind.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token has another kind.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token has another kind.
      */
-    private void expectKind(final int expected) throws IOException, LoaderException {
+    private void expectKind(final int expected) throws IOException, GeometryDataException {
         final var kind = next();
         if (kind != expected) {
-            throw new LoaderException("Expected " + describe(expected) + " but found " + describe(kind));
+            throw new GeometryDataException("Expected " + describe(expected) + " but found " + describe(kind));
         }
     }
 
@@ -466,10 +466,10 @@ public final class X3DClassicParser {
      * Reads the next token.
      *
      * @return kind of the token. Its text, if any, is in {@link #text}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a string is not terminated, a comment is VRML 1.0 or a word is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a string is not terminated, a comment is VRML 1.0 or a word is too long.
      */
-    private int next() throws IOException, LoaderException {
+    private int next() throws IOException, GeometryDataException {
         if (pending != NONE) {
             final var kind = pending;
             pending = NONE;
@@ -515,10 +515,10 @@ public final class X3DClassicParser {
      * Skips a comment, whose number sign has been read.
      *
      * @param firstCharacter true if the number sign is the first character of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is VRML 1.0.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is VRML 1.0.
      */
-    private void skipComment(final boolean firstCharacter) throws IOException, LoaderException {
+    private void skipComment(final boolean firstCharacter) throws IOException, GeometryDataException {
         final var header = new StringBuilder();
         while (true) {
             final var c = in.peek();
@@ -531,21 +531,21 @@ public final class X3DClassicParser {
             }
         }
         if (header.toString().startsWith(VRML_1)) {
-            throw new LoaderException("VRML 1.0 is not supported");
+            throw new GeometryDataException("VRML 1.0 is not supported");
         }
     }
 
     /**
      * Reads a string, whose opening quote has been read, into {@link #text}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is not terminated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is not terminated.
      */
-    private void readString() throws IOException, LoaderException {
+    private void readString() throws IOException, GeometryDataException {
         while (true) {
             var c = in.read();
             if (c == X3DCharReader.END) {
-                throw new LoaderException("Unterminated string");
+                throw new GeometryDataException("Unterminated string");
             }
             if (c == '"') {
                 return;
@@ -566,10 +566,10 @@ public final class X3DClassicParser {
      * Reads a word into {@link #text}.
      *
      * @param first first character of the word.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the word is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the word is too long.
      */
-    private void readWord(final int first) throws IOException, LoaderException {
+    private void readWord(final int first) throws IOException, GeometryDataException {
         text.append((char) first);
         while (true) {
             final var c = in.peek();
@@ -578,7 +578,7 @@ public final class X3DClassicParser {
             }
             in.read();
             if (text.length() >= MAX_WORD_LENGTH) {
-                throw new LoaderException("A word is longer than " + MAX_WORD_LENGTH + " characters");
+                throw new GeometryDataException("A word is longer than " + MAX_WORD_LENGTH + " characters");
             }
             text.append((char) c);
         }
@@ -589,9 +589,9 @@ public final class X3DClassicParser {
      *
      * @param word text of the number: decimal, or hexadecimal with the prefix {@code 0x}.
      * @return the number.
-     * @throws LoaderException if it is malformed.
+     * @throws GeometryDataException if it is malformed.
      */
-    private static double parseNumber(final String word) throws LoaderException {
+    private static double parseNumber(final String word) throws GeometryDataException {
         try {
             final var unsigned = word.startsWith("-") || word.startsWith("+") ? word.substring(1) : word;
             if (unsigned.startsWith("0x") || unsigned.startsWith("0X")) {
@@ -599,7 +599,7 @@ public final class X3DClassicParser {
             }
             return Double.parseDouble(word);
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Malformed number: " + word, e);
+            throw new GeometryDataException("Malformed number: " + word, e);
         }
     }
 

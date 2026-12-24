@@ -32,8 +32,8 @@ import java.io.IOException;
  * diffuse colour the colour of the entities (index of the AutoCAD palette or true colour); chunks without colour have
  * no material. Coordinates are returned as stored.
  * <p>
- * Truncated or malformed files, wrong indices of faces and cycles of inserts give a {@link LoaderException}. Vertices
- * are staged in temporary files, so memory does not depend on the size of the file.
+ * Truncated or malformed files, wrong indices of faces and cycles of inserts give a {@link GeometryDataException}.
+ * Vertices are staged in temporary files, so memory does not depend on the size of the file.
  */
 public class DXFLoader extends AbstractStagedLoader {
 
@@ -183,17 +183,17 @@ public class DXFLoader extends AbstractStagedLoader {
      *
      * @param progress object to notify the progress of reading.
      * @return scene with the staged meshes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
     @Override
-    StagedScene stage(final Progress progress) throws IOException, LoaderException {
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
         final var scene = new StagedScene();
         try {
             final var groups = new DXFGroupReader(fileAccess);
             new DXFEntityReader(groups, file.length(), progress::report).read(scene);
             return scene;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             scene.close();
             throw e;
         }

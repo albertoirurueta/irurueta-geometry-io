@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -158,7 +158,7 @@ class ChunkStagingTest {
      * @throws Exception if something fails.
      */
     @Test
-    void readFloats_whenFileIsShorter_throwsLoaderException() throws Exception {
+    void readFloats_whenFileIsShorter_throwsGeometryDataException() throws Exception {
         final var staging = new ChunkStaging();
         try {
             staging.begin();
@@ -166,7 +166,7 @@ class ChunkStagingTest {
             staging.end();
             staging.openFileAccess();
 
-            assertThrows(LoaderException.class, () -> staging.readFloats(0, 2));
+            assertThrows(GeometryDataException.class, () -> staging.readFloats(0, 2));
         } finally {
             staging.close();
         }

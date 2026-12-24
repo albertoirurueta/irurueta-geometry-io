@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -30,9 +30,9 @@ import java.util.Arrays;
  * Supported are the component types allowed by glTF 2.0 for accessors ({@code BYTE}, {@code UNSIGNED_BYTE},
  * {@code SHORT}, {@code UNSIGNED_SHORT}, {@code UNSIGNED_INT} and {@code FLOAT}, all of them little-endian, so
  * {@code KHR_mesh_quantization} data is read), the types {@code SCALAR}, {@code VEC2}, {@code VEC3}, {@code VEC4},
- * {@code MAT2}, {@code MAT3} and {@code MAT4} (with the column padding of the specification), normalised or not, with an
- * optional {@code byteStride}, with sparse substitution (indices strictly increasing, merged while reading) and without
- * buffer view (all zeros, before the sparse substitution if any).
+ * {@code MAT2}, {@code MAT3} and {@code MAT4} (with the column padding of the specification), normalised or not, with
+ * an optional {@code byteStride}, with sparse substitution (indices strictly increasing, merged while reading) and
+ * without buffer view (all zeros, before the sparse substitution if any).
  * <p>
  * Every layout is validated with {@code long} arithmetic by the constructor, before any block is allocated or read: the
  * type, the alignment, and that the data fits in the buffer view and the buffer. Positions are {@code long}.
@@ -231,19 +231,19 @@ final class GLTFAccessorReader {
      * @param normalized    whether integer values are normalised.
      * @param view          where data is stored, or {@code null} when the accessor has no buffer view (zeros).
      * @param sparse        sparse substitution, or {@code null}.
-     * @throws LoaderException if the type or the component type are not supported, the alignment is not valid,
-     *                         normalisation is not allowed, sparse data is invalid, or data does not fit in the
-     *                         buffer view or the buffer.
-     * @throws IOException     if the indices of the sparse substitution cannot be read.
+     * @throws GeometryDataException if the type or the component type are not supported, the alignment is not valid,
+     *                               normalisation is not allowed, sparse data is invalid, or data does not fit in the
+     *                               buffer view or the buffer.
+     * @throws IOException           if the indices of the sparse substitution cannot be read.
      */
     GLTFAccessorReader(final AbstractFileAccess fileAccess, final long count, final int componentType,
                        final String type, final boolean normalized, final View view, final Sparse sparse)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         if (fileAccess == null || type == null) {
             throw new IllegalArgumentException();
         }
         if (count < 0) {
-            throw new LoaderException("Accessor count must not be negative: " + count);
+            throw new GeometryDataException("Accessor count must not be negative: " + count);
         }
         this.fileAccess = fileAccess;
         this.count = count;
@@ -253,7 +253,7 @@ final class GLTFAccessorReader {
         this.componentSize = componentSize(componentType);
         if (normalized && (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT
                 || componentType == GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT)) {
-            throw new LoaderException("Component type " + componentType + " cannot be normalised");
+            throw new GeometryDataException("Component type " + componentType + " cannot be normalised");
         }
 
         final int cols;
@@ -286,7 +286,7 @@ final class GLTFAccessorReader {
                 rows = FOUR_ROWS;
                 cols = FOUR_ROWS;
             }
-            default -> throw new LoaderException("Unsupported accessor type: " + type);
+            default -> throw new GeometryDataException("Unsupported accessor type: " + type);
         }
         this.matrix = cols > 1;
         this.components = rows * cols;
@@ -306,7 +306,7 @@ final class GLTFAccessorReader {
             this.stride = view.byteStride() == 0 ? elementSize : view.byteStride();
             if (view.byteStride() < 0 || (view.byteStride() != 0
                     && (view.byteStride() < elementSize || view.byteStride() % componentSize != 0))) {
-                throw new LoaderException("Invalid byte stride: " + view.byteStride());
+                throw new GeometryDataException("Invalid byte stride: " + view.byteStride());
             }
             this.dataStart = checkRegion(view, count, elementSize, stride, componentSize, "Accessor");
             this.data = new Window(count == 0 ? dataStart : dataStart + (count - 1) * stride + elementSize);
@@ -321,12 +321,12 @@ final class GLTFAccessorReader {
         } else {
             if (sparse.count() < 1 || sparse.count() > count || sparse.indices() == null
                     || sparse.values() == null) {
-                throw new LoaderException("Invalid sparse accessor");
+                throw new GeometryDataException("Invalid sparse accessor");
             }
             if (sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE
                     && sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT
                     && sparse.indicesComponentType() != GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT) {
-                throw new LoaderException("Invalid sparse index type: " + sparse.indicesComponentType());
+                throw new GeometryDataException("Invalid sparse index type: " + sparse.indicesComponentType());
             }
             sparseIndexSize = componentSize(sparse.indicesComponentType());
             sparseIndicesStart = checkRegion(sparse.indices(), sparse.count(), sparseIndexSize, sparseIndexSize,
@@ -365,11 +365,11 @@ final class GLTFAccessorReader {
      * @param n            number of elements to read.
      * @param dest         array that receives {@code n * getComponents()} values, element after element.
      * @param destPosition position in {@code dest} of the first value.
-     * @throws LoaderException if the range of elements or of the array is not valid, or sparse data is invalid.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if the range of elements or of the array is not valid, or sparse data is invalid.
+     * @throws IOException           if the file access fails.
      */
     void readFloats(final long start, final int n, final float[] dest, final int destPosition)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         checkBlock(start, n, dest == null ? -1 : dest.length, destPosition);
         if (dataStart < 0) {
             Arrays.fill(dest, destPosition, destPosition + n * components, 0.0f);
@@ -388,14 +388,14 @@ final class GLTFAccessorReader {
      * @param n            number of elements to read.
      * @param dest         array that receives {@code n * getComponents()} values, element after element.
      * @param destPosition position in {@code dest} of the first value.
-     * @throws LoaderException if the accessor is of float type, the range of elements or of the array is not valid, a
-     *                         value does not fit in an {@code int}, or sparse data is invalid.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if the accessor is of float type, the range of elements or of the array is not
+     *                               valid, a value does not fit in an {@code int}, or sparse data is invalid.
+     * @throws IOException           if the file access fails.
      */
     void readInts(final long start, final int n, final int[] dest, final int destPosition)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT) {
-            throw new LoaderException("Float data cannot be read as integers");
+            throw new GeometryDataException("Float data cannot be read as integers");
         }
         checkBlock(start, n, dest == null ? -1 : dest.length, destPosition);
         if (dataStart < 0) {
@@ -415,19 +415,19 @@ final class GLTFAccessorReader {
      * @param n            number of elements.
      * @param destLength   length of the destination array, or -1 if it is {@code null}.
      * @param destPosition position in the destination.
-     * @throws LoaderException if the range is not valid.
+     * @throws GeometryDataException if the range is not valid.
      */
     private void checkBlock(final long start, final int n, final int destLength, final int destPosition)
-            throws LoaderException {
+            throws GeometryDataException {
         if (destLength < 0) {
             throw new IllegalArgumentException();
         }
         if (start < 0 || n < 0 || start > count || n > count - start) {
-            throw new LoaderException("Range of elements out of the accessor: " + start + " + " + n
+            throw new GeometryDataException("Range of elements out of the accessor: " + start + " + " + n
                     + " of " + count);
         }
         if (destPosition < 0 || (long) destPosition + (long) n * components > destLength) {
-            throw new LoaderException("Destination array too small");
+            throw new GeometryDataException("Destination array too small");
         }
     }
 
@@ -441,12 +441,12 @@ final class GLTFAccessorReader {
      * @param floats       destination of floats, or {@code null}.
      * @param ints         destination of ints, or {@code null}.
      * @param destPosition first position in the destination.
-     * @throws LoaderException if a value is not valid or data ends before expected.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if a value is not valid or data ends before expected.
+     * @throws IOException           if the file access fails.
      */
     private void readElements(final Window window, final long first, final long step, final int n,
                               final float[] floats, final int[] ints, final int destPosition)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT && step == (long) components * INT_SIZE) {
             readContiguousFloats(window, first, n * components, floats, destPosition);
             return;
@@ -475,12 +475,12 @@ final class GLTFAccessorReader {
      * @param length       number of values.
      * @param dest         destination.
      * @param destPosition first position in the destination.
-     * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
      */
     private static void readContiguousFloats(final Window window, final long first, final int length,
                                              final float[] dest, final int destPosition)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         var done = 0;
         while (done < length) {
             final var offset = window.locate(first + (long) done * INT_SIZE, INT_SIZE);
@@ -499,10 +499,10 @@ final class GLTFAccessorReader {
      * @param floats   destination of floats, or {@code null}.
      * @param ints     destination of ints, or {@code null}.
      * @param position index in the destination.
-     * @throws LoaderException if the value does not fit in an {@code int}.
+     * @throws GeometryDataException if the value does not fit in an {@code int}.
      */
     private void store(final ByteBuffer bytes, final int offset, final float[] floats, final int[] ints,
-                       final int position) throws LoaderException {
+                       final int position) throws GeometryDataException {
         if (componentType == GLTFFormat.COMPONENT_TYPE_FLOAT) {
             floats[position] = bytes.getFloat(offset);
             return;
@@ -510,7 +510,7 @@ final class GLTFAccessorReader {
         final var raw = integerAt(bytes, offset, componentType);
         if (ints != null) {
             if (raw > Integer.MAX_VALUE) {
-                throw new LoaderException("Value does not fit in an int: " + raw);
+                throw new GeometryDataException("Value does not fit in an int: " + raw);
             }
             ints[position] = (int) raw;
         } else {
@@ -541,11 +541,11 @@ final class GLTFAccessorReader {
      * @param floats       destination of floats, or {@code null}.
      * @param ints         destination of ints, or {@code null}.
      * @param destPosition position in the destination of the first element.
-     * @throws LoaderException if a value is not valid.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if a value is not valid.
+     * @throws IOException           if the file access fails.
      */
     private void mergeSparse(final long start, final int n, final float[] floats, final int[] ints,
-                             final int destPosition) throws LoaderException, IOException {
+                             final int destPosition) throws GeometryDataException, IOException {
         // indices are sorted and were validated, and blocks are normally read in order
         var k = start == nextMergeStart ? nextSparseEntry : firstSparseEntry(start);
         final var end = start + n;
@@ -567,10 +567,10 @@ final class GLTFAccessorReader {
      *
      * @param start index of an element of the accessor.
      * @return number of the entry, or the number of entries if there is none.
-     * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
      */
-    private long firstSparseEntry(final long start) throws LoaderException, IOException {
+    private long firstSparseEntry(final long start) throws GeometryDataException, IOException {
         var low = 0L;
         var high = sparse.count();
         while (low < high) {
@@ -589,10 +589,10 @@ final class GLTFAccessorReader {
      *
      * @param k number of the entry.
      * @return index of the substituted element.
-     * @throws LoaderException if data ends before expected.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if data ends before expected.
+     * @throws IOException           if the file access fails.
      */
-    private long readSparseIndex(final long k) throws LoaderException, IOException {
+    private long readSparseIndex(final long k) throws GeometryDataException, IOException {
         final var offset = sparseIndices.locate(sparseIndicesStart + k * sparseIndexSize, sparseIndexSize);
         return integerAt(sparseIndices.bytes, offset, sparse.indicesComponentType());
     }
@@ -600,15 +600,15 @@ final class GLTFAccessorReader {
     /**
      * Checks that sparse indices are strictly increasing and inside the accessor.
      *
-     * @throws LoaderException if they are not.
-     * @throws IOException     if the file access fails.
+     * @throws GeometryDataException if they are not.
+     * @throws IOException           if the file access fails.
      */
-    private void checkSparseIndices() throws LoaderException, IOException {
+    private void checkSparseIndices() throws GeometryDataException, IOException {
         var previous = -1L;
         for (var k = 0L; k < sparse.count(); k++) {
             final var index = readSparseIndex(k);
             if (index <= previous || index >= count) {
-                throw new LoaderException("Sparse indices must be strictly increasing and below the count: "
+                throw new GeometryDataException("Sparse indices must be strictly increasing and below the count: "
                         + index);
             }
             previous = index;
@@ -625,33 +625,33 @@ final class GLTFAccessorReader {
      * @param alignment     required alignment of the start.
      * @param name          name for messages.
      * @return position of the first element in the file access.
-     * @throws LoaderException if it does not fit or is not aligned.
+     * @throws GeometryDataException if it does not fit or is not aligned.
      */
     private static long checkRegion(final View view, final long n, final int elementBytes, final long step,
-                                    final int alignment, final String name) throws LoaderException {
+                                    final int alignment, final String name) throws GeometryDataException {
         if (view.bufferStart() < 0 || view.bufferLength() < 0 || view.viewOffset() < 0 || view.viewLength() < 0
                 || view.byteOffset() < 0) {
-            throw new LoaderException(name + " has a negative offset or length");
+            throw new GeometryDataException(name + " has a negative offset or length");
         }
         try {
             final var viewEnd = Math.addExact(view.viewOffset(), view.viewLength());
             if (viewEnd > view.bufferLength()) {
-                throw new LoaderException(name + ": buffer view out of the buffer");
+                throw new GeometryDataException(name + ": buffer view out of the buffer");
             }
             final var relative = Math.addExact(view.viewOffset(), view.byteOffset());
             if (relative % alignment != 0) {
-                throw new LoaderException(name + ": offset is not aligned to " + alignment + " bytes");
+                throw new GeometryDataException(name + ": offset is not aligned to " + alignment + " bytes");
             }
             if (n > 0) {
                 final var used = Math.addExact(Math.addExact(view.byteOffset(),
                         Math.multiplyExact(n - 1, step)), elementBytes);
                 if (used > view.viewLength()) {
-                    throw new LoaderException(name + ": data out of the buffer view");
+                    throw new GeometryDataException(name + ": data out of the buffer view");
                 }
             }
             return Math.addExact(view.bufferStart(), relative);
         } catch (final ArithmeticException e) {
-            throw new LoaderException(name + ": offsets or count overflow", e);
+            throw new GeometryDataException(name + ": offsets or count overflow", e);
         }
     }
 
@@ -660,14 +660,14 @@ final class GLTFAccessorReader {
      *
      * @param type component type.
      * @return size in bytes.
-     * @throws LoaderException if the type is not allowed.
+     * @throws GeometryDataException if the type is not allowed.
      */
-    private static int componentSize(final int type) throws LoaderException {
+    private static int componentSize(final int type) throws GeometryDataException {
         return switch (type) {
             case GLTFFormat.COMPONENT_TYPE_BYTE, GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE -> 1;
             case GLTFFormat.COMPONENT_TYPE_SHORT, GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT -> 2;
             case GLTFFormat.COMPONENT_TYPE_UNSIGNED_INT, GLTFFormat.COMPONENT_TYPE_FLOAT -> INT_SIZE;
-            default -> throw new LoaderException("Unsupported component type: " + type);
+            default -> throw new GeometryDataException("Unsupported component type: " + type);
         };
     }
 
@@ -771,10 +771,10 @@ final class GLTFAccessorReader {
          * @param position position of the first byte in the file.
          * @param size     number of bytes, at most {@link #BUFFER_SIZE}.
          * @return offset of the first byte in the block.
-         * @throws LoaderException if the file ends before expected.
-         * @throws IOException     if the file access fails.
+         * @throws GeometryDataException if the file ends before expected.
+         * @throws IOException           if the file access fails.
          */
-        int locate(final long position, final int size) throws LoaderException, IOException {
+        int locate(final long position, final int size) throws GeometryDataException, IOException {
             if (position < start || position + size > start + length) {
                 fill(position);
             }
@@ -785,10 +785,10 @@ final class GLTFAccessorReader {
          * Reads the block that starts at a position.
          *
          * @param position position of the file.
-         * @throws LoaderException if the file ends before expected.
-         * @throws IOException     if the file access fails.
+         * @throws GeometryDataException if the file ends before expected.
+         * @throws IOException           if the file access fails.
          */
-        private void fill(final long position) throws LoaderException, IOException {
+        private void fill(final long position) throws GeometryDataException, IOException {
             final var size = (int) Math.min(BUFFER_SIZE, limit - position);
             if (bytes == null || bytes.capacity() < size) {
                 bytes = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
@@ -799,7 +799,7 @@ final class GLTFAccessorReader {
             while (length < size) {
                 final var n = fileAccess.read(bytes.array(), length, size - length);
                 if (n <= 0) {
-                    throw new LoaderException("Unexpected end of the data of an accessor");
+                    throw new GeometryDataException("Unexpected end of the data of an accessor");
                 }
                 length += n;
             }

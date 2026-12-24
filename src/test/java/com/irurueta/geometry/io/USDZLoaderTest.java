@@ -235,7 +235,7 @@ class USDZLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenInvalidFile_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenInvalidFile_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var before = temporaryFiles();
         final var broken = layer("broken.usda", START + "def Mesh \"m\" {\n int[] faceVertexCounts = [4]\n"
                 + " int[] faceVertexIndices = [0, 1, 2, 3]\n point3f[] points = [(0, 0, 0)]\n}\n");
@@ -244,7 +244,7 @@ class USDZLoaderTest {
 
         for (final var file : List.of(broken, garbage, notPackage)) {
             try (var loader = new USDZLoader(file)) {
-                assertThrows(LoaderException.class, loader::load);
+                assertThrows(GeometryDataException.class, loader::load);
 
                 assertFalse(loader.isLocked());
                 assertFalse(loader.hasTemporaryFiles());
@@ -270,7 +270,7 @@ class USDZLoaderTest {
                 assertTrue(loader instanceof USDZLoader);
                 assertFalse(loader.isValidFile());
 
-                final var e = assertThrows(LoaderException.class, loader::load);
+                final var e = assertThrows(GeometryDataException.class, loader::load);
 
                 assertTrue(e.getMessage().contains("USDC"));
                 assertFalse(loader.isLocked());
@@ -617,7 +617,7 @@ class USDZLoaderTest {
             assertFalse(loadAll(escaping).isEmpty());
             verify(missing, never()).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
 
-            assertThrows(LoaderException.class, reject::load);
+            assertThrows(GeometryDataException.class, reject::load);
             assertFalse(reject.isLocked());
             assertFalse(reject.hasTemporaryFiles());
             assertNull(reject.getTextureFileName());
@@ -724,7 +724,7 @@ class USDZLoaderTest {
             loader.setMaxVerticesInChunk(1);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -802,7 +802,7 @@ class USDZLoaderTest {
      */
     private static GeometryLoader sourceOf(final DataChunk... chunks) throws Exception {
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var remaining = Arrays.asList(chunks).iterator();
         doAnswer(invocation -> remaining.hasNext()).when(iterator).hasNext();
         doAnswer(invocation -> remaining.next()).when(iterator).next();

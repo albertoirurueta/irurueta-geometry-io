@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.binary;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.BinaryLoader;
 import com.irurueta.geometry.io.BinaryLoaderTest;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.File;
@@ -125,7 +125,7 @@ class BinaryV3DecoderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void readHeader_whenMagicIsWrong_throwsLoaderException() throws Exception {
+    void readHeader_whenMagicIsWrong_throwsGeometryDataException() throws Exception {
         final var content = new BinaryV3TestFileBuilder().addChunk(BinaryV3TestFileBuilder.Chunk.triangle()).build();
         content[0] = 0;
         final var file = Files.write(tempDir.resolve("magic.bin"), content).toFile();
@@ -133,7 +133,7 @@ class BinaryV3DecoderTest {
         try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = new BinaryV3Decoder(fileAccess, file.length(), progress -> { });
 
-            assertThrows(LoaderException.class, decoder::readHeader);
+            assertThrows(GeometryDataException.class, decoder::readHeader);
         }
     }
 
@@ -143,11 +143,11 @@ class BinaryV3DecoderTest {
      * @throws IOException if any unexpected I/O error occurs.
      */
     @Test
-    void readHeader_whenReaderProvidesNoBytes_throwsLoaderException() throws IOException {
+    void readHeader_whenReaderProvidesNoBytes_throwsGeometryDataException() throws IOException {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var decoder = new BinaryV3Decoder(fileAccess, MOCKED_FILE_LENGTH, progress -> { });
 
-        assertThrows(LoaderException.class, decoder::readHeader);
+        assertThrows(GeometryDataException.class, decoder::readHeader);
     }
 
     /**
@@ -253,7 +253,7 @@ class BinaryV3DecoderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void readStoredChunk_whenExtraAttributeHasNoNameField_throwsLoaderException() throws Exception {
+    void readStoredChunk_whenExtraAttributeHasNoNameField_throwsGeometryDataException() throws Exception {
         final var attribute = new BinaryV3TestFileBuilder.Attribute(BinaryV3TestFileBuilder.SEMANTIC_EXTRA,
                 TYPE_F32, 1, VERTEX_COUNT, new byte[VERTEX_COUNT * Float.BYTES]);
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.pointCloud(POSITIONS).addAttribute(attribute),
@@ -262,7 +262,7 @@ class BinaryV3DecoderTest {
         try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = openedDecoder(fileAccess, file);
 
-            assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
+            assertThrows(GeometryDataException.class, () -> decoder.readStoredChunk(0));
         }
     }
 
@@ -272,14 +272,14 @@ class BinaryV3DecoderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void readStoredChunk_whenPrimitiveTypeDoesNotExist_throwsLoaderException() throws Exception {
+    void readStoredChunk_whenPrimitiveTypeDoesNotExist_throwsGeometryDataException() throws Exception {
         final var file = writeFile(BinaryV3TestFileBuilder.Chunk.triangle().setField(
                 BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE, UNKNOWN_PRIMITIVE), false);
 
         try (final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = openedDecoder(fileAccess, file);
 
-            assertThrows(LoaderException.class, () -> decoder.readStoredChunk(0));
+            assertThrows(GeometryDataException.class, () -> decoder.readStoredChunk(0));
         }
     }
 

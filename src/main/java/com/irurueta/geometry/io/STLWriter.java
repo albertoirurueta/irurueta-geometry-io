@@ -48,9 +48,9 @@ import java.util.EnumSet;
  * Binary files have an 80 byte header that does not start with {@code solid} and has neither {@code COLOR=} nor
  * {@code MATERIAL=}, a facet count and 50 bytes for each facet, in little-endian order. Facet colours are written when
  * enabled with the VisCAM convention (bit 15 set, then red, green and blue with 5 bits each), and a colour that changes
- * when stored (because the vertices of a facet differ or it does not fit in 5 bits) is reported as lost. When writing to
- * a file the facet count is patched at the end, and when writing to a stream the facets are staged in a temporary file,
- * which is deleted when writing ends. Memory is bounded by a small buffer, never by the size of the mesh.
+ * when stored (because the vertices of a facet differ or it does not fit in 5 bits) is reported as lost. When writing
+ * to a file the facet count is patched at the end, and when writing to a stream the facets are staged in a temporary
+ * file, which is deleted when writing ends. Memory is bounded by a small buffer, never by the size of the mesh.
  * <p>
  * ASCII files hold a solid for each run of chunks with the same name, and no colours.
  * <p>
@@ -331,16 +331,16 @@ public class STLWriter extends GeometryWriter {
      * If writing fails, the output is left incomplete. The loader is unlocked when this method ends, so it can be
      * configured and used again also after a failure.
      *
-     * @throws LoaderException   if 3D file loading fails, a chunk is inconsistent, a binary file would need more than
-     *                           2^32 - 1 facets, or a feature is lost and this writer is strict
-     *                           ({@link LostDataException}).
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if this writer is not ready because either a loader or an output has not been
-     *                           provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if 3D file loading fails, a chunk is inconsistent, a binary file would need more
+     *                               than 2^32 - 1 facets, or a feature is lost and this writer is strict
+     *                               ({@link LostDataException}).
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if this writer is not ready because either a loader or an output has not been
+     *                               provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
@@ -809,7 +809,7 @@ public class STLWriter extends GeometryWriter {
         public void facet(final float[] normal, final float[] coords, final int[] vertices, final int attribute)
                 throws GeometryIOException, IOException {
             if (++count > MAX_FACETS) {
-                throw new LoaderException("Binary STL files hold at most 2^32 - 1 facets");
+                throw new GeometryDataException("Binary STL files hold at most 2^32 - 1 facets");
             }
             if (buffer.remaining() < FACET_SIZE) {
                 flush();

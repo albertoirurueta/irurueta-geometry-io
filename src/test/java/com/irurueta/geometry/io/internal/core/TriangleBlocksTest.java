@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.TriangleBlocks.Group;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -115,11 +115,11 @@ class TriangleBlocksTest {
     /**
      * Checks that triangles of interleaved keys are separated, keeping their order and the order of the keys.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void add_whenKeysInterleaved_groupsTrianglesByKeyInOrder() throws IOException, LoaderException {
+    void add_whenKeysInterleaved_groupsTrianglesByKeyInOrder() throws IOException, GeometryDataException {
         final var staging = started();
         try {
             final var blocks = new TriangleBlocks<String>(staging, INTS, BIG_LIMIT);
@@ -147,11 +147,11 @@ class TriangleBlocksTest {
     /**
      * Checks that no block exceeds its maximum and that all the triangles are kept, in order.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void add_whenManyTriangles_splitsInBoundedBlocks() throws IOException, LoaderException {
+    void add_whenManyTriangles_splitsInBoundedBlocks() throws IOException, GeometryDataException {
         final var staging = started();
         try {
             final var blocks = new TriangleBlocks<Integer>(staging, INTS, BIG_LIMIT);
@@ -180,11 +180,11 @@ class TriangleBlocksTest {
     /**
      * Checks that a small memory limit does not lose triangles with many keys.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void add_whenSmallMemoryLimitAndManyKeys_keepsAllTriangles() throws IOException, LoaderException {
+    void add_whenSmallMemoryLimitAndManyKeys_keepsAllTriangles() throws IOException, GeometryDataException {
         final var staging = started();
         try {
             final var blocks = new TriangleBlocks<Integer>(staging, INTS, SMALL_LIMIT);
@@ -269,11 +269,11 @@ class TriangleBlocksTest {
      * @param group   group.
      * @param <K>     type of the key.
      * @return integers, in order.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is too short.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is too short.
      */
     private static <K> int[] read(final ChunkStaging staging, final Group<K> group)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         staging.openFileAccess();
         final var result = new ArrayList<Integer>();
         for (var b = 0; b < group.positions().length; b++) {

@@ -155,12 +155,12 @@ public abstract class MaterialLoader extends AbstractFileLoader {
      * loaded.
      *
      * @return a set containing all the materials that have been loaded.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    public abstract Set<Material> load() throws LockedException, NotReadyException, IOException, LoaderException;
+    public abstract Set<Material> load() throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
      * Runs a step of the loading process (started while this loader is
@@ -170,15 +170,15 @@ public abstract class MaterialLoader extends AbstractFileLoader {
      * @param operation loading step to be executed.
      * @param <T>       type of result returned by the loading step.
      * @return result of the loading step.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     protected <T> T loadReleasingLockOnFailure(
             final GeometryLoader.LoadOperation<T> operation)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try {
             return operation.run();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             setLocked(false);
             throw e;
         }

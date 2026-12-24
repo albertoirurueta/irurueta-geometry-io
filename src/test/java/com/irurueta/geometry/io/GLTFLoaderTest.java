@@ -328,12 +328,12 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenInvalidFile_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenInvalidFile_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var file = Files.write(tempDir.resolve("bad.gltf"),
                 "{\"asset\":{\"version\":\"1.0\"}}".getBytes(StandardCharsets.UTF_8)).toFile();
 
         try (var loader = new GLTFLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
             assertTrue(loader.getTemporaryPaths().isEmpty());
         }
@@ -596,7 +596,7 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenInvalidPrimitive_throwsLoaderException() throws Exception {
+    void load_whenInvalidPrimitive_throwsGeometryDataException() throws Exception {
         final var gltf = new Gltf();
         final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, Float.NaN, 0, 1, 0),
                 false);
@@ -727,14 +727,14 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenListenerRejectsImage_throwsLoaderException() throws Exception {
+    void load_whenListenerRejectsImage_throwsGeometryDataException() throws Exception {
         final var listener = mock(GLTFLoaderListener.class);
         doReturn(tempDir.resolve("rejected.img").toFile()).when(listener)
                 .onTextureReceived(any(), eq(0), anyInt(), anyInt());
         doReturn(false).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
 
         try (var loader = new GLTFLoader(texturedGltf(), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
             assertTrue(loader.getTemporaryPaths().isEmpty());
         }
@@ -746,7 +746,7 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenBufferCannotBeRead_throwsLoaderException() throws Exception {
+    void load_whenBufferCannotBeRead_throwsGeometryDataException() throws Exception {
         final var gltf = new Gltf();
         final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
         final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position + "}}]}]";
@@ -760,7 +760,7 @@ class GLTFLoaderTest {
                 "../data.bin", "..%2Fdata.bin", "sub", "bad%zz.bin", "%2"}) {
             final var file = gltf.writeWithUri(inside.resolve("a.gltf"), uri, members);
             try (var loader = new GLTFLoader(file)) {
-                assertThrows(LoaderException.class, () -> loadAll(loader), uri);
+                assertThrows(GeometryDataException.class, () -> loadAll(loader), uri);
                 assertFalse(loader.isLocked());
             }
         }
@@ -772,7 +772,7 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenBufferHasNoDataOrIsShort_throwsLoaderException() throws Exception {
+    void load_whenBufferHasNoDataOrIsShort_throwsGeometryDataException() throws Exception {
         final var gltf = new Gltf();
         final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
         final var members = "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":" + position + "}}]}]";
@@ -782,7 +782,7 @@ class GLTFLoaderTest {
 
         for (final var file : new File[]{shortUri, noData}) {
             try (var loader = new GLTFLoader(file)) {
-                assertThrows(LoaderException.class, () -> loadAll(loader));
+                assertThrows(GeometryDataException.class, () -> loadAll(loader));
                 assertTrue(loader.getTemporaryPaths().isEmpty());
             }
         }
@@ -887,7 +887,7 @@ class GLTFLoaderTest {
         chunk.setIndicesData(raw);
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, false).when(iterator).hasNext();
         doReturn(chunk).when(iterator).next();
         doReturn(iterator).when(source).load();
@@ -980,7 +980,7 @@ class GLTFLoaderTest {
      * @throws Exception never happens.
      */
     @Test
-    void load_whenImageViewIsOutOfItsBuffer_throwsLoaderException() throws Exception {
+    void load_whenImageViewIsOutOfItsBuffer_throwsGeometryDataException() throws Exception {
         final var gltf = new Gltf();
         final var position = gltf.add(FLOAT, "VEC3", TRIANGLE_VERTICES, floats(0, 0, 0, 1, 0, 0, 0, 1, 0), false);
         final var view = gltf.view(new byte[]{1});
@@ -991,7 +991,7 @@ class GLTFLoaderTest {
         final var listener = mock(GLTFLoaderListener.class);
 
         try (var loader = new GLTFLoader(gltf.writeWithDataUri(tempDir.resolve("a.gltf"), members), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1011,7 +1011,7 @@ class GLTFLoaderTest {
             loader.setMaxVerticesInChunk(2);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
             assertTrue(loader.getTemporaryPaths().isEmpty());
             loader.setMaxVerticesInChunk(TRIANGLE_VERTICES);
@@ -1102,7 +1102,7 @@ class GLTFLoaderTest {
         // the values are in another buffer file
         final var other = gltf.writeSplit(tempDir.resolve("split.gltf"), members, values);
         try (var loader = new GLTFLoader(other)) {
-            assertThrows(LoaderException.class, () -> loadAll(loader));
+            assertThrows(GeometryDataException.class, () -> loadAll(loader));
         }
     }
 
@@ -1268,7 +1268,7 @@ class GLTFLoaderTest {
         final var file = gltf.writeWithDataUri(tempDir.resolve("invalid" + System.nanoTime() + ".gltf"), members);
 
         try (var loader = new GLTFLoader(file)) {
-            assertThrows(LoaderException.class, () -> loadAll(loader), extension);
+            assertThrows(GeometryDataException.class, () -> loadAll(loader), extension);
             assertFalse(loader.isLocked());
             assertTrue(loader.getTemporaryPaths().isEmpty());
         }
@@ -1299,7 +1299,7 @@ class GLTFLoaderTest {
      */
     private static GeometryLoader sourceOf(final DataChunk chunk) throws Exception {
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, false).when(iterator).hasNext();
         doReturn(chunk).when(iterator).next();
         doReturn(iterator).when(source).load();

@@ -1145,7 +1145,7 @@ class GeometryWriterTest {
      * @throws Exception never happens.
      */
     @ParameterizedTest
-    @ValueSource(classes = {IOException.class, LoaderException.class})
+    @ValueSource(classes = {IOException.class, GeometryDataException.class})
     void runWriting_whenCamerasCannotBeRead_writesWithoutReportingCameras(final Class<? extends Exception> failure)
             throws Exception {
         final var sfm = mock(SfMLoader.class);
@@ -1240,7 +1240,7 @@ class GeometryWriterTest {
     void runWriting_whenLoaderLocked_doesNotAbandonLoader() throws LockedException {
         doThrow(LockedException.class).when(loader).setListener(any());
 
-        assertThrows(LoaderException.class, () -> writer.runWriting(() -> { }));
+        assertThrows(GeometryDataException.class, () -> writer.runWriting(() -> { }));
 
         verify(loader, never()).abandonLoading();
         assertFalse(writer.isLocked());
@@ -1250,8 +1250,8 @@ class GeometryWriterTest {
      * Checks that unexpected exceptions are wrapped.
      */
     @Test
-    void runWriting_whenUnexpectedException_throwsLoaderException() {
-        final var exception = assertThrows(LoaderException.class, () -> writer.runWriting(() -> {
+    void runWriting_whenUnexpectedException_throwsGeometryDataException() {
+        final var exception = assertThrows(GeometryDataException.class, () -> writer.runWriting(() -> {
             throw new IllegalStateException();
         }));
 

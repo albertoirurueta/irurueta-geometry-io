@@ -39,7 +39,7 @@ import java.util.List;
  * per point ({@code x y z r g b m} followed by {@code m} measurements {@code image_index feature_index x y}). A
  * model with 0 cameras and anything after it end the models. By default the first model is read; use
  * {@link #getModelCount()} and {@link #setModelIndex(int)} to read another one. A file without any model is a
- * {@link LoaderException}.
+ * {@link GeometryDataException}.
  * <p>
  * NVM has no image identifiers: each camera is also the image of the same index, so the camera identifier, the
  * image identifier and the index of the image in the file are the same number, starting at 0. Points are numbered
@@ -345,7 +345,7 @@ public class NVMLoader extends SfMLoader {
 
     /**
      * Selects the model to read, for files with several of them. The index is checked when the file is read, and a
-     * {@link LoaderException} is raised if the file has no such model.
+     * {@link GeometryDataException} is raised if the file has no such model.
      *
      * @param index index of the model, starting at 0.
      * @throws LockedException          raised if this instance is locked.
@@ -370,12 +370,13 @@ public class NVMLoader extends SfMLoader {
      * Gets the number of models of the file. The file is read once to find them.
      *
      * @return number of models.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    public synchronized int getModelCount() throws LockedException, NotReadyException, IOException, LoaderException {
+    public synchronized int getModelCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         scanModels(Integer.MAX_VALUE);
         return modelStarts.size();
@@ -385,13 +386,13 @@ public class NVMLoader extends SfMLoader {
      * Gets the fixed intrinsic parameters of the header ({@code FixedK fx cx fy cy}).
      *
      * @return array with fx, fy, cx and cy, or null if the header has none.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the header is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
      */
     public synchronized double[] getFixedIntrinsics()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         readHeader();
         return fixedK != null ? fixedK.clone() : null;
@@ -435,7 +436,7 @@ public class NVMLoader extends SfMLoader {
                 lines.parseCount(line, CAMERA_MIN_BYTES);
             }
             return true;
-        } catch (final IOException | LoaderException e) {
+        } catch (final IOException | GeometryDataException e) {
             return false;
         }
     }
@@ -444,14 +445,14 @@ public class NVMLoader extends SfMLoader {
      * Gets the number of images (cameras) of the selected model.
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getImageCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (imageCount < 0) {
             try (var lines = openModel()) {
@@ -465,14 +466,14 @@ public class NVMLoader extends SfMLoader {
      * Gets the number of sparse points of the selected model.
      *
      * @return number of points.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getPointCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         if (pointCount < 0) {
             try (var lines = openModel()) {
@@ -507,13 +508,13 @@ public class NVMLoader extends SfMLoader {
      * Starts loading the sparse points of the selected model.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(NVMLoaderIterator::new);
@@ -531,11 +532,11 @@ public class NVMLoader extends SfMLoader {
      * Reads the cameras of the selected model.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+    protected List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         return cameras();
     }
 
@@ -543,15 +544,15 @@ public class NVMLoader extends SfMLoader {
      * Opens an iterator over the images of the selected model.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMImageIterator openImages() throws IOException, LoaderException {
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
         final var lines = openModel();
         try {
             return new ImageIterator(lines, lines.readCount(CAMERA_MIN_BYTES));
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             lines.close();
             throw e;
         }
@@ -561,18 +562,18 @@ public class NVMLoader extends SfMLoader {
      * Opens an iterator over the tracks of the selected model.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMTrackIterator openTracks() throws IOException, LoaderException {
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
         final var sizes = cameras();
         final var lines = openModel();
         try {
             lines.skip(lines.readCount(CAMERA_MIN_BYTES));
             final var count = lines.readCount(POINT_MIN_BYTES);
             return new TrackIterator(lines, count, sizes, measurementsAreAbsolute(sizes));
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             lines.close();
             throw e;
         }
@@ -595,10 +596,10 @@ public class NVMLoader extends SfMLoader {
      *
      * @param sizes cameras of the model.
      * @return true if the measurements are absolute pixels.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private boolean measurementsAreAbsolute(final List<SfMCamera> sizes) throws IOException, LoaderException {
+    private boolean measurementsAreAbsolute(final List<SfMCamera> sizes) throws IOException, GeometryDataException {
         if (sizes.isEmpty() || sizes.get(0).getWidth() <= 0) {
             return false;
         }
@@ -706,10 +707,10 @@ public class NVMLoader extends SfMLoader {
      * Opens the file positioned at the line with the number of cameras of the selected model.
      *
      * @return lines of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or has no such model.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or has no such model.
      */
-    private ModelLines openModel() throws IOException, LoaderException {
+    private ModelLines openModel() throws IOException, GeometryDataException {
         final var start = modelStart(modelIndex);
         final var lines = openLines();
         try {
@@ -724,10 +725,10 @@ public class NVMLoader extends SfMLoader {
     /**
      * Reads the header, once.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
      */
-    private void readHeader() throws IOException, LoaderException {
+    private void readHeader() throws IOException, GeometryDataException {
         if (headerRead) {
             return;
         }
@@ -743,18 +744,18 @@ public class NVMLoader extends SfMLoader {
      *
      * @param line line.
      * @return fixed intrinsic parameters fx, fy, cx and cy, or null if there are none.
-     * @throws LoaderException if the line is not a valid header.
+     * @throws GeometryDataException if the line is not a valid header.
      */
-    private static double[] parseHeader(final String line) throws LoaderException {
+    private static double[] parseHeader(final String line) throws GeometryDataException {
         final var words = TextLines.split(line);
         if (words.length == 0 || !SfMFormat.NVM_MAGIC.equals(words[0])) {
-            throw new LoaderException("Not an NVM_V3 file");
+            throw new GeometryDataException("Not an NVM_V3 file");
         }
         if (words.length == 1) {
             return null;
         }
         if (words.length != FIXED_K_WORDS || !FIXED_K.equals(words[1])) {
-            throw new LoaderException("Malformed NVM header");
+            throw new GeometryDataException("Malformed NVM header");
         }
         final var values = new Cursor(line);
         values.next();
@@ -771,13 +772,13 @@ public class NVMLoader extends SfMLoader {
      *
      * @param index index of the model.
      * @return position.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed or has no such model.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed or has no such model.
      */
-    private long modelStart(final int index) throws IOException, LoaderException {
+    private long modelStart(final int index) throws IOException, GeometryDataException {
         scanModels(index);
         if (index >= modelStarts.size()) {
-            throw new LoaderException("NVM file has no model " + index + " (it has " + modelStarts.size() + ")");
+            throw new GeometryDataException("NVM file has no model " + index + " (it has " + modelStarts.size() + ")");
         }
         return modelStarts.get(index);
     }
@@ -787,10 +788,10 @@ public class NVMLoader extends SfMLoader {
      * next one, so the first model is found without reading the file.
      *
      * @param index index of the last model to find.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private synchronized void scanModels(final int index) throws IOException, LoaderException {
+    private synchronized void scanModels(final int index) throws IOException, GeometryDataException {
         readHeader();
         if (modelStarts.size() > index || modelsComplete) {
             return;
@@ -820,10 +821,10 @@ public class NVMLoader extends SfMLoader {
      * Gets the cameras of the selected model, reading them once. It does not lock this loader.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private synchronized List<SfMCamera> cameras() throws IOException, LoaderException {
+    private synchronized List<SfMCamera> cameras() throws IOException, GeometryDataException {
         if (modelCameras != null) {
             return modelCameras;
         }
@@ -891,13 +892,13 @@ public class NVMLoader extends SfMLoader {
          *
          * @param line line.
          * @return values.
-         * @throws LoaderException if the line is malformed.
+         * @throws GeometryDataException if the line is malformed.
          */
-        private static Pose parse(final String line) throws LoaderException {
+        private static Pose parse(final String line) throws GeometryDataException {
             final var words = TextLines.split(line);
             final var nameLength = words.length - CAMERA_VALUES;
             if (nameLength < 1) {
-                throw new LoaderException("Malformed NVM camera");
+                throw new GeometryDataException("Malformed NVM camera");
             }
             final var values = new Cursor(String.join(SEPARATOR, Arrays.copyOfRange(words, nameLength, words.length)));
             final var focal = values.nextDouble();
@@ -907,14 +908,14 @@ public class NVMLoader extends SfMLoader {
             final var z = values.nextDouble();
             final var norm = Math.sqrt(w * w + x * x + y * y + z * z);
             if (!(norm > 0.0) || !Double.isFinite(norm)) {
-                throw new LoaderException("Invalid quaternion of an NVM camera");
+                throw new GeometryDataException("Invalid quaternion of an NVM camera");
             }
             final var cx = values.nextDouble();
             final var cy = values.nextDouble();
             final var cz = values.nextDouble();
             final var radial = values.nextDouble();
             if (!Double.isFinite(focal) || !Double.isFinite(radial)) {
-                throw new LoaderException("Invalid focal length or distortion of an NVM camera");
+                throw new GeometryDataException("Invalid focal length or distortion of an NVM camera");
             }
             return new Pose(String.join(SEPARATOR, Arrays.copyOf(words, nameLength)), focal, radial,
                     new Quaternion(w / norm, x / norm, y / norm, z / norm), new InhomogeneousPoint3D(cx, cy, cz));
@@ -949,14 +950,14 @@ public class NVMLoader extends SfMLoader {
          * Gets the next word.
          *
          * @return word.
-         * @throws LoaderException if there are no more words.
+         * @throws GeometryDataException if there are no more words.
          */
-        private String next() throws LoaderException {
+        private String next() throws GeometryDataException {
             while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
                 position++;
             }
             if (position >= text.length()) {
-                throw new LoaderException("Unexpected end of line in NVM file");
+                throw new GeometryDataException("Unexpected end of line in NVM file");
             }
             final var start = position;
             while (position < text.length() && !Character.isWhitespace(text.charAt(position))) {
@@ -969,14 +970,14 @@ public class NVMLoader extends SfMLoader {
          * Parses the next word as a real number.
          *
          * @return value.
-         * @throws LoaderException if the word is missing or is not a number.
+         * @throws GeometryDataException if the word is missing or is not a number.
          */
-        private double nextDouble() throws LoaderException {
+        private double nextDouble() throws GeometryDataException {
             final var word = next();
             try {
                 return Double.parseDouble(word);
             } catch (final NumberFormatException e) {
-                throw new LoaderException("Invalid number in NVM file: " + word, e);
+                throw new GeometryDataException("Invalid number in NVM file: " + word, e);
             }
         }
 
@@ -984,14 +985,14 @@ public class NVMLoader extends SfMLoader {
          * Parses the next word as an integer.
          *
          * @return value.
-         * @throws LoaderException if the word is missing or is not an integer.
+         * @throws GeometryDataException if the word is missing or is not an integer.
          */
-        private long nextLong() throws LoaderException {
+        private long nextLong() throws GeometryDataException {
             final var word = next();
             try {
                 return Long.parseLong(word);
             } catch (final NumberFormatException e) {
-                throw new LoaderException("Invalid integer in NVM file: " + word, e);
+                throw new GeometryDataException("Invalid integer in NVM file: " + word, e);
             }
         }
     }
@@ -1070,13 +1071,13 @@ public class NVMLoader extends SfMLoader {
          * Reads the next line that is not blank.
          *
          * @return line.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
          */
-        private String requireLine() throws IOException, LoaderException {
+        private String requireLine() throws IOException, GeometryDataException {
             final var line = nextLine();
             if (line == null) {
-                throw new LoaderException("Truncated NVM file");
+                throw new GeometryDataException("Truncated NVM file");
             }
             return line;
         }
@@ -1085,10 +1086,10 @@ public class NVMLoader extends SfMLoader {
          * Skips lines.
          *
          * @param count number of lines.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
          */
-        private void skip(final long count) throws IOException, LoaderException {
+        private void skip(final long count) throws IOException, GeometryDataException {
             for (var i = 0L; i < count; i++) {
                 requireLine();
             }
@@ -1099,10 +1100,10 @@ public class NVMLoader extends SfMLoader {
          *
          * @param minBytes minimum size in bytes of a record.
          * @return number of records.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends or the count is not possible.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends or the count is not possible.
          */
-        private long readCount(final long minBytes) throws IOException, LoaderException {
+        private long readCount(final long minBytes) throws IOException, GeometryDataException {
             return parseCount(requireLine(), minBytes);
         }
 
@@ -1112,17 +1113,17 @@ public class NVMLoader extends SfMLoader {
          * @param line     line.
          * @param minBytes minimum size in bytes of a record.
          * @return number of records.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the line is not a count or the file cannot hold the records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the line is not a count or the file cannot hold the records.
          */
-        private long parseCount(final String line, final long minBytes) throws IOException, LoaderException {
+        private long parseCount(final String line, final long minBytes) throws IOException, GeometryDataException {
             final var cursor = new Cursor(line);
             final var count = cursor.nextLong();
             if (count < 0 || count > (length - fileAccess.getPosition()) / minBytes) {
-                throw new LoaderException("Truncated NVM file: it cannot hold " + count + " records");
+                throw new GeometryDataException("Truncated NVM file: it cannot hold " + count + " records");
             }
             if (!line.strip().equals(Long.toString(count))) {
-                throw new LoaderException("Malformed NVM count: " + line);
+                throw new GeometryDataException("Malformed NVM count: " + line);
             }
             return count;
         }
@@ -1152,22 +1153,22 @@ public class NVMLoader extends SfMLoader {
          * Parses the first seven words of a line and leaves the cursor after them.
          *
          * @param cursor cursor over the line.
-         * @throws LoaderException if the line is malformed.
+         * @throws GeometryDataException if the line is malformed.
          */
-        private void parse(final Cursor cursor) throws LoaderException {
+        private void parse(final Cursor cursor) throws GeometryDataException {
             for (var i = 0; i < AXES; i++) {
                 xyz[i] = cursor.nextDouble();
             }
             for (var i = 0; i < AXES; i++) {
                 final var component = cursor.nextLong();
                 if (component < 0 || component > MAX_COLOR) {
-                    throw new LoaderException("Invalid NVM colour: " + component);
+                    throw new GeometryDataException("Invalid NVM colour: " + component);
                 }
                 rgb[i] = (int) component;
             }
             length = cursor.nextLong();
             if (length < 0 || length > Integer.MAX_VALUE) {
-                throw new LoaderException("Invalid number of NVM measurements: " + length);
+                throw new GeometryDataException("Invalid number of NVM measurements: " + length);
             }
         }
     }
@@ -1175,7 +1176,7 @@ public class NVMLoader extends SfMLoader {
     /**
      * Iterator over the chunks of points.
      */
-    private final class NVMLoaderIterator implements GeometryLoaderIterator {
+    private final class NVMLoaderIterator implements DataChunkIterator {
 
         /**
          * Lines of the model, null once released.
@@ -1215,21 +1216,21 @@ public class NVMLoader extends SfMLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener iteratorListener;
+        private DataChunkIteratorListener iteratorListener;
 
         /**
          * Constructor. It positions the file access at the first point.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private NVMLoaderIterator() throws IOException, LoaderException {
+        private NVMLoaderIterator() throws IOException, GeometryDataException {
             fileLength = file.length();
             lines = openModel();
             try {
                 lines.skip(lines.readCount(CAMERA_MIN_BYTES));
                 remaining = lines.readCount(POINT_MIN_BYTES);
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -1247,7 +1248,7 @@ public class NVMLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (remaining <= 0) {
                 throw new NotAvailableException();
             }
@@ -1259,7 +1260,7 @@ public class NVMLoader extends SfMLoader {
          *
          * @param newListener listener.
          */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
+        private void setListener(final DataChunkIteratorListener newListener) {
             this.iteratorListener = newListener;
         }
 
@@ -1280,10 +1281,10 @@ public class NVMLoader extends SfMLoader {
          * Reads a chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             try {
                 final var count = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);
                 final var coordinates = new float[AXES * count];
@@ -1317,7 +1318,7 @@ public class NVMLoader extends SfMLoader {
                     }
                 }
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 remaining = 0;
                 release();
                 throw e;
@@ -1384,9 +1385,9 @@ public class NVMLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws LoaderException, IOException {
+        public SfMImage next() throws GeometryDataException, IOException {
             if (remaining <= 0) {
-                throw new LoaderException("No more images");
+                throw new GeometryDataException("No more images");
             }
             final var pose = Pose.parse(lines.requireLine());
             remaining--;
@@ -1465,9 +1466,9 @@ public class NVMLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws LoaderException, IOException {
+        public SfMTrack next() throws GeometryDataException, IOException {
             if (remaining <= 0) {
-                throw new LoaderException("No more tracks");
+                throw new GeometryDataException("No more tracks");
             }
             final var line = lines.requireLine();
             final var cursor = new Cursor(line);
@@ -1475,7 +1476,7 @@ public class NVMLoader extends SfMLoader {
             row.parse(cursor);
             final var count = (int) row.length;
             if (count > line.length() / MEASUREMENT_MIN_CHARS) {
-                throw new LoaderException("Malformed NVM point " + index);
+                throw new GeometryDataException("Malformed NVM point " + index);
             }
             final var imageIds = new long[count];
             final var features = new int[count];
@@ -1484,11 +1485,11 @@ public class NVMLoader extends SfMLoader {
             for (var i = 0; i < count; i++) {
                 final var image = cursor.nextLong();
                 if (image < 0 || image >= cameras.size()) {
-                    throw new LoaderException("Invalid image index in NVM point " + index);
+                    throw new GeometryDataException("Invalid image index in NVM point " + index);
                 }
                 final var feature = cursor.nextLong();
                 if (feature < 0 || feature > Integer.MAX_VALUE) {
-                    throw new LoaderException("Invalid feature index in NVM point " + index);
+                    throw new GeometryDataException("Invalid feature index in NVM point " + index);
                 }
                 final var camera = cameras.get((int) image);
                 imageIds[i] = image;
@@ -1497,7 +1498,7 @@ public class NVMLoader extends SfMLoader {
                 y[i] = cursor.nextDouble() + (absolute ? 0.0 : camera.getHeight() / 2.0);
             }
             if (cursor.position < line.stripTrailing().length()) {
-                throw new LoaderException("Unexpected values in NVM point " + index);
+                throw new GeometryDataException("Unexpected values in NVM point " + index);
             }
             remaining--;
             return new SfMTrack.Builder()

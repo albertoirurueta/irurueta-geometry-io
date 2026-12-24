@@ -40,20 +40,20 @@ import java.util.TreeSet;
  * Loads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy flattened
  * (transforms are applied to the data, so the chunks that are returned have no transform), the
- * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and meshopt
- * compression, animation, skinning, morph targets, cameras and lights are not read, and remote images and buffers are
- * not downloaded. Files that require an extension that is not supported are rejected with a clear error.
+ * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and
+ * meshopt compression, animation, skinning, morph targets, cameras and lights are not read, and remote images and
+ * buffers are not downloaded. Files that require an extension that is not supported are rejected with a clear error.
  * <p>
  * The structure of the document (not its data) is read when {@link #load()} is called: materials are converted, so
  * chunks share their material instances, and the images used by the materials are delivered to the listener (when it
- * is a {@link GLTFLoaderListener}). Each call to {@link GeometryLoaderIterator#next()} returns a chunk for a primitive
+ * is a {@link GLTFLoaderListener}). Each call to {@link DataChunkIterator#next()} returns a chunk for a primitive
  * of a mesh placed by a node, in depth-first order, so memory depends on the largest primitive and not on the size of
  * the file (by default chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the
  * memory of large primitives). Progress is notified with the vertices returned over the total.
  * <p>
  * Chunks follow the conventions of the library: V of the texture coordinates is flipped, normalised integer colours
- * become sRGB from 0 to 255 and float colours stay linear, attributes that start with an underscore lose it, strips, fans
- * and loops become triangles and lines, and indices are checked (see {@link GLTFPrimitiveReader}). Data that
+ * become sRGB from 0 to 255 and float colours stay linear, attributes that start with an underscore lose it, strips,
+ * fans and loops become triangles and lines, and indices are checked (see {@link GLTFPrimitiveReader}). Data that
  * the specification forbids is replaced by valid values, and a writer reports the feature as lost.
  * <p>
  * When a primitive has more vertices than {@link #getMaxVerticesInChunk()}, its data is copied by blocks to a temporary
@@ -222,17 +222,17 @@ public class GLTFLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
         lastProgress = 0.0f;
 
@@ -310,7 +310,7 @@ public class GLTFLoader extends GeometryLoader {
         if (files == null) {
             try (var inspected = createFileAccess(file)) {
                 files = GLTFBuffers.externalBufferFiles(GLTFDocument.open(inspected, file.length()), file);
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 // an invalid file will fail while loading
                 return false;
             }
@@ -336,10 +336,10 @@ public class GLTFLoader extends GeometryLoader {
      * Reads the structure and the materials, delivers the images and creates the iterator.
      *
      * @return iterator over the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    private GLTFLoaderIterator startLoading() throws IOException, LoaderException {
+    private GLTFLoaderIterator startLoading() throws IOException, GeometryDataException {
         releaseResources();
         repairedFeatures.clear();
         try {
@@ -351,7 +351,7 @@ public class GLTFLoader extends GeometryLoader {
             materials = readMaterials();
             deliverImages();
             return new GLTFLoaderIterator(flattenScene(), createRestartingIteratorListener());
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
         }
@@ -361,9 +361,9 @@ public class GLTFLoader extends GeometryLoader {
      * Converts the materials of the document.
      *
      * @return materials, in order.
-     * @throws LoaderException if a material refers to something that does not exist.
+     * @throws GeometryDataException if a material refers to something that does not exist.
      */
-    private List<Material> readMaterials() throws LoaderException {
+    private List<Material> readMaterials() throws GeometryDataException {
         final var images = new ArrayList<GLTFMaterialDecoder.Image>();
         for (final var image : document.getImages()) {
             images.add(new GLTFMaterialDecoder.Image(image.uri()));
@@ -389,10 +389,10 @@ public class GLTFLoader extends GeometryLoader {
      * image that is not in the file is not delivered. If the listener is not a {@link GLTFLoaderListener}, images are
      * not delivered.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
      */
-    private void deliverImages() throws IOException, LoaderException {
+    private void deliverImages() throws IOException, GeometryDataException {
         if (!(listener instanceof final GLTFLoaderListener gltfListener)) {
             return;
         }
@@ -418,11 +418,11 @@ public class GLTFLoader extends GeometryLoader {
      * @param gltfListener listener.
      * @param imageIndex   index of the image.
      * @param source       bytes of the image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the listener rejects the image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the listener rejects the image.
      */
     private void deliverImage(final GLTFLoaderListener gltfListener, final int imageIndex,
-                              final GLTFBuffers.Source source) throws IOException, LoaderException {
+                              final GLTFBuffers.Source source) throws IOException, GeometryDataException {
         final int[] size;
         try (var input = new GLTFBuffers.RangeInputStream(source)) {
             size = ImageSize.read(input);
@@ -446,7 +446,7 @@ public class GLTFLoader extends GeometryLoader {
             }
         }
         if (!gltfListener.onTextureDataAvailable(this, textureFile, imageIndex, size[0], size[1])) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
     }
 
@@ -481,9 +481,9 @@ public class GLTFLoader extends GeometryLoader {
      * Flattens the nodes of the default scene.
      *
      * @return the primitives to be returned, with their global matrices.
-     * @throws LoaderException if the hierarchy is not valid.
+     * @throws GeometryDataException if the hierarchy is not valid.
      */
-    private List<GLTFScene.Instance> flattenScene() throws LoaderException {
+    private List<GLTFScene.Instance> flattenScene() throws GeometryDataException {
         final var nodes = new ArrayList<GLTFScene.Node>();
         for (final var node : document.getNodes()) {
             nodes.add(new GLTFScene.Node(node.name(), node.mesh(), node.children(), node.matrix(),
@@ -605,7 +605,7 @@ public class GLTFLoader extends GeometryLoader {
     /**
      * Loader iterator in charge of returning the chunks of a document, one by one and in order.
      */
-    private class GLTFLoaderIterator implements GeometryLoaderIterator {
+    private class GLTFLoaderIterator implements DataChunkIterator {
 
         /**
          * Primitives to be returned.
@@ -615,7 +615,7 @@ public class GLTFLoader extends GeometryLoader {
         /**
          * Listener to be notified when all chunks have been read.
          */
-        private final GeometryLoaderIteratorListener iteratorListener;
+        private final DataChunkIteratorListener iteratorListener;
 
         /**
          * Number of vertices of all the primitives.
@@ -649,7 +649,7 @@ public class GLTFLoader extends GeometryLoader {
          * @param iteratorListener listener to be notified when all chunks have been read.
          */
         GLTFLoaderIterator(final List<GLTFScene.Instance> instances,
-                           final GeometryLoaderIteratorListener iteratorListener) {
+                           final DataChunkIteratorListener iteratorListener) {
             this.instances = instances;
             this.iteratorListener = iteratorListener;
             var total = 0.0;
@@ -674,11 +674,11 @@ public class GLTFLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be understood.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -705,13 +705,13 @@ public class GLTFLoader extends GeometryLoader {
          * temporary files are deleted if reading fails.
          *
          * @return next chunk.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             try {
                 return splitter != null ? nextPiece() : readPrimitive();
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 splitter = null;
                 releaseResources();
                 throw e;
@@ -722,10 +722,10 @@ public class GLTFLoader extends GeometryLoader {
          * Reads the next primitive.
          *
          * @return the chunk, or the first piece of it if it has more vertices than the limit.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readPrimitive() throws LoaderException, IOException {
+        private DataChunk readPrimitive() throws GeometryDataException, IOException {
             final var instance = instances.get(next++);
             final var primitive = primitiveOf(instance);
             final var material = primitive.material() >= 0 ? materials.get(primitive.material()) : null;
@@ -751,10 +751,10 @@ public class GLTFLoader extends GeometryLoader {
          * Reads the next piece of the staged primitive that is being divided.
          *
          * @return next piece.
-         * @throws LoaderException if file data is corrupt or cannot be understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk nextPiece() throws LoaderException, IOException {
+        private DataChunk nextPiece() throws GeometryDataException, IOException {
             final var piece = splitter.next();
             piece.applyTransform();
             notifyProgress((float) ((returnedVertices + splitVertices * splitter.getProgress()) / totalVertices));

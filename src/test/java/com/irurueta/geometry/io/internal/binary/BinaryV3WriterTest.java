@@ -21,8 +21,8 @@ import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.BinaryLoader;
 import com.irurueta.geometry.io.BinaryWriterTest;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -472,7 +472,7 @@ class BinaryV3WriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void writeChunk_whenNewArraysDoNotMatchVertices_throwsLoaderException() throws Exception {
+    void writeChunk_whenNewArraysDoNotMatchVertices_throwsGeometryDataException() throws Exception {
         final var secondUv = createTriangle();
         secondUv.setSecondTextureCoordinatesData(new float[]{0, 0});
         final var colors = createTriangle();
@@ -481,30 +481,31 @@ class BinaryV3WriterTest {
         extra.addVertexAttribute(new VertexAttribute("conf", 2, new float[]{0, 0}));
 
         for (final var chunk : new DataChunk[]{secondUv, colors, extra}) {
-            assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+            assertThrows(GeometryDataException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
         }
     }
 
     /**
-     * Checks that a chunk name longer than the format allows is rejected, instead of writing a file that cannot be read.
+     * Checks that a chunk name longer than the format allows is rejected, instead of writing a file that cannot be
+     * read.
      */
     @Test
-    void writeChunk_whenChunkNameTooLong_throwsLoaderException() {
+    void writeChunk_whenChunkNameTooLong_throwsGeometryDataException() {
         final var chunk = createTriangle();
         chunk.setName("a".repeat(MAX_NAME_LENGTH + 1));
 
-        assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+        assertThrows(GeometryDataException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
     }
 
     /**
      * Checks that a vertex attribute name longer than the format allows is rejected.
      */
     @Test
-    void writeChunk_whenAttributeNameTooLong_throwsLoaderException() {
+    void writeChunk_whenAttributeNameTooLong_throwsGeometryDataException() {
         final var chunk = createTriangle();
         chunk.addVertexAttribute(new VertexAttribute("a".repeat(MAX_NAME_LENGTH + 1), 1, CONFIDENCE));
 
-        assertThrows(LoaderException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
+        assertThrows(GeometryDataException.class, () -> write(chunk, ByteOrder.LITTLE_ENDIAN, false));
     }
 
     /**
@@ -567,14 +568,14 @@ class BinaryV3WriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void writeChunk_whenIndicesAreNotMultipleOfPrimitiveVertices_throwsLoaderException() throws Exception {
+    void writeChunk_whenIndicesAreNotMultipleOfPrimitiveVertices_throwsGeometryDataException() throws Exception {
         final var lines = createTriangle();
         lines.setPrimitiveType(PrimitiveType.LINES);
         final var triangles = createTriangle();
         triangles.setIndicesData(new int[]{0, 1});
 
-        assertThrows(LoaderException.class, () -> write(lines, ByteOrder.LITTLE_ENDIAN, false));
-        assertThrows(LoaderException.class, () -> write(triangles, ByteOrder.LITTLE_ENDIAN, false));
+        assertThrows(GeometryDataException.class, () -> write(lines, ByteOrder.LITTLE_ENDIAN, false));
+        assertThrows(GeometryDataException.class, () -> write(triangles, ByteOrder.LITTLE_ENDIAN, false));
     }
 
     /**
@@ -583,7 +584,7 @@ class BinaryV3WriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void writeChunk_whenNoIndicesAndVerticesAreNotMultipleOfPrimitiveVertices_throwsLoaderException()
+    void writeChunk_whenNoIndicesAndVerticesAreNotMultipleOfPrimitiveVertices_throwsGeometryDataException()
             throws Exception {
         final var lines = new DataChunk();
         lines.setVerticesCoordinatesData(COORDINATES);
@@ -592,7 +593,7 @@ class BinaryV3WriterTest {
         points.setVerticesCoordinatesData(COORDINATES);
         points.setPrimitiveType(PrimitiveType.POINTS);
 
-        assertThrows(LoaderException.class, () -> write(lines, ByteOrder.LITTLE_ENDIAN, false));
+        assertThrows(GeometryDataException.class, () -> write(lines, ByteOrder.LITTLE_ENDIAN, false));
         assertDoesNotThrowWhenWriting(points);
     }
 

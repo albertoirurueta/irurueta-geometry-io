@@ -16,15 +16,15 @@
 package com.irurueta.geometry.io;
 
 /**
- * Raised if a GeometryLoader fails to load a file. This is usually because the file is
- * corrupted or cannot be interpreted.
+ * Raised if the data of a geometry file is corrupted, cannot be interpreted or cannot be written in the requested
+ * format. It is thrown by readers and by writers.
  */
-public class LoaderException extends GeometryIOException {
+public class GeometryDataException extends GeometryIOException {
 
     /**
      * Constructor.
      */
-    public LoaderException() {
+    public GeometryDataException() {
         super();
     }
 
@@ -33,7 +33,7 @@ public class LoaderException extends GeometryIOException {
      *
      * @param message Message indicating the cause of the exception.
      */
-    public LoaderException(final String message) {
+    public GeometryDataException(final String message) {
         super(message);
     }
 
@@ -43,7 +43,7 @@ public class LoaderException extends GeometryIOException {
      * @param message Message describing the cause of the exception.
      * @param cause   Instance containing the cause of the exception.
      */
-    public LoaderException(final String message, final Throwable cause) {
+    public GeometryDataException(final String message, final Throwable cause) {
         super(message, cause);
     }
 
@@ -52,7 +52,7 @@ public class LoaderException extends GeometryIOException {
      *
      * @param cause Instance containing the cause of the exception.
      */
-    public LoaderException(final Throwable cause) {
+    public GeometryDataException(final Throwable cause) {
         super(cause);
     }
 }

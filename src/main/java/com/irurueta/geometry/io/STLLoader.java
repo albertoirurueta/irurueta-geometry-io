@@ -256,17 +256,17 @@ public class STLLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         // do not leave this loader locked if file cannot be loaded
@@ -424,7 +424,7 @@ public class STLLoader extends GeometryLoader {
      * indices when using Vertex Buffer Objects, which increase graphical
      * performance).
      */
-    private class STLLoaderIterator implements GeometryLoaderIterator {
+    private class STLLoaderIterator implements DataChunkIterator {
 
         /**
          * Constant defining beginning of 3D file.
@@ -638,7 +638,7 @@ public class STLLoader extends GeometryLoader {
          * be notified when the loading process finishes so that resources can
          * be freed.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Values (normal and 3 vertices) of the binary triangle being read.
@@ -770,11 +770,11 @@ public class STLLoader extends GeometryLoader {
          * Constructor.
          *
          * @param loader reference to loader loading binary file.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
          */
-        STLLoaderIterator(final STLLoader loader) throws IOException, LoaderException {
+        STLLoaderIterator(final STLLoader loader) throws IOException, GeometryDataException {
             this.loader = loader;
             nX = nY = nZ = 1.0f;
             listener = null;
@@ -804,7 +804,7 @@ public class STLLoader extends GeometryLoader {
          *
          * @param listener listener of this loader iterator.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -827,12 +827,12 @@ public class STLLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
 
             if (fileAccess == null) {
                 throw new IOException();
@@ -869,12 +869,12 @@ public class STLLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         private DataChunk readNextChunk()
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             initChunkArrays();
 
             if (nextSolidName != null) {
@@ -905,7 +905,7 @@ public class STLLoader extends GeometryLoader {
                         word = readNonEmptyWord();
                         if (word == null) {
                             // undefined word
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         switch (word.toLowerCase(Locale.ROOT)) {
@@ -917,7 +917,7 @@ public class STLLoader extends GeometryLoader {
                                 word = readNonEmptyWord();
                                 if (word == null) {
                                     // undefined word
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
 
                                 if (word.equalsIgnoreCase(ASCII_NORMAL)) {
@@ -930,7 +930,7 @@ public class STLLoader extends GeometryLoader {
                                     nZ = Float.parseFloat(word);
                                 } else {
                                     // unexpected word
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
                             }
                             case ASCII_OUTER -> {
@@ -938,12 +938,12 @@ public class STLLoader extends GeometryLoader {
                                 word = readNonEmptyWord();
                                 if (word == null) {
                                     // undefined word
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
 
                                 if (!word.equalsIgnoreCase(ASCII_LOOP)) {
                                     // unexpected word
-                                    throw new LoaderException();
+                                    throw new GeometryDataException();
                                 }
                             }
                             case ASCII_VERTEX -> {
@@ -980,7 +980,7 @@ public class STLLoader extends GeometryLoader {
                             }
                             default -> {
                                 // unexpected word
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
                         }
 
@@ -1037,13 +1037,13 @@ public class STLLoader extends GeometryLoader {
 
                     // file ended before all triangles were read
                     if (currentTriangle < numberOfTriangles && !endOfChunk) {
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                 }
-            } catch (final IOException | LoaderException e) {
+            } catch (final IOException | GeometryDataException e) {
                 throw e;
             } catch (final Exception e) {
-                throw new LoaderException(e);
+                throw new GeometryDataException(e);
             }
 
             // trim arrays to store only needed data
@@ -1105,8 +1105,8 @@ public class STLLoader extends GeometryLoader {
         }
 
         /**
-         * Skips the words that end a facet once the chunk is full. If no more facets follow, the solid is also ended, so
-         * that no chunk without vertices is returned afterwards.
+         * Skips the words that end a facet once the chunk is full. If no more facets follow, the solid is also ended,
+         * so that no chunk without vertices is returned afterwards.
          *
          * @throws IOException if an I/O error occurs.
          */
@@ -1160,9 +1160,9 @@ public class STLLoader extends GeometryLoader {
          * Makes sure the arrays of vertices can hold one more vertex, growing
          * them together when needed.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices.
          */
-        private void ensureVertexCapacity() throws LoaderException {
+        private void ensureVertexCapacity() throws GeometryDataException {
             if (verticesInChunk < vertexCapacity) {
                 return;
             }
@@ -1187,9 +1187,9 @@ public class STLLoader extends GeometryLoader {
          * already in the chunk is reused and the normal of the facet is added
          * to its normal. Otherwise a new vertex is added.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices.
          */
-        private void addNewVertexDataToChunk() throws LoaderException {
+        private void addNewVertexDataToChunk() throws GeometryDataException {
             if (facetHasColor && colorsInChunkArray == null) {
                 // first coloured facet of the chunk: previous vertices use the
                 // colour of facets without colour
@@ -1284,9 +1284,9 @@ public class STLLoader extends GeometryLoader {
          * Adds data of last vertex being loaded to current chunk of data as a
          * new vertex.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices.
          */
-        private void addVertexToChunk() throws LoaderException {
+        private void addVertexToChunk() throws GeometryDataException {
             ensureVertexCapacity();
             var pos = COORDS_PER_VERTEX * verticesInChunk;
 
@@ -1343,9 +1343,9 @@ public class STLLoader extends GeometryLoader {
          * Adds an index to the current chunk of data.
          *
          * @param index index of a vertex in the chunk.
-         * @throws LoaderException if the chunk cannot hold more indices.
+         * @throws GeometryDataException if the chunk cannot hold more indices.
          */
-        private void addIndexToChunk(final int index) throws LoaderException {
+        private void addIndexToChunk(final int index) throws GeometryDataException {
             // if arrays of indices become full, we need to resize them
             if (indicesInChunk >= indicesInChunkSize) {
                 increaseIndicesArraySize();
@@ -1379,9 +1379,9 @@ public class STLLoader extends GeometryLoader {
         /**
          * Increases size of arrays of data. This method is called when needed.
          *
-         * @throws LoaderException if the array of indices cannot grow more.
+         * @throws GeometryDataException if the array of indices cannot grow more.
          */
-        private void increaseIndicesArraySize() throws LoaderException {
+        private void increaseIndicesArraySize() throws GeometryDataException {
             final var newIndicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, (long) indicesInChunk + 1,
                     ChunkArrays.MAX_ARRAY_LENGTH);
 
@@ -1443,21 +1443,21 @@ public class STLLoader extends GeometryLoader {
          * Setups loader iterator. This method is called when constructing
          * this iterator.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
          */
-        private void setUp() throws IOException, LoaderException {
+        private void setUp() throws IOException, GeometryDataException {
             // determine whether the file is in ascii or binary format
             final var variant = detectVariant();
             if (variant == StlVariant.NOT_STL) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             isAscii = variant == StlVariant.ASCII;
             if (isAscii) {
                 fileAccess.seek(ASCII_START.length());
                 if (fileAccess.isEndOfStream()) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
                 // load name of first solid and skip it if it is empty and
                 // other solids follow
@@ -1471,7 +1471,7 @@ public class STLLoader extends GeometryLoader {
                 fileAccess.seek(0);
                 final var header = new byte[STLFormat.BINARY_HEADER_SIZE];
                 if (fileAccess.read(header) != STLFormat.BINARY_HEADER_SIZE) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
                 parseHeader(header);
 

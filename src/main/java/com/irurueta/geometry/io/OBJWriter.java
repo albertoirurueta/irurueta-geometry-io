@@ -357,16 +357,16 @@ public class OBJWriter extends GeometryWriter {
      * Writes the OBJ and, if there are materials, the material library and the textures.
      * Chunks are written one by one, so memory does not depend on the size of the mesh.
      *
-     * @throws LoaderException  if the mesh cannot be loaded or is not valid, or a feature is lost and this writer is
-     *                          strict ({@link LostDataException}).
-     * @throws IOException      if an I/O error occurs, the output is the file read by the loader, or the material
-     *                          library would overwrite the output, the file read by the loader or a material library
-     *                          of the source.
+     * @throws GeometryDataException  if the mesh cannot be loaded or is not valid, or a feature is lost and this writer
+     *                                is strict ({@link LostDataException}).
+     * @throws IOException            if an I/O error occurs, the output is the file read by the loader, or the material
+     *                                library would overwrite the output, the file read by the loader or a material
+     *                                library of the source.
      * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException  if this writer or the loader is locked.
+     * @throws LockedException        if this writer or the loader is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
@@ -519,7 +519,7 @@ public class OBJWriter extends GeometryWriter {
      * @throws IOException           if an I/O error occurs.
      * @throws NotAvailableException if some data is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter, final TextBuffer text)
+    private void writeChunks(final DataChunkIterator iter, final TextBuffer text)
             throws GeometryIOException, IOException, NotAvailableException {
         final var state = new ChunkState();
         while (iter.hasNext()) {
@@ -813,8 +813,8 @@ public class OBJWriter extends GeometryWriter {
     }
 
     /**
-     * Checks that the material library overwrites neither the OBJ being written nor the file read by the loader. Case is
-     * ignored when comparing names, because some file systems ignore it.
+     * Checks that the material library overwrites neither the OBJ being written nor the file read by the loader. Case
+     * is ignored when comparing names, because some file systems ignore it.
      *
      * @throws IOException if it would.
      */

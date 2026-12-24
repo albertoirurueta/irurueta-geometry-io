@@ -22,8 +22,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Creates files of every format with two triangles, and loaders that return each triangle in its own chunk, so tests can
- * interrupt a loading that has chunks left to read.
+ * Creates files of every format with two triangles, and loaders that return each triangle in its own chunk, so tests
+ * can interrupt a loading that has chunks left to read.
  */
 final class TwoTrianglesTestFiles {
 
@@ -63,13 +63,13 @@ final class TwoTrianglesTestFiles {
      * @param folder    folder where the file is created.
      * @param extension extension of the file, which is also its format: obj, ply, stl or bin.
      * @return created file.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   never, as nothing is locked.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException never, as the writer is ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as nothing is locked.
+     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws NotReadyException     never, as the writer is ready.
      */
     static File create(final Path folder, final String extension) throws IOException, LockedException,
-            LoaderException, NotReadyException {
+            GeometryDataException, NotReadyException {
         final var path = folder.resolve("triangles." + extension);
         switch (extension) {
             case "obj" -> Files.write(path, Arrays.asList(OBJ_LINES));
@@ -89,11 +89,11 @@ final class TwoTrianglesTestFiles {
      *
      * @param file file to be loaded.
      * @return created loader.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LockedException never, as the loader is not locked.
-     * @throws LoaderException if the format is not recognised.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as the loader is not locked.
+     * @throws GeometryDataException if the format is not recognised.
      */
-    static GeometryLoader createLoader(final File file) throws IOException, LockedException, LoaderException {
+    static GeometryLoader createLoader(final File file) throws IOException, LockedException, GeometryDataException {
         final var loader = GeometryLoader.create(file);
         loader.setMaxVerticesInChunk(ONE_TRIANGLE_LIMIT);
         return loader;

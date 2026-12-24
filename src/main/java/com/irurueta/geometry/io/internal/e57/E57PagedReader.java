@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.e57;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -133,38 +133,38 @@ public final class E57PagedReader {
      * Reads and checks the header of an E57 file.
      *
      * @param fileAccess file access positioned anywhere in the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the signature is wrong, the major version is not supported, the page size is not a
-     *                         power of two of at least 8, or the file is shorter than its header says.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the signature is wrong, the major version is not supported, the page size is not
+     *                               a power of two of at least 8, or the file is shorter than its header says.
      */
-    public E57PagedReader(final AbstractFileAccess fileAccess) throws IOException, LoaderException {
+    public E57PagedReader(final AbstractFileAccess fileAccess) throws IOException, GeometryDataException {
         this.fileAccess = fileAccess;
         final var header = new byte[E57Format.HEADER_LENGTH];
         fileAccess.seek(0);
         if (!readFully(header, 0, header.length)) {
-            throw new LoaderException(TOO_SHORT);
+            throw new GeometryDataException(TOO_SHORT);
         }
         final var signature = new String(header, 0, E57Format.SIGNATURE_LENGTH, StandardCharsets.US_ASCII);
         if (!E57Format.SIGNATURE.equals(signature)) {
-            throw new LoaderException("Not an E57 file: wrong signature");
+            throw new GeometryDataException("Not an E57 file: wrong signature");
         }
         final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         majorVersion = buffer.getInt(MAJOR_OFFSET);
         minorVersion = buffer.getInt(MINOR_OFFSET);
         if (majorVersion != E57Format.MAJOR_VERSION) {
-            throw new LoaderException("Unsupported E57 major version " + majorVersion);
+            throw new GeometryDataException("Unsupported E57 major version " + majorVersion);
         }
         fileLength = buffer.getLong(FILE_LENGTH_OFFSET);
         xmlOffset = buffer.getLong(XML_OFFSET_OFFSET);
         xmlLength = buffer.getLong(XML_LENGTH_OFFSET);
         final var size = buffer.getLong(PAGE_SIZE_OFFSET);
         if (size < E57Format.MIN_PAGE_SIZE || size > Integer.MAX_VALUE || Long.bitCount(size) != 1) {
-            throw new LoaderException("Invalid E57 page size " + size);
+            throw new GeometryDataException("Invalid E57 page size " + size);
         }
         pageSize = (int) size;
         if (fileLength < pageSize || fileLength % pageSize != 0 || xmlOffset < 0 || xmlLength < 0
                 || xmlOffset >= fileLength) {
-            throw new LoaderException("Invalid E57 header: inconsistent lengths");
+            throw new GeometryDataException("Invalid E57 header: inconsistent lengths");
         }
         page = new byte[pageSize];
         checkLength();
@@ -203,7 +203,7 @@ public final class E57PagedReader {
      *
      * @param logicalPosition logical position of the first byte.
      * @param length          number of bytes.
-     * @return input stream. It does not close the reader. A {@link LoaderException} while reading is thrown as an
+     * @return input stream. It does not close the reader. A {@link GeometryDataException} while reading is thrown as an
      * {@link IOException} whose cause it is.
      */
     public InputStream newInputStream(final long logicalPosition, final long length) {
@@ -228,7 +228,7 @@ public final class E57PagedReader {
                 final var count = (int) Math.min(len, end - position);
                 try {
                     E57PagedReader.this.read(position, b, off, count);
-                } catch (final LoaderException e) {
+                } catch (final GeometryDataException e) {
                     throw new IOException(e.getMessage(), e);
                 }
                 position += count;
@@ -291,11 +291,11 @@ public final class E57PagedReader {
      * @param b               destination.
      * @param off             offset in the destination.
      * @param len             number of bytes to read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a page does not match its CRC or the range is outside the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a page does not match its CRC or the range is outside the file.
      */
     void read(final long logicalPosition, final byte[] b, final int off, final int len)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var payload = pageSize - E57Format.CRC_LENGTH;
         var position = logicalPosition;
         var offset = off;
@@ -315,18 +315,18 @@ public final class E57PagedReader {
     /**
      * Checks that the last byte of the file stated by the header exists.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is shorter than stated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is shorter than stated.
      */
-    private void checkLength() throws IOException, LoaderException {
+    private void checkLength() throws IOException, GeometryDataException {
         final var probe = new byte[1];
         try {
             fileAccess.seek(fileLength - 1);
         } catch (final IllegalArgumentException e) {
-            throw new LoaderException(TOO_SHORT, e);
+            throw new GeometryDataException(TOO_SHORT, e);
         }
         if (fileAccess.read(probe, 0, 1) < 1) {
-            throw new LoaderException(TOO_SHORT);
+            throw new GeometryDataException(TOO_SHORT);
         }
     }
 
@@ -334,20 +334,20 @@ public final class E57PagedReader {
      * Loads a page in the buffer and checks its CRC, unless it is already loaded.
      *
      * @param pageIndex index of the page.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the page is outside the file, truncated or does not match its CRC.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the page is outside the file, truncated or does not match its CRC.
      */
-    private void loadPage(final long pageIndex) throws IOException, LoaderException {
+    private void loadPage(final long pageIndex) throws IOException, GeometryDataException {
         if (pageIndex == loadedPage) {
             return;
         }
         loadedPage = -1;
         if (pageIndex < 0 || (pageIndex + 1) * pageSize > fileLength) {
-            throw new LoaderException("E57 position outside the file (page " + pageIndex + ")");
+            throw new GeometryDataException("E57 position outside the file (page " + pageIndex + ")");
         }
         fileAccess.seek(pageIndex * pageSize);
         if (!readFully(page, 0, pageSize)) {
-            throw new LoaderException(PAGE + pageIndex + " is truncated");
+            throw new GeometryDataException(PAGE + pageIndex + " is truncated");
         }
         final var crc = new CRC32C();
         crc.update(page, 0, pageSize - E57Format.CRC_LENGTH);
@@ -356,7 +356,7 @@ public final class E57PagedReader {
             stored = (stored << BYTE_BITS) | (page[i] & BYTE_MASK);
         }
         if (crc.getValue() != stored) {
-            throw new LoaderException(PAGE + pageIndex + " has a wrong CRC");
+            throw new GeometryDataException(PAGE + pageIndex + " has a wrong CRC");
         }
         loadedPage = pageIndex;
     }

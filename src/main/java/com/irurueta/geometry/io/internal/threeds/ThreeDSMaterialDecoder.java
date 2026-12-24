@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.ThreeDSChunk;
@@ -69,11 +69,11 @@ public final class ThreeDSMaterialDecoder {
      * @param entry      header of the {@code MAT_ENTRY} chunk.
      * @param id         identifier of the material, also used as the identifier of its texture.
      * @return the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed or a float is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
      */
     public static ThreeDSMaterial read(final AbstractFileAccess fileAccess, final ThreeDSChunk entry, final int id)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var material = new ThreeDSMaterial();
         material.setId(id);
 
@@ -136,11 +136,11 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access positioned right after the header of the property chunk.
      * @param property   header of the property chunk.
      * @return red, green and blue (0 to 255), or null if there is no colour.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed or a float is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
      */
     private static short[] readColor(final AbstractFileAccess fileAccess, final ThreeDSChunk property)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         short[] plain = null;
         short[] linear = null;
         final var end = property.getEndStreamPosition();
@@ -166,11 +166,11 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access positioned right after the header of the chunk.
      * @param chunk      header of the colour chunk.
      * @return the colour.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is too short.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
      */
     private static short[] readColor24(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, COLOR_COMPONENTS);
         final var color = new short[COLOR_COMPONENTS];
         for (var i = 0; i < COLOR_COMPONENTS; i++) {
@@ -185,11 +185,11 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access positioned right after the header of the chunk.
      * @param chunk      header of the colour chunk.
      * @return the colour, with components from 0 to 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is too short or a value is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short or a value is not finite.
      */
     private static short[] readColorF(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         ThreeDSChunkReader.require(fileAccess, chunk, COLOR_COMPONENTS * Float.BYTES);
         final var color = new short[COLOR_COMPONENTS];
         for (var i = 0; i < COLOR_COMPONENTS; i++) {
@@ -205,11 +205,11 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access positioned right after the header of the property chunk.
      * @param property   header of the property chunk.
      * @return percentage from 0 to 100, or {@link #NO_PERCENTAGE} if there is none.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed or a float is not finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
      */
     private static float readPercentage(final AbstractFileAccess fileAccess, final ThreeDSChunk property)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var result = NO_PERCENTAGE;
         final var end = property.getEndStreamPosition();
         while (fileAccess.getPosition() < end) {
@@ -238,11 +238,11 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access positioned right after the header of the texture map chunk.
      * @param map        header of the texture map chunk.
      * @return the file name, or null if the chunk has no name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a chunk is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed.
      */
     private static String readMapName(final AbstractFileAccess fileAccess, final ThreeDSChunk map)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         String name = null;
         final var end = map.getEndStreamPosition();
         while (fileAccess.getPosition() < end) {
@@ -261,14 +261,14 @@ public final class ThreeDSMaterialDecoder {
      * @param fileAccess file access to read from.
      * @param chunk      chunk being read, for the message.
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is NaN or infinite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is NaN or infinite.
      */
     private static float readFinite(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var value = fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE);
         if (!Float.isFinite(value)) {
-            throw new LoaderException("Non finite value in chunk at position " + chunk.getStartStreamPosition());
+            throw new GeometryDataException("Non finite value in chunk at position " + chunk.getStartStreamPosition());
         }
         return value;
     }

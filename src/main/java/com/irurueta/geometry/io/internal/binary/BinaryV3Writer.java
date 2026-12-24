@@ -17,8 +17,8 @@ package com.irurueta.geometry.io.internal.binary;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -238,10 +238,10 @@ public final class BinaryV3Writer implements Closeable {
      * Writes a chunk as a section.
      *
      * @param chunk chunk to write.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not consistent.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not consistent.
      */
-    public void writeChunk(final DataChunk chunk) throws IOException, LoaderException {
+    public void writeChunk(final DataChunk chunk) throws IOException, GeometryDataException {
         final var coords = chunk.getVerticesCoordinatesData();
         final var normals = chunk.getNormalsData();
         final var textureCoords = chunk.getTextureCoordinatesData();
@@ -709,12 +709,12 @@ public final class BinaryV3Writer implements Closeable {
      *
      * @param length length of the name in bytes of UTF-8.
      * @param what   description of the name, used in the message.
-     * @throws LoaderException if the name is longer than
+     * @throws GeometryDataException if the name is longer than
      *                         {@link BinaryV3Format#MAX_NAME_LENGTH} bytes.
      */
-    private static void checkNameLength(final int length, final String what) throws LoaderException {
+    private static void checkNameLength(final int length, final String what) throws GeometryDataException {
         if (length > BinaryV3Format.MAX_NAME_LENGTH) {
-            throw new LoaderException("The " + what + " takes " + length + " bytes, more than "
+            throw new GeometryDataException("The " + what + " takes " + length + " bytes, more than "
                     + BinaryV3Format.MAX_NAME_LENGTH);
         }
     }

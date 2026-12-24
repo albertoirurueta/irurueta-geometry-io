@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.json.JsonParser;
 import java.io.IOException;
 
@@ -32,8 +32,8 @@ public interface Base64Sink {
      *
      * @param block  array containing the decoded bytes, starting at index 0.
      * @param length number of valid bytes in the block.
-     * @throws IOException     if an I/O error occurs while consuming the bytes.
-     * @throws LoaderException if the bytes are not acceptable.
+     * @throws IOException           if an I/O error occurs while consuming the bytes.
+     * @throws GeometryDataException if the bytes are not acceptable.
      */
-    void accept(byte[] block, int length) throws IOException, LoaderException;
+    void accept(byte[] block, int length) throws IOException, GeometryDataException;
 }

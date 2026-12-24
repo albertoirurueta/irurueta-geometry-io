@@ -809,10 +809,10 @@ class JsonLoaderTest {
             "{\"textures\":[]}",
             "{\"textures\":[],\"chunks\":[],\"chunks\":[]}"
     })
-    void load_whenDocumentIsNotValid_throwsLoaderExceptionAndUnlocks(final String content) throws Exception {
+    void load_whenDocumentIsNotValid_throwsGeometryDataExceptionAndUnlocks(final String content) throws Exception {
         final var listener = mock(GeometryLoaderListener.class);
         try (final var loader = new JsonLoader(write("mesh.json", content), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             verify(listener, never()).onLoadEnd(any());
@@ -827,7 +827,7 @@ class JsonLoaderTest {
     @Test
     void load_whenPreviousFileFailed_loadsAnotherFile() throws Exception {
         try (final var loader = new JsonLoader(write("bad.json", "{"))) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             loader.setFile(write("good.json", HEAD + "\"chunks\":[" + POINTS + "]}"));
             assertEquals(1, readAll(loader).size());
@@ -840,14 +840,14 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void next_whenChunkIsCorrupted_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenChunkIsCorrupted_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var listener = mock(GeometryLoaderListener.class);
         final var content = HEAD + "\"chunks\":[" + POINTS + "," + CORRUPT_CHUNK + "," + POINTS + "]}";
         try (final var loader = new JsonLoader(write("mesh.json", content), listener)) {
             final var iterator = loader.load();
 
             assertNotNull(iterator.next());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
 
             assertFalse(loader.isLocked());
             verify(listener, never()).onLoadEnd(any());
@@ -863,12 +863,12 @@ class JsonLoaderTest {
      */
     @ParameterizedTest
     @CsvSource({"2,3", "2,1"})
-    void next_whenChunkCountIsWrong_throwsLoaderExceptionAndUnlocks(final int chunks, final int count)
+    void next_whenChunkCountIsWrong_throwsGeometryDataExceptionAndUnlocks(final int chunks, final int count)
             throws Exception {
         final var content = HEAD + "\"chunks\":[" + String.join(",", pointChunks(chunks)) + "],\"chunkCount\":"
                 + count + "}";
         try (final var loader = new JsonLoader(write("mesh.json", content))) {
-            assertThrows(LoaderException.class, () -> readAll(loader));
+            assertThrows(GeometryDataException.class, () -> readAll(loader));
 
             assertFalse(loader.isLocked());
         }
@@ -882,13 +882,13 @@ class JsonLoaderTest {
      */
     @ParameterizedTest
     @CsvSource({"10", "30", "60", "90", "99"})
-    void load_whenFileIsTruncated_throwsLoaderExceptionAndUnlocks(final int fraction) throws Exception {
+    void load_whenFileIsTruncated_throwsGeometryDataExceptionAndUnlocks(final int fraction) throws Exception {
         final var bytes = writeJson(false).toByteArray();
         final var f = tempDir.resolve("truncated.json");
         Files.write(f, Arrays.copyOf(bytes, bytes.length * fraction / 100));
 
         try (final var loader = new JsonLoader(f.toFile())) {
-            assertThrows(LoaderException.class, () -> readAll(loader));
+            assertThrows(GeometryDataException.class, () -> readAll(loader));
 
             assertFalse(loader.isLocked());
         }
@@ -980,7 +980,7 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenListenerRejectsTexture_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenListenerRejectsTexture_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var content = HEAD + "\"textures\":[" + EMBEDDED_TEXTURE + "],\"chunks\":[" + POINTS + "]}";
         final var listener = mock(JsonLoaderListener.class);
         doReturn(tempDir.resolve("rejected.bin").toFile()).when(listener)
@@ -988,7 +988,7 @@ class JsonLoaderTest {
         doReturn(false).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
 
         try (final var loader = new JsonLoader(write("mesh.json", content), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             verify(listener, never()).onLoadEnd(any());
@@ -1001,14 +1001,14 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenImageIsNotBase64_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenImageIsNotBase64_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var content = HEAD + "\"textures\":[{\"id\":1,\"data\":\"A$B=\"}],\"chunks\":[" + POINTS + "]}";
         final var listener = mock(JsonLoaderListener.class);
         doReturn(tempDir.resolve("bad.bin").toFile()).when(listener)
                 .onTextureReceived(any(), anyInt(), anyInt(), anyInt());
 
         try (final var loader = new JsonLoader(write("mesh.json", content), listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
         }
@@ -1307,14 +1307,14 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void next_whenVersion1HasRepeatedMemberAfterChunks_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenVersion1HasRepeatedMemberAfterChunks_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var content = "{\"textures\":[],\"chunks\":[" + V1_POINTS
                 + "],\"minCorner\":[0,0,0],\"minCorner\":[0,0,0]}";
         try (final var loader = new JsonLoader(write("mesh1.json", content))) {
             final var iterator = loader.load();
 
             assertTrue(iterator.hasNext() || loader.isLocked());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -1327,13 +1327,13 @@ class JsonLoaderTest {
      */
     @ParameterizedTest
     @CsvSource({"30", "60", "90"})
-    void load_whenVersion1FileIsTruncated_throwsLoaderExceptionAndUnlocks(final int fraction) throws Exception {
+    void load_whenVersion1FileIsTruncated_throwsGeometryDataExceptionAndUnlocks(final int fraction) throws Exception {
         final var bytes = writeVersion1(createChunks()).toByteArray();
         final var json = tempDir.resolve("truncated1.json");
         Files.write(json, Arrays.copyOf(bytes, bytes.length * fraction / 100));
 
         try (final var loader = new JsonLoader(json.toFile())) {
-            assertThrows(LoaderException.class, () -> readAll(loader));
+            assertThrows(GeometryDataException.class, () -> readAll(loader));
             assertFalse(loader.isLocked());
         }
     }
@@ -1792,14 +1792,15 @@ class JsonLoaderTest {
     @ParameterizedTest
     @CsvSource({"'{\"vertexCount\":3,\"indices\":[0,1,2],\"positions\":[0,0,0,1,0,0,0,1,0]}',2",
             "'{\"primitiveType\":\"LINES\",\"vertexCount\":3,\"indices\":[0,1],\"positions\":[0,0,0,1,0,0,0,1,0]}',1"})
-    void next_whenLimitIsLowerThanAPrimitive_throwsLoaderExceptionAndUnlocks(final String content, final int limit)
+    void next_whenLimitIsLowerThanAPrimitive_throwsGeometryDataExceptionAndUnlocks(final String content,
+            final int limit)
             throws Exception {
         final var document = HEAD + "\"textures\":[],\"chunks\":[" + content + "],\"materials\":[]}";
         try (final var loader = new JsonLoader(write("small-limit.json", document))) {
             loader.setMaxVerticesInChunk(limit);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
             assertNull(loader.getStagingPath());
         }
@@ -1811,14 +1812,14 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void next_whenVersion1LimitIsLowerThanAPrimitive_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenVersion1LimitIsLowerThanAPrimitive_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var content = "{\"textures\":[],\"chunks\":[{\"indices\":[0,1,2],\"vertexPositions\":["
                 + "0,0,0,1,0,0,0,1,0]}]}";
         try (final var loader = new JsonLoader(write("small-limit1.json", content))) {
             loader.setMaxVerticesInChunk(2);
             final var iterator = loader.load();
 
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
             assertNull(loader.getStagingPath());
         }
@@ -1865,13 +1866,13 @@ class JsonLoaderTest {
             "{\"vertexCount\":6,\"positions\":[" + SIX_VERTICES + ",1,2,3]}",
             "{\"vertexCount\":6,\"positions\":[0,0,0]}",
             "{\"vertexCount\":6,\"positions\":[" + SIX_VERTICES + "],\"positions\":[]}"})
-    void next_whenChunkOverLimitIsNotValid_throwsLoaderExceptionAndDeletesTemporaryFile(final String chunk)
+    void next_whenChunkOverLimitIsNotValid_throwsGeometryDataExceptionAndDeletesTemporaryFile(final String chunk)
             throws Exception {
         final var content = HEAD + "\"textures\":[],\"chunks\":[" + chunk + "],\"materials\":[]}";
         try (final var loader = new JsonLoader(write("invalid-split.json", content))) {
             loader.setMaxVerticesInChunk(HAND_LIMIT);
 
-            assertThrows(LoaderException.class, () -> readAll(loader));
+            assertThrows(GeometryDataException.class, () -> readAll(loader));
 
             assertFalse(loader.isLocked());
             assertNull(loader.getStagingPath());
@@ -1889,7 +1890,7 @@ class JsonLoaderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void next_whenChunkAfterDividedChunkIsNotValid_throwsLoaderExceptionAfterThePieces() throws Exception {
+    void next_whenChunkAfterDividedChunkIsNotValid_throwsGeometryDataExceptionAfterThePieces() throws Exception {
         final var content = HEAD + "\"textures\":[],\"chunks\":[" + SIX_POINTS + "," + CORRUPT_CHUNK
                 + "],\"materials\":[]}";
         try (final var loader = new JsonLoader(write("after-split.json", content))) {
@@ -1900,7 +1901,7 @@ class JsonLoaderTest {
             iterator.next();
             assertTrue(iterator.hasNext());
             iterator.next();
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
             assertNull(loader.getStagingPath());
         }
@@ -2191,7 +2192,7 @@ class JsonLoaderTest {
      */
     private static GeometryLoader mockLoader(final List<DataChunk> chunks) throws Exception {
         final var loader = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var source = chunks.iterator();
         doReturn(iterator).when(loader).load();
         when(iterator.hasNext()).thenAnswer(invocation -> source.hasNext());
@@ -2208,7 +2209,7 @@ class JsonLoaderTest {
      */
     private static ByteArrayOutputStream writeVersion1(final List<DataChunk> chunks) throws Exception {
         final var loader = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         final var source = chunks.iterator();
         doReturn(iterator).when(loader).load();
         when(iterator.hasNext()).thenAnswer(invocation -> source.hasNext());

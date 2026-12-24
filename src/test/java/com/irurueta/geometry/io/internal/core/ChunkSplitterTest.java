@@ -19,7 +19,7 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredArray;
 import com.irurueta.geometry.io.internal.core.ChunkSplitter.StoredAttribute;
@@ -185,33 +185,33 @@ class ChunkSplitterTest {
      * Checks that a stored chunk without positions cannot be split.
      */
     @Test
-    void constructor_whenNoPositions_throwsLoaderException() {
+    void constructor_whenNoPositions_throwsGeometryDataException() {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(null, null, 0);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
+        assertThrows(GeometryDataException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
     }
 
     /**
      * Checks that a stored chunk whose number of indices is not a multiple of three cannot be split.
      */
     @Test
-    void constructor_whenIndexCountIsNotMultipleOfThree_throwsLoaderException() {
+    void constructor_whenIndexCountIsNotMultipleOfThree_throwsGeometryDataException() {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(positions(), indices(1, Byte.BYTES), ODD_INDEX_COUNT);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
+        assertThrows(GeometryDataException.class, () -> new ChunkSplitter(fileAccess, stored, TRIANGLE_LIMIT));
     }
 
     /**
      * Checks that a limit that cannot hold a triangle is rejected.
      */
     @Test
-    void constructor_whenLimitCannotHoldTriangle_throwsLoaderException() {
+    void constructor_whenLimitCannotHoldTriangle_throwsGeometryDataException() {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = storedChunk(positions(), indices(1, Byte.BYTES), INDEX_COUNT);
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, BELOW_TRIANGLE_LIMIT));
+        assertThrows(GeometryDataException.class, () -> new ChunkSplitter(fileAccess, stored, BELOW_TRIANGLE_LIMIT));
     }
 
     /**
@@ -220,13 +220,13 @@ class ChunkSplitterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenFileEndsEarly_throwsLoaderException() throws Exception {
+    void next_whenFileEndsEarly_throwsGeometryDataException() throws Exception {
         final var fileAccess = mock(AbstractFileAccess.class);
         doReturn(-1).when(fileAccess).read(any(byte[].class), anyInt(), anyInt());
         final var splitter = new ChunkSplitter(fileAccess, storedChunk(positions(), null, 0), TRIANGLE_LIMIT);
 
         assertTrue(splitter.hasNext());
-        assertThrows(LoaderException.class, splitter::next);
+        assertThrows(GeometryDataException.class, splitter::next);
     }
 
     /**
@@ -235,14 +235,14 @@ class ChunkSplitterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenFileEndsWhileReadingIndices_throwsLoaderException() throws Exception {
+    void next_whenFileEndsWhileReadingIndices_throwsGeometryDataException() throws Exception {
         final var fileAccess = mock(AbstractFileAccess.class);
         doReturn(-1).when(fileAccess).read(any(byte[].class), anyInt(), anyInt());
         final var splitter = new ChunkSplitter(fileAccess,
                 storedChunk(positions(), indices(1, Byte.BYTES), INDEX_COUNT),
                 TRIANGLE_LIMIT);
 
-        assertThrows(LoaderException.class, splitter::next);
+        assertThrows(GeometryDataException.class, splitter::next);
     }
 
     /**
@@ -314,26 +314,26 @@ class ChunkSplitterTest {
      * Checks that an odd number of indices of lines cannot be split.
      */
     @Test
-    void constructor_whenIndexCountIsNotMultipleOfTwoLines_throwsLoaderException() {
+    void constructor_whenIndexCountIsNotMultipleOfTwoLines_throwsGeometryDataException() {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = new StoredChunk(null, null, PrimitiveType.LINES, VERTEX_COUNT, TRIANGLE_LIMIT,
                 ByteOrder.LITTLE_ENDIAN, positions(), null, indices(1, Byte.BYTES), null, null, null, null, null,
                 null, List.of());
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, FULL_LIMIT));
+        assertThrows(GeometryDataException.class, () -> new ChunkSplitter(fileAccess, stored, FULL_LIMIT));
     }
 
     /**
      * Checks that a limit that cannot hold a line is rejected.
      */
     @Test
-    void constructor_whenLimitCannotHoldLine_throwsLoaderException() {
+    void constructor_whenLimitCannotHoldLine_throwsGeometryDataException() {
         final var fileAccess = mock(AbstractFileAccess.class);
         final var stored = new StoredChunk(null, null, PrimitiveType.LINES, VERTEX_COUNT, INDEX_COUNT,
                 ByteOrder.LITTLE_ENDIAN, positions(), null, indices(1, Byte.BYTES), null, null, null, null, null,
                 null, List.of());
 
-        assertThrows(LoaderException.class, () -> new ChunkSplitter(fileAccess, stored, 1));
+        assertThrows(GeometryDataException.class, () -> new ChunkSplitter(fileAccess, stored, 1));
     }
 
     /**

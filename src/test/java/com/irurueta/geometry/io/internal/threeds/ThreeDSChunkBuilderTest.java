@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.ThreeDSMaterial;
 import java.util.ArrayList;
@@ -145,10 +145,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when one material returns one chunk with everything.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenOneMaterial_returnsOneChunkWithEverything() throws LoaderException {
+    void next_whenOneMaterial_returnsOneChunkWithEverything() throws GeometryDataException {
         final var material = new ThreeDSMaterial("mat");
         final var mesh = cornerMesh(new int[]{0, 0}, new int[]{1, 1});
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
@@ -170,10 +170,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when several materials and none returns chunks in order of first appearance.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenSeveralMaterialsAndNone_returnsChunksInOrderOfFirstAppearance() throws LoaderException {
+    void next_whenSeveralMaterialsAndNone_returnsChunksInOrderOfFirstAppearance() throws GeometryDataException {
         final var first = new ThreeDSMaterial("a");
         final var second = new ThreeDSMaterial("b");
         final var mesh = new ThreeDSMesh();
@@ -201,10 +201,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when material index out of range returns chunk without material.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaterialIndexOutOfRange_returnsChunkWithoutMaterial() throws LoaderException {
+    void next_whenMaterialIndexOutOfRange_returnsChunkWithoutMaterial() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         fillTriangles(mesh, 1);
         mesh.getMaterials()[0] = MATERIALS;
@@ -217,10 +217,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when smoothed corner faces shares vertices.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenSmoothedCornerFaces_sharesVertices() throws LoaderException {
+    void next_whenSmoothedCornerFaces_sharesVertices() throws GeometryDataException {
         final var mesh = cornerMesh(new int[]{0, 0}, new int[]{1, 1});
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
         builder.start(mesh, List.of(new ThreeDSMaterial()));
@@ -235,10 +235,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when flat corner faces does not share vertices.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenFlatCornerFaces_doesNotShareVertices() throws LoaderException {
+    void next_whenFlatCornerFaces_doesNotShareVertices() throws GeometryDataException {
         final var mesh = cornerMesh(new int[]{0, 0}, new int[]{1, 2});
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
         builder.start(mesh, List.of(new ThreeDSMaterial()));
@@ -251,10 +251,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when vertex is unused does not write it.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenVertexIsUnused_doesNotWriteIt() throws LoaderException {
+    void next_whenVertexIsUnused_doesNotWriteIt() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         mesh.setVertexCount(CORNER_VERTICES);
         mesh.ensureCoordsCapacity(CORNER_VERTICES);
@@ -278,10 +278,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when texture coordinates follow their vertex.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenTextureCoordinates_followTheirVertex() throws LoaderException {
+    void next_whenTextureCoordinates_followTheirVertex() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         fillTriangles(mesh, 1);
         mesh.setHasTexCoords(true);
@@ -306,10 +306,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when several vertices sets bounds.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenSeveralVertices_setsBounds() throws LoaderException {
+    void next_whenSeveralVertices_setsBounds() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         mesh.setName(NAME);
         mesh.setVertexCount(CORNERS);
@@ -337,50 +337,50 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when maximum is one face splits every triangle.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaximumIsOneFace_splitsEveryTriangle() throws LoaderException {
+    void next_whenMaximumIsOneFace_splitsEveryTriangle() throws GeometryDataException {
         assertSplit(ONE_FACE, SPLIT_FACES);
     }
 
     /**
      * Checks that next when maximum does not fit two faces splits every triangle.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaximumDoesNotFitTwoFaces_splitsEveryTriangle() throws LoaderException {
+    void next_whenMaximumDoesNotFitTwoFaces_splitsEveryTriangle() throws GeometryDataException {
         assertSplit(ALMOST_TWO_FACES, SPLIT_FACES);
     }
 
     /**
      * Checks that next when maximum is large returns one chunk.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaximumIsLarge_returnsOneChunk() throws LoaderException {
+    void next_whenMaximumIsLarge_returnsOneChunk() throws GeometryDataException {
         assertSplit(MAX_VERTICES, 1);
     }
 
     /**
      * Checks that next when maximum is below one face still returns every triangle.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaximumIsBelowOneFace_stillReturnsEveryTriangle() throws LoaderException {
+    void next_whenMaximumIsBelowOneFace_stillReturnsEveryTriangle() throws GeometryDataException {
         assertSplit(1, SPLIT_FACES);
     }
 
     /**
      * Checks that next when builder is reused builds second mesh.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenBuilderIsReused_buildsSecondMesh() throws LoaderException {
+    void next_whenBuilderIsReused_buildsSecondMesh() throws GeometryDataException {
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
         final var large = new ThreeDSMesh();
         fillTriangles(large, SPLIT_FACES);
@@ -402,10 +402,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when object of maximum faces splits in chunks of at most maximum vertices.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenObjectOfMaximumFaces_splitsInChunksOfAtMostMaximumVertices() throws LoaderException {
+    void next_whenObjectOfMaximumFaces_splitsInChunksOfAtMostMaximumVertices() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         fillTriangles(mesh, LARGE_FACES);
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
@@ -428,10 +428,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when maximum is above initial capacity grows arrays.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenMaximumIsAboveInitialCapacity_growsArrays() throws LoaderException {
+    void next_whenMaximumIsAboveInitialCapacity_growsArrays() throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         fillTriangles(mesh, LARGE_FACES);
         mesh.setHasTexCoords(true);
@@ -452,10 +452,11 @@ class ThreeDSChunkBuilderTest {
      * Checks that an object with texture coordinates is converted after an object without them made the arrays grow
      * over their initial capacity.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenTexturedAfterArraysGrewWithoutTextureCoordinates_returnsTextureCoordinates() throws LoaderException {
+    void next_whenTexturedAfterArraysGrewWithoutTextureCoordinates_returnsTextureCoordinates()
+            throws GeometryDataException {
         final var builder = new ThreeDSChunkBuilder(Integer.MAX_VALUE);
         final var plain = new ThreeDSMesh();
         fillTriangles(plain, LARGE_FACES);
@@ -477,10 +478,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when normals differ only in z does not share vertices.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenNormalsDifferOnlyInZ_doesNotShareVertices() throws LoaderException {
+    void next_whenNormalsDifferOnlyInZ_doesNotShareVertices() throws GeometryDataException {
         final var mesh = cornerMesh(new int[]{0, 0}, new int[]{1, 2});
         // second face has the opposite winding of the first one, so the normals differ only in z
         System.arraycopy(new int[]{0, 2, 1, 0, 1, 2}, 0, mesh.getFaces(), 0, 2 * CORNERS);
@@ -495,10 +496,10 @@ class ThreeDSChunkBuilderTest {
     /**
      * Checks that next when no texture coordinates after textured omits them.
      *
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
     @Test
-    void next_whenNoTextureCoordinatesAfterTextured_omitsThem() throws LoaderException {
+    void next_whenNoTextureCoordinatesAfterTextured_omitsThem() throws GeometryDataException {
         final var builder = new ThreeDSChunkBuilder(MAX_VERTICES);
         final var textured = new ThreeDSMesh();
         fillTriangles(textured, 1);
@@ -520,9 +521,9 @@ class ThreeDSChunkBuilderTest {
      *
      * @param max            maximum number of vertices in a chunk.
      * @param expectedChunks expected number of chunks.
-     * @throws LoaderException if conversion fails.
+     * @throws GeometryDataException if conversion fails.
      */
-    private static void assertSplit(final int max, final int expectedChunks) throws LoaderException {
+    private static void assertSplit(final int max, final int expectedChunks) throws GeometryDataException {
         final var mesh = new ThreeDSMesh();
         fillTriangles(mesh, SPLIT_FACES);
         final var builder = new ThreeDSChunkBuilder(max);

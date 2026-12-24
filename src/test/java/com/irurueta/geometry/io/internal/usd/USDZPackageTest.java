@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,13 +75,13 @@ class USDZPackageTest {
      * @throws Exception never happens.
      */
     @Test
-    void constructor_whenNotAValidPackage_throwsLoaderException() throws Exception {
+    void constructor_whenNotAValidPackage_throwsGeometryDataException() throws Exception {
         final var damaged = tempDir.resolve("damaged.usdz");
         Files.write(damaged, new byte[]{'P', 'K', 3, 4, 0, 0, 0, 0});
 
-        assertThrows(LoaderException.class, () -> new USDZPackage(zip("e.usdz")));
-        assertThrows(LoaderException.class, () -> new USDZPackage(zip("d.usdz", "a.png")));
-        assertThrows(LoaderException.class, () -> new USDZPackage(damaged.toFile()));
+        assertThrows(GeometryDataException.class, () -> new USDZPackage(zip("e.usdz")));
+        assertThrows(GeometryDataException.class, () -> new USDZPackage(zip("d.usdz", "a.png")));
+        assertThrows(GeometryDataException.class, () -> new USDZPackage(damaged.toFile()));
     }
 
     /**

@@ -194,14 +194,14 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Loads the mesh and writes it.
      *
-     * @throws LoaderException   if loading fails, the mesh cannot be written or a lost feature is found and this
-     *                           writer is strict.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if loading fails, the mesh cannot be written or a lost feature is found and this
+     *                               writer is strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");

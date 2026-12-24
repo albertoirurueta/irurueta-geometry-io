@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.collada;
 
 import com.irurueta.geometry.Quaternion;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Controller;
 import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
@@ -360,11 +360,11 @@ public final class COLLADASceneReader {
      * @param in stream of the document. Its encoding is detected (UTF-8, UTF-16 and others declared by the document).
      *           It is not closed.
      * @return scene with the staged meshes, which the caller must close.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid XML, is not COLLADA, has a DOCTYPE, refers to something
-     *                         that does not exist, has a cycle or exceeds a limit.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid XML, is not COLLADA, has a DOCTYPE, refers to
+     *                               something that does not exist, has a cycle or exceeds a limit.
      */
-    public StagedScene read(final InputStream in) throws IOException, LoaderException {
+    public StagedScene read(final InputStream in) throws IOException, GeometryDataException {
         final var scene = new StagedScene();
         try {
             xml = XmlReaders.newReader(in);
@@ -373,11 +373,11 @@ public final class COLLADASceneReader {
             return scene;
         } catch (final XMLStreamException e) {
             abort(scene);
-            throw new LoaderException("Invalid XML: " + e.getMessage(), e);
+            throw new GeometryDataException("Invalid XML: " + e.getMessage(), e);
         } catch (final UncheckedIOException e) {
             abort(scene);
             throw e.getCause();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             abort(scene);
             throw e;
         } finally {
@@ -389,17 +389,17 @@ public final class COLLADASceneReader {
     /**
      * Reads the whole document into the model.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void parseDocument() throws XMLStreamException, IOException, LoaderException {
+    private void parseDocument() throws XMLStreamException, IOException, GeometryDataException {
         var found = false;
         while (!found && xml.hasNext()) {
             found = xml.next() == XMLStreamConstants.START_ELEMENT;
         }
         if (!found || !"COLLADA".equals(xml.getLocalName())) {
-            throw new LoaderException("The document is not COLLADA");
+            throw new GeometryDataException("The document is not COLLADA");
         }
         while (nextChild()) {
             switch (xml.getLocalName()) {
@@ -422,12 +422,12 @@ public final class COLLADASceneReader {
      *
      * @param child   name of the elements of the library.
      * @param handler reads one of them, from its start to its end.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
     private void readLibrary(final String child, final Handler handler)
-            throws XMLStreamException, IOException, LoaderException {
+            throws XMLStreamException, IOException, GeometryDataException {
         while (nextChild()) {
             if (child.equals(xml.getLocalName())) {
                 handler.read();
@@ -440,10 +440,10 @@ public final class COLLADASceneReader {
     /**
      * Reads the units and the up axis.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readAsset() throws XMLStreamException, LoaderException {
+    private void readAsset() throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             switch (xml.getLocalName()) {
                 case "unit" -> {
@@ -467,10 +467,10 @@ public final class COLLADASceneReader {
     /**
      * Reads the {@code scene} element.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readScene() throws XMLStreamException, LoaderException {
+    private void readScene() throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             if ("instance_visual_scene".equals(xml.getLocalName())) {
                 model.setSceneId(reference(xml.getAttributeValue(null, URL)));
@@ -482,11 +482,11 @@ public final class COLLADASceneReader {
     /**
      * Reads a visual scene.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readVisualScene() throws XMLStreamException, IOException, LoaderException {
+    private void readVisualScene() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         final var roots = new ArrayList<Node>();
         while (nextChild()) {
@@ -504,11 +504,11 @@ public final class COLLADASceneReader {
     /**
      * Reads an effect: its parameters and the shading properties of its common profile.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readEffect() throws XMLStreamException, IOException, LoaderException {
+    private void readEffect() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         final var effect = new EffectBuilder();
         while (nextChild()) {
@@ -527,10 +527,10 @@ public final class COLLADASceneReader {
      * Reads the common profile of an effect.
      *
      * @param effect effect being read.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readProfile(final EffectBuilder effect) throws XMLStreamException, LoaderException {
+    private void readProfile(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             switch (xml.getLocalName()) {
                 case NEW_PARAM -> readParam(effect.params);
@@ -550,10 +550,10 @@ public final class COLLADASceneReader {
      * Reads a technique, which has the shading model.
      *
      * @param effect effect being read.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readTechnique(final EffectBuilder effect) throws XMLStreamException, LoaderException {
+    private void readTechnique(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             switch (xml.getLocalName()) {
                 case "phong", "blinn", "lambert", "constant" -> {
@@ -570,10 +570,10 @@ public final class COLLADASceneReader {
      * Reads the properties of a shading model.
      *
      * @param effect effect being read.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readShading(final EffectBuilder effect) throws XMLStreamException, LoaderException {
+    private void readShading(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             final var name = xml.getLocalName();
             switch (name) {
@@ -593,10 +593,10 @@ public final class COLLADASceneReader {
      * Reads the value of a shading property.
      *
      * @return property.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private Property readProperty() throws XMLStreamException, LoaderException {
+    private Property readProperty() throws XMLStreamException, GeometryDataException {
         float[] value = null;
         String texture = null;
         String param = null;
@@ -622,10 +622,10 @@ public final class COLLADASceneReader {
      * Reads a parameter of an effect.
      *
      * @param params parameters, by name.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readParam(final Map<String, Param> params) throws XMLStreamException, LoaderException {
+    private void readParam(final Map<String, Param> params) throws XMLStreamException, GeometryDataException {
         final var sid = xml.getAttributeValue(null, "sid");
         float[] value = null;
         String surface = null;
@@ -667,10 +667,10 @@ public final class COLLADASceneReader {
     /**
      * Reads a material.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readMaterial() throws XMLStreamException, LoaderException {
+    private void readMaterial() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         String effect = null;
         while (nextChild()) {
@@ -687,10 +687,10 @@ public final class COLLADASceneReader {
     /**
      * Reads an image.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readImage() throws XMLStreamException, LoaderException {
+    private void readImage() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         String path = null;
         while (nextChild()) {
@@ -710,10 +710,10 @@ public final class COLLADASceneReader {
      * child (1.5).
      *
      * @return path.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the text is too long.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the text is too long.
      */
-    private String readInitFrom() throws XMLStreamException, LoaderException {
+    private String readInitFrom() throws XMLStreamException, GeometryDataException {
         final var result = new StringBuilder();
         while (xml.hasNext()) {
             final var event = xml.next();
@@ -736,10 +736,10 @@ public final class COLLADASceneReader {
     /**
      * Reads a controller.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readController() throws XMLStreamException, LoaderException {
+    private void readController() throws XMLStreamException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         Controller controller = null;
         while (nextChild()) {
@@ -769,11 +769,11 @@ public final class COLLADASceneReader {
      *
      * @param depth depth of the node.
      * @return node, which is also stored in the model if it has an identifier.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the nodes are nested too deep or the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the nodes are nested too deep or the document cannot be interpreted.
      */
-    private Node readNode(final int depth) throws XMLStreamException, IOException, LoaderException {
+    private Node readNode(final int depth) throws XMLStreamException, IOException, GeometryDataException {
         if (depth > MAX_NODE_DEPTH) {
             throw tooDeep();
         }
@@ -813,13 +813,13 @@ public final class COLLADASceneReader {
      *
      * @param kind kind of the instance.
      * @return instance.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private NodeInstance readInstance(final InstanceKind kind) throws XMLStreamException, LoaderException {
+    private NodeInstance readInstance(final InstanceKind kind) throws XMLStreamException, GeometryDataException {
         final var target = reference(xml.getAttributeValue(null, URL));
         if (target == null) {
-            throw new LoaderException("An instance has no url");
+            throw new GeometryDataException("An instance has no url");
         }
         final var bindings = new HashMap<String, String>();
         while (nextChild()) {
@@ -836,10 +836,10 @@ public final class COLLADASceneReader {
      * Reads the bindings of materials of an instance.
      *
      * @param bindings identifiers of the materials by symbol.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readBindMaterial(final Map<String, String> bindings) throws XMLStreamException, LoaderException {
+    private void readBindMaterial(final Map<String, String> bindings) throws XMLStreamException, GeometryDataException {
         while (nextChild()) {
             if (TECHNIQUE_COMMON.equals(xml.getLocalName())) {
                 while (nextChild()) {
@@ -861,11 +861,11 @@ public final class COLLADASceneReader {
     /**
      * Reads a geometry. Its mesh is staged and added to the model.
      *
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws IOException        if an I/O error occurs.
-     * @throws LoaderException    if the document cannot be interpreted.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
      */
-    private void readGeometry() throws XMLStreamException, IOException, LoaderException {
+    private void readGeometry() throws XMLStreamException, IOException, GeometryDataException {
         final var id = xml.getAttributeValue(null, ID);
         final var attribute = xml.getAttributeValue(null, NAME);
         final var meshes = new ArrayList<StagedMesh<String>>();
@@ -886,10 +886,10 @@ public final class COLLADASceneReader {
      * Flattens the scene graph into a staged scene.
      *
      * @param scene scene to be filled.
-     * @throws LoaderException if a reference does not exist, there is a cycle, or a limit is exceeded.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, or a limit is exceeded.
+     * @throws IOException           if an I/O error occurs.
      */
-    private void flatten(final StagedScene scene) throws LoaderException, IOException {
+    private void flatten(final StagedScene scene) throws GeometryDataException, IOException {
         final var builder = new COLLADAMaterialBuilder(model);
         final var used = new IdentityHashMap<StagedMesh<String>, Boolean>();
         visits = 0;
@@ -924,17 +924,17 @@ public final class COLLADASceneReader {
      * @param parent     matrix of the parent node, in column-major order.
      * @param depth      depth of the node.
      * @param path       identifiers of the nodes that are being visited, to find cycles.
-     * @throws LoaderException if a reference does not exist, there is a cycle, or a limit is exceeded.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, or a limit is exceeded.
+     * @throws IOException           if an I/O error occurs.
      */
     private void visit(final Flattening flattening, final Node node, final double[] parent, final int depth,
-                       final Set<String> path) throws LoaderException, IOException {
+                       final Set<String> path) throws GeometryDataException, IOException {
         if (depth > MAX_NODE_DEPTH) {
             throw tooDeep();
         }
         countVisit();
         if (node.id() != null && !path.add(node.id())) {
-            throw new LoaderException("The node " + node.id() + " contains itself");
+            throw new GeometryDataException("The node " + node.id() + " contains itself");
         }
         final var world = GLTFScene.multiply(parent, node.matrix());
         for (final var instance : node.instances()) {
@@ -977,18 +977,18 @@ public final class COLLADASceneReader {
      * @param instance   instance of the controller.
      * @param world      matrix of the node.
      * @param nodeName   name of the node.
-     * @throws LoaderException if a reference does not exist or there is a cycle of controllers.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if a reference does not exist or there is a cycle of controllers.
+     * @throws IOException           if an I/O error occurs.
      */
     private void addController(final Flattening flattening, final NodeInstance instance, final double[] world,
-                               final String nodeName) throws LoaderException, IOException {
+                               final String nodeName) throws GeometryDataException, IOException {
         var matrix = world;
         var id = instance.target();
         final var seen = new HashSet<String>();
         var controller = model.getControllers().get(id);
         while (controller != null) {
             if (!seen.add(id)) {
-                throw new LoaderException("The controller " + id + " refers to itself");
+                throw new GeometryDataException("The controller " + id + " refers to itself");
             }
             if (controller.bindShape() != null) {
                 matrix = GLTFScene.multiply(matrix, controller.bindShape());
@@ -1039,11 +1039,11 @@ public final class COLLADASceneReader {
     /**
      * Counts a visited node or instance.
      *
-     * @throws LoaderException if there are too many.
+     * @throws GeometryDataException if there are too many.
      */
-    private void countVisit() throws LoaderException {
+    private void countVisit() throws GeometryDataException {
         if (++visits > MAX_INSTANCES) {
-            throw new LoaderException("There are more than " + MAX_INSTANCES + " nodes and instances");
+            throw new GeometryDataException("There are more than " + MAX_INSTANCES + " nodes and instances");
         }
     }
 
@@ -1098,10 +1098,10 @@ public final class COLLADASceneReader {
      * Feeds the text of the current element to a tokenizer, up to its end. Child elements are skipped.
      *
      * @param tokenizer tokenizer.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if a number is malformed.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
      */
-    private void readText(final NumberTokenizer tokenizer) throws XMLStreamException, LoaderException {
+    private void readText(final NumberTokenizer tokenizer) throws XMLStreamException, GeometryDataException {
         while (xml.hasNext()) {
             final var event = xml.next();
             if (event == XMLStreamConstants.END_ELEMENT) {
@@ -1127,11 +1127,11 @@ public final class COLLADASceneReader {
      * Appends the text of the current event to a builder.
      *
      * @param builder builder.
-     * @throws LoaderException if the text becomes too long.
+     * @throws GeometryDataException if the text becomes too long.
      */
-    private void appendText(final StringBuilder builder) throws LoaderException {
+    private void appendText(final StringBuilder builder) throws GeometryDataException {
         if (builder.length() + xml.getTextLength() > MAX_STRING_LENGTH) {
-            throw new LoaderException("A text is longer than " + MAX_STRING_LENGTH + " characters");
+            throw new GeometryDataException("A text is longer than " + MAX_STRING_LENGTH + " characters");
         }
         builder.append(xml.getText());
     }
@@ -1140,10 +1140,10 @@ public final class COLLADASceneReader {
      * Reads the text of the current element, up to its end. Child elements are skipped.
      *
      * @return text.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if the text is too long.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the text is too long.
      */
-    private String readString() throws XMLStreamException, LoaderException {
+    private String readString() throws XMLStreamException, GeometryDataException {
         final var result = new StringBuilder();
         while (xml.hasNext()) {
             final var event = xml.next();
@@ -1165,14 +1165,14 @@ public final class COLLADASceneReader {
      * @param min minimum number of values.
      * @param max maximum number of values.
      * @return the values.
-     * @throws XMLStreamException if the XML is not valid.
-     * @throws LoaderException    if there are too few or too many values, or they are malformed.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if there are too few or too many values, or they are malformed.
      */
-    private double[] readNumbers(final int min, final int max) throws XMLStreamException, LoaderException {
+    private double[] readNumbers(final int min, final int max) throws XMLStreamException, GeometryDataException {
         final var sink = new NumbersSink(max);
         readText(new NumberTokenizer(sink, false));
         if (sink.count < min) {
-            throw new LoaderException("Expected " + min + " numbers in <" + xml.getLocalName() + "> but found "
+            throw new GeometryDataException("Expected " + min + " numbers in <" + xml.getLocalName() + "> but found "
                     + sink.count);
         }
         return Arrays.copyOf(sink.values, sink.count);
@@ -1184,9 +1184,9 @@ public final class COLLADASceneReader {
      * @param name         name of the attribute.
      * @param defaultValue value if there is no attribute.
      * @return value.
-     * @throws LoaderException if the value is not a non-negative integer.
+     * @throws GeometryDataException if the value is not a non-negative integer.
      */
-    private int intAttribute(final String name, final int defaultValue) throws LoaderException {
+    private int intAttribute(final String name, final int defaultValue) throws GeometryDataException {
         final var value = xml.getAttributeValue(null, name);
         if (value == null) {
             return defaultValue;
@@ -1199,7 +1199,7 @@ public final class COLLADASceneReader {
         } catch (final NumberFormatException ignored) {
             // reported below
         }
-        throw new LoaderException("Invalid " + name + ": " + value);
+        throw new GeometryDataException("Invalid " + name + ": " + value);
     }
 
     /**
@@ -1230,15 +1230,15 @@ public final class COLLADASceneReader {
      *
      * @param url value such as {@code #id}, or null.
      * @return identifier without {@code #}, or null if there is no reference.
-     * @throws LoaderException if the reference is to another document.
+     * @throws GeometryDataException if the reference is to another document.
      */
-    private static String reference(final String url) throws LoaderException {
+    private static String reference(final String url) throws GeometryDataException {
         if (url == null || url.isBlank()) {
             return null;
         }
         final var trimmed = url.trim();
         if (trimmed.charAt(0) != '#') {
-            throw new LoaderException("References to other documents are not supported: " + trimmed);
+            throw new GeometryDataException("References to other documents are not supported: " + trimmed);
         }
         return trimmed.substring(1);
     }
@@ -1248,9 +1248,9 @@ public final class COLLADASceneReader {
      *
      * @param text text.
      * @return value.
-     * @throws LoaderException if it is not a finite number.
+     * @throws GeometryDataException if it is not a finite number.
      */
-    private static double parseDouble(final String text) throws LoaderException {
+    private static double parseDouble(final String text) throws GeometryDataException {
         try {
             final var value = Double.parseDouble(text.trim());
             if (Double.isFinite(value)) {
@@ -1259,7 +1259,7 @@ public final class COLLADASceneReader {
         } catch (final NumberFormatException ignored) {
             // reported below
         }
-        throw new LoaderException("Invalid number: " + text);
+        throw new GeometryDataException("Invalid number: " + text);
     }
 
     /**
@@ -1421,8 +1421,8 @@ public final class COLLADASceneReader {
      * @param id   identifier.
      * @return exception.
      */
-    private static LoaderException missing(final String kind, final String id) {
-        return new LoaderException("The " + kind + " " + id + " does not exist");
+    private static GeometryDataException missing(final String kind, final String id) {
+        return new GeometryDataException("The " + kind + " " + id + " does not exist");
     }
 
     /**
@@ -1430,8 +1430,8 @@ public final class COLLADASceneReader {
      *
      * @return exception.
      */
-    private static LoaderException tooDeep() {
-        return new LoaderException("Nodes are nested deeper than " + MAX_NODE_DEPTH);
+    private static GeometryDataException tooDeep() {
+        return new GeometryDataException("Nodes are nested deeper than " + MAX_NODE_DEPTH);
     }
 
     /**
@@ -1453,11 +1453,11 @@ public final class COLLADASceneReader {
         /**
          * Reads an element, from its start to its end.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the document cannot be interpreted.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document cannot be interpreted.
          */
-        void read() throws XMLStreamException, IOException, LoaderException;
+        void read() throws XMLStreamException, IOException, GeometryDataException;
     }
 
     /**
@@ -1633,12 +1633,12 @@ public final class COLLADASceneReader {
         }
 
         @Override
-        public void onLong(final long value) throws LoaderException {
+        public void onLong(final long value) throws GeometryDataException {
             add(value);
         }
 
         @Override
-        public void onDouble(final double value) throws LoaderException {
+        public void onDouble(final double value) throws GeometryDataException {
             add(value);
         }
 
@@ -1646,11 +1646,11 @@ public final class COLLADASceneReader {
          * Adds a value.
          *
          * @param value value.
-         * @throws LoaderException if there are too many values.
+         * @throws GeometryDataException if there are too many values.
          */
-        private void add(final double value) throws LoaderException {
+        private void add(final double value) throws GeometryDataException {
             if (count == values.length) {
-                throw new LoaderException("Too many numbers: at most " + values.length + " are expected");
+                throw new GeometryDataException("Too many numbers: at most " + values.length + " are expected");
             }
             values[count++] = value;
         }
@@ -1873,11 +1873,11 @@ public final class COLLADASceneReader {
         /**
          * Reads the mesh.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the mesh cannot be interpreted.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the mesh cannot be interpreted.
          */
-        void read() throws XMLStreamException, IOException, LoaderException {
+        void read() throws XMLStreamException, IOException, GeometryDataException {
             while (nextChild()) {
                 final var name = xml.getLocalName();
                 final var kind = PrimitiveKind.of(name);
@@ -1897,10 +1897,10 @@ public final class COLLADASceneReader {
         /**
          * Finishes the mesh being filled, if any.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if an index is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if an index is not valid.
          */
-        void finishActive() throws IOException, LoaderException {
+        void finishActive() throws IOException, GeometryDataException {
             if (active != null) {
                 active = null;
                 meshes.add(stager.endMesh());
@@ -1911,10 +1911,10 @@ public final class COLLADASceneReader {
          * Makes the stager fill the mesh of a layout, continuing the current one if it is the same.
          *
          * @param layout layout.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if a source cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a source cannot be read.
          */
-        void activate(final Layout layout) throws IOException, LoaderException {
+        void activate(final Layout layout) throws IOException, GeometryDataException {
             if (active != null && active.matches(layout)) {
                 return;
             }
@@ -1949,9 +1949,9 @@ public final class COLLADASceneReader {
          *
          * @param id identifier.
          * @return source.
-         * @throws LoaderException if it does not exist.
+         * @throws GeometryDataException if it does not exist.
          */
-        SourceData source(final String id) throws LoaderException {
+        SourceData source(final String id) throws GeometryDataException {
             final var source = sources.get(id);
             if (source == null) {
                 throw missing(SOURCE, id);
@@ -1964,9 +1964,9 @@ public final class COLLADASceneReader {
          *
          * @param id identifier.
          * @return inputs.
-         * @throws LoaderException if it does not exist.
+         * @throws GeometryDataException if it does not exist.
          */
-        List<Input> verticesInputs(final String id) throws LoaderException {
+        List<Input> verticesInputs(final String id) throws GeometryDataException {
             final var inputs = vertices.get(id);
             if (inputs == null) {
                 throw missing(VERTICES, id);
@@ -1978,17 +1978,17 @@ public final class COLLADASceneReader {
          * Reads the attributes of an {@code input}. The reader stays at its start.
          *
          * @return input.
-         * @throws LoaderException if it is not valid.
+         * @throws GeometryDataException if it is not valid.
          */
-        Input readInput() throws LoaderException {
+        Input readInput() throws GeometryDataException {
             final var semantic = xml.getAttributeValue(null, "semantic");
             final var source = reference(xml.getAttributeValue(null, SOURCE));
             if (semantic == null || source == null) {
-                throw new LoaderException("An input needs semantic and source");
+                throw new GeometryDataException("An input needs semantic and source");
             }
             final var offset = intAttribute(OFFSET, 0);
             if (offset > MAX_INPUT_OFFSET) {
-                throw new LoaderException("Input offset " + offset + " is greater than " + MAX_INPUT_OFFSET);
+                throw new GeometryDataException("Input offset " + offset + " is greater than " + MAX_INPUT_OFFSET);
             }
             return new Input(semantic, source, offset, intAttribute("set", 0));
         }
@@ -1996,11 +1996,11 @@ public final class COLLADASceneReader {
         /**
          * Reads a source and stages its array.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the source cannot be interpreted.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the source cannot be interpreted.
          */
-        private void readSource() throws XMLStreamException, IOException, LoaderException {
+        private void readSource() throws XMLStreamException, IOException, GeometryDataException {
             final var data = new SourceData(xml.getAttributeValue(null, ID));
             allSources.add(data);
             while (nextChild()) {
@@ -2019,11 +2019,12 @@ public final class COLLADASceneReader {
          * Stages a {@code float_array}.
          *
          * @param data source.
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if a number is malformed.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a number is malformed.
          */
-        private void readFloatArray(final SourceData data) throws XMLStreamException, IOException, LoaderException {
+        private void readFloatArray(final SourceData data)
+                throws XMLStreamException, IOException, GeometryDataException {
             if (data.staging != null) {
                 data.staging.close();
             }
@@ -2039,17 +2040,17 @@ public final class COLLADASceneReader {
          * Reads the accessor of a source.
          *
          * @param data source.
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws LoaderException    if the accessor is not valid.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws GeometryDataException if the accessor is not valid.
          */
-        private void readAccessor(final SourceData data) throws XMLStreamException, LoaderException {
+        private void readAccessor(final SourceData data) throws XMLStreamException, GeometryDataException {
             while (nextChild()) {
                 if ("accessor".equals(xml.getLocalName())) {
                     data.count = intAttribute("count", 0);
                     data.offset = intAttribute(OFFSET, 0);
                     data.stride = intAttribute("stride", 1);
                     if (data.stride < 1 || data.stride > MAX_STRIDE) {
-                        throw new LoaderException("Invalid stride: " + data.stride);
+                        throw new GeometryDataException("Invalid stride: " + data.stride);
                     }
                     var params = 0;
                     while (nextChild()) {
@@ -2068,10 +2069,10 @@ public final class COLLADASceneReader {
         /**
          * Reads a {@code vertices} element.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws LoaderException    if an input is not valid.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws GeometryDataException if an input is not valid.
          */
-        private void readVertices() throws XMLStreamException, LoaderException {
+        private void readVertices() throws XMLStreamException, GeometryDataException {
             final var id = xml.getAttributeValue(null, ID);
             final var inputs = new ArrayList<Input>();
             while (nextChild()) {
@@ -2091,18 +2092,18 @@ public final class COLLADASceneReader {
          * @param source     source.
          * @param components number of components that are used from each element.
          * @param sink       receiver of the elements.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the accessor does not fit in the array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the accessor does not fit in the array.
          */
         private void copy(final SourceData source, final int components, final ElementSink sink)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             if (source.staging == null) {
-                throw new LoaderException("The source " + source.id + " has no float_array");
+                throw new GeometryDataException("The source " + source.id + " has no float_array");
             }
             if (source.count > 0) {
                 final var last = source.offset + (long) (source.count - 1) * source.stride + components;
                 if (last > source.floatCount) {
-                    throw new LoaderException("The accessor of " + source.id + " exceeds its array");
+                    throw new GeometryDataException("The accessor of " + source.id + " exceeds its array");
                 }
             }
             final var perWindow = Math.max(1, WINDOW_FLOATS / source.stride);
@@ -2181,11 +2182,11 @@ public final class COLLADASceneReader {
         /**
          * Reads the element.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the element cannot be interpreted.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element cannot be interpreted.
          */
-        void read() throws XMLStreamException, IOException, LoaderException {
+        void read() throws XMLStreamException, IOException, GeometryDataException {
             try {
                 while (nextChild()) {
                     switch (xml.getLocalName()) {
@@ -2209,11 +2210,11 @@ public final class COLLADASceneReader {
         /**
          * Stages {@code vcount}.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if a value is not valid.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a value is not valid.
          */
-        private void readVcount() throws XMLStreamException, IOException, LoaderException {
+        private void readVcount() throws XMLStreamException, IOException, GeometryDataException {
             if (vcount != null) {
                 vcount.close();
             }
@@ -2231,11 +2232,11 @@ public final class COLLADASceneReader {
         /**
          * Reads a {@code ph}: its {@code p} is the outer polygon, and its holes are skipped.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the element cannot be interpreted.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element cannot be interpreted.
          */
-        private void readHole() throws XMLStreamException, IOException, LoaderException {
+        private void readHole() throws XMLStreamException, IOException, GeometryDataException {
             while (nextChild()) {
                 if (P.equals(xml.getLocalName())) {
                     readIndices();
@@ -2248,11 +2249,11 @@ public final class COLLADASceneReader {
         /**
          * Reads a {@code p}, whose indices are given to the stager as they are read.
          *
-         * @throws XMLStreamException if the XML is not valid.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the indices are not valid.
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the indices are not valid.
          */
-        private void readIndices() throws XMLStreamException, IOException, LoaderException {
+        private void readIndices() throws XMLStreamException, IOException, GeometryDataException {
             if (layout == null) {
                 layout = resolve();
             }
@@ -2270,9 +2271,9 @@ public final class COLLADASceneReader {
          * Resolves the inputs of the element.
          *
          * @return layout.
-         * @throws LoaderException if an input refers to something that does not exist.
+         * @throws GeometryDataException if an input refers to something that does not exist.
          */
-        private Layout resolve() throws LoaderException {
+        private Layout resolve() throws GeometryDataException {
             Input vertex = null;
             var stride = 1;
             for (final var input : inputs) {
@@ -2282,7 +2283,7 @@ public final class COLLADASceneReader {
                 }
             }
             if (vertex == null) {
-                throw new LoaderException("A primitive has no VERTEX input");
+                throw new GeometryDataException("A primitive has no VERTEX input");
             }
             final var inVertices = context.verticesInputs(vertex.source());
             final var result = new Layout();
@@ -2292,11 +2293,12 @@ public final class COLLADASceneReader {
 
             final var position = find(inVertices, POSITION);
             if (position == null) {
-                throw new LoaderException("The vertices " + vertex.source() + " have no POSITION");
+                throw new GeometryDataException("The vertices " + vertex.source() + " have no POSITION");
             }
             result.position = context.source(position.source());
             if (result.position.components < XYZ) {
-                throw new LoaderException("The positions of " + position.source() + " have fewer than 3 components");
+                throw new GeometryDataException("The positions of " + position.source()
+                        + " have fewer than 3 components");
             }
 
             final var normal = pick(NORMAL, inVertices, vertex.offset());
@@ -2394,9 +2396,9 @@ public final class COLLADASceneReader {
             }
 
             @Override
-            public void onLong(final long value) throws LoaderException {
+            public void onLong(final long value) throws GeometryDataException {
                 if (value < 0 || value > Integer.MAX_VALUE) {
-                    throw new LoaderException("Index out of range: " + value);
+                    throw new GeometryDataException("Index out of range: " + value);
                 }
                 try {
                     receiver.accept((int) value);
@@ -2406,8 +2408,8 @@ public final class COLLADASceneReader {
             }
 
             @Override
-            public void onDouble(final double value) throws LoaderException {
-                throw new LoaderException("An index is not an integer: " + value);
+            public void onDouble(final double value) throws GeometryDataException {
+                throw new GeometryDataException("An index is not an integer: " + value);
             }
         }
 
@@ -2421,10 +2423,10 @@ public final class COLLADASceneReader {
              * Receives an index.
              *
              * @param value index.
-             * @throws IOException     if an I/O error occurs.
-             * @throws LoaderException if it is not valid.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if it is not valid.
              */
-            void accept(int value) throws IOException, LoaderException;
+            void accept(int value) throws IOException, GeometryDataException;
         }
 
         /**
@@ -2495,13 +2497,13 @@ public final class COLLADASceneReader {
             /**
              * Constructor.
              *
-             * @throws IOException     if the staged {@code vcount} cannot be opened.
-             * @throws LoaderException if a {@code polylist} has no {@code vcount}.
+             * @throws IOException           if the staged {@code vcount} cannot be opened.
+             * @throws GeometryDataException if a {@code polylist} has no {@code vcount}.
              */
-            PrimitiveSink() throws IOException, LoaderException {
+            PrimitiveSink() throws IOException, GeometryDataException {
                 if (kind == PrimitiveKind.POLYLIST) {
                     if (vcount == null) {
-                        throw new LoaderException("A polylist has no vcount");
+                        throw new GeometryDataException("A polylist has no vcount");
                     }
                     vcount.openFileAccess();
                     nextSize();
@@ -2512,11 +2514,11 @@ public final class COLLADASceneReader {
              * Receives an integer of a vertex.
              *
              * @param value integer.
-             * @throws IOException     if an I/O error occurs.
-             * @throws LoaderException if the primitives are not valid.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the primitives are not valid.
              */
             @Override
-            public void accept(final int value) throws IOException, LoaderException {
+            public void accept(final int value) throws IOException, GeometryDataException {
                 vertex[filled++] = value;
                 if (filled == vertex.length) {
                     filled = 0;
@@ -2530,12 +2532,12 @@ public final class COLLADASceneReader {
             /**
              * Finishes a {@code p}.
              *
-             * @throws IOException     if an I/O error occurs.
-             * @throws LoaderException if the indices end in the middle of a primitive.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the indices end in the middle of a primitive.
              */
-            void end() throws IOException, LoaderException {
+            void end() throws IOException, GeometryDataException {
                 if (filled != 0) {
-                    throw new LoaderException("The indices end in the middle of a vertex");
+                    throw new GeometryDataException("The indices end in the middle of a vertex");
                 }
                 switch (kind) {
                     case POLYGONS -> {
@@ -2545,12 +2547,12 @@ public final class COLLADASceneReader {
                     }
                     case TRIANGLES, LINES -> {
                         if (cornerCount != 0) {
-                            throw new LoaderException("The indices end in the middle of a primitive");
+                            throw new GeometryDataException("The indices end in the middle of a primitive");
                         }
                     }
                     case POLYLIST -> {
                         if (cornerCount != 0 || size > 0) {
-                            throw new LoaderException("The indices do not match vcount");
+                            throw new GeometryDataException("The indices do not match vcount");
                         }
                     }
                     default -> {
@@ -2571,17 +2573,17 @@ public final class COLLADASceneReader {
             /**
              * Handles a complete corner.
              *
-             * @throws IOException     if an I/O error occurs.
-             * @throws LoaderException if the primitives are not valid.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the primitives are not valid.
              */
-            private void addCorner() throws IOException, LoaderException {
+            private void addCorner() throws IOException, GeometryDataException {
                 switch (kind) {
                     case TRIANGLES -> append(VECTOR_VALUES);
                     case LINES -> append(2);
                     case POLYGONS -> appendGrowing();
                     case POLYLIST -> {
                         if (size < 0) {
-                            throw new LoaderException("The indices have more polygons than vcount");
+                            throw new GeometryDataException("The indices have more polygons than vcount");
                         }
                         appendGrowing();
                         if (cornerCount == size) {
@@ -2626,13 +2628,13 @@ public final class COLLADASceneReader {
             /**
              * Appends a corner to a polygon of any number of corners.
              *
-             * @throws LoaderException if the polygon is too large.
+             * @throws GeometryDataException if the polygon is too large.
              */
-            private void appendGrowing() throws LoaderException {
+            private void appendGrowing() throws GeometryDataException {
                 final var needed = (long) (cornerCount + 1) * corner.length;
                 if (needed > corners.length) {
                     if (needed > Integer.MAX_VALUE / 2) {
-                        throw new LoaderException("A polygon has too many corners");
+                        throw new GeometryDataException("A polygon has too many corners");
                     }
                     corners = Arrays.copyOf(corners, (int) Math.max(needed, 2L * corners.length));
                 }
@@ -2659,10 +2661,10 @@ public final class COLLADASceneReader {
             /**
              * Reads the size of the next polygon of a {@code polylist}, skipping empty ones.
              *
-             * @throws IOException     if an I/O error occurs.
-             * @throws LoaderException if {@code vcount} cannot be read.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if {@code vcount} cannot be read.
              */
-            private void nextSize() throws IOException, LoaderException {
+            private void nextSize() throws IOException, GeometryDataException {
                 do {
                     if (windowIndex == window.length) {
                         final var remaining = vcountTotal - vcountIndex;

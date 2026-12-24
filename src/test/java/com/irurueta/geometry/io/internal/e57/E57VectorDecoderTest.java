@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -388,10 +388,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenUnknownPacketType_throwsLoaderException() throws Exception {
+    void read_whenUnknownPacketType_throwsGeometryDataException() throws Exception {
         final var packet = emptyPacket();
         packet[0] = UNKNOWN_PACKET_TYPE;
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -400,9 +400,9 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenStreamsDoNotMatchPrototype_throwsLoaderException() throws Exception {
+    void read_whenStreamsDoNotMatchPrototype_throwsGeometryDataException() throws Exception {
         final var packet = dataPacket(new byte[]{1}, new byte[]{2});
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -411,9 +411,9 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenSectionEndsBeforeRecordCount_throwsLoaderException() throws Exception {
+    void read_whenSectionEndsBeforeRecordCount_throwsGeometryDataException() throws Exception {
         final var packet = dataPacket(new byte[]{1});
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 2, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 2, PAGE_SIZE, packet));
     }
 
     /**
@@ -422,13 +422,13 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenTooManyPendingValues_throwsLoaderException() throws Exception {
+    void read_whenTooManyPendingValues_throwsGeometryDataException() throws Exception {
         final var bit = new E57Field("bit", E57Field.Kind.INTEGER, false, 0, 1, 1, 0);
         final var other = intField();
         final var packet = dataPacket(new byte[LONG_STREAM], new byte[0]);
         final var packets = new byte[LONG_PACKETS][];
         java.util.Arrays.fill(packets, packet);
-        assertThrows(LoaderException.class, () -> readAll(List.of(bit, other), ANNOUNCED, PAGE_SIZE, packets));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(bit, other), ANNOUNCED, PAGE_SIZE, packets));
     }
 
     /**
@@ -437,10 +437,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenPacketExceedsSection_throwsLoaderException() throws Exception {
+    void read_whenPacketExceedsSection_throwsGeometryDataException() throws Exception {
         final var packet = dataPacket(new byte[]{1, 2, 3, 4});
         packet[2] = (byte) OVERSIZED_LENGTH_BYTE;
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -449,10 +449,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenStreamExceedsPacket_throwsLoaderException() throws Exception {
+    void read_whenStreamExceedsPacket_throwsGeometryDataException() throws Exception {
         final var packet = dataPacket(new byte[]{1, 2, 3, 4});
         packet[6] = (byte) OVERSIZED_STREAM_BYTE;
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -461,9 +461,9 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenDataPacketTooShort_throwsLoaderException() throws Exception {
+    void read_whenDataPacketTooShort_throwsGeometryDataException() throws Exception {
         final var packet = new byte[]{(byte) E57Format.PACKET_DATA, 0, 3, 0};
-        assertThrows(LoaderException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -472,9 +472,9 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenStreamLengthsExceedPacket_throwsLoaderException() throws Exception {
+    void read_whenStreamLengthsExceedPacket_throwsGeometryDataException() throws Exception {
         final var packet = new byte[]{(byte) E57Format.PACKET_DATA, 0, 7, 0, 2, 0, 0, 0};
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> readAll(List.of(intField(), intField(), intField()), 1, PAGE_SIZE, packet));
     }
 
@@ -484,10 +484,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void read_whenZeroBitFieldHasData_throwsLoaderException() throws Exception {
+    void read_whenZeroBitFieldHasData_throwsGeometryDataException() throws Exception {
         final var zero = new E57Field("z", E57Field.Kind.INTEGER, false, 3, 3, 1, 0);
         final var packet = dataPacket(new byte[]{1}, new byte[]{2});
-        assertThrows(LoaderException.class, () -> readAll(List.of(zero, intField()), 1, PAGE_SIZE, packet));
+        assertThrows(GeometryDataException.class, () -> readAll(List.of(zero, intField()), 1, PAGE_SIZE, packet));
     }
 
     /**
@@ -496,10 +496,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void constructor_whenSectionIdIsWrong_throwsLoaderException() throws Exception {
+    void constructor_whenSectionIdIsWrong_throwsGeometryDataException() throws Exception {
         final var section = section(PAGE_SIZE, dataPacket(new byte[]{1}));
         section[0] = WRONG_SECTION_ID;
-        assertThrows(LoaderException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
+        assertThrows(GeometryDataException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
     }
 
     /**
@@ -508,10 +508,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void constructor_whenSectionLengthIsTooShort_throwsLoaderException() throws Exception {
+    void constructor_whenSectionLengthIsTooShort_throwsGeometryDataException() throws Exception {
         final var section = section(PAGE_SIZE, dataPacket(new byte[]{1}));
         ByteBuffer.wrap(section).order(ByteOrder.LITTLE_ENDIAN).putLong(LENGTH_OFFSET, TOO_SHORT_LENGTH);
-        assertThrows(LoaderException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
+        assertThrows(GeometryDataException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
     }
 
     /**
@@ -520,10 +520,10 @@ class E57VectorDecoderTest {
      * @throws Exception if the test fails.
      */
     @Test
-    void constructor_whenDataOffsetIsOutsideSection_throwsLoaderException() throws Exception {
+    void constructor_whenDataOffsetIsOutsideSection_throwsGeometryDataException() throws Exception {
         final var section = section(PAGE_SIZE, dataPacket(new byte[]{1}));
         ByteBuffer.wrap(section).order(ByteOrder.LITTLE_ENDIAN).putLong(DATA_OFFSET_OFFSET, OUTSIDE_DATA_OFFSET);
-        assertThrows(LoaderException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
+        assertThrows(GeometryDataException.class, () -> readSection(List.of(intField()), 1, PAGE_SIZE, section));
     }
 
     /**

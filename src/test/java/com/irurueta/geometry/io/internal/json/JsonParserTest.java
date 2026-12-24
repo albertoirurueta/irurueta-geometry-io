@@ -17,7 +17,7 @@ package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.FileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import java.io.ByteArrayOutputStream;
@@ -296,11 +296,11 @@ class JsonParserTest {
     /**
      * Checks the sequence of tokens of a document.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void peek_whenDocumentIsRead_returnsEveryTokenInOrder() throws IOException, LoaderException {
+    void peek_whenDocumentIsRead_returnsEveryTokenInOrder() throws IOException, GeometryDataException {
         final var parser = parser(SAMPLE);
 
         assertEquals(JsonParser.Token.BEGIN_OBJECT, parser.peek());
@@ -339,11 +339,11 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextBoolean_whenNextTokenIsNumber_throwsLoaderException() throws IOException {
+    void nextBoolean_whenNextTokenIsNumber_throwsGeometryDataException() throws IOException {
         final var parser = parser("[1]");
         assertDoesNotThrow(parser::beginArray);
 
-        final var exception = assertThrows(LoaderException.class, parser::nextBoolean);
+        final var exception = assertThrows(GeometryDataException.class, parser::nextBoolean);
 
         assertTrue(exception.getMessage().contains("Expected BOOLEAN but was NUMBER"));
     }
@@ -359,7 +359,7 @@ class JsonParserTest {
         assertDoesNotThrow(parser::beginArray);
         assertDoesNotThrow(parser::nextInt);
 
-        final var exception = assertThrows(LoaderException.class, parser::hasNext);
+        final var exception = assertThrows(GeometryDataException.class, parser::hasNext);
 
         assertTrue(exception.getMessage().endsWith("at byte position 3"));
     }
@@ -367,11 +367,11 @@ class JsonParserTest {
     /**
      * Checks every simple escape and unicode escapes.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextString_whenEveryEscape_decodesThem() throws IOException, LoaderException {
+    void nextString_whenEveryEscape_decodesThem() throws IOException, GeometryDataException {
         final var parser = parser("\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0041\\u00e9\\u20AC\"");
 
         assertEquals("\"\\/\b\f\n\r\tA\u00e9\u20ac", parser.nextString());
@@ -381,11 +381,12 @@ class JsonParserTest {
     /**
      * Checks that surrogate pairs and unpaired surrogates are decoded.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextString_whenSurrogateEscapes_pairsAreJoinedAndLonelyOnesReplaced() throws IOException, LoaderException {
+    void nextString_whenSurrogateEscapes_pairsAreJoinedAndLonelyOnesReplaced()
+            throws IOException, GeometryDataException {
         final var parser = parser("[\"\\ud83d\\ude00\",\"\\ud83d\",\"\\ude00\",\"\\ud83dx\",\"\\ud83d\\u0041\","
                 + "\"\\ud83d\\ud83d\\ude00\",\"\\ud83d\\uzzzz\"]");
         parser.beginArray();
@@ -396,17 +397,17 @@ class JsonParserTest {
         assertEquals("\ufffdx", parser.nextString());
         assertEquals("\ufffdA", parser.nextString());
         assertEquals("\ufffd\ud83d\ude00", parser.nextString());
-        assertThrows(LoaderException.class, parser::nextString);
+        assertThrows(GeometryDataException.class, parser::nextString);
     }
 
     /**
      * Checks UTF-8 sequences of 1 to 4 bytes.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextString_whenUtf8OfOneToFourBytes_decodesThem() throws IOException, LoaderException {
+    void nextString_whenUtf8OfOneToFourBytes_decodesThem() throws IOException, GeometryDataException {
         final var text = "a\u00e9\u20ac\ud83d\ude00\u07ff\u0800\uffff\udbff\udfff";
         final var parser = parser("\"" + text + "\"");
 
@@ -425,14 +426,14 @@ class JsonParserTest {
             "\u00f0\u0080\u0080\u0080",
             "\u00f0\u008f\u00bf\u00bf", "\u00f4\u0090\u0080\u0080", "\u00f5\u0080\u0080\u0080", "\u00ff", "\u00fe",
             "\u00f0\u009f\u0098"})
-    void nextString_whenMalformedUtf8_throwsLoaderException(final String bytes) {
+    void nextString_whenMalformedUtf8_throwsGeometryDataException(final String bytes) {
         final var content = bytes.getBytes(StandardCharsets.ISO_8859_1);
         final var data = new byte[content.length + 2];
         data[0] = '"';
         System.arraycopy(content, 0, data, 1, content.length);
         data[data.length - 1] = '"';
 
-        assertThrows(LoaderException.class, () -> parser(data, true).nextString());
+        assertThrows(GeometryDataException.class, () -> parser(data, true).nextString());
     }
 
     /**
@@ -449,10 +450,10 @@ class JsonParserTest {
             "\"abc", "\"abc\\",
             "\"\\", "[", "{", "[1", "{\"a\"", "{\"a\":", "{\"a\":1", "]", "}", "[}", "{]", "1 2", "[1]]", "{\"a\":1}}",
             "   ", "\u0000", "\\", "[1,2", "{\"a\":[}", "[\"a\":1]", "{\"a\",1}", "1e5.5", "1.5.5", "--1", "- 1", "1-"})
-    void skipValue_whenMalformedInput_throwsLoaderException(final String json) {
+    void skipValue_whenMalformedInput_throwsGeometryDataException(final String json) {
         final var parser = assertDoesNotThrow(() -> parser(json));
 
-        final var exception = assertThrows(LoaderException.class, () -> {
+        final var exception = assertThrows(GeometryDataException.class, () -> {
             parser.skipValue();
             parser.endDocument();
         });
@@ -464,12 +465,12 @@ class JsonParserTest {
      * Checks that every proper prefix of a document is rejected.
      */
     @Test
-    void skipValue_whenDocumentIsTruncated_throwsLoaderException() {
+    void skipValue_whenDocumentIsTruncated_throwsGeometryDataException() {
         for (var length = 0; length < TRUNCATABLE.length(); length++) {
             final var prefix = TRUNCATABLE.substring(0, length);
             final var parser = assertDoesNotThrow(() -> parser(prefix.isEmpty() ? " " : prefix));
 
-            assertThrows(LoaderException.class, () -> {
+            assertThrows(GeometryDataException.class, () -> {
                 parser.skipValue();
                 parser.endDocument();
             }, prefix);
@@ -479,11 +480,11 @@ class JsonParserTest {
     /**
      * Checks that the complete document is accepted.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenDocumentIsComplete_consumesIt() throws IOException, LoaderException {
+    void skipValue_whenDocumentIsComplete_consumesIt() throws IOException, GeometryDataException {
         final var parser = parser("  " + TRUNCATABLE + " \n\t\r ");
 
         parser.skipValue();
@@ -494,59 +495,60 @@ class JsonParserTest {
     /**
      * Checks that only white space may follow the document.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void endDocument_whenDataFollows_throwsLoaderException() throws IOException, LoaderException {
+    void endDocument_whenDataFollows_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var parser = parser("[] x");
         parser.beginArray();
         parser.endArray();
 
-        assertThrows(LoaderException.class, parser::endDocument);
+        assertThrows(GeometryDataException.class, parser::endDocument);
     }
 
     /**
      * Checks that a document that is not finished is rejected.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void endDocument_whenValueIsPending_throwsLoaderException() throws IOException, LoaderException {
+    void endDocument_whenValueIsPending_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var parser = parser("[1]");
         parser.beginArray();
 
-        assertThrows(LoaderException.class, parser::endDocument);
+        assertThrows(GeometryDataException.class, parser::endDocument);
     }
 
     /**
      * Checks that a name cannot be skipped as a value.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenNextTokenIsName_throwsLoaderException() throws IOException, LoaderException {
+    void skipValue_whenNextTokenIsName_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var parser = parser("{\"a\":1}");
         parser.beginObject();
 
-        assertThrows(LoaderException.class, parser::skipValue);
+        assertThrows(GeometryDataException.class, parser::skipValue);
     }
 
     /**
      * Checks that skipping validates the strings it skips.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenSkippedStringHasUnknownEscape_throwsLoaderException() throws IOException, LoaderException {
+    void skipValue_whenSkippedStringHasUnknownEscape_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var parser = parser("{\"a\":\"\\q\",\"b\":1}");
         parser.beginObject();
         parser.nextName();
 
-        assertThrows(LoaderException.class, parser::skipValue);
+        assertThrows(GeometryDataException.class, parser::skipValue);
     }
 
     /**
@@ -554,13 +556,13 @@ class JsonParserTest {
      * its closing quote.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void skipValue_whenLongStringMixesPlainEscapedAndUtf8Characters_consumesIt(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var text = "abcXYZ019+/=".repeat(BUFFER_SIZE) + "\\\"\\u00e9\u00e9" + "QRS".repeat(BUFFER_SIZE / 2);
         final var json = "{\"image\":\"" + text + "\",\"next\":" + NEXT_VALUE + "}";
         final var parser = parser(json.getBytes(StandardCharsets.UTF_8), mapped);
@@ -578,41 +580,43 @@ class JsonParserTest {
     /**
      * Checks that a control character in a long skipped string is rejected after the plain characters before it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenLongStringHasControlCharacter_throwsLoaderException() throws IOException, LoaderException {
+    void skipValue_whenLongStringHasControlCharacter_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var parser = parser("[\"" + "abc".repeat(BUFFER_SIZE) + "\n\"]");
         parser.beginArray();
 
-        assertThrows(LoaderException.class, parser::skipValue);
+        assertThrows(GeometryDataException.class, parser::skipValue);
     }
 
     /**
      * Checks that a long skipped string that is not terminated is rejected.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenLongStringIsNotTerminated_throwsLoaderException() throws IOException, LoaderException {
+    void skipValue_whenLongStringIsNotTerminated_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var parser = parser("[\"" + "abc".repeat(BUFFER_SIZE));
         parser.beginArray();
 
-        assertThrows(LoaderException.class, parser::skipValue);
+        assertThrows(GeometryDataException.class, parser::skipValue);
     }
 
     /**
      * Checks that a byte order mark at the start is skipped.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void peek_whenByteOrderMarkAtStart_skipsIt(final boolean mapped) throws IOException, LoaderException {
+    void peek_whenByteOrderMarkAtStart_skipsIt(final boolean mapped) throws IOException, GeometryDataException {
         final var parser = parser(withBom("[7]"), mapped);
 
         parser.beginArray();
@@ -624,28 +628,28 @@ class JsonParserTest {
     /**
      * Checks that a byte order mark that is not at the start is not accepted as data.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void hasNext_whenByteOrderMarkInTheMiddle_throwsLoaderException() throws IOException, LoaderException {
+    void hasNext_whenByteOrderMarkInTheMiddle_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var parser = parser(new byte[]{'[', BOM_FIRST, BOM_SECOND, BOM_THIRD, ']'}, true);
         parser.beginArray();
 
-        assertThrows(LoaderException.class, parser::hasNext);
+        assertThrows(GeometryDataException.class, parser::hasNext);
     }
 
     /**
      * Checks that only the given range is parsed, and that positions are absolute.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void getPosition_whenRangeInsideFile_isAbsoluteAndStopsAtTheEnd(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var prefix = "xxxx";
         final var json = "[1,2]";
         final var data = (prefix + json + "yyyy,3]").getBytes(StandardCharsets.UTF_8);
@@ -668,27 +672,27 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void peek_whenRangeEndsInsideDocument_throwsLoaderException() throws IOException {
+    void peek_whenRangeEndsInsideDocument_throwsGeometryDataException() throws IOException {
         final var data = "[1,2,3]".getBytes(StandardCharsets.UTF_8);
         final var parser = new JsonParser(open(data, true), 0, 4);
         assertDoesNotThrow(parser::beginArray);
         assertDoesNotThrow(parser::nextInt);
         assertDoesNotThrow(parser::nextInt);
 
-        assertThrows(LoaderException.class, parser::hasNext);
+        assertThrows(GeometryDataException.class, parser::hasNext);
     }
 
     /**
      * Checks that a stored position of a value can be read again.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void seek_whenPositionOfValueStored_continuesAtTheValue(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var parser = parser("{\"a\":1,\"b\":[10,20],\"c\":3}", mapped);
         parser.beginObject();
         parser.nextName();
@@ -716,12 +720,12 @@ class JsonParserTest {
      * Checks that a position far from the buffer can be reached.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void seek_whenPositionOutsideBuffer_continuesThere(final boolean mapped) throws IOException, LoaderException {
+    void seek_whenPositionOutsideBuffer_continuesThere(final boolean mapped) throws IOException, GeometryDataException {
         final var filler = " ".repeat(3 * BUFFER_SIZE);
         final var parser = parser("{\"a\":" + filler + "5,\"b\":" + filler + "6}", mapped);
         parser.beginObject();
@@ -745,11 +749,11 @@ class JsonParserTest {
     /**
      * Checks that seeking to the start restarts the document, even when it has a byte order mark.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void seek_whenPositionIsStart_restartsTheDocument() throws IOException, LoaderException {
+    void seek_whenPositionIsStart_restartsTheDocument() throws IOException, GeometryDataException {
         final var parser = parser(withBom("[1]"), true);
         parser.skipValue();
         parser.endDocument();
@@ -781,13 +785,13 @@ class JsonParserTest {
      * Checks tokens and characters that cross the end of the buffer.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void nextString_whenCharactersCrossEndOfBuffer_decodesThem(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var tokens = new String[][]{
                 {"\"abc\"", "abc"},
                 {"\"a\u00e9b\"", "a\u00e9b"},
@@ -812,12 +816,13 @@ class JsonParserTest {
      * Checks numbers and literals that cross the end of the buffer.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void nextFloat_whenTokensCrossEndOfBuffer_readsThem(final boolean mapped) throws IOException, LoaderException {
+    void nextFloat_whenTokensCrossEndOfBuffer_readsThem(final boolean mapped)
+            throws IOException, GeometryDataException {
         final var token = "[-12345.678e-3,true,null,false,1.5]";
         for (var pad = BUFFER_SIZE - token.length() - PADDING_RANGE; pad <= BUFFER_SIZE + 1; pad++) {
             final var parser = parser(" ".repeat(pad) + token, mapped);
@@ -836,11 +841,11 @@ class JsonParserTest {
     /**
      * Checks that nesting up to the limit is accepted.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void skipValue_whenNestingAtLimit_consumesIt() throws IOException, LoaderException {
+    void skipValue_whenNestingAtLimit_consumesIt() throws IOException, GeometryDataException {
         final var parser = parser("[".repeat(MAX_DEPTH) + "]".repeat(MAX_DEPTH));
 
         parser.skipValue();
@@ -854,10 +859,10 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void skipValue_whenNestingOverLimit_throwsLoaderException() throws IOException {
+    void skipValue_whenNestingOverLimit_throwsGeometryDataException() throws IOException {
         final var parser = parser("[".repeat(MAX_DEPTH + 1) + "]".repeat(MAX_DEPTH + 1));
 
-        final var exception = assertThrows(LoaderException.class, parser::skipValue);
+        final var exception = assertThrows(GeometryDataException.class, parser::skipValue);
 
         assertTrue(exception.getMessage().contains("Nesting deeper than " + MAX_DEPTH));
     }
@@ -865,14 +870,15 @@ class JsonParserTest {
     /**
      * Checks that a string that is too long is rejected, but can be skipped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextString_whenStringTooLong_throwsLoaderExceptionButSkipWorks() throws IOException, LoaderException {
+    void nextString_whenStringTooLong_throwsGeometryDataExceptionButSkipWorks()
+            throws IOException, GeometryDataException {
         final var json = "\"" + "a".repeat(TOO_LONG_STRING) + "\"";
 
-        final var exception = assertThrows(LoaderException.class, () -> parser(json).nextString());
+        final var exception = assertThrows(GeometryDataException.class, () -> parser(json).nextString());
         final var parser = parser(json);
         parser.skipValue();
 
@@ -886,10 +892,10 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextDouble_whenNumberTooLong_throwsLoaderException() throws IOException {
+    void nextDouble_whenNumberTooLong_throwsGeometryDataException() throws IOException {
         final var parser = parser("1" + "0".repeat(TOO_LONG_NUMBER));
 
-        final var exception = assertThrows(LoaderException.class, parser::nextDouble);
+        final var exception = assertThrows(GeometryDataException.class, parser::nextDouble);
 
         assertTrue(exception.getMessage().contains("over the limit"));
     }
@@ -898,8 +904,8 @@ class JsonParserTest {
      * Checks that numbers are converted as {@link Float#parseFloat(String)} does.
      *
      * @param text number.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"0", "-0", "0.0", "-0.0", "0e999999", "1", "-1", "0.5", "123.456", "1e5", "1E-5", "1.5e+3",
@@ -908,7 +914,7 @@ class JsonParserTest {
             "123456789012345678", "9007199254740993", "9007199254740992", "100000000000000000000000000000000000001",
             "0.000001", "1000000000000000000000000000000000000000e-3", "340282356779733661637539395458142568447",
             "8388608.5", "16777216.5", "16777217.5"})
-    void nextFloat_whenValidNumber_equalsFloatParseFloat(final String text) throws IOException, LoaderException {
+    void nextFloat_whenValidNumber_equalsFloatParseFloat(final String text) throws IOException, GeometryDataException {
         final var parser = parser(text);
 
         final var value = parser.nextFloat();
@@ -921,13 +927,14 @@ class JsonParserTest {
      * Checks that numbers are converted as {@link Double#parseDouble(String)} does.
      *
      * @param text number.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"0", "-0", "-0.0", "1", "-1.5", "0.1", "123.456e2", "1e22", "1e23", "1e-22", "1e-23",
             "4.9E-324", "1.7976931348623157E308", "123456789012345678901234567890", "9007199254740993", "2.5e-5"})
-    void nextDouble_whenValidNumber_equalsDoubleParseDouble(final String text) throws IOException, LoaderException {
+    void nextDouble_whenValidNumber_equalsDoubleParseDouble(final String text)
+            throws IOException, GeometryDataException {
         final var parser = parser(text);
 
         final var value = parser.nextDouble();
@@ -938,11 +945,11 @@ class JsonParserTest {
     /**
      * Checks that negative zero keeps its sign.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @Test
-    void nextFloat_whenNegativeZero_keepsSign() throws IOException, LoaderException {
+    void nextFloat_whenNegativeZero_keepsSign() throws IOException, GeometryDataException {
         assertEquals(Float.floatToIntBits(NEGATIVE_ZERO_FLOAT), Float.floatToIntBits(parser("-0").nextFloat()));
         assertEquals(Double.doubleToLongBits(NEGATIVE_ZERO_DOUBLE), Double.doubleToLongBits(parser("-0").nextDouble()));
         assertEquals(0, parser("-0").nextInt());
@@ -951,11 +958,11 @@ class JsonParserTest {
     /**
      * Checks that the largest float is read exactly.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @Test
-    void nextFloat_whenFloatMaxValue_isExact() throws IOException, LoaderException {
+    void nextFloat_whenFloatMaxValue_isExact() throws IOException, GeometryDataException {
         assertEquals(Float.MAX_VALUE, parser(Float.toString(Float.MAX_VALUE)).nextFloat());
         assertEquals(-Float.MAX_VALUE, parser(Float.toString(-Float.MAX_VALUE)).nextFloat());
         assertEquals(Float.MIN_VALUE, parser(Float.toString(Float.MIN_VALUE)).nextFloat());
@@ -971,10 +978,10 @@ class JsonParserTest {
     @ValueSource(strings = {"1e39", "-1e39", "3.4028236E38", "340282356779733661637539395458142568448",
             "340282356779733661637539395458142568449",
             "1e999999999999", "1e2147483648"})
-    void nextFloat_whenNumberOverflows_throwsLoaderException(final String text) {
+    void nextFloat_whenNumberOverflows_throwsGeometryDataException(final String text) {
         final var parser = assertDoesNotThrow(() -> parser(text));
 
-        assertThrows(LoaderException.class, parser::nextFloat);
+        assertThrows(GeometryDataException.class, parser::nextFloat);
     }
 
     /**
@@ -983,39 +990,39 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextDouble_whenNumberOverflows_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class, parser("1e309")::nextDouble);
-        assertThrows(LoaderException.class, parser("-1e999999999")::nextDouble);
+    void nextDouble_whenNumberOverflows_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class, parser("1e309")::nextDouble);
+        assertThrows(GeometryDataException.class, parser("-1e999999999")::nextDouble);
     }
 
     /**
      * Checks the limits of integers.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @Test
-    void nextLong_whenLimits_readsThemAndRejectsOverflow() throws IOException, LoaderException {
+    void nextLong_whenLimits_readsThemAndRejectsOverflow() throws IOException, GeometryDataException {
         assertEquals(Long.MAX_VALUE, parser("9223372036854775807").nextLong());
         assertEquals(Long.MIN_VALUE, parser("-9223372036854775808").nextLong());
         assertEquals(0L, parser("0").nextLong());
-        assertThrows(LoaderException.class, parser("9223372036854775808")::nextLong);
-        assertThrows(LoaderException.class, parser("-9223372036854775809")::nextLong);
-        assertThrows(LoaderException.class, parser("99999999999999999999")::nextLong);
+        assertThrows(GeometryDataException.class, parser("9223372036854775808")::nextLong);
+        assertThrows(GeometryDataException.class, parser("-9223372036854775809")::nextLong);
+        assertThrows(GeometryDataException.class, parser("99999999999999999999")::nextLong);
     }
 
     /**
      * Checks the limits of 32-bit integers.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed.
      */
     @Test
-    void nextInt_whenLimits_readsThemAndRejectsOverflow() throws IOException, LoaderException {
+    void nextInt_whenLimits_readsThemAndRejectsOverflow() throws IOException, GeometryDataException {
         assertEquals(Integer.MAX_VALUE, parser("2147483647").nextInt());
         assertEquals(Integer.MIN_VALUE, parser("-2147483648").nextInt());
-        assertThrows(LoaderException.class, parser("2147483648")::nextInt);
-        assertThrows(LoaderException.class, parser("-2147483649")::nextInt);
+        assertThrows(GeometryDataException.class, parser("2147483648")::nextInt);
+        assertThrows(GeometryDataException.class, parser("-2147483649")::nextInt);
     }
 
     /**
@@ -1025,22 +1032,23 @@ class JsonParserTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"1.0", "1e2", "1E0", "-0.5"})
-    void nextLong_whenNumberIsNotInteger_throwsLoaderException(final String text) {
+    void nextLong_whenNumberIsNotInteger_throwsGeometryDataException(final String text) {
         final var parser = assertDoesNotThrow(() -> parser(text));
 
-        assertThrows(LoaderException.class, parser::nextLong);
+        assertThrows(GeometryDataException.class, parser::nextLong);
     }
 
     /**
      * Checks 100000 random floats against {@link Float#parseFloat(String)}, written in several forms.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void nextFloats_whenRandomFloats_equalFloatParseFloat(final boolean mapped) throws IOException, LoaderException {
+    void nextFloats_whenRandomFloats_equalFloatParseFloat(final boolean mapped)
+            throws IOException, GeometryDataException {
         final var random = new Random(SEED);
         final var texts = new String[RANDOM_FLOATS];
         final var builder = new StringBuilder("[");
@@ -1077,11 +1085,11 @@ class JsonParserTest {
     /**
      * Checks integers that are exactly at, or around, the midpoint of two floats.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextFloat_whenNearMidpointOfTwoFloats_roundsOnlyOnce() throws IOException, LoaderException {
+    void nextFloat_whenNearMidpointOfTwoFloats_roundsOnlyOnce() throws IOException, GeometryDataException {
         final var random = new Random(SEED);
         for (var i = 0; i < RANDOM_MIDPOINTS; i++) {
             final var f = (float) (random.nextInt(Integer.MAX_VALUE) | FIRST_INEXACT);
@@ -1096,11 +1104,11 @@ class JsonParserTest {
     /**
      * Checks that nulls are read as NaN in float arrays.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextFloats_whenNullValues_areReadAsNaN() throws IOException, LoaderException {
+    void nextFloats_whenNullValues_areReadAsNaN() throws IOException, GeometryDataException {
         final var values = parser("[1.5, null, -2]").nextFloats(THREE);
 
         assertEquals(THREE, values.length);
@@ -1112,11 +1120,11 @@ class JsonParserTest {
     /**
      * Checks arrays of floats whose length is not known and that are long.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextFloats_whenLengthUnknown_growsAsNeeded() throws IOException, LoaderException {
+    void nextFloats_whenLengthUnknown_growsAsNeeded() throws IOException, GeometryDataException {
         final var builder = new StringBuilder("[");
         for (var i = 0; i < LONG_ARRAY; i++) {
             builder.append(i == 0 ? "" : ",").append(i).append(".5");
@@ -1137,9 +1145,9 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextFloats_whenNumberOfElementsIsNotExpected_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class, () -> parser("[1,2]").nextFloats(THREE));
-        assertThrows(LoaderException.class, () -> parser("[1,2,3]").nextFloats(2));
+    void nextFloats_whenNumberOfElementsIsNotExpected_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class, () -> parser("[1,2]").nextFloats(THREE));
+        assertThrows(GeometryDataException.class, () -> parser("[1,2,3]").nextFloats(2));
     }
 
     /**
@@ -1148,10 +1156,10 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextFloats_whenExpectedCountExceedsBytesLeft_throwsLoaderException() throws IOException {
+    void nextFloats_whenExpectedCountExceedsBytesLeft_throwsGeometryDataException() throws IOException {
         final var parser = parser("[1,2,3]");
 
-        final var exception = assertThrows(LoaderException.class, () -> parser.nextFloats(Integer.MAX_VALUE));
+        final var exception = assertThrows(GeometryDataException.class, () -> parser.nextFloats(Integer.MAX_VALUE));
 
         assertTrue(exception.getMessage().contains("do not fit"));
     }
@@ -1171,11 +1179,11 @@ class JsonParserTest {
     /**
      * Checks arrays of integers.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextInts_whenIntegers_readsThem() throws IOException, LoaderException {
+    void nextInts_whenIntegers_readsThem() throws IOException, GeometryDataException {
         assertArrayEquals(new int[]{0, 1, -2, Integer.MAX_VALUE}, parser("[0, 1,-2,2147483647]").nextInts(FOUR));
         assertArrayEquals(new int[]{3, 4}, parser("[3,4]").nextInts(-1));
     }
@@ -1187,10 +1195,10 @@ class JsonParserTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"[1,null]", "[1.5]", "[\"1\"]", "[1,2", "{}", "[1,2]x"})
-    void nextInts_whenInvalidElements_throwsLoaderException(final String json) {
+    void nextInts_whenInvalidElements_throwsGeometryDataException(final String json) {
         final var parser = assertDoesNotThrow(() -> parser(json));
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             parser.nextInts(-1);
             parser.endDocument();
         });
@@ -1199,11 +1207,11 @@ class JsonParserTest {
     /**
      * Checks arrays of unsigned bytes.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @Test
-    void nextUnsignedBytes_whenValuesInRange_readsThem() throws IOException, LoaderException {
+    void nextUnsignedBytes_whenValuesInRange_readsThem() throws IOException, GeometryDataException {
         assertArrayEquals(new short[]{0, 1, 255}, parser("[0,1,255]").nextUnsignedBytes(THREE));
         assertArrayEquals(new short[]{7}, parser("[7]").nextUnsignedBytes(-1));
     }
@@ -1214,22 +1222,22 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextUnsignedBytes_whenValueOutOfRange_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class, () -> parser("[256]").nextUnsignedBytes(-1));
-        assertThrows(LoaderException.class, () -> parser("[-1]").nextUnsignedBytes(1));
+    void nextUnsignedBytes_whenValueOutOfRange_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class, () -> parser("[256]").nextUnsignedBytes(-1));
+        assertThrows(GeometryDataException.class, () -> parser("[-1]").nextUnsignedBytes(1));
     }
 
     /**
      * Checks that each decoded block reaches the sink and that the whole is equal to the original.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void nextBase64_whenLongString_givesTheDecodedBytesByBlocks(final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var data = new byte[BASE64_LENGTH];
         new Random(SEED).nextBytes(data);
         final var output = new ByteArrayOutputStream();
@@ -1246,11 +1254,11 @@ class JsonParserTest {
     /**
      * Checks every length of padding.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextBase64_whenEveryPadding_decodesIt() throws IOException, LoaderException {
+    void nextBase64_whenEveryPadding_decodesIt() throws IOException, GeometryDataException {
         final var texts = new String[]{"", "f", "fo", "foo", "foob", "fooba", "foobar"};
         for (final var text : texts) {
             final var output = new ByteArrayOutputStream();
@@ -1265,11 +1273,11 @@ class JsonParserTest {
     /**
      * Checks that escapes of the string are decoded before the base64.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextBase64_whenEscapesInString_decodesThem() throws IOException, LoaderException {
+    void nextBase64_whenEscapesInString_decodesThem() throws IOException, GeometryDataException {
         final var expected = new byte[]{(byte) 0xFF, (byte) 0xFE, (byte) 0xFD, (byte) 0xFB, (byte) 0xEF};
         final var encoded = Base64.getEncoder().encodeToString(expected);
         final var escaped = encoded.replace("/", "\\/").replace("+", "\\u002B").replace("=", "\\u003d");
@@ -1289,11 +1297,11 @@ class JsonParserTest {
     @ValueSource(strings = {"Zg=", "Zg", "Z", "Z===", "Zm9vY", "Zg==x", "=Zg=", "Zg=a", "Zm9v=", "Zm9v====", "Zg===",
             "Zm 9v", "Zm9\u00e9", "Zm-v", "Zm_v", "Zm9v\\n", "Z\u20ac==", "====", "=", "Zg=\\u003d\\u003d",
             "Zm9v\\u0000"})
-    void nextBase64_whenInvalidString_throwsLoaderException(final String text) {
+    void nextBase64_whenInvalidString_throwsGeometryDataException(final String text) {
         final var parser = assertDoesNotThrow(() -> parser("\"" + text + "\""));
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextBase64(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextBase64(sink));
     }
 
     /**
@@ -1302,25 +1310,25 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextBase64_whenNotAString_throwsLoaderException() throws IOException {
+    void nextBase64_whenNotAString_throwsGeometryDataException() throws IOException {
         final var parser = parser("[1]");
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextBase64(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextBase64(sink));
     }
 
     /**
      * Checks that the media type is returned and the data is decoded.
      *
      * @param mediaType media type to be written in the URI.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"application/octet-stream", "image/png", "text/plain;charset=utf-8", "",
             "model/gltf-buffer"})
     void nextDataUri_whenBase64DataUri_returnsMediaTypeAndDecodesData(final String mediaType)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var output = new ByteArrayOutputStream();
         final var parser = parser("[\"data:" + mediaType + ";base64," + DATA_URI_BASE64 + "\",1]");
         parser.beginArray();
@@ -1336,11 +1344,11 @@ class JsonParserTest {
     /**
      * Checks that the data is given by blocks and is equal to the original.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextDataUri_whenLongData_givesTheDecodedBytes() throws IOException, LoaderException {
+    void nextDataUri_whenLongData_givesTheDecodedBytes() throws IOException, GeometryDataException {
         final var data = new byte[BASE64_LENGTH];
         new Random(SEED).nextBytes(data);
         final var output = new ByteArrayOutputStream();
@@ -1362,21 +1370,21 @@ class JsonParserTest {
     @ParameterizedTest
     @ValueSource(strings = {"image/png", "", "image/png;base", "image/png;BASE64", "image/png;base64;charset=utf-8",
             "base64"})
-    void nextDataUri_whenMissingBase64Marker_throwsLoaderException(final String prefix) throws IOException {
+    void nextDataUri_whenMissingBase64Marker_throwsGeometryDataException(final String prefix) throws IOException {
         final var parser = parser("\"data:" + prefix + "," + DATA_URI_BASE64 + "\"");
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextDataUri(sink));
     }
 
     /**
      * Checks that percent characters of the media type are kept as they are written.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextDataUri_whenPercentCharacters_keepsThemInTheMediaType() throws IOException, LoaderException {
+    void nextDataUri_whenPercentCharacters_keepsThemInTheMediaType() throws IOException, GeometryDataException {
         final var output = new ByteArrayOutputStream();
         final var parser = parser("\"data:text/pl%61in;base64," + DATA_URI_BASE64 + "\"");
 
@@ -1389,11 +1397,11 @@ class JsonParserTest {
     /**
      * Checks that escapes are decoded in the prefix and in the data.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextDataUri_whenEscapes_decodesThem() throws IOException, LoaderException {
+    void nextDataUri_whenEscapes_decodesThem() throws IOException, GeometryDataException {
         final var expected = new byte[]{(byte) 0xFF, (byte) 0xFE, (byte) 0xFD, (byte) 0xFB, (byte) 0xEF};
         final var encoded = Base64.getEncoder().encodeToString(expected).replace("/", "\\/").replace("+", "\\u002B");
         final var output = new ByteArrayOutputStream();
@@ -1414,11 +1422,11 @@ class JsonParserTest {
     @ParameterizedTest
     @ValueSource(strings = {"\"buffer.bin\"", "\"dat\"", "\"\"", "\"data:image/png;base64\"", "\"Data:a;base64,Zg==\"",
             "[1]"})
-    void nextDataUri_whenNotADataUri_throwsLoaderException(final String json) throws IOException {
+    void nextDataUri_whenNotADataUri_throwsGeometryDataException(final String json) throws IOException {
         final var parser = parser(json);
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextDataUri(sink));
     }
 
     /**
@@ -1427,21 +1435,21 @@ class JsonParserTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void nextDataUri_whenPrefixTooLong_throwsLoaderException() throws IOException {
+    void nextDataUri_whenPrefixTooLong_throwsGeometryDataException() throws IOException {
         final var parser = parser("\"data:" + "a".repeat(TOO_LONG_STRING) + ";base64,Zg==\"");
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextDataUri(sink));
     }
 
     /**
      * Checks that a prefix that crosses the end of the buffer is read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextDataUri_whenPrefixCrossesTheBuffer_decodesIt() throws IOException, LoaderException {
+    void nextDataUri_whenPrefixCrossesTheBuffer_decodesIt() throws IOException, GeometryDataException {
         for (var offset = 0; offset < PADDING_RANGE; offset++) {
             final var output = new ByteArrayOutputStream();
             final var filler = "x".repeat(BUFFER_SIZE - offset);
@@ -1465,11 +1473,11 @@ class JsonParserTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"Zg=", "Z", "Zm 9v", "Zg==x", "Zm-v"})
-    void nextDataUri_whenInvalidBase64_throwsLoaderException(final String data) throws IOException {
+    void nextDataUri_whenInvalidBase64_throwsGeometryDataException(final String data) throws IOException {
         final var parser = parser("\"data:image/png;base64," + data + "\"");
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextDataUri(sink));
     }
 
     /**
@@ -1480,22 +1488,22 @@ class JsonParserTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"\"data:image/png", "\"data:image/png;base64,Zm9v", "\"data:image/png;base64,Zg=="})
-    void nextDataUri_whenUnterminatedString_throwsLoaderException(final String json) throws IOException {
+    void nextDataUri_whenUnterminatedString_throwsGeometryDataException(final String json) throws IOException {
         final var parser = parser(json);
         final var sink = mock(Base64Sink.class);
 
-        assertThrows(LoaderException.class, () -> parser.nextDataUri(sink));
+        assertThrows(GeometryDataException.class, () -> parser.nextDataUri(sink));
     }
 
     /**
      * Checks that the token is not consumed when the string starts with the prefix.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
     void peekStringStartsWith_whenStringStartsWithPrefix_returnsTrueWithoutConsuming()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var parser = parser("[\"data:text/plain;base64,Zg==\"]");
         parser.beginArray();
         final var position = parser.getPosition();
@@ -1510,13 +1518,13 @@ class JsonParserTest {
      * Checks the cases where the next token does not start with the prefix.
      *
      * @param json document to be parsed.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"\"buffer.bin\"", "\"dat\"", "\"\"", "\"d\\u0061ta:\"", "7", "[1]", "\"Data:\""})
     void peekStringStartsWith_whenStringDoesNotStartWithPrefix_returnsFalse(final String json)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var parser = parser(json);
         final var position = parser.getPosition();
 
@@ -1527,11 +1535,11 @@ class JsonParserTest {
     /**
      * Checks that a failure of the sink is propagated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
     @Test
-    void nextBase64_whenSinkFails_propagatesTheException() throws IOException, LoaderException {
+    void nextBase64_whenSinkFails_propagatesTheException() throws IOException, GeometryDataException {
         final var sink = mock(Base64Sink.class);
         doThrow(new IOException()).when(sink).accept(any(), anyInt());
         final var parser = parser("\"Zm9v\"");
@@ -1543,12 +1551,13 @@ class JsonParserTest {
      * Checks that both file accesses give the same result for a complete document.
      *
      * @param mapped true to use the mapped file access.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void skipValue_whenLargeDocument_worksWithBothReaders(final boolean mapped) throws IOException, LoaderException {
+    void skipValue_whenLargeDocument_worksWithBothReaders(final boolean mapped)
+            throws IOException, GeometryDataException {
         final var builder = new StringBuilder("{\"items\":[");
         for (var i = 0; i < LONG_ARRAY; i++) {
             builder.append(i == 0 ? "" : ",")
@@ -1585,10 +1594,10 @@ class JsonParserTest {
      *
      * @param output where the bytes are collected.
      * @return mock of the sink.
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
-    private static Base64Sink collector(final ByteArrayOutputStream output) throws IOException, LoaderException {
+    private static Base64Sink collector(final ByteArrayOutputStream output) throws IOException, GeometryDataException {
         final var sink = mock(Base64Sink.class);
         doAnswer(invocation -> {
             output.write(invocation.<byte[]>getArgument(0), 0, invocation.<Integer>getArgument(1));

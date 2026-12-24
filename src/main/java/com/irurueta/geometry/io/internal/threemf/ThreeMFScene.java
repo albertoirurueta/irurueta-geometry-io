@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.gltf.GLTFScene;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Component;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Item;
@@ -96,11 +96,11 @@ public final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
      * @param items         build items. If empty, the objects that no other refers to are used once with the identity.
      * @throws NullPointerException     if any argument is {@code null}.
      * @throws IllegalArgumentException if an object is both a mesh and an assembly.
-     * @throws LoaderException          if a component or an item refers to an object that does not exist, or the
+     * @throws GeometryDataException    if a component or an item refers to an object that does not exist, or the
      *                                  components contain a cycle.
      */
     ThreeMFScene(final Map<ObjectKey, MeshData> meshes, final Map<ObjectKey, List<Component>> assemblies,
-                 final Map<ObjectKey, String> assemblyNames, final List<Item> items) throws LoaderException {
+                 final Map<ObjectKey, String> assemblyNames, final List<Item> items) throws GeometryDataException {
         this.meshes = Objects.requireNonNull(meshes, "meshes is required");
         this.assemblies = Objects.requireNonNull(assemblies, "assemblies is required");
         this.assemblyNames = Objects.requireNonNull(assemblyNames, "assemblyNames is required");
@@ -124,7 +124,7 @@ public final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
             this.roots = List.copyOf(items);
             for (final var item : items) {
                 if (!exists(item.object())) {
-                    throw new LoaderException("Build item refers to " + item.object() + DOES_NOT_EXIST);
+                    throw new GeometryDataException("Build item refers to " + item.object() + DOES_NOT_EXIST);
                 }
             }
         }
@@ -196,9 +196,9 @@ public final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
      * Computes the triangles of an object and of all the objects that it reaches, once each one, without recursion.
      *
      * @param start object to compute.
-     * @throws LoaderException if an object that does not exist is referred to, or there is a cycle.
+     * @throws GeometryDataException if an object that does not exist is referred to, or there is a cycle.
      */
-    private void computeTriangles(final ObjectKey start) throws LoaderException {
+    private void computeTriangles(final ObjectKey start) throws GeometryDataException {
         if (triangles.containsKey(start)) {
             return;
         }
@@ -225,10 +225,10 @@ public final class ThreeMFScene implements Iterable<ThreeMFScene.Instance> {
                 final var child = components.get(index).object();
                 positions.push(index + 1);
                 if (!exists(child)) {
-                    throw new LoaderException(OBJECT + key + " refers to " + child + DOES_NOT_EXIST);
+                    throw new GeometryDataException(OBJECT + key + " refers to " + child + DOES_NOT_EXIST);
                 }
                 if (onPath.contains(child)) {
-                    throw new LoaderException(OBJECT + child + " contains itself");
+                    throw new GeometryDataException(OBJECT + child + " contains itself");
                 }
                 if (!triangles.containsKey(child)) {
                     path.push(child);

@@ -964,8 +964,8 @@ class XYZWriterTest {
      * @return mocked iterator.
      * @throws Exception if something fails.
      */
-    private static GeometryLoaderIterator iteratorOf(final DataChunk... chunks) throws Exception {
-        final var iterator = mock(GeometryLoaderIterator.class);
+    private static DataChunkIterator iteratorOf(final DataChunk... chunks) throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);

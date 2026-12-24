@@ -142,9 +142,9 @@ class SfMLoaderTest {
     @Test
     void getCameras_whenReadFails_unlocksAndThrows() throws Exception {
         final var loader = createLoader();
-        doThrow(new LoaderException("bad")).when(loader).readCameras();
+        doThrow(new GeometryDataException("bad")).when(loader).readCameras();
 
-        assertThrows(LoaderException.class, loader::getCameras);
+        assertThrows(GeometryDataException.class, loader::getCameras);
 
         assertFalse(loader.isLocked());
     }
@@ -259,10 +259,10 @@ class SfMLoaderTest {
     @Test
     void images_whenOpenFails_unlocksAndThrows() throws Exception {
         final var loader = createLoader();
-        doThrow(new LoaderException("bad")).when(loader).openImages();
+        doThrow(new GeometryDataException("bad")).when(loader).openImages();
         doThrow(new IOException()).when(loader).openTracks();
 
-        assertThrows(LoaderException.class, loader::images);
+        assertThrows(GeometryDataException.class, loader::images);
         assertFalse(loader.isLocked());
         assertThrows(IOException.class, loader::tracks);
         assertFalse(loader.isLocked());

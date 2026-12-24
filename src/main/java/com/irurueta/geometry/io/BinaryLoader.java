@@ -207,7 +207,7 @@ public class BinaryLoader extends GeometryLoader {
             try {
                 createV3Decoder().readHeader();
                 return true;
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 return false;
             }
         }
@@ -216,17 +216,17 @@ public class BinaryLoader extends GeometryLoader {
 
     /**
      * Starts the loading process of provided file.
-     * This method returns a GeometryLoaderIterator to start the iterative process to
+     * This method returns a DataChunkIterator to start the iterative process to
      * load a file in small chunks of data.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws LockedException   raised if this instance is already locked.
-     * @throws NotReadyException raised if this instance is not yet ready.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if file is corrupted or cannot be interpreted.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         if (isLocked()) {
             throw new LockedException();
         }
@@ -241,7 +241,7 @@ public class BinaryLoader extends GeometryLoader {
 
         // check file validity by reading its version
         if (!isValidFile()) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
 
         // skip version byte
@@ -268,10 +268,10 @@ public class BinaryLoader extends GeometryLoader {
      * Starts the loading process of a version 3 file.
      *
      * @return a loader iterator to read the file in a step-by-step process.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    private GeometryLoaderIterator loadV3() throws IOException, LoaderException {
+    private DataChunkIterator loadV3() throws IOException, GeometryDataException {
         final var v3Decoder = createV3Decoder();
         v3Decoder.readHeader();
 
@@ -353,10 +353,10 @@ public class BinaryLoader extends GeometryLoader {
     /**
      * Reads textures until no more textures are available.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
-    private void readTextures() throws IOException, LoaderException {
+    private void readTextures() throws IOException, GeometryDataException {
         // read textures until no more textures are available
         while (fileAccess.readBoolean()) {
             // texture data follows
@@ -370,7 +370,7 @@ public class BinaryLoader extends GeometryLoader {
             // incomplete or corrupted
             if (texLength < 0
                     || texLength > file.length() - textureFileStartPos) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             processTexture(texId, texWidth, texHeight, texLength);
@@ -387,12 +387,12 @@ public class BinaryLoader extends GeometryLoader {
      * @param texWidth  width of the texture.
      * @param texHeight height of the texture.
      * @param texLength length of the image, in bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image cannot be read or the listener
-     *                         rejects it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener
+     *                               rejects it.
      */
     private void processTexture(final int texId, final int texWidth, final int texHeight, final long texLength)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         // notify that texture data is available
         if (listener instanceof final BinaryLoaderListener loaderListener) {
 
@@ -419,7 +419,7 @@ public class BinaryLoader extends GeometryLoader {
                 }
 
                 if (counter != texLength) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // notify that texture data has been written to provided file
@@ -427,7 +427,7 @@ public class BinaryLoader extends GeometryLoader {
                         texHeight);
                 // texture processing couldn't be correctly done
                 if (!valid) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
             } else {
                 // skip to end of texture file in case that listener
@@ -444,7 +444,7 @@ public class BinaryLoader extends GeometryLoader {
      * Internal listener to be notified when loading process finishes.
      * This listener is used to free resources when loading process finishes.
      */
-    private class LoaderIteratorListenerImpl implements GeometryLoaderIteratorListener {
+    private class LoaderIteratorListenerImpl implements DataChunkIteratorListener {
 
         /**
          * Reference to GeometryLoader loading binary file.
@@ -466,7 +466,7 @@ public class BinaryLoader extends GeometryLoader {
          * @param iterator iterator loading the file in chunks.
          */
         @Override
-        public void onIteratorFinished(final GeometryLoaderIterator iterator) {
+        public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
             // load method
 
@@ -485,7 +485,7 @@ public class BinaryLoader extends GeometryLoader {
      * indices when using Vertex Buffer Objects, which increase graphical
      * performance).
      */
-    private class BinaryLoaderIterator implements GeometryLoaderIterator {
+    private class BinaryLoaderIterator implements DataChunkIterator {
 
         /**
          * Reference to loader loading binary file.
@@ -497,7 +497,7 @@ public class BinaryLoader extends GeometryLoader {
          * be notified when the loading process finishes so that resources can
          * be freed.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Splitter of the stored chunk being returned in several chunks, or
@@ -532,7 +532,7 @@ public class BinaryLoader extends GeometryLoader {
          *
          * @param listener listener of this loader iterator.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -558,12 +558,12 @@ public class BinaryLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -576,17 +576,17 @@ public class BinaryLoader extends GeometryLoader {
          * Reads next chunk of data.
          *
          * @return next chunk of data.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             // read chunk size
             final var chunkSize = fileAccess.readInt();
 
             // ensure that chunk size is positive, otherwise file is corrupted
             if (chunkSize < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // get position of start of chunk
@@ -599,7 +599,7 @@ public class BinaryLoader extends GeometryLoader {
             // incomplete or corrupted
             final var fileLength = file.length();
             if (chunkEndPos > fileLength) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             final var chunk = new DataChunk();
@@ -728,12 +728,12 @@ public class BinaryLoader extends GeometryLoader {
 
             // ensure that coords size is positive, otherwise file is corrupted
             if (coordsSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
             if (coordsSizeInBytes % Float.BYTES != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // a stored chunk with more vertices than the limit is returned in several chunks
@@ -746,7 +746,7 @@ public class BinaryLoader extends GeometryLoader {
                 // ensure that coords fit within chunk, otherwise file is
                 // corrupted
                 if (fileAccess.getPosition() + coordsSizeInBytes > chunkEndPos) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // get number of floats in coords
@@ -776,7 +776,7 @@ public class BinaryLoader extends GeometryLoader {
 
             // ensure that colors size is positive, otherwise file is corrupted
             if (colorsSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // each color data is stored in a byte, so there is no need to check size multiplicity
@@ -785,7 +785,7 @@ public class BinaryLoader extends GeometryLoader {
             if (colorsSizeInBytes > 0) {
                 // ensure that colors fit within chunk, otherwise file is corrupted
                 if (fileAccess.getPosition() + colorsSizeInBytes > chunkEndPos) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // read colorSizeInBytes into array of shorts (conversion
@@ -817,18 +817,18 @@ public class BinaryLoader extends GeometryLoader {
 
             // ensure that indices size is positive, otherwise file is corrupted
             if (indicesSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             // if size in bytes is not multiple of float size (4 bytes), then file is corrupted
             if (indicesSizeInBytes % Short.BYTES != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // if indices are available
             if (indicesSizeInBytes > 0) {
                 // ensure that indices fit within chunk, otherwise file is corrupted
                 if (fileAccess.getPosition() + indicesSizeInBytes > chunkEndPos) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // get number of shorts in indices
@@ -864,12 +864,12 @@ public class BinaryLoader extends GeometryLoader {
 
             // ensure that texture coords size is positive, otherwise file is corrupted
             if (texCoordsSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
             if (texCoordsSizeInBytes % Float.BYTES != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // if texture coords are available
@@ -877,7 +877,7 @@ public class BinaryLoader extends GeometryLoader {
                 // ensure that texture coords fit within chunk, otherwise file is
                 // corrupted
                 if (fileAccess.getPosition() + texCoordsSizeInBytes > chunkEndPos) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // get number of floats in coords
@@ -907,12 +907,12 @@ public class BinaryLoader extends GeometryLoader {
             // ensure that normals size is positive, otherwise file is
             // corrupted
             if (normalsSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             // if size in bytes is not multiple of float size (4 bytes), then
             // file is corrupted
             if (normalsSizeInBytes % Float.BYTES != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // if texture coords are available
@@ -920,7 +920,7 @@ public class BinaryLoader extends GeometryLoader {
                 // ensure that normals fit within chunk, otherwise file is
                 // corrupted
                 if (fileAccess.getPosition() + normalsSizeInBytes > chunkEndPos) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // get number of floats in coords
@@ -946,7 +946,7 @@ public class BinaryLoader extends GeometryLoader {
 
             // we need to load 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
             if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             final var bytes = new byte[BOUNDING_BYTES_SIZE];
@@ -979,16 +979,16 @@ public class BinaryLoader extends GeometryLoader {
          * Starts returning a stored chunk in several chunks. The file access must be
          * placed after the size of the coordinates of the chunk.
          *
-         * @param material         material of the stored chunk, or null.
-         * @param chunkEndPos      position of the end of the stored chunk.
+         * @param material               material of the stored chunk, or null.
+         * @param chunkEndPos            position of the end of the stored chunk.
          * @param coordsSizeInBytes size of the coordinates in bytes.
          * @return first chunk.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
         private DataChunk startSplitting(final Material material, final long chunkEndPos,
-                                         final int coordsSizeInBytes) throws LoaderException, IOException {
+                                         final int coordsSizeInBytes) throws GeometryDataException, IOException {
             splitOffset = fileAccess.getPosition();
             final var stored = readStoredLayout(material, chunkEndPos, coordsSizeInBytes);
             resumePosition = fileAccess.getPosition();
@@ -1000,11 +1000,11 @@ public class BinaryLoader extends GeometryLoader {
          * Reads the next chunk of the stored chunk being split.
          *
          * @return next chunk.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextPiece() throws LoaderException, IOException {
+        private DataChunk readNextPiece() throws GeometryDataException, IOException {
             final var piece = splitter.next();
             final var fraction = splitter.getProgress();
             if (!splitter.hasNext()) {
@@ -1029,15 +1029,15 @@ public class BinaryLoader extends GeometryLoader {
          * @param chunkEndPos       position of the end of the stored chunk.
          * @param coordsSizeInBytes size of the coordinates in bytes.
          * @return location of the arrays of the stored chunk.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
         private ChunkSplitter.StoredChunk readStoredLayout(
                 final Material material, final long chunkEndPos, final int coordsSizeInBytes)
-                throws LoaderException, IOException {
+                throws GeometryDataException, IOException {
             if (coordsSizeInBytes % (XYZ_COMPONENTS * Float.BYTES) != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             final long vertexCount = coordsSizeInBytes / (XYZ_COMPONENTS * Float.BYTES);
             final var positions = skipArray(coordsSizeInBytes, Float.BYTES, XYZ_COMPONENTS, chunkEndPos);
@@ -1045,7 +1045,7 @@ public class BinaryLoader extends GeometryLoader {
             ChunkSplitter.StoredArray colors = null;
             final var colorsSizeInBytes = fileAccess.readInt();
             if (colorsSizeInBytes < 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             if (colorsSizeInBytes > 0) {
                 final var colorsStart = fileAccess.getPosition();
@@ -1053,7 +1053,7 @@ public class BinaryLoader extends GeometryLoader {
                 final var colorComponents = fileAccess.readInt();
                 if (colorComponents < DataChunk.MIN_COLOR_COMPONENTS
                         || colorsSizeInBytes != vertexCount * colorComponents) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
                 colors = new ChunkSplitter.StoredArray(colorsStart, Byte.BYTES, colorComponents, colorsSizeInBytes);
             }
@@ -1061,7 +1061,7 @@ public class BinaryLoader extends GeometryLoader {
             ChunkSplitter.StoredArray indices = null;
             final var indicesSizeInBytes = fileAccess.readInt();
             if (indicesSizeInBytes < 0 || indicesSizeInBytes % Short.BYTES != 0) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             if (indicesSizeInBytes > 0) {
                 indices = skipArray(indicesSizeInBytes, Short.BYTES, 1, chunkEndPos);
@@ -1071,7 +1071,7 @@ public class BinaryLoader extends GeometryLoader {
             final var normals = skipAttribute(vertexCount, XYZ_COMPONENTS, chunkEndPos);
 
             if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             fileAccess.skip(BOUNDING_BYTES_SIZE);
 
@@ -1090,16 +1090,16 @@ public class BinaryLoader extends GeometryLoader {
          * @param components  number of floats per vertex.
          * @param chunkEndPos position of the end of the stored chunk.
          * @return location of the array, or null if it is not available.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
         private ChunkSplitter.StoredArray skipAttribute(
                 final long vertexCount, final int components, final long chunkEndPos)
-                throws LoaderException, IOException {
+                throws GeometryDataException, IOException {
             final var sizeInBytes = fileAccess.readInt();
             if (sizeInBytes < 0 || (sizeInBytes > 0 && sizeInBytes != vertexCount * components * Float.BYTES)) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             return sizeInBytes > 0 ? skipArray(sizeInBytes, Float.BYTES, components, chunkEndPos) : null;
         }
@@ -1112,15 +1112,15 @@ public class BinaryLoader extends GeometryLoader {
          * @param components    number of components of each element.
          * @param chunkEndPos   position of the end of the stored chunk.
          * @return location of the array.
-         * @throws LoaderException if the array does not fit within the chunk.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if the array does not fit within the chunk.
+         * @throws IOException           if an I/O error occurs.
          */
         private ChunkSplitter.StoredArray skipArray(
                 final int sizeInBytes, final int componentSize, final int components, final long chunkEndPos)
-                throws LoaderException, IOException {
+                throws GeometryDataException, IOException {
             final var start = fileAccess.getPosition();
             if (start + sizeInBytes > chunkEndPos) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             fileAccess.seek(start + sizeInBytes);
             return new ChunkSplitter.StoredArray(start, componentSize, components, sizeInBytes / componentSize);
@@ -1131,7 +1131,7 @@ public class BinaryLoader extends GeometryLoader {
      * Loader iterator in charge of loading the chunks of a version 3 file,
      * one by one and in order.
      */
-    private class BinaryV3LoaderIterator implements GeometryLoaderIterator {
+    private class BinaryV3LoaderIterator implements DataChunkIterator {
 
         /**
          * Decoder of the sections of the file.
@@ -1152,7 +1152,7 @@ public class BinaryLoader extends GeometryLoader {
         /**
          * Listener to be notified when all chunks have been read.
          */
-        private final GeometryLoaderIteratorListener iteratorListener;
+        private final DataChunkIteratorListener iteratorListener;
 
         /**
          * Constructor.
@@ -1160,7 +1160,7 @@ public class BinaryLoader extends GeometryLoader {
          * @param v3Decoder        decoder of the sections of the file.
          * @param iteratorListener listener to be notified when all chunks have been read.
          */
-        BinaryV3LoaderIterator(final BinaryV3Decoder v3Decoder, final GeometryLoaderIteratorListener iteratorListener) {
+        BinaryV3LoaderIterator(final BinaryV3Decoder v3Decoder, final DataChunkIteratorListener iteratorListener) {
             this.v3Decoder = v3Decoder;
             nextIndex = 0;
             splitter = null;
@@ -1182,12 +1182,12 @@ public class BinaryLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (!hasNext()) {
                 throw new NotAvailableException();
             }
@@ -1214,11 +1214,11 @@ public class BinaryLoader extends GeometryLoader {
          * has more vertices than the limit.
          *
          * @return next chunk.
-         * @throws LoaderException if file data is corrupt or cannot be
-         *                         understood.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws LoaderException, IOException {
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
             if (splitter == null) {
                 final var stored = v3Decoder.readStoredChunk(nextIndex);
                 final var limit = getEffectiveMaxVerticesInChunk();

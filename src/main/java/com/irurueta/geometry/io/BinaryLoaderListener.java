@@ -49,7 +49,7 @@ public interface BinaryLoaderListener extends GeometryLoaderListener {
      * @param textureImageHeight Texture image height in pixels.
      * @return True to indicate that texture data is a valid image,
      * false otherwise. Returning false will halt the loading process for a
-     * binary loader by raising a LoaderException.
+     * binary loader by raising a GeometryDataException.
      * @see #onTextureReceived(BinaryLoader, int, int, int)
      */
     boolean onTextureDataAvailable(BinaryLoader loader, File textureFile, int textureId,

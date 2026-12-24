@@ -52,12 +52,13 @@ import java.util.zip.CRC32;
  * <ul>
  * <li>the encoding of the layer ({@link USDLayerEncoding}): {@code USDA} is text and {@code USDC} is the binary crate
  * format;</li>
- * <li>whether the layer is inside a USDZ package ({@link #isPackaged()}): an uncompressed ZIP whose files are aligned to
+ * <li>whether the layer is inside a USDZ package ({@link #isPackaged()}): an uncompressed ZIP whose files are aligned
+ *     to
  * 64 bytes, with the layer as its first file and the images in {@code textures/}. Otherwise only the layer is written
  * and its images go next to it.</li>
  * </ul>
- * By default a file that ends in {@code .usdz}, and any stream, is a package with a USDC layer; {@code .usda} is a plain
- * text layer; and {@code .usdc} and {@code .usd} are plain crate layers. Anything else is a package.
+ * By default a file that ends in {@code .usdz}, and any stream, is a package with a USDC layer; {@code .usda} is a
+ * plain text layer; and {@code .usdc} and {@code .usd} are plain crate layers. Anything else is a package.
  * <p>
  * The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of
  * the package and its CRC must be known before its data), and a USDC layer is staged because its header is completed at
@@ -518,15 +519,15 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Writes the mesh read by the loader.
      *
-     * @throws LoaderException   if loading fails or a value cannot be written, including a {@link LostDataException}
-     *                           in strict mode.
-     * @throws IOException       if an I/O error occurs, a package would exceed its limits, or the output would
-     *                           overwrite the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if loading fails or a value cannot be written, including a
+     *                               {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, a package would exceed its limits, or the output would
+     *                               overwrite the file read by the loader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isLoaderFile(file)) {
             throw new IOException(OUTPUT_IS_SOURCE);
@@ -635,10 +636,10 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Creates the destination of the layer and starts it.
      *
-     * @throws IOException     if a file cannot be created.
-     * @throws LoaderException if the metadata of the layer cannot be written.
+     * @throws IOException           if a file cannot be created.
+     * @throws GeometryDataException if the metadata of the layer cannot be written.
      */
-    private void open() throws IOException, LoaderException {
+    private void open() throws IOException, GeometryDataException {
         imageKeys.clear();
         images.clear();
         imagesLength = 0L;
@@ -699,7 +700,7 @@ public class USDZWriter extends GeometryWriter {
      * @throws IOException           if the data cannot be written.
      * @throws NotAvailableException if a chunk is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter)
+    private void writeChunks(final DataChunkIterator iter)
             throws GeometryIOException, IOException, NotAvailableException {
         while (iter.hasNext()) {
             final var chunk = iter.next();

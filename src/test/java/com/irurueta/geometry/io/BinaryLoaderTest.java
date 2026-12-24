@@ -1477,13 +1477,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenVersionIsNotSupported_throwsLoaderException() throws Exception {
+    void load_whenVersionIsNotSupported_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("version.bin").toFile();
         Files.write(f.toPath(), bytes((byte) 1, false));
 
         try (var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1573,14 +1573,14 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenTextureIsRejectedByListener_throwsLoaderException() throws Exception {
+    void load_whenTextureIsRejectedByListener_throwsGeometryDataException() throws Exception {
         final var f = writeFileWithTexture(new byte[]{1, 2, 3}, bytes(false, 0, 0, 0, 0, 0, bbox()));
         final var listener = mock(BinaryLoaderListener.class);
         stubTextureStorage(listener);
 
         try (var loader = new BinaryLoader(f)) {
             loader.setListener(listener);
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1590,13 +1590,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenTextureLengthExceedsFile_throwsLoaderException() throws Exception {
+    void load_whenTextureLengthExceedsFile_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("textrunc.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
                 HUGE_TEXTURE_LENGTH, new byte[]{1, 2}));
 
         try (var loader = new BinaryLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1606,13 +1606,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenChunkSizeIsNegative_throwsLoaderException() throws Exception {
+    void next_whenChunkSizeIsNegative_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("negchunk.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, NEGATIVE_CHUNK_SIZE, new byte[FILLER_LENGTH]));
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1622,13 +1622,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenChunkSizeExceedsFile_throwsLoaderException() throws Exception {
+    void next_whenChunkSizeExceedsFile_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("bigchunk.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, HUGE_CHUNK_SIZE, new byte[FILLER_LENGTH]));
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1640,12 +1640,12 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("corruptedPayloads")
-    void next_whenChunkContentIsCorrupted_throwsLoaderException(final byte[] payload) throws Exception {
+    void next_whenChunkContentIsCorrupted_throwsGeometryDataException(final byte[] payload) throws Exception {
         final var f = writeFile(payload);
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1657,13 +1657,13 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(longs = {Long.MAX_VALUE, Long.MAX_VALUE - 1, Long.MIN_VALUE, -1L, Integer.MAX_VALUE})
-    void load_whenTextureLengthIsHostile_throwsLoaderException(final long length) throws Exception {
+    void load_whenTextureLengthIsHostile_throwsGeometryDataException(final long length) throws Exception {
         final var f = tempDir.resolve("hostiletex" + length + ".bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
                 length, new byte[]{1, 2}));
 
         try (var loader = new BinaryLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1675,13 +1675,13 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {Integer.MAX_VALUE, Integer.MAX_VALUE - 1, Integer.MAX_VALUE - 3, Integer.MIN_VALUE})
-    void next_whenChunkSizeIsNearIntegerLimit_throwsLoaderException(final int size) throws Exception {
+    void next_whenChunkSizeIsNearIntegerLimit_throwsGeometryDataException(final int size) throws Exception {
         final var f = tempDir.resolve("hugechunk" + size + ".bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, size, new byte[FILLER_LENGTH]));
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1693,12 +1693,12 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("hostileSizePayloads")
-    void next_whenDataSizeIsNearIntegerLimit_throwsLoaderException(final byte[] payload) throws Exception {
+    void next_whenDataSizeIsNearIntegerLimit_throwsGeometryDataException(final byte[] payload) throws Exception {
         final var f = writeFile(payload);
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1708,13 +1708,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenChunkDeclaresDataButFileEnds_throwsLoaderException() throws Exception {
+    void next_whenChunkDeclaresDataButFileEnds_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("endsearly.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, 0));
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
         }
     }
 
@@ -1724,19 +1724,19 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenFileEndsInsideTextureHeader_throwsLoaderException() throws Exception {
+    void load_whenFileEndsInsideTextureHeader_throwsGeometryDataException() throws Exception {
         final var f = tempDir.resolve("textheader.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID));
 
         try (var loader = new BinaryLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
 
         final var f2 = tempDir.resolve("notextflag.bin").toFile();
         Files.write(f2.toPath(), bytes(SUPPORTED_VERSION));
 
         try (var loader = new BinaryLoader(f2)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -1747,17 +1747,17 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenTextureLengthExceedsFile_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenTextureLengthExceedsFile_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var f = tempDir.resolve("bigtexture.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, true, TEXTURE_ID, TEXTURE_SIZE, TEXTURE_SIZE,
                 HUGE_TEXTURE_LENGTH, new byte[TEXTURE_SIZE]));
 
         try (var loader = new BinaryLoader(f)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
 
             // loader can be reused after the failure
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -1769,14 +1769,14 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenChunkIsCorrupted_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenChunkIsCorrupted_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var f = tempDir.resolve("corruptedchunk.bin").toFile();
         Files.write(f.toPath(), bytes(SUPPORTED_VERSION, false, 0));
 
         try (var loader = new BinaryLoader(f)) {
             final var it = loader.load();
             assertTrue(loader.isLocked());
-            assertThrows(LoaderException.class, it::next);
+            assertThrows(GeometryDataException.class, it::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -1952,8 +1952,8 @@ public class BinaryLoaderTest {
     }
 
     /**
-     * Checks that new fields that are not valid are rejected with a {@link LoaderException}, and that the loader is
-     * not left locked.
+     * Checks that new fields that are not valid are rejected with a {@link GeometryDataException}, and that the loader
+     * is not left locked.
      *
      * @param name    description of the case.
      * @param builder builder of the corrupted file.
@@ -1961,7 +1961,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("corruptedNewFields")
-    void load_whenNewFieldsAreCorrupted_throwsLoaderExceptionAndUnlocks(
+    void load_whenNewFieldsAreCorrupted_throwsGeometryDataExceptionAndUnlocks(
             final String name, final Supplier<BinaryV3TestFileBuilder> builder) throws Exception {
         final var f = writeV3(builder.get());
 
@@ -2119,7 +2119,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidPbrMaterials")
-    void load_whenPbrOrSamplingIsNotValid_throwsLoaderExceptionAndUnlocks(
+    void load_whenPbrOrSamplingIsNotValid_throwsGeometryDataExceptionAndUnlocks(
             final String name, final Supplier<BinaryV3TestFileBuilder.Material> material) throws Exception {
         final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material.get())
                 .addChunk(Chunk.triangle().materialIndex(0)));
@@ -2355,13 +2355,13 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenListenerRejectsTexture_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenListenerRejectsTexture_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.triangle()).addTexture(storedTexture()));
         final var listener = mock(BinaryLoaderListener.class);
         stubTextureStorage(listener);
 
         try (final var loader = new BinaryLoader(f, listener)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -2460,7 +2460,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenSecondChunkIsCorrupted_returnsFirstAndThrowsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenSecondChunkIsCorrupted_returnsFirstAndThrowsGeometryDataExceptionAndUnlocks() throws Exception {
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.triangle())
                 .addChunk(Chunk.triangle().setField(BinaryV3TestFileBuilder.ChunkField.PRIMITIVE_TYPE,
                         INVALID_PRIMITIVE_TYPE)));
@@ -2469,7 +2469,7 @@ public class BinaryLoaderTest {
             final var iterator = loader.load();
             assertNotNull(iterator.next());
             assertTrue(loader.isLocked());
-            assertThrows(LoaderException.class, iterator::next);
+            assertThrows(GeometryDataException.class, iterator::next);
             assertFalse(loader.isLocked());
         }
     }
@@ -2504,7 +2504,7 @@ public class BinaryLoaderTest {
 
         try (final var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -2521,7 +2521,7 @@ public class BinaryLoaderTest {
 
         try (final var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2537,7 +2537,7 @@ public class BinaryLoaderTest {
 
         try (final var loader = new BinaryLoader(f)) {
             assertFalse(loader.isValidFile());
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -2568,7 +2568,7 @@ public class BinaryLoaderTest {
 
     /**
      * Checks that files with damaged sections, entries, descriptors or properties are rejected with a
-     * {@link LoaderException}, and that the loader is not left locked.
+     * {@link GeometryDataException}, and that the loader is not left locked.
      *
      * @param name    description of the case.
      * @param builder builder of the corrupted file.
@@ -2576,7 +2576,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("corruptedFiles")
-    void load_whenFileIsCorrupted_throwsLoaderExceptionAndUnlocks(
+    void load_whenFileIsCorrupted_throwsGeometryDataExceptionAndUnlocks(
             final String name, final Supplier<BinaryV3TestFileBuilder> builder) throws Exception {
         final var f = writeV3(builder.get());
 
@@ -2591,7 +2591,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {TRUNCATED_BEFORE_HEADER, TRUNCATED_IN_SECTION})
-    void load_whenFileIsTruncated_throwsLoaderExceptionAndUnlocks(final int length) throws Exception {
+    void load_whenFileIsTruncated_throwsGeometryDataExceptionAndUnlocks(final int length) throws Exception {
         final var f = writeV3(corruptibleBuilder().truncate(length));
 
         assertFails(f);
@@ -2606,7 +2606,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @CsvSource({TYPE_U8 + ",3", TYPE_U16 + ",3", TYPE_U32 + ",3", TYPE_I32 + ",-1", TYPE_U32 + ",-1"})
-    void next_whenIndexIsOutOfRange_throwsLoaderExceptionAndUnlocks(final int indexType, final int index)
+    void next_whenIndexIsOutOfRange_throwsGeometryDataExceptionAndUnlocks(final int indexType, final int index)
             throws Exception {
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(Chunk.triangle().indices(0, 1, index)
                 .indexComponentType(indexType)));
@@ -2620,7 +2620,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenArrayEndsBeyondSection_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenArrayEndsBeyondSection_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var builder = new BinaryV3TestFileBuilder().addChunk(Chunk.triangle());
         builder.build();
         final var sectionSize = builder.getSectionSize(SECTION_CHUNK, 0);
@@ -2640,7 +2640,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("wrongChecksums")
-    void load_whenChecksumIsWrong_throwsLoaderExceptionAndUnlocks(
+    void load_whenChecksumIsWrong_throwsGeometryDataExceptionAndUnlocks(
             final String name, final Supplier<BinaryV3TestFileBuilder> builder) throws Exception {
         final var f = writeV3(builder.get());
 
@@ -2669,7 +2669,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("knownTags")
-    void load_whenKnownPropertyHasWrongType_throwsLoaderExceptionAndUnlocks(final int tag) throws Exception {
+    void load_whenKnownPropertyHasWrongType_throwsGeometryDataExceptionAndUnlocks(final int tag) throws Exception {
         final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
                 .add(new Property(tag, TYPE_U16, 1, new byte[Short.BYTES]));
         final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material).addChunk(Chunk.triangle()));
@@ -2685,7 +2685,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("knownTags")
-    void load_whenKnownPropertyHasWrongComponentCount_throwsLoaderExceptionAndUnlocks(final int tag)
+    void load_whenKnownPropertyHasWrongComponentCount_throwsGeometryDataExceptionAndUnlocks(final int tag)
             throws Exception {
         final int type;
         if (Arrays.stream(FLOAT_TAGS).anyMatch(floatTag -> floatTag == tag)) {
@@ -2710,7 +2710,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenIlluminationIsNotValid_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void load_whenIlluminationIsNotValid_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var material = new BinaryV3TestFileBuilder.Material(SHARED_MATERIAL_ID)
                 .illumination(INVALID_ILLUMINATION, ByteOrder.LITTLE_ENDIAN);
         final var f = writeV3(new BinaryV3TestFileBuilder().addMaterial(material).addChunk(Chunk.triangle()));
@@ -2887,7 +2887,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenV3LimitIsBelowThreeAndChunkHasTriangles_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenV3LimitIsBelowThreeAndChunkHasTriangles_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var mesh = randomMesh(SMALL_VERTEX_COUNT, SMALL_INDEX_COUNT);
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(mesh.toChunk()));
 
@@ -2900,7 +2900,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenV3IndicesAreNotMultipleOfThree_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenV3IndicesAreNotMultipleOfThree_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var mesh = randomMesh(SMALL_VERTEX_COUNT, SMALL_INDEX_COUNT + 1);
         final var f = writeV3(new BinaryV3TestFileBuilder().addChunk(mesh.toChunk()));
 
@@ -2916,7 +2916,7 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @CsvSource({"12,16", "12,32", "-1,32"})
-    void next_whenV3IndexIsOutOfRange_throwsLoaderExceptionAndUnlocks(final int index, final int bits)
+    void next_whenV3IndexIsOutOfRange_throwsGeometryDataExceptionAndUnlocks(final int index, final int bits)
             throws Exception {
         final var mesh = randomMesh(SMALL_VERTEX_COUNT, SMALL_INDEX_COUNT);
         mesh.indices[SMALL_INDEX_COUNT - 1] = index;
@@ -3008,7 +3008,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenV2LimitIsBelowThreeAndChunkHasTriangles_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenV2LimitIsBelowThreeAndChunkHasTriangles_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var mesh = randomMesh(SMALL_VERTEX_COUNT, SMALL_INDEX_COUNT);
         final var f = writeFile(v2Payload(mesh, false));
 
@@ -3021,7 +3021,7 @@ public class BinaryLoaderTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void next_whenV2IndexIsOutOfRange_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void next_whenV2IndexIsOutOfRange_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var mesh = randomMesh(SMALL_VERTEX_COUNT, SMALL_INDEX_COUNT);
         mesh.indices[0] = SMALL_VERTEX_COUNT;
         final var f = writeFile(v2Payload(mesh, false));
@@ -3055,7 +3055,8 @@ public class BinaryLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("corruptedSplitPayloads")
-    void next_whenV2ChunkToSplitIsCorrupted_throwsLoaderExceptionAndUnlocks(final byte[] payload) throws Exception {
+    void next_whenV2ChunkToSplitIsCorrupted_throwsGeometryDataExceptionAndUnlocks(final byte[] payload)
+            throws Exception {
         final var f = writeFile(payload);
 
         assertFails(f, CORRUPTED_LIMIT);
@@ -3176,14 +3177,14 @@ public class BinaryLoaderTest {
      * @param inputFile   file to be converted.
      * @param outputFile  file where binary data is written.
      * @param inputFormat format of the input file.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is locked.
-     * @throws LoaderException   if the input file cannot be loaded.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is locked.
+     * @throws GeometryDataException if the input file cannot be loaded.
+     * @throws NotReadyException     if the loader is not ready.
      */
     private void convertToBin(
             final File inputFile, final File outputFile, final GeometryFormat inputFormat) throws IOException,
-            LockedException, LoaderException, NotReadyException {
+            LockedException, GeometryDataException, NotReadyException {
         convertToBin(inputFile, outputFile, inputFormat, new ArrayList<>());
     }
 
@@ -3194,14 +3195,14 @@ public class BinaryLoaderTest {
      * @param outputFile  file where binary data is written.
      * @param inputFormat format of the input file.
      * @param savedChunks list where written chunks are added.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is locked.
-     * @throws LoaderException   if the input file cannot be loaded.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       if the loader is locked.
+     * @throws GeometryDataException if the input file cannot be loaded.
+     * @throws NotReadyException     if the loader is not ready.
      */
     private void convertToBin(
             final File inputFile, final File outputFile, final GeometryFormat inputFormat,
-            final List<DataChunk> savedChunks) throws IOException, LockedException, LoaderException,
+            final List<DataChunk> savedChunks) throws IOException, LockedException, GeometryDataException,
             NotReadyException {
 
         final GeometryLoader loader = switch (inputFormat) {
@@ -4339,7 +4340,7 @@ public class BinaryLoaderTest {
     }
 
     /**
-     * Checks that loading every chunk of a file fails with a {@link LoaderException}, and that the loader is
+     * Checks that loading every chunk of a file fails with a {@link GeometryDataException}, and that the loader is
      * unlocked afterwards.
      *
      * @param file file to be loaded.
@@ -4347,7 +4348,7 @@ public class BinaryLoaderTest {
      */
     private void assertFails(final File file) throws Exception {
         try (final var loader = new BinaryLoader(file)) {
-            assertThrows(LoaderException.class, () -> {
+            assertThrows(GeometryDataException.class, () -> {
                 final var iterator = loader.load();
                 while (iterator.hasNext()) {
                     iterator.next();
@@ -4358,8 +4359,8 @@ public class BinaryLoaderTest {
     }
 
     /**
-     * Checks that loading every chunk of a file with a limit of vertices fails with a {@link LoaderException}, and
-     * that the loader is unlocked afterwards.
+     * Checks that loading every chunk of a file with a limit of vertices fails with a {@link GeometryDataException},
+     * and that the loader is unlocked afterwards.
      *
      * @param file  file to be loaded.
      * @param limit maximum number of vertices of a chunk.
@@ -4368,7 +4369,7 @@ public class BinaryLoaderTest {
     private void assertFails(final File file, final int limit) throws Exception {
         try (final var loader = new BinaryLoader(file)) {
             loader.setMaxVerticesInChunk(limit);
-            assertThrows(LoaderException.class, () -> {
+            assertThrows(GeometryDataException.class, () -> {
                 final var iterator = loader.load();
                 while (iterator.hasNext()) {
                     iterator.next();

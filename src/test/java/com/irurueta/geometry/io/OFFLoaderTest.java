@@ -362,19 +362,19 @@ class OFFLoaderTest {
     }
 
     /**
-     * Checks that a sample cut at any character is either read or a {@link LoaderException}, never another
+     * Checks that a sample cut at any character is either read or a {@link GeometryDataException}, never another
      * exception.
      *
      * @throws Exception if something fails.
      */
     @Test
-    void load_whenSampleIsCutAtAnyCharacter_readsItOrThrowsLoaderException() throws Exception {
+    void load_whenSampleIsCutAtAnyCharacter_readsItOrThrowsGeometryDataException() throws Exception {
         final var text = read("off/authored-cube.off");
         var failures = 0;
         for (var length = 0; length < text.length(); length++) {
             try {
                 load(text.substring(0, length));
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -858,7 +858,7 @@ class OFFLoaderTest {
     void load_whenFailure_unlocksAndReleasesFiles() throws Exception {
         final var bad = write("OFF\n3 1 0\n0 0 0\n");
         try (var loader = new OFFLoader(bad)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
 
             assertFalse(loader.isLocked());
             assertFalse(loader.hasTemporaryFiles());
@@ -876,8 +876,8 @@ class OFFLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedFiles")
-    void load_whenMalformed_throwsLoaderException(final String name, final String content) {
-        assertThrows(LoaderException.class, () -> load(content), name);
+    void load_whenMalformed_throwsGeometryDataException(final String name, final String content) {
+        assertThrows(GeometryDataException.class, () -> load(content), name);
     }
 
     /**
@@ -887,10 +887,10 @@ class OFFLoaderTest {
      */
     @Test
     void load_whenUnsupportedVariants_explainsWhy() throws Exception {
-        final var binary = assertThrows(LoaderException.class, () -> load("OFF BINARY\n"));
-        final var fourD = assertThrows(LoaderException.class, () -> load("4OFF\n1 0 0\n0 0 0 1\n"));
-        final var nD = assertThrows(LoaderException.class, () -> load("nOFF\n3\n1 0 0\n0 0 0\n"));
-        final var stFourD = assertThrows(LoaderException.class, () -> load("STCN4OFF\n1 0 0\n"));
+        final var binary = assertThrows(GeometryDataException.class, () -> load("OFF BINARY\n"));
+        final var fourD = assertThrows(GeometryDataException.class, () -> load("4OFF\n1 0 0\n0 0 0 1\n"));
+        final var nD = assertThrows(GeometryDataException.class, () -> load("nOFF\n3\n1 0 0\n0 0 0\n"));
+        final var stFourD = assertThrows(GeometryDataException.class, () -> load("STCN4OFF\n1 0 0\n"));
 
         assertTrue(binary.getMessage().contains("Binary"));
         assertTrue(fourD.getMessage().contains("4OFF"));

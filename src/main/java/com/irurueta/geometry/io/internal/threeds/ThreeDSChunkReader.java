@@ -16,15 +16,15 @@
 package com.irurueta.geometry.io.internal.threeds;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.ThreeDSChunk;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
  * Utility methods to walk the chunks of a 3D Studio (3DS) file and to validate their sizes. Every chunk is checked
- * against the end of its parent, so that a malformed file produces a {@link LoaderException} instead of reading out of
- * bounds. Positions and sizes are {@code long}, so files over 2 GB are supported.
+ * against the end of its parent, so that a malformed file produces a {@link GeometryDataException} instead of reading
+ * out of bounds. Positions and sizes are {@code long}, so files over 2 GB are supported.
  */
 public final class ThreeDSChunkReader {
 
@@ -63,23 +63,24 @@ public final class ThreeDSChunkReader {
      * @param fileAccess file access to read from.
      * @param parentEnd  position where the parent chunk ends.
      * @return the header of the child chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if fewer than {@link #HEADER_SIZE} bytes are left before the end of the parent, if the
-     *                         size of the child is smaller than its header or if the child ends after its parent.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if fewer than {@link #HEADER_SIZE} bytes are left before the end of the parent, if
+     *                               the size of the child is smaller than its header or if the child ends after its
+     *                               parent.
      */
     public static ThreeDSChunk readChild(final AbstractFileAccess fileAccess, final long parentEnd)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var position = fileAccess.getPosition();
         if (parentEnd - position < HEADER_SIZE) {
-            throw new LoaderException("Truncated chunk header at position " + position);
+            throw new GeometryDataException("Truncated chunk header at position " + position);
         }
 
         final var chunk = ThreeDSChunk.load(fileAccess);
         if (chunk.getSize() < HEADER_SIZE) {
-            throw new LoaderException("Invalid chunk size " + chunk.getSize() + " at position " + position);
+            throw new GeometryDataException("Invalid chunk size " + chunk.getSize() + " at position " + position);
         }
         if (chunk.getEndStreamPosition() > parentEnd) {
-            throw new LoaderException(CHUNK_AT_POSITION + position + " ends after its parent");
+            throw new GeometryDataException(CHUNK_AT_POSITION + position + " ends after its parent");
         }
         return chunk;
     }
@@ -91,12 +92,12 @@ public final class ThreeDSChunkReader {
      * @param fileAccess file access to read from.
      * @param end        position where the enclosing chunk ends; the name cannot go beyond it.
      * @return the name, without the zero byte.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if {@code end} is reached without finding a zero byte, or if the name is longer than
-     *                         {@link #MAX_NAME_LENGTH} bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if {@code end} is reached without finding a zero byte, or if the name is longer
+     *                               than {@link #MAX_NAME_LENGTH} bytes.
      */
     public static String readName(final AbstractFileAccess fileAccess, final long end)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var buffer = new byte[NAME_BUFFER_SIZE];
         final var builder = new StringBuilder();
         var position = fileAccess.getPosition();
@@ -117,11 +118,11 @@ public final class ThreeDSChunkReader {
             builder.append(new String(buffer, 0, read, StandardCharsets.ISO_8859_1));
             position += read;
             if (builder.length() > MAX_NAME_LENGTH) {
-                throw new LoaderException("Name longer than " + MAX_NAME_LENGTH + " bytes before position "
+                throw new GeometryDataException("Name longer than " + MAX_NAME_LENGTH + " bytes before position "
                         + position);
             }
         }
-        throw new LoaderException("Unterminated name before position " + end);
+        throw new GeometryDataException("Unterminated name before position " + end);
     }
 
     /**
@@ -141,14 +142,14 @@ public final class ThreeDSChunkReader {
      * @param fileAccess file access to get the current position from.
      * @param chunk      chunk being read.
      * @param required   number of bytes required.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if fewer than {@code required} bytes are left in the chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if fewer than {@code required} bytes are left in the chunk.
      */
     static void require(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk, final long required)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var position = fileAccess.getPosition();
         if (chunk.getEndStreamPosition() - position < required) {
-            throw new LoaderException(CHUNK_AT_POSITION + chunk.getStartStreamPosition()
+            throw new GeometryDataException(CHUNK_AT_POSITION + chunk.getStartStreamPosition()
                     + " is too short: " + required + " bytes required at position " + position);
         }
     }

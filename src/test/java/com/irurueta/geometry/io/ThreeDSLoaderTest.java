@@ -545,12 +545,12 @@ class ThreeDSLoaderTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedFiles")
-    void load_whenMalformedFile_throwsLoaderExceptionAndUnlocks(final String name, final byte[] content)
+    void load_whenMalformedFile_throwsGeometryDataExceptionAndUnlocks(final String name, final byte[] content)
             throws Exception {
         final var f = write("bad.3ds", content);
 
         try (final var loader = new ThreeDSLoader(f)) {
-            assertThrows(LoaderException.class, () -> loadAll(loader));
+            assertThrows(GeometryDataException.class, () -> loadAll(loader));
 
             assertFalse(loader.isLocked());
         }

@@ -28,7 +28,7 @@ import java.util.Arrays;
  * <p>
  * A record is: 3 {@code float} (position), 3 {@code float} (linear scale), 4 bytes (red, green, blue and alpha) and 4
  * bytes of rotation (the quaternion as w, x, y, z, each one as {@code q * 128 + 128}). The length of a file must be a
- * multiple of 32, otherwise loading fails with a {@link LoaderException}.
+ * multiple of 32, otherwise loading fails with a {@link GeometryDataException}.
  * <p>
  * Every chunk has {@link PrimitiveType#POINTS}, no indices, 8-bit RGB colours (for ordinary point cloud viewers) and
  * the splat values in the convention of the 3DGS PLY, each one as a vertex attribute of 1 component: {@code f_dc_0..2}
@@ -228,13 +228,13 @@ public class SPLATLoader extends GeometryLoader {
      * Starts loading the file.
      *
      * @return iterator of chunks of splats.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the length of the file is not a multiple of 32.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the length of the file is not a multiple of 32.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(() -> new SPLATLoaderIterator());
@@ -267,7 +267,7 @@ public class SPLATLoader extends GeometryLoader {
     /**
      * Iterator of chunks of splats.
      */
-    private final class SPLATLoaderIterator implements GeometryLoaderIterator {
+    private final class SPLATLoaderIterator implements DataChunkIterator {
 
         /**
          * Length of the file in bytes.
@@ -307,18 +307,18 @@ public class SPLATLoader extends GeometryLoader {
         /**
          * Listener of the iterator.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Constructor.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the length is not a multiple of 32.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the length is not a multiple of 32.
          */
-        SPLATLoaderIterator() throws IOException, LoaderException {
+        SPLATLoaderIterator() throws IOException, GeometryDataException {
             fileLength = file.length();
             if (fileLength % RECORD_BYTES != 0) {
-                throw new LoaderException("Length of a .splat file must be a multiple of " + RECORD_BYTES
+                throw new GeometryDataException("Length of a .splat file must be a multiple of " + RECORD_BYTES
                         + " but is " + fileLength);
             }
             remaining = fileLength / RECORD_BYTES;
@@ -344,11 +344,11 @@ public class SPLATLoader extends GeometryLoader {
          *
          * @return chunk of splats.
          * @throws NotAvailableException if there are no more chunks.
-         * @throws LoaderException       if the file is truncated.
+         * @throws GeometryDataException if the file is truncated.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null) {
                 throw new IOException();
             }
@@ -363,7 +363,7 @@ public class SPLATLoader extends GeometryLoader {
          *
          * @param listener listener.
          */
-        void setListener(final GeometryLoaderIteratorListener listener) {
+        void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -373,10 +373,10 @@ public class SPLATLoader extends GeometryLoader {
          * Reads a chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);
             final var coords = new float[AXES * points];
             final var colors = new short[AXES * points];
@@ -461,16 +461,16 @@ public class SPLATLoader extends GeometryLoader {
          * Reads whole records into the block.
          *
          * @param count number of records.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
          */
-        private void readBlock(final int count) throws IOException, LoaderException {
+        private void readBlock(final int count) throws IOException, GeometryDataException {
             final var length = count * RECORD_BYTES;
             var done = 0;
             while (done < length) {
                 final var n = fileAccess.read(block, done, length - done);
                 if (n <= 0) {
-                    throw new LoaderException("Truncated .splat records");
+                    throw new GeometryDataException("Truncated .splat records");
                 }
                 done += n;
             }

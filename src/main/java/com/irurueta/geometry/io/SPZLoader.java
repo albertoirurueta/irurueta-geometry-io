@@ -28,7 +28,7 @@ import java.util.Arrays;
 
 /**
  * Loads Gaussian splats stored in Niantic SPZ files, versions 1 to 3 (gzip-compressed, read with
- * {@code java.util.zip}). Version 4 (ZSTD) is not supported and gives a {@link LoaderException}.
+ * {@code java.util.zip}). Version 4 (ZSTD) is not supported and gives a {@link GeometryDataException}.
  * <p>
  * The file is decompressed to a temporary file, which is deleted when the loading ends, fails, is abandoned or this
  * loader is closed, so memory does not grow with the number of splats. Each chunk of points has the positions, an
@@ -324,13 +324,13 @@ public class SPZLoader extends GeometryLoader {
      * Starts loading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException   if this loader is locked.
-     * @throws NotReadyException if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is not a valid SPZ file, it is version 4 or it is truncated.
+     * @throws LockedException       if this loader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid SPZ file, it is version 4 or it is truncated.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(this::startLoading);
@@ -366,10 +366,10 @@ public class SPZLoader extends GeometryLoader {
      * Decompresses the file, checks the header and creates the iterator.
      *
      * @return iterator over the chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not valid.
      */
-    private SPZLoaderIterator startLoading() throws IOException, LoaderException {
+    private SPZLoaderIterator startLoading() throws IOException, GeometryDataException {
         releaseResources();
         antialiased = false;
         harmonicsDegree = 0;
@@ -381,7 +381,7 @@ public class SPZLoader extends GeometryLoader {
                 listener.onLoadProgressChange(this, DECOMPRESSED_PROGRESS);
             }
             return new SPZLoaderIterator();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             releaseResources();
             throw e;
         }
@@ -390,10 +390,10 @@ public class SPZLoader extends GeometryLoader {
     /**
      * Rejects a file that starts with the magic number without compression, which is version 4.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not compressed and starts with the magic number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not compressed and starts with the magic number.
      */
-    private void checkNotZstd() throws IOException, LoaderException {
+    private void checkNotZstd() throws IOException, GeometryDataException {
         fileAccess.seek(0);
         final var magic = new byte[Integer.BYTES];
         var done = 0;
@@ -406,7 +406,7 @@ public class SPZLoader extends GeometryLoader {
         }
         fileAccess.seek(0);
         if (done == magic.length && ByteBuffer.wrap(magic).order(ByteOrder.LITTLE_ENDIAN).getInt() == SPZFormat.MAGIC) {
-            throw new LoaderException(VERSION_TEXT + ZSTD_VERSION + " is not supported: it uses ZSTD");
+            throw new GeometryDataException(VERSION_TEXT + ZSTD_VERSION + " is not supported: it uses ZSTD");
         }
     }
 
@@ -435,7 +435,7 @@ public class SPZLoader extends GeometryLoader {
     /**
      * Iterator that reads the splats in chunks.
      */
-    private final class SPZLoaderIterator implements GeometryLoaderIterator {
+    private final class SPZLoaderIterator implements DataChunkIterator {
 
         /**
          * Version of the file.
@@ -485,37 +485,37 @@ public class SPZLoader extends GeometryLoader {
         /**
          * Listener notified when this iterator finishes.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Constructor. Reads and checks the header.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the header is not valid or the file is too short.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the header is not valid or the file is too short.
          */
-        SPZLoaderIterator() throws IOException, LoaderException {
+        SPZLoaderIterator() throws IOException, GeometryDataException {
             final var length = data.length();
             if (length < HEADER_SIZE) {
-                throw new LoaderException("Truncated SPZ header");
+                throw new GeometryDataException("Truncated SPZ header");
             }
             final var header = new byte[HEADER_SIZE];
             data.seek(0);
             data.readFully(header);
             final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
             if (buffer.getInt() != SPZFormat.MAGIC) {
-                throw new LoaderException("Not an SPZ file: invalid magic number");
+                throw new GeometryDataException("Not an SPZ file: invalid magic number");
             }
             version = buffer.getInt();
             if (version >= ZSTD_VERSION) {
-                throw new LoaderException(VERSION_TEXT + version + " is not supported");
+                throw new GeometryDataException(VERSION_TEXT + version + " is not supported");
             }
             if (version < MIN_VERSION) {
-                throw new LoaderException("Unknown SPZ version " + version);
+                throw new GeometryDataException("Unknown SPZ version " + version);
             }
             count = buffer.getInt() & INT_MASK;
             degree = buffer.get() & BYTE_MASK;
             if (degree > GaussianSplats.MAX_DEGREE) {
-                throw new LoaderException("Unsupported degree of the harmonics: " + degree);
+                throw new GeometryDataException("Unsupported degree of the harmonics: " + degree);
             }
             fractionalBits = buffer.get() & BYTE_MASK;
             final var flags = buffer.get() & BYTE_MASK;
@@ -534,7 +534,8 @@ public class SPZLoader extends GeometryLoader {
             }
             final var hasExtensions = (flags & EXTENSIONS_FLAG) != 0;
             if (position > length || !hasExtensions && position != length) {
-                throw new LoaderException("The number of splats (" + count + ") does not match the size of the file");
+                throw new GeometryDataException("The number of splats (" + count
+                        + ") does not match the size of the file");
             }
             antialiased = (flags & ANTIALIASED_FLAG) != 0;
             harmonicsDegree = degree;
@@ -556,11 +557,11 @@ public class SPZLoader extends GeometryLoader {
          *
          * @return chunk of points.
          * @throws NotAvailableException if no more splats are available.
-         * @throws LoaderException       if the file is truncated.
+         * @throws GeometryDataException if the file is truncated.
          * @throws IOException           if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (fileAccess == null || hasNext() && data == null) {
                 throw new IOException();
             }
@@ -575,7 +576,7 @@ public class SPZLoader extends GeometryLoader {
          *
          * @param listener listener to be set.
          */
-        void setListener(final GeometryLoaderIteratorListener listener) {
+        void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -583,10 +584,10 @@ public class SPZLoader extends GeometryLoader {
          * Reads the next chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);
             final var coords = new float[AXES * points];
             final var colors = new short[AXES * points];

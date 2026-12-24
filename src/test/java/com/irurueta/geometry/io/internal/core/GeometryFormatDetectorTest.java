@@ -17,9 +17,9 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.BinaryWriter;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.DataChunkIterator;
 import com.irurueta.geometry.io.GeometryFormat;
 import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.GeometryLoaderIterator;
 import com.irurueta.geometry.io.OBJLoader;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
@@ -1262,7 +1262,7 @@ class GeometryFormatDetectorTest {
         chunk.setIndicesData(new int[]{0, 1, 2});
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, false).when(iterator).hasNext();
         doReturn(chunk).when(iterator).next();
         doReturn(iterator).when(source).load();

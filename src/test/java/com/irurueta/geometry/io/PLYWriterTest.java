@@ -839,11 +839,11 @@ class PLYWriterTest {
     void write_whenLoaderFails_deletesTemporaryFileAndUnlocks() throws Exception {
         final var folder = Files.createDirectory(tempDir.resolve("staging"));
         final var loader = mock(GeometryLoader.class);
-        doThrow(new LoaderException()).when(loader).load();
+        doThrow(new GeometryDataException()).when(loader).load();
         final var writer = new PLYWriter(loader, new ByteArrayOutputStream());
         writer.setTemporaryFolder(folder.toFile());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
         try (var files = Files.list(folder)) {
@@ -904,12 +904,12 @@ class PLYWriterTest {
      * Checks that an inconsistent chunk makes writing fail.
      */
     @Test
-    void write_whenChunkIsNotConsistent_throwsLoaderException() {
+    void write_whenChunkIsNotConsistent_throwsGeometryDataException() {
         final var chunk = triangle(0.0f);
         chunk.setNormalsData(new float[]{0, 0, 1});
         final var writer = new PLYWriter(createLoader(chunk), new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(writer.isLocked());
     }
 
@@ -1046,7 +1046,7 @@ class PLYWriterTest {
         final var loader = mock(GeometryLoader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
-            doReturn(new GeometryLoaderIterator() {
+            doReturn(new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

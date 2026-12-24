@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.XmlReaders;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,8 +27,8 @@ import javax.xml.stream.XMLStreamReader;
 
 /**
  * Cursor over one XML part of a 3MF package, used by {@link ThreeMFModelReader}. It walks the children of an element,
- * skips what is not understood and reads typed attributes. Every error is a {@link LoaderException} that names the
- * line and the part, including malformed XML.
+ * skips what is not understood and reads typed attributes. Every error is a {@link GeometryDataException} that names
+ * the line and the part, including malformed XML.
  */
 final class ThreeMFXml implements AutoCloseable {
 
@@ -123,16 +123,16 @@ final class ThreeMFXml implements AutoCloseable {
      * @param entryName name of the entry of the part.
      * @param partKey   key of the part in the object keys.
      * @return cursor, before the root element.
-     * @throws LoaderException if the part is missing or its XML is malformed (also a DTD).
+     * @throws GeometryDataException if the part is missing or its XML is malformed (also a DTD).
      */
     static ThreeMFXml open(final ThreeMFPackage pkg, final String entryName, final String partKey)
-            throws LoaderException {
+            throws GeometryDataException {
         final var input = pkg.open(entryName);
         try {
             return new ThreeMFXml(XmlReaders.newReader(input), input, entryName, partKey);
         } catch (final XMLStreamException | RuntimeException e) {
             closeQuietly(input);
-            throw new LoaderException("Malformed XML in part " + entryName + COLON + e.getMessage(), e);
+            throw new GeometryDataException("Malformed XML in part " + entryName + COLON + e.getMessage(), e);
         }
     }
 
@@ -157,9 +157,9 @@ final class ThreeMFXml implements AutoCloseable {
     /**
      * Moves to the root element.
      *
-     * @throws LoaderException if the XML is malformed or has no element.
+     * @throws GeometryDataException if the XML is malformed or has no element.
      */
-    void nextRoot() throws LoaderException {
+    void nextRoot() throws GeometryDataException {
         while (true) {
             final var event = next();
             if (event == XMLStreamConstants.START_ELEMENT) {
@@ -176,9 +176,9 @@ final class ThreeMFXml implements AutoCloseable {
      * must be consumed ({@link #skip()} or reading all its children) before calling again.
      *
      * @return true if the cursor is at the start of a child, false if the element ended.
-     * @throws LoaderException if the XML is malformed.
+     * @throws GeometryDataException if the XML is malformed.
      */
-    boolean nextChild() throws LoaderException {
+    boolean nextChild() throws GeometryDataException {
         while (true) {
             final var event = next();
             if (event == XMLStreamConstants.START_ELEMENT) {
@@ -196,9 +196,9 @@ final class ThreeMFXml implements AutoCloseable {
     /**
      * Skips the current element with all its content.
      *
-     * @throws LoaderException if the XML is malformed.
+     * @throws GeometryDataException if the XML is malformed.
      */
-    void skip() throws LoaderException {
+    void skip() throws GeometryDataException {
         var depth = 1;
         while (depth > 0) {
             final var event = next();
@@ -237,9 +237,9 @@ final class ThreeMFXml implements AutoCloseable {
      * Registers an identifier of an object or resource.
      *
      * @param id identifier.
-     * @throws LoaderException if the identifier was already used in the part.
+     * @throws GeometryDataException if the identifier was already used in the part.
      */
-    void registerId(final int id) throws LoaderException {
+    void registerId(final int id) throws GeometryDataException {
         if (!ids.add(id)) {
             throw fail("Repeated identifier " + id);
         }
@@ -271,9 +271,9 @@ final class ThreeMFXml implements AutoCloseable {
      *
      * @param name name of the attribute.
      * @return value.
-     * @throws LoaderException if it is missing.
+     * @throws GeometryDataException if it is missing.
      */
-    String required(final String name) throws LoaderException {
+    String required(final String name) throws GeometryDataException {
         final var value = attribute(name);
         if (value == null) {
             throw fail("Missing " + ATTRIBUTE + name + "' in element '" + xml.getLocalName() + "'");
@@ -286,9 +286,9 @@ final class ThreeMFXml implements AutoCloseable {
      *
      * @param name name of the attribute.
      * @return value.
-     * @throws LoaderException if it is missing, is not an integer or is negative.
+     * @throws GeometryDataException if it is missing, is not an integer or is negative.
      */
-    int requiredId(final String name) throws LoaderException {
+    int requiredId(final String name) throws GeometryDataException {
         final var value = parseInt(name, required(name));
         if (value < 0) {
             throw fail(ATTRIBUTE + name + "' must not be negative: " + value);
@@ -302,9 +302,9 @@ final class ThreeMFXml implements AutoCloseable {
      * @param name         name of the attribute.
      * @param defaultValue value if it is missing.
      * @return value.
-     * @throws LoaderException if it is not an integer.
+     * @throws GeometryDataException if it is not an integer.
      */
-    int optionalInt(final String name, final int defaultValue) throws LoaderException {
+    int optionalInt(final String name, final int defaultValue) throws GeometryDataException {
         final var value = attribute(name);
         return value == null ? defaultValue : parseInt(name, value);
     }
@@ -314,9 +314,9 @@ final class ThreeMFXml implements AutoCloseable {
      *
      * @param name name of the attribute.
      * @return values.
-     * @throws LoaderException if it is missing or any value is not an integer.
+     * @throws GeometryDataException if it is missing or any value is not an integer.
      */
-    int[] intList(final String name) throws LoaderException {
+    int[] intList(final String name) throws GeometryDataException {
         final var text = required(name).strip();
         final var tokens = text.isEmpty() ? new String[0] : text.split(SPACES);
         final var result = new int[tokens.length];
@@ -331,9 +331,9 @@ final class ThreeMFXml implements AutoCloseable {
      *
      * @param name name of the attribute.
      * @return value.
-     * @throws LoaderException if it is missing, is not a number or is not finite as a float.
+     * @throws GeometryDataException if it is missing, is not a number or is not finite as a float.
      */
-    float requiredFloat(final String name) throws LoaderException {
+    float requiredFloat(final String name) throws GeometryDataException {
         final var text = required(name).strip();
         final double value;
         try {
@@ -363,8 +363,8 @@ final class ThreeMFXml implements AutoCloseable {
      * @param message description of the problem.
      * @return exception to be thrown.
      */
-    LoaderException fail(final String message) {
-        return new LoaderException(message + AT_LINE + getLine() + OF_PART + entryName);
+    GeometryDataException fail(final String message) {
+        return new GeometryDataException(message + AT_LINE + getLine() + OF_PART + entryName);
     }
 
     /**
@@ -374,23 +374,24 @@ final class ThreeMFXml implements AutoCloseable {
      * @param cause   cause.
      * @return exception to be thrown.
      */
-    LoaderException fail(final String message, final Throwable cause) {
-        return new LoaderException(message + AT_LINE + getLine() + OF_PART + entryName, cause);
+    GeometryDataException fail(final String message, final Throwable cause) {
+        return new GeometryDataException(message + AT_LINE + getLine() + OF_PART + entryName, cause);
     }
 
     /**
      * Reads the next event.
      *
      * @return event.
-     * @throws LoaderException if the XML is malformed.
+     * @throws GeometryDataException if the XML is malformed.
      */
-    private int next() throws LoaderException {
+    private int next() throws GeometryDataException {
         try {
             return xml.next();
         } catch (final XMLStreamException e) {
             final var location = e.getLocation();
             final var line = location != null ? location.getLineNumber() : getLine();
-            throw new LoaderException("Malformed XML" + AT_LINE + line + OF_PART + entryName + COLON + e.getMessage(),
+            throw new GeometryDataException("Malformed XML" + AT_LINE + line + OF_PART + entryName + COLON
+                    + e.getMessage(),
                     e);
         }
     }
@@ -401,9 +402,9 @@ final class ThreeMFXml implements AutoCloseable {
      * @param name  name of the attribute, for the message.
      * @param value text.
      * @return value.
-     * @throws LoaderException if it is not an integer.
+     * @throws GeometryDataException if it is not an integer.
      */
-    private int parseInt(final String name, final String value) throws LoaderException {
+    private int parseInt(final String name, final String value) throws GeometryDataException {
         try {
             return Integer.parseInt(value.strip());
         } catch (final NumberFormatException e) {

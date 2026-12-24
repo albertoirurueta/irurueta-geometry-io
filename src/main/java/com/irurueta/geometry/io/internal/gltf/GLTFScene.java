@@ -19,7 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.Quaternion;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -108,12 +108,12 @@ public final class GLTFScene {
      * @param scenes       root nodes of each scene.
      * @param defaultScene index of the default scene or {@link #NONE}.
      * @return instances in depth-first order.
-     * @throws LoaderException if an index is out of range, a node is reached more than once (which includes any
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once (which includes any
      *                         cycle) or there are nodes but no root.
      */
     public static List<Instance> flatten(
             final List<Node> nodes, final List<Mesh> meshes, final List<int[]> scenes, final int defaultScene)
-            throws LoaderException {
+            throws GeometryDataException {
         final var result = new ArrayList<Instance>();
         if (nodes.isEmpty()) {
             for (var m = 0; m < meshes.size(); m++) {
@@ -141,7 +141,7 @@ public final class GLTFScene {
             final var global = multiply(parent, localMatrix(node));
             if (node.mesh() != NONE) {
                 if (node.mesh() < 0 || node.mesh() >= meshes.size()) {
-                    throw new LoaderException(NODE + index + " refers to a missing mesh " + node.mesh());
+                    throw new GeometryDataException(NODE + index + " refers to a missing mesh " + node.mesh());
                 }
                 addInstances(result, meshes, node.mesh(), node.name(), global, index);
             }
@@ -179,9 +179,9 @@ public final class GLTFScene {
      *
      * @param matrix 16 values in column-major order.
      * @return transformation, or null if the matrix is the identity.
-     * @throws LoaderException if the matrix cannot be a transformation.
+     * @throws GeometryDataException if the matrix cannot be a transformation.
      */
-    public static ProjectiveTransformation3D transformOf(final double[] matrix) throws LoaderException {
+    public static ProjectiveTransformation3D transformOf(final double[] matrix) throws GeometryDataException {
         var identity = true;
         for (var i = 0; i < MATRIX_LENGTH && identity; i++) {
             identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);
@@ -194,7 +194,7 @@ public final class GLTFScene {
             result.fromArray(matrix, true);
             return new ProjectiveTransformation3D(result);
         } catch (final WrongSizeException | IllegalArgumentException e) {
-            throw new LoaderException("The matrix is not a transformation", e);
+            throw new GeometryDataException("The matrix is not a transformation", e);
         }
     }
 
@@ -235,14 +235,14 @@ public final class GLTFScene {
      * @param scenes       root nodes of each scene.
      * @param defaultScene index of the default scene or {@link #NONE}.
      * @return root nodes.
-     * @throws LoaderException if the scene is out of range, or there are no roots.
+     * @throws GeometryDataException if the scene is out of range, or there are no roots.
      */
     private static int[] rootsOf(final List<Node> nodes, final List<int[]> scenes, final int defaultScene)
-            throws LoaderException {
+            throws GeometryDataException {
         if (!scenes.isEmpty()) {
             final var index = defaultScene == NONE ? 0 : defaultScene;
             if (index < 0 || index >= scenes.size()) {
-                throw new LoaderException("Scene " + defaultScene + DOES_NOT_EXIST);
+                throw new GeometryDataException("Scene " + defaultScene + DOES_NOT_EXIST);
             }
             return scenes.get(index);
         }
@@ -262,7 +262,7 @@ public final class GLTFScene {
             }
         }
         if (roots.isEmpty()) {
-            throw new LoaderException("The nodes have no root: they contain a cycle");
+            throw new GeometryDataException("The nodes have no root: they contain a cycle");
         }
         return roots.stream().mapToInt(Integer::intValue).toArray();
     }
@@ -273,14 +273,14 @@ public final class GLTFScene {
      * @param index   node index.
      * @param count   number of nodes.
      * @param visited reached nodes.
-     * @throws LoaderException if the index is out of range or the node was already reached.
+     * @throws GeometryDataException if the index is out of range or the node was already reached.
      */
-    private static void reach(final int index, final int count, final boolean[] visited) throws LoaderException {
+    private static void reach(final int index, final int count, final boolean[] visited) throws GeometryDataException {
         if (index < 0 || index >= count) {
-            throw new LoaderException(NODE + index + DOES_NOT_EXIST);
+            throw new GeometryDataException(NODE + index + DOES_NOT_EXIST);
         }
         if (visited[index]) {
-            throw new LoaderException(NODE + index + " is reached more than once (or is part of a cycle)");
+            throw new GeometryDataException(NODE + index + " is reached more than once (or is part of a cycle)");
         }
         visited[index] = true;
     }

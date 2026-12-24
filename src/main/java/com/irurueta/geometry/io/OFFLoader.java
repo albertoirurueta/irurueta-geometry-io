@@ -44,7 +44,7 @@ import java.util.Locale;
  * <li>A file without faces is a point cloud: each vertex is returned as a point.</li>
  * </ul>
  * Coordinates are returned as stored. Material names are not kept and there are no textures. The binary encoding
- * ({@code OFF BINARY}), {@code 4OFF} and {@code nOFF} are not supported and give a {@link LoaderException}, as do
+ * ({@code OFF BINARY}), {@code 4OFF} and {@code nOFF} are not supported and give a {@link GeometryDataException}, as do
  * truncated files, wrong counts, and face indices out of range. Vertices are staged in temporary files, so memory does
  * not depend on the size of the file.
  */
@@ -256,9 +256,9 @@ public class OFFLoader extends AbstractStagedLoader {
 
     /**
      * Determines if provided file is a valid file that can be read by this loader.
-     * A file is valid if it starts with the keyword of the format (see {@link OFFFormat#isOffHead(byte[], int)}) or, when its
-     * name has the extension {@code .off}, with a line of 2 or 3 counts. The file access is left at the start of the
-     * file, so the file can be validated several times and loaded afterwards.
+     * A file is valid if it starts with the keyword of the format (see {@link OFFFormat#isOffHead(byte[], int)}) or,
+     * when its name has the extension {@code .off}, with a line of 2 or 3 counts. The file access is left at the start
+     * of the file, so the file can be validated several times and loaded afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -283,11 +283,11 @@ public class OFFLoader extends AbstractStagedLoader {
      *
      * @param progress object to notify the progress of reading.
      * @return scene with the staged mesh.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted or cannot be interpreted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
      */
     @Override
-    StagedScene stage(final Progress progress) throws IOException, LoaderException {
+    StagedScene stage(final Progress progress) throws IOException, GeometryDataException {
         final var scene = new StagedScene();
         try (var stager = new MeshStager<Integer>(MAX_BUFFERED_INTS)) {
             fileAccess.seek(0);
@@ -302,7 +302,7 @@ public class OFFLoader extends AbstractStagedLoader {
             }
             scene.add(mesh, null, null, null);
             return scene;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             scene.close();
             throw e;
         }
@@ -476,12 +476,12 @@ public class OFFLoader extends AbstractStagedLoader {
          * Receives a number with a decimal point or exponent.
          *
          * @param value value.
-         * @throws LoaderException if the value is not finite.
+         * @throws GeometryDataException if the value is not finite.
          */
         @Override
-        public void onDouble(final double value) throws LoaderException {
+        public void onDouble(final double value) throws GeometryDataException {
             if (!Double.isFinite(value)) {
-                throw new LoaderException("OFF values must be finite");
+                throw new GeometryDataException("OFF values must be finite");
             }
             push(value, true);
         }
@@ -491,10 +491,10 @@ public class OFFLoader extends AbstractStagedLoader {
          *
          * @return staged mesh, or null if the file has colours of faces and this parser does not index colours by
          * corner (then {@link #restartComponents} tells the components to use in the next attempt).
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is corrupted or cannot be interpreted.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
          */
-        StagedMesh<Integer> run() throws IOException, LoaderException {
+        StagedMesh<Integer> run() throws IOException, GeometryDataException {
             readHeader();
             stager.beginMesh(null, faceColors ? COLOR_CORNER_INTS : 1);
             if (hasNormals) {
@@ -572,12 +572,12 @@ public class OFFLoader extends AbstractStagedLoader {
          * Reads the next line with content and splits it in numbers.
          *
          * @param what description of what is expected, for the message.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends or the line is not made of numbers.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends or the line is not made of numbers.
          */
-        private void nextValues(final String what) throws IOException, LoaderException {
+        private void nextValues(final String what) throws IOException, GeometryDataException {
             if (!nextLine()) {
-                throw new LoaderException("OFF file truncated: " + what + " expected");
+                throw new GeometryDataException("OFF file truncated: " + what + " expected");
             }
             tokenize();
         }
@@ -585,9 +585,9 @@ public class OFFLoader extends AbstractStagedLoader {
         /**
          * Splits the current line in numbers.
          *
-         * @throws LoaderException if the line is not made of numbers.
+         * @throws GeometryDataException if the line is not made of numbers.
          */
-        private void tokenize() throws LoaderException {
+        private void tokenize() throws GeometryDataException {
             valueCount = 0;
             tokenizer.accept(chars, 0, charCount);
             tokenizer.end();
@@ -596,12 +596,12 @@ public class OFFLoader extends AbstractStagedLoader {
         /**
          * Reads the keyword and the counts.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the header is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the header is not valid.
          */
-        private void readHeader() throws IOException, LoaderException {
+        private void readHeader() throws IOException, GeometryDataException {
             if (!nextLine()) {
-                throw new LoaderException("Empty OFF file");
+                throw new GeometryDataException("Empty OFF file");
             }
             final var line = new String(chars, 0, charCount).strip();
             var p = 0;
@@ -618,12 +618,12 @@ public class OFFLoader extends AbstractStagedLoader {
                 p++;
             }
             if (line.startsWith(OFFFormat.KEYWORD, p + 1) && (line.charAt(p) == '4' || line.charAt(p) == 'n')) {
-                throw new LoaderException("4OFF and nOFF files are not supported");
+                throw new GeometryDataException("4OFF and nOFF files are not supported");
             }
             if (line.startsWith(OFFFormat.KEYWORD, p)) {
                 final var rest = line.substring(p + OFFFormat.KEYWORD.length()).strip();
                 if (rest.regionMatches(true, 0, BINARY, 0, BINARY.length())) {
-                    throw new LoaderException("Binary OFF files are not supported");
+                    throw new GeometryDataException("Binary OFF files are not supported");
                 }
                 if (rest.isEmpty()) {
                     nextValues("counts");
@@ -635,7 +635,7 @@ public class OFFLoader extends AbstractStagedLoader {
                 // no keyword
                 tokenize();
             } else {
-                throw new LoaderException("Not an OFF file: keyword not found");
+                throw new GeometryDataException("Not an OFF file: keyword not found");
             }
             readCounts();
         }
@@ -656,19 +656,19 @@ public class OFFLoader extends AbstractStagedLoader {
         /**
          * Reads the counts from the values of the current line.
          *
-         * @throws LoaderException if the counts are not valid.
+         * @throws GeometryDataException if the counts are not valid.
          */
-        private void readCounts() throws LoaderException {
+        private void readCounts() throws GeometryDataException {
             if (valueCount < MIN_COUNTS) {
-                throw new LoaderException("OFF counts of vertices and faces expected");
+                throw new GeometryDataException("OFF counts of vertices and faces expected");
             }
             for (var i = 0; i < Math.min(valueCount, MAX_COUNTS); i++) {
                 if (decimals[i] || values[i] < 0) {
-                    throw new LoaderException("OFF counts must be non-negative integers");
+                    throw new GeometryDataException("OFF counts must be non-negative integers");
                 }
             }
             if (values[0] > Integer.MAX_VALUE) {
-                throw new LoaderException("OFF files with more than " + Integer.MAX_VALUE + " vertices are not "
+                throw new GeometryDataException("OFF files with more than " + Integer.MAX_VALUE + " vertices are not "
                         + "supported");
             }
             vertexCount = (long) values[0];
@@ -678,10 +678,10 @@ public class OFFLoader extends AbstractStagedLoader {
         /**
          * Reads and stages the vertices.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated or a vertex is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated or a vertex is not valid.
          */
-        private void readVertices() throws IOException, LoaderException {
+        private void readVertices() throws IOException, GeometryDataException {
             final var pointsOnly = faceCount == 0;
             final var minimum = COORDS + (hasNormals ? COORDS : 0) + (hasTextures ? TEXTURE_VALUES : 0)
                     + (hasColors ? RGB : 0);
@@ -689,7 +689,7 @@ public class OFFLoader extends AbstractStagedLoader {
             for (var i = 0L; i < vertexCount; i++) {
                 nextValues("vertex " + i);
                 if (valueCount < minimum) {
-                    throw new LoaderException("OFF vertex " + i + " has too few values");
+                    throw new GeometryDataException("OFF vertex " + i + " has too few values");
                 }
                 stager.addPosition((float) values[0], (float) values[1], (float) values[2]);
                 var next = COORDS;
@@ -763,14 +763,14 @@ public class OFFLoader extends AbstractStagedLoader {
          * Reads and stages the faces.
          *
          * @return false if there is a colour of a face and colours are not indexed by corner.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is truncated or a face is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated or a face is not valid.
          */
-        private boolean readFaces() throws IOException, LoaderException {
+        private boolean readFaces() throws IOException, GeometryDataException {
             for (var j = 0L; j < faceCount; j++) {
                 nextValues("face " + j);
                 if (decimals[0] || values[0] < 1 || values[0] >= valueCount) {
-                    throw new LoaderException(FACE_MESSAGE + j + " has an invalid number of corners");
+                    throw new GeometryDataException(FACE_MESSAGE + j + " has an invalid number of corners");
                 }
                 final var n = (int) values[0];
                 final var colorValues = Math.min(RGBA, valueCount - 1 - n);
@@ -790,11 +790,11 @@ public class OFFLoader extends AbstractStagedLoader {
          * @param face        index of the face.
          * @param n           number of corners.
          * @param colorValues number of values of the colour of the face, or 0 if it has no colour.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if an index is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if an index is not valid.
          */
         private void stageFace(final long face, final int n, final int colorValues)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             final var ints = faceColors ? COLOR_CORNER_INTS : 1;
             if (corners.length < n * ints) {
                 corners = new int[n * ints];
@@ -807,7 +807,7 @@ public class OFFLoader extends AbstractStagedLoader {
             for (var i = 0; i < n; i++) {
                 final var index = values[1 + i];
                 if (decimals[1 + i] || index < 0 || index >= vertexCount) {
-                    throw new LoaderException(FACE_MESSAGE + face + " has an index out of range");
+                    throw new GeometryDataException(FACE_MESSAGE + face + " has an index out of range");
                 }
                 corners[i * ints] = (int) index;
                 if (faceColors) {

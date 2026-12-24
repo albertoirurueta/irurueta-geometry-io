@@ -382,7 +382,7 @@ public class BundlerLoader extends SfMLoader {
         checkCanValidateFile();
         try (var lines = openBundle()) {
             return lines.cameras >= 0;
-        } catch (final IOException | LoaderException e) {
+        } catch (final IOException | GeometryDataException e) {
             return false;
         }
     }
@@ -391,14 +391,14 @@ public class BundlerLoader extends SfMLoader {
      * Gets the number of images, which is the number of registered cameras.
      *
      * @return number of images.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getImageCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         return cameras().size();
     }
@@ -407,14 +407,14 @@ public class BundlerLoader extends SfMLoader {
      * Gets the number of sparse points.
      *
      * @return number of points.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
     public synchronized long getPointCount()
-            throws LockedException, NotReadyException, IOException, LoaderException {
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
         checkIdle();
         readHeader();
         return pointTotal;
@@ -444,13 +444,13 @@ public class BundlerLoader extends SfMLoader {
      * Starts loading the sparse points.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
-     * @throws LockedException   raised if this instance is locked.
-     * @throws NotReadyException raised if no file has been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   if the file is malformed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareLoading();
 
         final var iterator = loadReleasingLockOnFailure(BundlerLoaderIterator::new);
@@ -468,11 +468,11 @@ public class BundlerLoader extends SfMLoader {
      * Reads the registered cameras.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected List<SfMCamera> readCameras() throws IOException, LoaderException {
+    protected List<SfMCamera> readCameras() throws IOException, GeometryDataException {
         return cameras();
     }
 
@@ -480,11 +480,11 @@ public class BundlerLoader extends SfMLoader {
      * Opens an iterator over the images.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMImageIterator openImages() throws IOException, LoaderException {
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
         final var count = cameras().size();
         final var names = names();
         final var lines = openBundle();
@@ -495,11 +495,11 @@ public class BundlerLoader extends SfMLoader {
      * Opens an iterator over the tracks.
      *
      * @return iterator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Override
-    protected SfMTrackIterator openTracks() throws IOException, LoaderException {
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
         final var slots = new SfMCamera[(int) Math.min(readCameraTotal(), Integer.MAX_VALUE)];
         for (final var camera : cameras()) {
             slots[(int) camera.getId()] = camera;
@@ -508,7 +508,7 @@ public class BundlerLoader extends SfMLoader {
         try {
             lines.skip(lines.cameras * CAMERA_LINES);
             return new TrackIterator(lines, slots);
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             lines.close();
             throw e;
         }
@@ -579,15 +579,15 @@ public class BundlerLoader extends SfMLoader {
      * Opens the file positioned at the first camera, after checking its header.
      *
      * @return lines of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
      */
-    private BundleLines openBundle() throws IOException, LoaderException {
+    private BundleLines openBundle() throws IOException, GeometryDataException {
         final var lines = new BundleLines(createFileAccess(file), file.length());
         try {
             lines.readHeader();
             return lines;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             lines.close();
             throw e;
         }
@@ -596,10 +596,10 @@ public class BundlerLoader extends SfMLoader {
     /**
      * Reads the header, once.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
      */
-    private synchronized void readHeader() throws IOException, LoaderException {
+    private synchronized void readHeader() throws IOException, GeometryDataException {
         if (cameraTotal >= 0) {
             return;
         }
@@ -613,10 +613,10 @@ public class BundlerLoader extends SfMLoader {
      * Gets the number of cameras of the file, registered or not.
      *
      * @return number of cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is malformed.
      */
-    private synchronized long readCameraTotal() throws IOException, LoaderException {
+    private synchronized long readCameraTotal() throws IOException, GeometryDataException {
         readHeader();
         return cameraTotal;
     }
@@ -625,10 +625,10 @@ public class BundlerLoader extends SfMLoader {
      * Gets the registered cameras, reading them once. It does not lock this loader.
      *
      * @return cameras.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private synchronized List<SfMCamera> cameras() throws IOException, LoaderException {
+    private synchronized List<SfMCamera> cameras() throws IOException, GeometryDataException {
         if (registeredCameras != null) {
             return registeredCameras;
         }
@@ -711,17 +711,17 @@ public class BundlerLoader extends SfMLoader {
      *
      * @param word word.
      * @return value.
-     * @throws LoaderException if the word is not a finite number.
+     * @throws GeometryDataException if the word is not a finite number.
      */
-    private static double parseDouble(final String word) throws LoaderException {
+    private static double parseDouble(final String word) throws GeometryDataException {
         try {
             final var value = Double.parseDouble(word);
             if (!Double.isFinite(value)) {
-                throw new LoaderException(INVALID_NUMBER + word);
+                throw new GeometryDataException(INVALID_NUMBER + word);
             }
             return value;
         } catch (final NumberFormatException e) {
-            throw new LoaderException(INVALID_NUMBER + word, e);
+            throw new GeometryDataException(INVALID_NUMBER + word, e);
         }
     }
 
@@ -730,13 +730,13 @@ public class BundlerLoader extends SfMLoader {
      *
      * @param word word.
      * @return value.
-     * @throws LoaderException if the word is not an integer.
+     * @throws GeometryDataException if the word is not an integer.
      */
-    private static long parseLong(final String word) throws LoaderException {
+    private static long parseLong(final String word) throws GeometryDataException {
         try {
             return Long.parseLong(word);
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Invalid integer in Bundler file: " + word, e);
+            throw new GeometryDataException("Invalid integer in Bundler file: " + word, e);
         }
     }
 
@@ -745,12 +745,12 @@ public class BundlerLoader extends SfMLoader {
      *
      * @param line line.
      * @return the three values.
-     * @throws LoaderException if the line does not have three numbers.
+     * @throws GeometryDataException if the line does not have three numbers.
      */
-    private static double[] parseRow(final String line) throws LoaderException {
+    private static double[] parseRow(final String line) throws GeometryDataException {
         final var words = TextLines.split(line);
         if (words.length != AXES) {
-            throw new LoaderException("Malformed Bundler line: " + line);
+            throw new GeometryDataException("Malformed Bundler line: " + line);
         }
         final var values = new double[AXES];
         for (var i = 0; i < AXES; i++) {
@@ -775,10 +775,10 @@ public class BundlerLoader extends SfMLoader {
          *
          * @param lines lines of the file, positioned at the camera.
          * @return values, or null when the camera was not registered ({@code f = 0}).
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the lines are malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the lines are malformed.
          */
-        private static Pose parse(final BundleLines lines) throws IOException, LoaderException {
+        private static Pose parse(final BundleLines lines) throws IOException, GeometryDataException {
             final var head = parseRow(lines.requireLine());
             final var r0 = lines.requireLine();
             final var r1 = lines.requireLine();
@@ -807,7 +807,7 @@ public class BundlerLoader extends SfMLoader {
                 }
                 q = new Quaternion(new MatrixRotation3D(matrix, ROTATION_THRESHOLD));
             } catch (final InvalidRotationMatrixException | WrongSizeException e) {
-                throw new LoaderException("Invalid rotation of a Bundler camera", e);
+                throw new GeometryDataException("Invalid rotation of a Bundler camera", e);
             }
             q.normalize();
             // center = -R^T t
@@ -882,16 +882,16 @@ public class BundlerLoader extends SfMLoader {
          * Reads the next line that is not blank.
          *
          * @return line.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
          */
-        private String requireLine() throws IOException, LoaderException {
+        private String requireLine() throws IOException, GeometryDataException {
             var line = fileAccess.readLine();
             while (line != null && line.isBlank()) {
                 line = fileAccess.readLine();
             }
             if (line == null) {
-                throw new LoaderException("Truncated Bundler file");
+                throw new GeometryDataException("Truncated Bundler file");
             }
             return line;
         }
@@ -900,10 +900,10 @@ public class BundlerLoader extends SfMLoader {
          * Skips lines.
          *
          * @param count number of lines.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends.
          */
-        private void skip(final long count) throws IOException, LoaderException {
+        private void skip(final long count) throws IOException, GeometryDataException {
             for (var i = 0L; i < count; i++) {
                 requireLine();
             }
@@ -912,16 +912,16 @@ public class BundlerLoader extends SfMLoader {
         /**
          * Reads the two lines of the header and checks that the file can hold the cameras and points.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the header is malformed or the file is too short.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the header is malformed or the file is too short.
          */
-        private void readHeader() throws IOException, LoaderException {
+        private void readHeader() throws IOException, GeometryDataException {
             if (!SfMFormat.BUNDLER_MAGIC.equals(requireLine().strip())) {
-                throw new LoaderException("Not a Bundler v0.3 file");
+                throw new GeometryDataException("Not a Bundler v0.3 file");
             }
             final var words = TextLines.split(requireLine());
             if (words.length != 2) {
-                throw new LoaderException("Malformed Bundler counts");
+                throw new GeometryDataException("Malformed Bundler counts");
             }
             final var cameraCount = parseLong(words[0]);
             final var pointCount = parseLong(words[1]);
@@ -929,7 +929,8 @@ public class BundlerLoader extends SfMLoader {
             if (cameraCount < 0 || pointCount < 0 || cameraCount > available / CAMERA_MIN_BYTES
                     || pointCount > available / POINT_MIN_BYTES
                     || cameraCount * CAMERA_MIN_BYTES + pointCount * POINT_MIN_BYTES > available) {
-                throw new LoaderException("Truncated Bundler file: it cannot hold " + cameraCount + " cameras and "
+                throw new GeometryDataException("Truncated Bundler file: it cannot hold " + cameraCount
+                        + " cameras and "
                         + pointCount + " points");
             }
             cameras = cameraCount;
@@ -966,27 +967,27 @@ public class BundlerLoader extends SfMLoader {
          * Reads the three lines of a point.
          *
          * @param lines lines of the file, positioned at the point.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the lines are malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the lines are malformed.
          */
-        private void parse(final BundleLines lines) throws IOException, LoaderException {
+        private void parse(final BundleLines lines) throws IOException, GeometryDataException {
             final var position = parseRow(lines.requireLine());
             System.arraycopy(position, 0, xyz, 0, AXES);
             final var color = TextLines.split(lines.requireLine());
             if (color.length != AXES) {
-                throw new LoaderException("Malformed Bundler colour");
+                throw new GeometryDataException("Malformed Bundler colour");
             }
             for (var i = 0; i < AXES; i++) {
                 final var component = parseLong(color[i]);
                 if (component < 0 || component > MAX_COLOR) {
-                    throw new LoaderException("Invalid Bundler colour: " + component);
+                    throw new GeometryDataException("Invalid Bundler colour: " + component);
                 }
                 rgb[i] = (int) component;
             }
             views = TextLines.split(lines.requireLine());
             final var count = views.length > 0 ? parseLong(views[0]) : -1L;
             if (count < 0 || count > Integer.MAX_VALUE || views.length != 1 + VIEW_WORDS * count) {
-                throw new LoaderException("Malformed Bundler views");
+                throw new GeometryDataException("Malformed Bundler views");
             }
             length = (int) count;
         }
@@ -997,7 +998,7 @@ public class BundlerLoader extends SfMLoader {
     /**
      * Iterator over the chunks of points.
      */
-    private final class BundlerLoaderIterator implements GeometryLoaderIterator {
+    private final class BundlerLoaderIterator implements DataChunkIterator {
 
         /**
          * Lines of the file, null once released.
@@ -1037,21 +1038,21 @@ public class BundlerLoader extends SfMLoader {
         /**
          * Listener notified when the iterator finishes.
          */
-        private GeometryLoaderIteratorListener iteratorListener;
+        private DataChunkIteratorListener iteratorListener;
 
         /**
          * Constructor. It positions the file access at the first point.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private BundlerLoaderIterator() throws IOException, LoaderException {
+        private BundlerLoaderIterator() throws IOException, GeometryDataException {
             fileLength = file.length();
             lines = openBundle();
             try {
                 lines.skip(lines.cameras * CAMERA_LINES);
                 remaining = lines.points;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 release();
                 throw e;
             }
@@ -1069,7 +1070,7 @@ public class BundlerLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
             if (remaining <= 0) {
                 throw new NotAvailableException();
             }
@@ -1081,7 +1082,7 @@ public class BundlerLoader extends SfMLoader {
          *
          * @param newListener listener.
          */
-        private void setListener(final GeometryLoaderIteratorListener newListener) {
+        private void setListener(final DataChunkIteratorListener newListener) {
             this.iteratorListener = newListener;
         }
 
@@ -1102,10 +1103,10 @@ public class BundlerLoader extends SfMLoader {
          * Reads a chunk.
          *
          * @return chunk.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
          */
-        private DataChunk readNextChunk() throws IOException, LoaderException {
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
             try {
                 final var count = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);
                 final var coordinates = new float[AXES * count];
@@ -1139,7 +1140,7 @@ public class BundlerLoader extends SfMLoader {
                     }
                 }
                 return chunk;
-            } catch (final IOException | LoaderException | RuntimeException e) {
+            } catch (final IOException | GeometryDataException | RuntimeException e) {
                 remaining = 0;
                 release();
                 throw e;
@@ -1215,15 +1216,15 @@ public class BundlerLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMImage next() throws LoaderException, IOException {
+        public SfMImage next() throws GeometryDataException, IOException {
             if (remaining <= 0) {
-                throw new LoaderException("No more images");
+                throw new GeometryDataException("No more images");
             }
             var pose = Pose.parse(lines);
             while (pose == null) {
                 index++;
                 if (index >= lines.cameras) {
-                    throw new LoaderException("Truncated Bundler cameras");
+                    throw new GeometryDataException("Truncated Bundler cameras");
                 }
                 pose = Pose.parse(lines);
             }
@@ -1300,9 +1301,9 @@ public class BundlerLoader extends SfMLoader {
          * {@inheritDoc}
          */
         @Override
-        public SfMTrack next() throws LoaderException, IOException {
+        public SfMTrack next() throws GeometryDataException, IOException {
             if (remaining <= 0) {
-                throw new LoaderException("No more tracks");
+                throw new GeometryDataException("No more tracks");
             }
             row.parse(lines);
             final var count = row.length;
@@ -1314,11 +1315,11 @@ public class BundlerLoader extends SfMLoader {
                 final var base = 1 + VIEW_WORDS * i;
                 final var image = parseLong(row.views[base]);
                 if (image < 0 || image >= cameras.length || cameras[(int) image] == null) {
-                    throw new LoaderException("Invalid camera in Bundler point " + index);
+                    throw new GeometryDataException("Invalid camera in Bundler point " + index);
                 }
                 final var feature = parseLong(row.views[base + VIEW_KEY]);
                 if (feature < 0 || feature > Integer.MAX_VALUE) {
-                    throw new LoaderException("Invalid feature index in Bundler point " + index);
+                    throw new GeometryDataException("Invalid feature index in Bundler point " + index);
                 }
                 final var camera = cameras[(int) image];
                 imageIds[i] = image;

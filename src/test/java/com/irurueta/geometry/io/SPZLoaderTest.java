@@ -428,7 +428,7 @@ class SPZLoaderTest {
         final var file = temp.resolve("v4.spz");
         Files.write(file, header(VERSION_4, COUNT, 0, 0, 0));
         try (var loader = new SPZLoader(file.toFile())) {
-            final var e = assertThrows(LoaderException.class, loader::load);
+            final var e = assertThrows(GeometryDataException.class, loader::load);
             assertEquals("SPZ version 4 is not supported: it uses ZSTD", e.getMessage());
             assertFalse(loader.isLocked());
         }
@@ -442,11 +442,11 @@ class SPZLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("badVersions")
-    void load_whenUnsupportedVersion_throwsLoaderException(final int version) throws Exception {
+    void load_whenUnsupportedVersion_throwsGeometryDataException(final int version) throws Exception {
         final var file = temp.resolve("v.spz");
         Files.write(file, gzip(header(version, 1, 0, FRACTIONAL_BITS, 0)));
         try (var loader = new SPZLoader(file.toFile())) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
         }
     }
 
@@ -458,12 +458,12 @@ class SPZLoaderTest {
      */
     @ParameterizedTest
     @MethodSource("badCounts")
-    void load_whenCountDoesNotMatchSize_throwsLoaderException(final int count) throws Exception {
+    void load_whenCountDoesNotMatchSize_throwsGeometryDataException(final int count) throws Exception {
         final var random = new Random(SEED);
         final var fixture = fixture(random, VERSION_3, 0, COUNT, 0);
         final var file = write(fixture, VERSION_3, 0, 0, count, FRACTIONAL_BITS);
         try (var loader = new SPZLoader(file)) {
-            assertThrows(LoaderException.class, loader::load);
+            assertThrows(GeometryDataException.class, loader::load);
             assertFalse(loader.isLocked());
         }
     }
@@ -474,14 +474,14 @@ class SPZLoaderTest {
      * @throws Exception if the loader fails.
      */
     @Test
-    void load_whenInvalidDegreeOrMagic_throwsLoaderException() throws Exception {
+    void load_whenInvalidDegreeOrMagic_throwsGeometryDataException() throws Exception {
         final var degree = temp.resolve("degree.spz");
         Files.write(degree, gzip(header(VERSION_3, 0, BAD_DEGREE, FRACTIONAL_BITS, 0)));
         final var magic = temp.resolve("magic.spz");
         Files.write(magic, gzip(new byte[HEADER_SIZE]));
         try (var a = new SPZLoader(degree.toFile()); var b = new SPZLoader(magic.toFile())) {
-            assertThrows(LoaderException.class, a::load);
-            assertThrows(LoaderException.class, b::load);
+            assertThrows(GeometryDataException.class, a::load);
+            assertThrows(GeometryDataException.class, b::load);
         }
     }
 
@@ -491,7 +491,7 @@ class SPZLoaderTest {
      * @throws Exception if the loader fails.
      */
     @Test
-    void load_whenTruncated_throwsLoaderException() throws Exception {
+    void load_whenTruncated_throwsGeometryDataException() throws Exception {
         final var random = new Random(SEED);
         final var shortHeader = temp.resolve("short.spz");
         Files.write(shortHeader, gzip(new byte[HEADER_SIZE / 2]));
@@ -504,9 +504,9 @@ class SPZLoaderTest {
         try (var a = new SPZLoader(shortHeader.toFile());
              var b = new SPZLoader(cut.toFile());
              var c = new SPZLoader(notGzip.toFile())) {
-            assertThrows(LoaderException.class, a::load);
-            assertThrows(LoaderException.class, b::load);
-            assertThrows(LoaderException.class, c::load);
+            assertThrows(GeometryDataException.class, a::load);
+            assertThrows(GeometryDataException.class, b::load);
+            assertThrows(GeometryDataException.class, c::load);
         }
     }
 

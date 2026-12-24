@@ -1015,7 +1015,7 @@ class USDZWriterTest {
                 writer.setPackaged(false);
             }
 
-            assertThrows(LoaderException.class, writer::write, name);
+            assertThrows(GeometryDataException.class, writer::write, name);
 
             assertFalse(writer.isLocked(), name);
             assertFalse(file.exists(), name);
@@ -1275,7 +1275,8 @@ class USDZWriterTest {
     }
 
     /**
-     * Checks that the base color of the material multiplies the translucent colors of a chunk, and that nothing is lost.
+     * Checks that the base color of the material multiplies the translucent colors of a chunk, and that nothing is
+     * lost.
      *
      * @throws Exception if writing fails.
      */
@@ -1538,7 +1539,7 @@ class USDZWriterTest {
         final var loader = mock(GeometryLoader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
-            doReturn(new GeometryLoaderIterator() {
+            doReturn(new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

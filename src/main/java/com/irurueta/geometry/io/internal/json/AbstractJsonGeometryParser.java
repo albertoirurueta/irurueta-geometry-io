@@ -21,9 +21,9 @@ import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryLoader;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -56,7 +56,7 @@ import java.util.Set;
  * The parser accepts any order and white space, ignores unknown keys and rejects repeated known keys. The scalars of
  * a chunk should go before its arrays so that each array is allocated once with its expected length; otherwise the
  * length is deduced and checked at the end of the chunk. Declared lengths are checked against the bytes left in the
- * document before any array is allocated, and every violation is reported as a {@link LoaderException}.
+ * document before any array is allocated, and every violation is reported as a {@link GeometryDataException}.
  * {@code null} is only valid as a value of a float array and of a float property, and is read as {@code NaN}.
  * Instances are not thread safe, and the textures, materials and chunks must not be read while chunks are being
  * iterated.
@@ -398,11 +398,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     /**
      * Checks the document and finds the textures and the chunks, keeping their positions. The chunks are not read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
     @Override
-    public final void readStructure() throws IOException, LoaderException {
+    public final void readStructure() throws IOException, GeometryDataException {
         readDocumentStructure();
         structureRead = true;
     }
@@ -412,12 +412,12 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param handler handler of the textures.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if a texture is not valid, the number of textures is not the declared one, or the
+     * @throws GeometryDataException if a texture is not valid, the number of textures is not the declared one, or the
      *                               handler fails.
      * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
      */
     @Override
-    public void readTextures(final TextureHandler handler) throws IOException, LoaderException {
+    public void readTextures(final TextureHandler handler) throws IOException, GeometryDataException {
         requireIdle();
         var count = 0L;
         if (texturesPosition >= 0) {
@@ -430,7 +430,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             parser.endArray();
         }
         if (textureCount >= 0 && textureCount != count) {
-            throw new LoaderException("The number of textures is not " + textureCount);
+            throw new GeometryDataException("The number of textures is not " + textureCount);
         }
     }
 
@@ -439,11 +439,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * {@link #hasNextChunk()}.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if a material is not valid or the number of materials is not the declared one.
+     * @throws GeometryDataException if a material is not valid or the number of materials is not the declared one.
      * @throws IllegalStateException if the structure has not been read or chunks are being iterated.
      */
     @Override
-    public void readMaterials() throws IOException, LoaderException {
+    public void readMaterials() throws IOException, GeometryDataException {
         requireIdle();
         final var result = new ArrayList<Material>();
         if (materialsPosition >= 0) {
@@ -455,7 +455,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             parser.endArray();
         }
         if (materialCount >= 0 && materialCount != result.size()) {
-            throw new LoaderException("The number of materials is not " + materialCount);
+            throw new GeometryDataException("The number of materials is not " + materialCount);
         }
         materials = result.toArray(new Material[0]);
     }
@@ -466,11 +466,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @return true if {@link #readChunk()} can be called.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if the chunks are not valid, or there are more or less chunks than declared.
+     * @throws GeometryDataException if the chunks are not valid, or there are more or less chunks than declared.
      * @throws IllegalStateException if the structure or the materials have not been read.
      */
     @Override
-    public boolean hasNextChunk() throws IOException, LoaderException {
+    public boolean hasNextChunk() throws IOException, GeometryDataException {
         if (finished) {
             return false;
         }
@@ -489,7 +489,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         }
         if (parser.hasNext()) {
             if (chunkCount >= 0 && chunksRead >= chunkCount) {
-                throw new LoaderException("There are more chunks than " + chunkCount);
+                throw new GeometryDataException("There are more chunks than " + chunkCount);
             }
             return true;
         }
@@ -502,11 +502,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads the next chunk. {@link #hasNextChunk()} must have returned true.
      *
      * @return the chunk, which is consistent: array lengths, indices and colours have been checked.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
     @Override
-    public DataChunk readChunk() throws IOException, LoaderException {
+    public DataChunk readChunk() throws IOException, GeometryDataException {
         return readChunk(GeometryLoader.UNLIMITED_VERTICES, null).chunk();
     }
 
@@ -517,12 +517,12 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param maxVertices maximum number of vertices of a chunk that is returned whole.
      * @param staging     staging file, or null to return every chunk whole.
      * @return the chunk, or the description of the staged chunk. Exactly one of the two is not null.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not valid.
      */
     @Override
     public ChunkResult readChunk(final int maxVertices, final ChunkStaging staging)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         final var state = new ChunkState();
         final var seen = new HashSet<String>();
@@ -561,14 +561,14 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param elements number of elements, or a negative value if it is not known.
      * @return the length, or -1 if it is not known.
-     * @throws LoaderException if the length is too large for an array.
+     * @throws GeometryDataException if the length is too large for an array.
      */
-    public static int arrayLength(final long elements) throws LoaderException {
+    public static int arrayLength(final long elements) throws GeometryDataException {
         if (elements < 0) {
             return -1;
         }
         if (elements > ChunkArrays.MAX_ARRAY_LENGTH) {
-            throw new LoaderException("Too many values: " + elements);
+            throw new GeometryDataException("Too many values: " + elements);
         }
         return (int) elements;
     }
@@ -577,19 +577,19 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads the members of the top object that this parser needs to know before the textures and the chunks are
      * read, and finds their positions. {@link #structureRead} is set by the caller.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid.
      */
-    abstract void readDocumentStructure() throws IOException, LoaderException;
+    abstract void readDocumentStructure() throws IOException, GeometryDataException;
 
     /**
      * Checks what follows the last chunk. It is called once, when the array of chunks has been read and their number
      * has been checked, and the parser is in the top object.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the document is not valid.
      */
-    abstract void finishDocument() throws IOException, LoaderException;
+    abstract void finishDocument() throws IOException, GeometryDataException;
 
     /**
      * Gets the keys of a material that cannot be repeated.
@@ -604,18 +604,18 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param name     name of the member, already consumed.
      * @param material material to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
-    abstract void readMaterialExtra(String name, Material material) throws IOException, LoaderException;
+    abstract void readMaterialExtra(String name, Material material) throws IOException, GeometryDataException;
 
     /**
      * Called when all the members of a material have been read.
      *
      * @param material material that has been read.
-     * @throws LoaderException if the material is not valid.
+     * @throws GeometryDataException if the material is not valid.
      */
-    abstract void completeMaterial(Material material) throws LoaderException;
+    abstract void completeMaterial(Material material) throws GeometryDataException;
 
     /**
      * Called for each texture of the textures array, once its size is known.
@@ -639,10 +639,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * {@link JsonV2Format#KEY_MATERIAL_INDEX}.
      *
      * @return the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
-    abstract Material readChunkMaterial() throws IOException, LoaderException;
+    abstract Material readChunkMaterial() throws IOException, GeometryDataException;
 
     /**
      * Indicates whether the numeric arrays of a chunk can be written as base64.
@@ -657,11 +657,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param name      name of the member, already consumed.
      * @param reference reference to be updated.
      * @return true if the member has been read, false if it is not a member of a reference and has not been consumed.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
     final boolean readReferenceMember(final String name, final TextureReference reference)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (name) {
             case JsonV2Format.KEY_ID -> reference.setId(parser.nextInt());
             case JsonV2Format.KEY_WIDTH -> reference.width = readNonNegativeInt(name);
@@ -672,7 +672,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             case JsonV2Format.KEY_TEXTURE_COORDINATES_SET -> {
                 final var set = parser.nextInt();
                 if (set != 0 && set != 1) {
-                    throw new LoaderException("Invalid texture coordinates set " + set);
+                    throw new GeometryDataException("Invalid texture coordinates set " + set);
                 }
                 reference.set = set;
             }
@@ -711,10 +711,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param name name of the member, for messages.
      * @return the size, or -1 if it is not known.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not a valid size.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not a valid size.
      */
-    int readTextureSize(final String name) throws IOException, LoaderException {
+    int readTextureSize(final String name) throws IOException, GeometryDataException {
         return readNonNegativeInt(name);
     }
 
@@ -722,10 +722,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads a colour of a material.
      *
      * @return red, green and blue between 0 and 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the colour is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the colour is not valid.
      */
-    short[] readColor() throws IOException, LoaderException {
+    short[] readColor() throws IOException, GeometryDataException {
         return parser.nextUnsignedBytes(RGB);
     }
 
@@ -735,12 +735,12 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param known keys that cannot be repeated.
      * @param seen  keys already found, which is updated.
      * @param name  key found now.
-     * @throws LoaderException if the key is known and was already found.
+     * @throws GeometryDataException if the key is known and was already found.
      */
     static void checkRepeated(final Set<String> known, final Set<String> seen, final String name)
-            throws LoaderException {
+            throws GeometryDataException {
         if (known.contains(name) && !seen.add(name)) {
-            throw new LoaderException("Repeated key " + name);
+            throw new GeometryDataException("Repeated key " + name);
         }
     }
 
@@ -751,13 +751,13 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param name name of the value.
      * @param <E>  type of the enumeration.
      * @return the value.
-     * @throws LoaderException if there is no such value.
+     * @throws GeometryDataException if there is no such value.
      */
-    static <E extends Enum<E>> E enumValue(final Class<E> type, final String name) throws LoaderException {
+    static <E extends Enum<E>> E enumValue(final Class<E> type, final String name) throws GeometryDataException {
         try {
             return Enum.valueOf(type, name);
         } catch (final IllegalArgumentException e) {
-            throw new LoaderException("Invalid " + type.getSimpleName() + " " + name, e);
+            throw new GeometryDataException("Invalid " + type.getSimpleName() + " " + name, e);
         }
     }
 
@@ -792,13 +792,13 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param name name of the member, for messages.
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not an integer or is negative.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer or is negative.
      */
-    final int readNonNegativeInt(final String name) throws IOException, LoaderException {
+    final int readNonNegativeInt(final String name) throws IOException, GeometryDataException {
         final var value = parser.nextInt();
         if (value < 0) {
-            throw new LoaderException(NEGATIVE_VALUE + name);
+            throw new GeometryDataException(NEGATIVE_VALUE + name);
         }
         return value;
     }
@@ -807,10 +807,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads a float, where {@code null} is read as {@code NaN}.
      *
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next value is neither a number nor null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next value is neither a number nor null.
      */
-    final float readFloat() throws IOException, LoaderException {
+    final float readFloat() throws IOException, GeometryDataException {
         if (parser.peek() == JsonParser.Token.NULL) {
             parser.nextNull();
             return Float.NaN;
@@ -822,10 +822,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads a material.
      *
      * @return the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the material is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the material is not valid.
      */
-    final Material readMaterial() throws IOException, LoaderException {
+    final Material readMaterial() throws IOException, GeometryDataException {
         final var material = new Material();
         final var seen = new HashSet<String>();
         parser.beginObject();
@@ -843,20 +843,20 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads the two wrap modes of a texture reference.
      *
      * @return wrap modes along U and V.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if there are not two valid modes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there are not two valid modes.
      */
-    final TextureWrapMode[] readWrapModes() throws IOException, LoaderException {
+    final TextureWrapMode[] readWrapModes() throws IOException, GeometryDataException {
         final var result = new TextureWrapMode[UV];
         parser.beginArray();
         for (var i = 0; i < UV; i++) {
             if (!parser.hasNext()) {
-                throw new LoaderException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);
+                throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);
             }
             result[i] = enumValue(TextureWrapMode.class, parser.nextString());
         }
         if (parser.hasNext()) {
-            throw new LoaderException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);
+            throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_WRAP);
         }
         parser.endArray();
         return result;
@@ -909,18 +909,18 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param stager      stager that copied the arrays.
      * @param maxVertices maximum number of vertices of a chunk that is returned whole.
      * @return the chunk or its description.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunk is not consistent.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is not consistent.
      */
     private ChunkResult finishStaged(final DataChunk chunk, final ChunkState state, final JsonChunkStager stager,
-                                     final int maxVertices) throws IOException, LoaderException {
+                                     final int maxVertices) throws IOException, GeometryDataException {
         stager.end();
         final var vertexCount = stager.getVertexCount();
         if (state.vertexCount >= 0 && state.vertexCount != vertexCount) {
-            throw new LoaderException(VERTICES_NOT + state.vertexCount);
+            throw new GeometryDataException(VERTICES_NOT + state.vertexCount);
         }
         if (state.indexCount >= 0 && state.indexCount != stager.getIndexCount()) {
-            throw new LoaderException(INDICES_NOT + state.indexCount);
+            throw new GeometryDataException(INDICES_NOT + state.indexCount);
         }
 
         final ChunkResult result;
@@ -938,14 +938,14 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
     /**
      * Checks the count of chunks at the end of the array, and then the end of the document.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the count is not the declared one or the end of the document is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the count is not the declared one or the end of the document is not valid.
      */
-    private void finishChunks() throws IOException, LoaderException {
+    private void finishChunks() throws IOException, GeometryDataException {
         finished = true;
         iterating = false;
         if (chunkCount >= 0 && chunkCount != chunksRead) {
-            throw new LoaderException("The number of chunks is not " + chunkCount);
+            throw new GeometryDataException("The number of chunks is not " + chunkCount);
         }
         finishDocument();
     }
@@ -954,10 +954,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads a texture and passes it to the handler.
      *
      * @param handler handler of the textures.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the texture is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the texture is not valid.
      */
-    private void readTexture(final TextureHandler handler) throws IOException, LoaderException {
+    private void readTexture(final TextureHandler handler) throws IOException, GeometryDataException {
         var id = 0;
         var hasId = false;
         var width = -1;
@@ -981,7 +981,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
                 case JsonV2Format.KEY_REMOTE_ID -> remoteId = parser.nextString();
                 case JsonV2Format.KEY_DATA -> {
                     if (parser.peek() != JsonParser.Token.STRING) {
-                        throw new LoaderException("The data of a texture is not a string");
+                        throw new GeometryDataException("The data of a texture is not a string");
                     }
                     dataPosition = parser.getPosition();
                     parser.skipValue();
@@ -991,7 +991,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         }
         parser.endObject();
         if (!hasId) {
-            throw new LoaderException("Texture without id");
+            throw new GeometryDataException("Texture without id");
         }
         final var position = dataPosition;
         textureRead(id, width, height);
@@ -1005,10 +1005,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param position position of the string with the base64 image.
      * @param sink     receives the bytes of the image.
      * @return number of bytes of the image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the image is not valid base64, or the sink fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image is not valid base64, or the sink fails.
      */
-    private long copyImage(final long position, final Base64Sink sink) throws IOException, LoaderException {
+    private long copyImage(final long position, final Base64Sink sink) throws IOException, GeometryDataException {
         final var imageParser = new JsonParser(fileAccess, start, end);
         imageParser.seek(position, TEXTURE_DEPTH);
         return imageParser.nextBase64(sink);
@@ -1019,11 +1019,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param name     name of the member, already consumed.
      * @param material material to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
     private void readMaterialMember(final String name, final Material material)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (name) {
             case JsonV2Format.KEY_ID -> material.setId(parser.nextInt());
             case JsonV2Format.KEY_AMBIENT_COLOR -> {
@@ -1042,7 +1042,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             case JsonV2Format.KEY_TRANSPARENCY -> {
                 final var transparency = parser.nextInt();
                 if (transparency < 0 || transparency > MAX_COLOR) {
-                    throw new LoaderException("Invalid transparency " + transparency);
+                    throw new GeometryDataException("Invalid transparency " + transparency);
                 }
                 material.setTransparency((short) transparency);
             }
@@ -1057,10 +1057,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param name     name of the member, already consumed.
      * @param material material to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
-    private void readPbrMember(final String name, final Material material) throws IOException, LoaderException {
+    private void readPbrMember(final String name, final Material material) throws IOException, GeometryDataException {
         switch (name) {
             case JsonV2Format.KEY_BASE_COLOR -> {
                 final var color = parser.nextFloats(RGBA);
@@ -1086,11 +1086,11 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * @param name  name of the member, already consumed.
      * @param chunk chunk to be updated.
      * @param state scalars of the chunk that are needed to read its arrays.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
      */
     private void readChunkMember(final String name, final DataChunk chunk, final ChunkState state)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (name) {
             case JsonV2Format.KEY_PRIMITIVE_TYPE ->
                     chunk.setPrimitiveType(enumValue(PrimitiveType.class, parser.nextString()));
@@ -1104,7 +1104,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
             case JsonV2Format.KEY_INDEX_COMPONENT_TYPE -> {
                 state.indexComponentType = parser.nextInt();
                 if (indexSize(state.indexComponentType) == 0) {
-                    throw new LoaderException("Invalid index component type " + state.indexComponentType);
+                    throw new GeometryDataException("Invalid index component type " + state.indexComponentType);
                 }
             }
             case JsonV2Format.KEY_INDICES -> chunk.setIndicesData(readIndices(state));
@@ -1117,7 +1117,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
                 state.colorComponents = parser.nextInt();
                 if (state.colorComponents < DataChunk.MIN_COLOR_COMPONENTS
                         || state.colorComponents > MAX_COLOR_COMPONENTS) {
-                    throw new LoaderException("Invalid number of colour components " + state.colorComponents);
+                    throw new GeometryDataException("Invalid number of colour components " + state.colorComponents);
                 }
             }
             case JsonV2Format.KEY_COLORS ->
@@ -1135,13 +1135,13 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads the name of a chunk.
      *
      * @return the name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is too long.
      */
-    private String readName() throws IOException, LoaderException {
+    private String readName() throws IOException, GeometryDataException {
         final var name = parser.nextString();
         if (name.length() > BinaryV3Format.MAX_NAME_LENGTH) {
-            throw new LoaderException("The name is too long");
+            throw new GeometryDataException("The name is too long");
         }
         return name;
     }
@@ -1150,26 +1150,26 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      * Reads the transform of a chunk, which is stored column by column.
      *
      * @return the transform.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if there are not 16 numbers.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there are not 16 numbers.
      */
-    private ProjectiveTransformation3D readTransform() throws IOException, LoaderException {
+    private ProjectiveTransformation3D readTransform() throws IOException, GeometryDataException {
         try {
             final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
             parser.beginArray();
             for (var i = 0; i < MATRIX_VALUES; i++) {
                 if (!parser.hasNext()) {
-                    throw new LoaderException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);
+                    throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);
                 }
                 matrix.setElementAt(i % MATRIX_SIZE, i / MATRIX_SIZE, parser.nextDouble());
             }
             if (parser.hasNext()) {
-                throw new LoaderException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);
+                throw new GeometryDataException(WRONG_LENGTH + JsonV2Format.KEY_TRANSFORM);
             }
             parser.endArray();
             return new ProjectiveTransformation3D(matrix);
         } catch (final WrongSizeException e) {
-            throw new LoaderException(e);
+            throw new GeometryDataException(e);
         }
     }
 
@@ -1178,17 +1178,17 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param state scalars of the chunk.
      * @return the indices.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the indices are not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the indices are not valid.
      */
-    private int[] readIndices(final ChunkState state) throws IOException, LoaderException {
+    private int[] readIndices(final ChunkState state) throws IOException, GeometryDataException {
         final var expected = arrayLength(state.indexCount);
         if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {
             return parser.nextInts(expected);
         }
         final var size = indexSize(state.indexComponentType);
         if (size == 0) {
-            throw new LoaderException("Base64 indices without a valid index component type");
+            throw new GeometryDataException("Base64 indices without a valid index component type");
         }
         checkBase64Capacity(expected, size);
         final var sink = new IntSink(size, expected);
@@ -1201,10 +1201,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param elements expected number of values, or -1 if it is not known.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private float[] readFloats(final long elements) throws IOException, LoaderException {
+    private float[] readFloats(final long elements) throws IOException, GeometryDataException {
         final var expected = arrayLength(elements);
         if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {
             return parser.nextFloats(expected);
@@ -1220,10 +1220,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param elements expected number of values, or -1 if it is not known.
      * @return the values, between 0 and 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private short[] readColors(final long elements) throws IOException, LoaderException {
+    private short[] readColors(final long elements) throws IOException, GeometryDataException {
         final var expected = arrayLength(elements);
         if (!isBase64Allowed() || parser.peek() != JsonParser.Token.STRING) {
             return parser.nextUnsignedBytes(expected);
@@ -1239,16 +1239,17 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param elements    expected number of values, or -1 if it is not known.
      * @param elementSize size of each value in bytes.
-     * @throws LoaderException if the string cannot be so long, given the bytes left in the document.
+     * @throws GeometryDataException if the string cannot be so long, given the bytes left in the document.
      */
-    private void checkBase64Capacity(final int elements, final int elementSize) throws LoaderException {
+    private void checkBase64Capacity(final int elements, final int elementSize) throws GeometryDataException {
         if (elements < 0) {
             return;
         }
         final var bytes = (long) elements * elementSize;
         final var characters = (bytes + BASE64_GROUP_BYTES - 1) / BASE64_GROUP_BYTES * BASE64_GROUP_CHARS;
         if (characters > end - parser.getPosition()) {
-            throw new LoaderException("The base64 data is shorter than the expected " + elements + ATTRIBUTE_VALUES);
+            throw new GeometryDataException("The base64 data is shorter than the expected " + elements
+                    + ATTRIBUTE_VALUES);
         }
     }
 
@@ -1257,16 +1258,17 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param chunk chunk to be updated.
      * @param state scalars of the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an attribute is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an attribute is not valid.
      */
-    private void readAttributes(final DataChunk chunk, final ChunkState state) throws IOException, LoaderException {
+    private void readAttributes(final DataChunk chunk, final ChunkState state)
+            throws IOException, GeometryDataException {
         final var names = new HashSet<String>();
         parser.beginArray();
         while (parser.hasNext()) {
             final var attribute = readAttribute(state);
             if (!names.add(attribute.getName())) {
-                throw new LoaderException("Duplicated attribute name " + attribute.getName());
+                throw new GeometryDataException("Duplicated attribute name " + attribute.getName());
             }
             chunk.addVertexAttribute(attribute);
         }
@@ -1278,10 +1280,10 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param state scalars of the chunk.
      * @return the attribute.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the attribute is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attribute is not valid.
      */
-    private VertexAttribute readAttribute(final ChunkState state) throws IOException, LoaderException {
+    private VertexAttribute readAttribute(final ChunkState state) throws IOException, GeometryDataException {
         String name = null;
         var components = -1;
         float[] values = null;
@@ -1295,13 +1297,13 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
                 case JsonV2Format.KEY_COMPONENT_TYPE -> {
                     final var type = parser.nextInt();
                     if (type != JsonV2Format.COMPONENT_TYPE_FLOAT) {
-                        throw new LoaderException("Invalid component type " + type + " of an attribute");
+                        throw new GeometryDataException("Invalid component type " + type + " of an attribute");
                     }
                 }
                 case JsonV2Format.KEY_COMPONENTS -> {
                     components = parser.nextInt();
                     if (components < 1) {
-                        throw new LoaderException("Invalid number of components of an attribute");
+                        throw new GeometryDataException("Invalid number of components of an attribute");
                     }
                 }
                 case JsonV2Format.KEY_VALUES -> values = readFloats(expected(state.vertexCount, components));
@@ -1311,7 +1313,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         parser.endObject();
         if (name == null || name.isEmpty() || components < 1 || values == null
                 || values.length % components != 0) {
-            throw new LoaderException("Invalid attribute");
+            throw new GeometryDataException("Invalid attribute");
         }
         return new VertexAttribute(name, components, values);
     }
@@ -1321,17 +1323,17 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      *
      * @param chunk chunk to be completed.
      * @param state scalars of the chunk.
-     * @throws LoaderException if the counts, lengths, indices or colours are not consistent.
+     * @throws GeometryDataException if the counts, lengths, indices or colours are not consistent.
      */
-    private void completeChunk(final DataChunk chunk, final ChunkState state) throws LoaderException {
+    private void completeChunk(final DataChunk chunk, final ChunkState state) throws GeometryDataException {
         final var coords = chunk.getVerticesCoordinatesData();
         final var vertexCount = ChunkChecks.checkVertexCount(coords);
         if (state.vertexCount >= 0 && state.vertexCount != vertexCount) {
-            throw new LoaderException(VERTICES_NOT + state.vertexCount);
+            throw new GeometryDataException(VERTICES_NOT + state.vertexCount);
         }
         final var indices = chunk.getIndicesData();
         if (state.indexCount >= 0 && (indices == null ? 0 : indices.length) != state.indexCount) {
-            throw new LoaderException(INDICES_NOT + state.indexCount);
+            throw new GeometryDataException(INDICES_NOT + state.indexCount);
         }
         if (state.colorComponents >= 0) {
             chunk.setColorComponents(state.colorComponents);
@@ -1543,14 +1545,15 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
         }
 
         @Override
-        public void accept(final byte[] block, final int length) throws LoaderException {
+        public void accept(final byte[] block, final int length) throws GeometryDataException {
             if (length % elementSize != 0) {
-                throw new LoaderException("The base64 data is not a multiple of " + elementSize + " bytes");
+                throw new GeometryDataException("The base64 data is not a multiple of " + elementSize + " bytes");
             }
             final var elements = length / elementSize;
             final var required = (long) count + elements;
             if (expected >= 0 && required > expected) {
-                throw new LoaderException("The base64 data has more than the expected " + expected + ATTRIBUTE_VALUES);
+                throw new GeometryDataException("The base64 data has more than the expected " + expected
+                        + ATTRIBUTE_VALUES);
             }
             if (required > capacity()) {
                 allocate(expected >= 0 ? expected
@@ -1565,11 +1568,12 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
          * Checks that the expected number of elements was received.
          *
          * @return number of elements received.
-         * @throws LoaderException if the number of elements is not the expected one.
+         * @throws GeometryDataException if the number of elements is not the expected one.
          */
-        final int finish() throws LoaderException {
+        final int finish() throws GeometryDataException {
             if (expected >= 0 && count != expected) {
-                throw new LoaderException("The base64 data has less than the expected " + expected + ATTRIBUTE_VALUES);
+                throw new GeometryDataException("The base64 data has less than the expected " + expected
+                        + ATTRIBUTE_VALUES);
             }
             return count;
         }
@@ -1621,9 +1625,9 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
          * Gets the values.
          *
          * @return array with exactly the values received.
-         * @throws LoaderException if the number of values is not the expected one.
+         * @throws GeometryDataException if the number of values is not the expected one.
          */
-        float[] result() throws LoaderException {
+        float[] result() throws GeometryDataException {
             final var count = finish();
             if (values == null) {
                 return new float[0];
@@ -1671,9 +1675,9 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
          * Gets the values.
          *
          * @return array with exactly the values received.
-         * @throws LoaderException if the number of values is not the expected one.
+         * @throws GeometryDataException if the number of values is not the expected one.
          */
-        short[] result() throws LoaderException {
+        short[] result() throws GeometryDataException {
             final var count = finish();
             if (values == null) {
                 return new short[0];
@@ -1729,9 +1733,9 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
          * Gets the values.
          *
          * @return array with exactly the values received.
-         * @throws LoaderException if the number of values is not the expected one.
+         * @throws GeometryDataException if the number of values is not the expected one.
          */
-        int[] result() throws LoaderException {
+        int[] result() throws GeometryDataException {
             final var count = finish();
             if (values == null) {
                 return new int[0];

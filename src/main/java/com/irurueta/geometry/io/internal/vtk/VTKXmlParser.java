@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.NumberTokenizer;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
@@ -229,17 +229,17 @@ public final class VTKXmlParser {
      *
      * @param file file to be read.
      * @return the staged meshes, one for each non empty piece. The caller must close them.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not a valid {@code PolyData} file or uses features that are not
-     *                         supported (another compressor, for example). No file is left open or staged.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid {@code PolyData} file or uses features that are not
+     *                               supported (another compressor, for example). No file is left open or staged.
      */
-    public List<StagedMesh<Integer>> read(final File file) throws IOException, LoaderException {
+    public List<StagedMesh<Integer>> read(final File file) throws IOException, GeometryDataException {
         final var meshes = new ArrayList<StagedMesh<Integer>>();
         try (var channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)) {
             final var layout = locate(channel);
             new Session(channel, layout, meshes).run();
             return meshes;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             for (final var mesh : meshes) {
                 mesh.close();
             }
@@ -253,10 +253,10 @@ public final class VTKXmlParser {
      *
      * @param channel channel of the file.
      * @return layout of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the appended data element is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the appended data element is malformed.
      */
-    private static Layout locate(final FileChannel channel) throws IOException, LoaderException {
+    private static Layout locate(final FileChannel channel) throws IOException, GeometryDataException {
         final var size = channel.size();
         final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
         var position = 0L;
@@ -290,17 +290,17 @@ public final class VTKXmlParser {
      * @param channel channel of the file.
      * @param start   position of the {@code <}.
      * @return layout of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the tag is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the tag is malformed.
      */
     private static Layout parseAppendedTag(final FileChannel channel, final long start) throws IOException,
-            LoaderException {
+            GeometryDataException {
         final var buffer = ByteBuffer.allocate(TAG_LIMIT);
         final var n = channel.read(buffer, start);
         final var text = new String(buffer.array(), 0, Math.max(n, 0), StandardCharsets.ISO_8859_1);
         final var close = text.indexOf('>');
         if (close < 0) {
-            throw new LoaderException("the AppendedData element is malformed");
+            throw new GeometryDataException("the AppendedData element is malformed");
         }
         final var tag = text.substring(0, close);
         var i = close + 1;
@@ -308,7 +308,7 @@ public final class VTKXmlParser {
             i++;
         }
         if (i >= text.length() || text.charAt(i) != '_') {
-            throw new LoaderException("the appended data does not start with an underscore");
+            throw new GeometryDataException("the appended data does not start with an underscore");
         }
         return new Layout(start, start + i + 1, tag.contains("base64"));
     }
@@ -490,12 +490,12 @@ public final class VTKXmlParser {
         }
 
         @Override
-        public void end() throws LoaderException {
+        public void end() throws GeometryDataException {
             if (filled != 0) {
-                throw new LoaderException(THE_ARRAY + name + " ends inside a tuple");
+                throw new GeometryDataException(THE_ARRAY + name + " ends inside a tuple");
             }
             if (expected >= 0 && count != expected) {
-                throw new LoaderException(THE_ARRAY + name + " has " + count + " tuples instead of " + expected);
+                throw new GeometryDataException(THE_ARRAY + name + " has " + count + " tuples instead of " + expected);
             }
             session.pointArrayEnded(mode, count);
         }
@@ -521,16 +521,16 @@ public final class VTKXmlParser {
         }
 
         @Override
-        public void onLong(final long value) throws LoaderException {
+        public void onLong(final long value) throws GeometryDataException {
             onDouble(value);
         }
 
         @Override
-        public void onDouble(final double value) throws LoaderException {
+        public void onDouble(final double value) throws GeometryDataException {
             try {
                 sink.value(value);
             } catch (final IOException e) {
-                throw new LoaderException(e);
+                throw new GeometryDataException(e);
             }
         }
     }
@@ -696,10 +696,10 @@ public final class VTKXmlParser {
         /**
          * Reads the XML.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid.
          */
-        void run() throws IOException, LoaderException {
+        void run() throws IOException, GeometryDataException {
             XMLStreamReader reader = null;
             try {
                 reader = XmlReaders.newReader(new BoundedStream(channel, layout.headLength()));
@@ -715,7 +715,7 @@ public final class VTKXmlParser {
                     }
                 }
             } catch (final XMLStreamException e) {
-                throw new LoaderException("the file is not a valid VTK XML file: " + e.getMessage(), e);
+                throw new GeometryDataException("the file is not a valid VTK XML file: " + e.getMessage(), e);
             } finally {
                 closeQuietly(reader);
                 if (cells != null) {
@@ -723,7 +723,7 @@ public final class VTKXmlParser {
                 }
             }
             if (!finished) {
-                throw new LoaderException("the file does not have a PolyData element");
+                throw new GeometryDataException("the file does not have a PolyData element");
             }
         }
 
@@ -745,10 +745,10 @@ public final class VTKXmlParser {
          * Handles the start of an element.
          *
          * @param reader reader.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the element is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is not valid.
          */
-        private void start(final XMLStreamReader reader) throws IOException, LoaderException {
+        private void start(final XMLStreamReader reader) throws IOException, GeometryDataException {
             if (tokenizer != null || decoder != null) {
                 nested++;
                 return;
@@ -756,7 +756,7 @@ public final class VTKXmlParser {
             final var name = reader.getLocalName();
             if (!rootFound) {
                 if (!ROOT.equals(name)) {
-                    throw new LoaderException("the root element is " + name + " instead of " + ROOT);
+                    throw new GeometryDataException("the root element is " + name + " instead of " + ROOT);
                 }
                 rootFound = true;
                 configure(reader);
@@ -792,10 +792,10 @@ public final class VTKXmlParser {
          * Handles the end of an element.
          *
          * @param name name of the element.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the element is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is not valid.
          */
-        private void end(final String name) throws IOException, LoaderException {
+        private void end(final String name) throws IOException, GeometryDataException {
             if (nested > 0) {
                 nested--;
                 return;
@@ -840,12 +840,12 @@ public final class VTKXmlParser {
          * Reads the attributes of the root element.
          *
          * @param reader reader.
-         * @throws LoaderException if the file is not a supported {@code PolyData} file.
+         * @throws GeometryDataException if the file is not a supported {@code PolyData} file.
          */
-        private void configure(final XMLStreamReader reader) throws LoaderException {
+        private void configure(final XMLStreamReader reader) throws GeometryDataException {
             final var type = reader.getAttributeValue(null, TYPE_ATTRIBUTE);
             if (!POLY_DATA.equals(type)) {
-                throw new LoaderException("the VTK XML data set " + type + " is not supported, only PolyData");
+                throw new GeometryDataException("the VTK XML data set " + type + " is not supported, only PolyData");
             }
             final var order = reader.getAttributeValue(null, "byte_order");
             if (order == null || "LittleEndian".equals(order)) {
@@ -853,7 +853,7 @@ public final class VTKXmlParser {
             } else if ("BigEndian".equals(order)) {
                 byteOrder = ByteOrder.BIG_ENDIAN;
             } else {
-                throw new LoaderException("unknown byte order " + order);
+                throw new GeometryDataException("unknown byte order " + order);
             }
             final var header = reader.getAttributeValue(null, "header_type");
             if (header == null || "UInt32".equals(header)) {
@@ -861,11 +861,11 @@ public final class VTKXmlParser {
             } else if ("UInt64".equals(header)) {
                 longHeader = true;
             } else {
-                throw new LoaderException("unsupported header type " + header);
+                throw new GeometryDataException("unsupported header type " + header);
             }
             final var compressor = reader.getAttributeValue(null, "compressor");
             if (compressor != null && !compressor.isEmpty() && !VTKXmlDecoder.ZLIB_COMPRESSOR.equals(compressor)) {
-                throw new LoaderException("the compressor " + compressor + " is not supported, only "
+                throw new GeometryDataException("the compressor " + compressor + " is not supported, only "
                         + VTKXmlDecoder.ZLIB_COMPRESSOR);
             }
             compressed = compressor != null && !compressor.isEmpty();
@@ -875,15 +875,15 @@ public final class VTKXmlParser {
          * Starts a piece.
          *
          * @param reader reader.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the attributes are not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the attributes are not valid.
          */
-        private void beginPiece(final XMLStreamReader reader) throws IOException, LoaderException {
+        private void beginPiece(final XMLStreamReader reader) throws IOException, GeometryDataException {
             final var points = reader.getAttributeValue(null, "NumberOfPoints");
             try {
                 numberOfPoints = points == null ? -1 : Long.parseLong(points.trim());
             } catch (final NumberFormatException e) {
-                throw new LoaderException("invalid NumberOfPoints " + points, e);
+                throw new GeometryDataException("invalid NumberOfPoints " + points, e);
             }
             stager.beginMesh(null, 1);
             inPiece = true;
@@ -900,17 +900,17 @@ public final class VTKXmlParser {
         /**
          * Finishes a piece and stages its mesh.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the piece is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the piece is not valid.
          */
-        private void endPiece() throws IOException, LoaderException {
+        private void endPiece() throws IOException, GeometryDataException {
             if (!inPiece) {
                 return;
             }
             inPiece = false;
             for (final var count : pointArrayCounts) {
                 if (count != positionCount) {
-                    throw new LoaderException("an array of the points has " + count + " tuples but there are "
+                    throw new GeometryDataException("an array of the points has " + count + " tuples but there are "
                             + positionCount + " points");
                 }
             }
@@ -933,10 +933,10 @@ public final class VTKXmlParser {
          * Starts a {@code DataArray}: creates its sink and, when its data is appended, reads it.
          *
          * @param reader reader.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
          */
-        private void beginArray(final XMLStreamReader reader) throws IOException, LoaderException {
+        private void beginArray(final XMLStreamReader reader) throws IOException, GeometryDataException {
             arrayCount++;
             final var typeName = reader.getAttributeValue(null, TYPE_ATTRIBUTE);
             final var type = VTKXmlDecoder.Type.of(typeName);
@@ -946,10 +946,10 @@ public final class VTKXmlParser {
             try {
                 components = componentsText == null ? 1 : Integer.parseInt(componentsText.trim());
             } catch (final NumberFormatException e) {
-                throw new LoaderException(INVALID_COMPONENTS + componentsText, e);
+                throw new GeometryDataException(INVALID_COMPONENTS + componentsText, e);
             }
             if (components < 1) {
-                throw new LoaderException(INVALID_COMPONENTS + componentsText);
+                throw new GeometryDataException(INVALID_COMPONENTS + componentsText);
             }
             final var sink = createSink(typeName, type, name, components);
             if (sink == null) {
@@ -965,17 +965,17 @@ public final class VTKXmlParser {
                 readAppended(new VTKXmlDecoder(sink, type, byteOrder, longHeader, compressed),
                         reader.getAttributeValue(null, "offset"));
             } else {
-                throw new LoaderException("unknown format " + format + " of the array " + name);
+                throw new GeometryDataException("unknown format " + format + " of the array " + name);
             }
         }
 
         /**
          * Finishes the {@code DataArray} that is being read.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
          */
-        private void endArray() throws IOException, LoaderException {
+        private void endArray() throws IOException, GeometryDataException {
             if (tokenizer != null) {
                 final var done = tokenizer;
                 final var sink = asciiSink;
@@ -994,11 +994,11 @@ public final class VTKXmlParser {
          * Handles text inside an element.
          *
          * @param reader reader.
-         * @throws IOException        if an I/O error occurs.
-         * @throws LoaderException    if the text is not valid.
-         * @throws XMLStreamException if the XML cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the text is not valid.
+         * @throws XMLStreamException    if the XML cannot be read.
          */
-        private void characters(final XMLStreamReader reader) throws IOException, LoaderException,
+        private void characters(final XMLStreamReader reader) throws IOException, GeometryDataException,
                 XMLStreamException {
             if (nested > 0 || (tokenizer == null && decoder == null)) {
                 return;
@@ -1024,22 +1024,22 @@ public final class VTKXmlParser {
          *
          * @param appended decoder of the array.
          * @param offset   text of the {@code offset} attribute.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
          */
         private void readAppended(final VTKXmlDecoder appended, final String offset) throws IOException,
-                LoaderException {
+                GeometryDataException {
             if (layout.dataStart() < 0) {
-                throw new LoaderException("the file has no AppendedData element");
+                throw new GeometryDataException("the file has no AppendedData element");
             }
             final long start;
             try {
                 start = offset == null ? 0 : Long.parseLong(offset.trim());
             } catch (final NumberFormatException e) {
-                throw new LoaderException(INVALID_OFFSET + offset, e);
+                throw new GeometryDataException(INVALID_OFFSET + offset, e);
             }
             if (start < 0) {
-                throw new LoaderException(INVALID_OFFSET + offset);
+                throw new GeometryDataException(INVALID_OFFSET + offset);
             }
             final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
             var position = layout.dataStart() + start;
@@ -1067,12 +1067,12 @@ public final class VTKXmlParser {
          * @param name       name of the array, or null.
          * @param components number of components.
          * @return the sink, or null if the array is skipped.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
          */
         private VTKXmlDecoder.Sink createSink(final String typeName, final VTKXmlDecoder.Type type,
                                               final String name, final int components) throws IOException,
-                LoaderException {
+                GeometryDataException {
             if (section == null) {
                 return null;
             }
@@ -1080,7 +1080,7 @@ public final class VTKXmlParser {
                 case POINTS -> {
                     requireType(typeName, type);
                     if (components != VECTOR_COMPONENTS) {
-                        throw new LoaderException("the points have " + components + " components instead of 3");
+                        throw new GeometryDataException("the points have " + components + " components instead of 3");
                     }
                     yield new TupleSink(this, Mode.POSITION, POINTS, components, numberOfPoints);
                 }
@@ -1097,11 +1097,11 @@ public final class VTKXmlParser {
          * @param type     type, or null if it is not supported.
          * @param name     name of the array, or null.
          * @return the sink, or null if the array is skipped.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the array is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
          */
         private VTKXmlDecoder.Sink cellsSink(final String typeName, final VTKXmlDecoder.Type type,
-                                             final String name) throws IOException, LoaderException {
+                                             final String name) throws IOException, GeometryDataException {
             if (cells == null) {
                 return null;
             }
@@ -1170,11 +1170,11 @@ public final class VTKXmlParser {
          *
          * @param typeName name of the type in the file.
          * @param type     type, or null.
-         * @throws LoaderException if the type is null.
+         * @throws GeometryDataException if the type is null.
          */
-        private void requireType(final String typeName, final VTKXmlDecoder.Type type) throws LoaderException {
+        private void requireType(final String typeName, final VTKXmlDecoder.Type type) throws GeometryDataException {
             if (type == null) {
-                throw new LoaderException("the type " + typeName + " is not supported here");
+                throw new GeometryDataException("the type " + typeName + " is not supported here");
             }
         }
 

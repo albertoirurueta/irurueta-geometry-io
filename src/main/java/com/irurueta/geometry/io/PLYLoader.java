@@ -340,7 +340,7 @@ public class PLYLoader extends GeometryLoader {
 
     /**
      * Indicates whether loading continues when the triangulation of a face
-     * fails. If false, a {@link LoaderException} is raised instead.
+     * fails. If false, a {@link GeometryDataException} is raised instead.
      */
     private boolean continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;
 
@@ -784,7 +784,7 @@ public class PLYLoader extends GeometryLoader {
      * Determines whether faces having more than 3 vertices are triangulated.
      * When disabled, such faces are skipped and counted (see
      * {@link #getSkippedFaces()}), and loading fails with a
-     * {@link LoaderException} if {@link #isContinueIfTriangulationError()} is
+     * {@link GeometryDataException} if {@link #isContinueIfTriangulationError()} is
      * false. By default, it is enabled.
      *
      * @return true if faces are triangulated, false if they are skipped.
@@ -797,7 +797,7 @@ public class PLYLoader extends GeometryLoader {
      * Sets whether faces having more than 3 vertices are triangulated.
      * When disabled, such faces are skipped and counted (see
      * {@link #getSkippedFaces()}), and loading fails with a
-     * {@link LoaderException} if {@link #isContinueIfTriangulationError()} is
+     * {@link GeometryDataException} if {@link #isContinueIfTriangulationError()} is
      * false.
      *
      * @param triangulationEnabled true to triangulate faces, false to skip them.
@@ -937,7 +937,7 @@ public class PLYLoader extends GeometryLoader {
      * (for instance because it is degenerate) or when it is skipped because
      * triangulation is disabled. If true, the face is skipped and counted (see
      * {@link #getSkippedFaces()}). If false, loading fails with a
-     * {@link LoaderException}. By default, it is true.
+     * {@link GeometryDataException}. By default, it is true.
      *
      * @return true if loading continues, false if loading fails.
      */
@@ -950,7 +950,7 @@ public class PLYLoader extends GeometryLoader {
      * (for instance because it is degenerate) or when it is skipped because
      * triangulation is disabled. If true, the face is skipped and counted (see
      * {@link #getSkippedFaces()}). If false, loading fails with a
-     * {@link LoaderException}.
+     * {@link GeometryDataException}.
      *
      * @param continueIfTriangulationError true to continue loading, false to
      *                                     fail.
@@ -1020,7 +1020,7 @@ public class PLYLoader extends GeometryLoader {
         setLocked(true);
         try {
             readHeader();
-        } catch (final LoaderException | BufferUnderflowException ex) {
+        } catch (final GeometryDataException | BufferUnderflowException ex) {
             validStream = false;
         } finally {
             setLocked(false);
@@ -1034,15 +1034,15 @@ public class PLYLoader extends GeometryLoader {
      * iterator so the loading process can be carried in an iterative process.
      *
      * @return Iterator to load the file in small chunks of data.
-     * @throws LockedException   Raised if this instance is locked because loading
-     *                           is in progress.
-     * @throws NotReadyException raised if this instance is not yet ready
-     *                           because not enough parameters have been set.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LoaderException   Raised if file is not a valid PLY or is corrupted.
+     * @throws LockedException       Raised if this instance is locked because loading
+     *                               is in progress.
+     * @throws NotReadyException     raised if this instance is not yet ready
+     *                               because not enough parameters have been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException Raised if file is not a valid PLY or is corrupted.
      */
     @Override
-    public GeometryLoaderIterator load() throws LockedException, NotReadyException, IOException, LoaderException {
+    public DataChunkIterator load() throws LockedException, NotReadyException, IOException, GeometryDataException {
         if (!isReady()) {
             throw new NotReadyException();
         }
@@ -1109,12 +1109,12 @@ public class PLYLoader extends GeometryLoader {
      * Reads header of provided file and initializes iterator to read data
      * chunks of this file.
      *
-     * @throws LockedException Raised if this instance is locked because loading
-     *                         is in progress.
-     * @throws IOException     if an i/O error occurs.
-     * @throws LoaderException Raised if file is not a valid PLY or is corrupted
+     * @throws LockedException       Raised if this instance is locked because loading
+     *                               is in progress.
+     * @throws IOException           if an i/O error occurs.
+     * @throws GeometryDataException Raised if file is not a valid PLY or is corrupted
      */
-    private void readFromStream() throws LockedException, IOException, LoaderException {
+    private void readFromStream() throws LockedException, IOException, GeometryDataException {
 
         if (isLocked()) {
             throw new LockedException();
@@ -1136,14 +1136,14 @@ public class PLYLoader extends GeometryLoader {
                 readHeader();
             }
             if (!validStream) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             try {
                 return new PLYLoaderIterator(this);
             } catch (final CorruptValueException e) {
                 // a value could not be parsed, hence file is corrupted
-                throw new LoaderException(e);
+                throw new GeometryDataException(e);
             }
         });
         loaderIterator.setListener(new LoaderIteratorListenerImpl(this));
@@ -1152,11 +1152,11 @@ public class PLYLoader extends GeometryLoader {
     /**
      * Reads the header of provided file.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException Raised if file is not a valid PLY or is
-     *                         corrupted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException Raised if file is not a valid PLY or is
+     *                               corrupted.
      */
-    private void readHeader() throws IOException, LoaderException {
+    private void readHeader() throws IOException, GeometryDataException {
         if (fileAccess == null) {
             throw new IOException();
         }
@@ -1168,7 +1168,7 @@ public class PLYLoader extends GeometryLoader {
 
         if (!"ply".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
 
         // second line contains format (i.e: format ascii 1.0)
@@ -1181,7 +1181,7 @@ public class PLYLoader extends GeometryLoader {
 
         if (!"format".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
 
         // next to format word comes storage mode
@@ -1192,7 +1192,7 @@ public class PLYLoader extends GeometryLoader {
 
         if (fileAccess.isEndOfStream()) {
             validStream = false;
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
 
         final var storageMode = switch (str) {
@@ -1208,7 +1208,7 @@ public class PLYLoader extends GeometryLoader {
             default -> {
                 // non supported storage mode
                 validStream = false;
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
         };
 
@@ -1220,7 +1220,7 @@ public class PLYLoader extends GeometryLoader {
 
         if (!"1.0".equals(str) || fileAccess.isEndOfStream()) {
             validStream = false;
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
 
         // instantiate header member
@@ -1260,7 +1260,7 @@ public class PLYLoader extends GeometryLoader {
 
                 if (fileAccess.isEndOfStream()) {
                     validStream = false;
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 final var elementName = str;
@@ -1272,7 +1272,7 @@ public class PLYLoader extends GeometryLoader {
 
                 if (fileAccess.isEndOfStream()) {
                     validStream = false;
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 final long elementInstances;
@@ -1285,7 +1285,7 @@ public class PLYLoader extends GeometryLoader {
                 if (elementInstances < 0) {
                     // number of instances cannot be negative
                     validStream = false;
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // instantiate element
@@ -1300,7 +1300,7 @@ public class PLYLoader extends GeometryLoader {
                 if (lastElement == null) {
                     // no previous element was defined
                     validStream = false;
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // read next word
@@ -1311,7 +1311,7 @@ public class PLYLoader extends GeometryLoader {
 
                 if (fileAccess.isEndOfStream()) {
                     validStream = false;
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 if ("list".equals(str)) {
@@ -1327,7 +1327,7 @@ public class PLYLoader extends GeometryLoader {
 
                         if (fileAccess.isEndOfStream()) {
                             validStream = false;
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         lengthDataType = wordToDataType(str);
@@ -1339,11 +1339,11 @@ public class PLYLoader extends GeometryLoader {
 
                         if (fileAccess.isEndOfStream()) {
                             validStream = false;
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         valueDataType = wordToDataType(str);
-                    } catch (final LoaderException ex) {
+                    } catch (final GeometryDataException ex) {
                         // some error was found
                         validStream = false;
                         throw ex;
@@ -1356,7 +1356,7 @@ public class PLYLoader extends GeometryLoader {
 
                     if (fileAccess.isEndOfStream()) {
                         validStream = false;
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
 
                     final var propertyName = str;
@@ -1370,7 +1370,7 @@ public class PLYLoader extends GeometryLoader {
                     final PLYDataType valueDataType;
                     try {
                         valueDataType = wordToDataType(str);
-                    } catch (final LoaderException ex) {
+                    } catch (final GeometryDataException ex) {
                         // invalid data type was found
                         validStream = false;
                         throw ex;
@@ -1382,7 +1382,7 @@ public class PLYLoader extends GeometryLoader {
 
                     if (fileAccess.isEndOfStream()) {
                         validStream = false;
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
 
                     final var propertyName = str;
@@ -1394,7 +1394,7 @@ public class PLYLoader extends GeometryLoader {
                     lastElement.getProperties().add(property);
                 } catch (final NotAvailableException ex) {
                     validStream = false;
-                    throw new LoaderException(ex);
+                    throw new GeometryDataException(ex);
                 }
             } else if ("end_header".equals(str)) {
                 // end of header has been found
@@ -1403,7 +1403,7 @@ public class PLYLoader extends GeometryLoader {
             } else {
                 // something else that cannot be understood
                 validStream = false;
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
         } while (!endOfHeader);
 
@@ -1439,17 +1439,17 @@ public class PLYLoader extends GeometryLoader {
 
     /**
      * Converts a word into a data type. If an unsupported word is found then a
-     * LoaderException is raised.
+     * GeometryDataException is raised.
      *
      * @param word word to be converted.
      * @return DataType obtained from word.
-     * @throws LoaderException Raised if file is not a valid PLY or is
+     * @throws GeometryDataException Raised if file is not a valid PLY or is
      *                         corrupted (i.e. an unsupported word is found).
      */
-    private PLYDataType wordToDataType(final String word) throws LoaderException {
+    private PLYDataType wordToDataType(final String word) throws GeometryDataException {
         final var dataType = PLYDataType.forValue(word);
         if (dataType == null) {
-            throw new LoaderException();
+            throw new GeometryDataException();
         }
         return dataType;
     }
@@ -1478,7 +1478,7 @@ public class PLYLoader extends GeometryLoader {
      * parsed (e.g. because file is truncated or corrupted). It extends
      * {@link IOException} because of the signature of
      * {@link PLYReadValueFromStreamListener}, and it is converted into a
-     * {@link LoaderException} while iterating the file.
+     * {@link GeometryDataException} while iterating the file.
      */
     private static class CorruptValueException extends IOException {
 
@@ -1496,7 +1496,7 @@ public class PLYLoader extends GeometryLoader {
      * Internal listener to be notified when loading process finishes.
      * This listener is used to free resources when loading process finishes.
      */
-    private class LoaderIteratorListenerImpl implements GeometryLoaderIteratorListener {
+    private class LoaderIteratorListenerImpl implements DataChunkIteratorListener {
 
         /**
          * Reference to GeometryLoader loading PLY file.
@@ -1518,7 +1518,7 @@ public class PLYLoader extends GeometryLoader {
          * @param iterator Iterator loading a file.
          */
         @Override
-        public void onIteratorFinished(final GeometryLoaderIterator iterator) {
+        public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
             // load method
             try {
@@ -1541,7 +1541,7 @@ public class PLYLoader extends GeometryLoader {
     /**
      * Internal implementation of a loader iterator for PLY files.
      */
-    private class PLYLoaderIterator implements GeometryLoaderIterator {
+    private class PLYLoaderIterator implements DataChunkIterator {
 
         /**
          * Reference to a PLYLoader.
@@ -1895,7 +1895,7 @@ public class PLYLoader extends GeometryLoader {
          * has finished loading the file, so that the loader becomes unlocked
          * again.
          */
-        private GeometryLoaderIteratorListener listener;
+        private DataChunkIteratorListener listener;
 
         /**
          * Array containing vertex coordinates in current chunk of data.
@@ -1998,11 +1998,11 @@ public class PLYLoader extends GeometryLoader {
          * Constructor.
          *
          * @param loader Reference to the loader controlling this iterator.
-         * @throws LoaderException Raised if file is corrupted and cannot be
-         *                         loaded.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException Raised if file is corrupted and cannot be
+         *                               loaded.
+         * @throws IOException           if an I/O error occurs.
          */
-        PLYLoaderIterator(final PLYLoader loader) throws LoaderException, IOException {
+        PLYLoaderIterator(final PLYLoader loader) throws GeometryDataException, IOException {
             this.loader = loader;
             faceTriangulator = loader.triangulationEnabled ? new FaceTriangulator(loader.triangulatorMethod) : null;
             listElems = 1;
@@ -2054,7 +2054,7 @@ public class PLYLoader extends GeometryLoader {
          * @param listener listener to notify when this iterator has finished
          *                 loading the PLY file.
          */
-        public void setListener(final GeometryLoaderIteratorListener listener) {
+        public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
@@ -2075,12 +2075,12 @@ public class PLYLoader extends GeometryLoader {
          * @return A chunk of data containing vertex coordinates, colors, vertex
          * normals, textures, etc.
          * @throws NotAvailableException Raised if no more chunks are available.
-         * @throws LoaderException       Raised if file is corrupted and cannot be
+         * @throws GeometryDataException Raised if file is corrupted and cannot be
          *                               loaded.
          * @throws IOException           Raised if an I/O error occurs.
          */
         @Override
-        public DataChunk next() throws NotAvailableException, LoaderException, IOException {
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
 
             if (fileAccess == null) {
                 throw new IOException();
@@ -2096,7 +2096,7 @@ public class PLYLoader extends GeometryLoader {
                     return readNextChunk();
                 } catch (final CorruptValueException e) {
                     // a value could not be parsed, hence file is corrupted
-                    throw new LoaderException(e);
+                    throw new GeometryDataException(e);
                 }
             });
         }
@@ -2108,11 +2108,11 @@ public class PLYLoader extends GeometryLoader {
          *
          * @return next chunk of data.
          * @throws NotAvailableException if no more data is available.
-         * @throws LoaderException       if file data is corrupt or cannot be
+         * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
          * @throws IOException           if an I/O error occurs.
          */
-        private DataChunk readNextChunk() throws NotAvailableException, LoaderException, IOException {
+        private DataChunk readNextChunk() throws NotAvailableException, GeometryDataException, IOException {
             if (!readingEdges && isPrimitivesDone()) {
                 // faces are over: texture coordinates of faces do not apply to edges
                 readingEdges = true;
@@ -2186,11 +2186,11 @@ public class PLYLoader extends GeometryLoader {
          *
          * @param buffer temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void readVerticesIntoChunk(final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var progressTotal = numberOfVertices + numberOfEdges;
             final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
 
@@ -2198,7 +2198,7 @@ public class PLYLoader extends GeometryLoader {
                 readVertexData(buffer);
 
                 if (fileAccess.isEndOfStream() && (currentVertex < (numberOfVertices - 1))) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 storeVertexDataInChunkArrays();
@@ -2214,11 +2214,11 @@ public class PLYLoader extends GeometryLoader {
          *
          * @param buffer temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void readFacesIntoChunk(final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var nElems = faceElement.getNumberOfInstances();
             final var progressTotal = nElems + numberOfEdges;
             final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
@@ -2243,11 +2243,11 @@ public class PLYLoader extends GeometryLoader {
          *
          * @param buffer temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void readEdgesIntoChunk(final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var primitives = isPointCloud() ? numberOfVertices : numberOfFaces;
             final var progressTotal = primitives + numberOfEdges;
             final var progressStep = Math.max((long) (PROGRESS_DELTA * progressTotal), 1);
@@ -2287,11 +2287,11 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer      temporal buffer to read values.
          * @param vertexIndex original index of the vertex in the file.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void addEdgeVertexToChunk(final ByteBuffer buffer, final long vertexIndex)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             index = vertexIndex;
             final var chunkIndex = loader.allowDuplicateVerticesInChunk ? -1 : searchIndexInChunk(index);
             if (chunkIndex >= 0) {
@@ -2309,11 +2309,11 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer temporal buffer to read values.
          * @return original indices of the two vertices of the edge.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt or an index is out of range.
+         * @throws GeometryDataException if file data is corrupt or an index is out of range.
          * @throws IOException           if an I/O error occurs.
          */
         private long[] readEdgeIndices(final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var result = new long[EDGE_VERTICES];
             for (final var property : edgeElement.getProperties()) {
                 if (property == edgeVertex1Property) {
@@ -2334,16 +2334,16 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer   temporal buffer to read values.
          * @return the index.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt or the index is out of range.
+         * @throws GeometryDataException if file data is corrupt or the index is out of range.
          * @throws IOException           if an I/O error occurs.
          */
         private long readEdgeVertexIndex(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             property.getReadValueFromStreamListener().readFromStream(buffer);
             checkFaceNotTruncated();
             final var value = toDouble(property.getValueType(), buffer);
             if (!(value >= 0 && value < numberOfVertices) || value != Math.rint(value)) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
             return (long) value;
         }
@@ -2371,11 +2371,11 @@ public class PLYLoader extends GeometryLoader {
          * @param faceStreamPos position in the stream where the face starts.
          * @return status describing what happened to the face.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private FaceReadStatus readFace(final ByteBuffer buffer, final long faceStreamPos)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             long[] faceIndices = null;
             float[] faceTexcoords = null;
             var faceMaterialIndex = materials.isEmpty() ? -1 : 0;
@@ -2383,7 +2383,7 @@ public class PLYLoader extends GeometryLoader {
 
             for (final var property : faceElement.getProperties()) {
                 if (!property.isValidProperty()) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 if (property == texcoordProperty) {
@@ -2448,7 +2448,7 @@ public class PLYLoader extends GeometryLoader {
 
             if (skipped) {
                 if (!loader.continueIfTriangulationError) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
                 loader.skippedFaces++;
                 return FaceReadStatus.SKIPPED;
@@ -2456,7 +2456,7 @@ public class PLYLoader extends GeometryLoader {
 
             if (faceIndices == null) {
                 // face without a list of indices
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             if (verticesInChunk > 0 && faceMaterialIndex != chunkMaterialIndex) {
@@ -2482,11 +2482,11 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer   temporal buffer to read values.
          * @return texture coordinates of the corners of the face (u1, v1, u2, v2, etc.), or null if dropped.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private float[] readFaceTexcoords(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             readListLength(property, buffer);
             if (listElems < 0
                     || listElems > TEXTURE_COORDS_PER_VERTEX * (long) loader.getEffectiveMaxVerticesInChunk()) {
@@ -2536,11 +2536,11 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer   temporal buffer to read values.
          * @return value of the property.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private double readFaceScalar(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             property.getReadValueFromStreamListener().readFromStream(buffer);
             checkFaceNotTruncated();
             return toDouble(property.getValueType(), buffer);
@@ -2552,20 +2552,20 @@ public class PLYLoader extends GeometryLoader {
          *
          * @return true if the face fits in current chunk, false if a new chunk
          * is needed.
-         * @throws LoaderException if the list does not form a triangle or
+         * @throws GeometryDataException if the list does not form a triangle or
          *                         polygon, or it will never fit in a chunk.
          */
-        private boolean faceFitsInChunk() throws LoaderException {
+        private boolean faceFitsInChunk() throws GeometryDataException {
             if (listElems < TRIANGLE_VERTICES) {
                 // list does not form a triangle or polygon
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // number of indices that the face adds to the chunk
             final var faceIndicesCount = (listElems > TRIANGLE_VERTICES)
                     ? TRIANGLE_VERTICES * (listElems - 2L) : listElems;
             if (faceIndicesCount > ChunkArrays.MAX_ARRAY_LENGTH) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // number of vertices that the face might add to the chunk.
@@ -2578,7 +2578,7 @@ public class PLYLoader extends GeometryLoader {
             if (required > loader.getEffectiveMaxVerticesInChunk()) {
                 // this list will never fit in a chunk with current
                 // maxVerticesInChunk setting
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             // the chunk is also closed when its indices would not fit in a Java array
@@ -2594,11 +2594,11 @@ public class PLYLoader extends GeometryLoader {
          * @param buffer   temporal buffer to read values.
          * @return array containing the original vertex indices of the face.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private long[] readFaceIndices(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var streamListener = property.getReadValueFromStreamListener();
             final var bufferListener = property.getReadValueFromBufferListener();
 
@@ -2624,11 +2624,11 @@ public class PLYLoader extends GeometryLoader {
          * @param property property to be discarded.
          * @param buffer   temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void skipProperty(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             if (property.getPropertyType() == PLYPropertyType.PROPERTY_PLY_LIST) {
                 readListLength(property, buffer);
                 skipValues(property, listElems, buffer);
@@ -2644,11 +2644,11 @@ public class PLYLoader extends GeometryLoader {
          * @param property list property.
          * @param buffer   temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void readListLength(final PLYProperty property, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             property.getReadLengthValueFromStreamListener().readFromStream(buffer);
             checkFaceNotTruncated();
             property.getReadLengthValueFromBufferListener().readValueFromBuffer(buffer);
@@ -2664,11 +2664,11 @@ public class PLYLoader extends GeometryLoader {
          * @param count    number of values to discard.
          * @param buffer   temporal buffer to read values.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt.
+         * @throws GeometryDataException if file data is corrupt.
          * @throws IOException           if an I/O error occurs.
          */
         private void skipValues(final PLYProperty property, final int count, final ByteBuffer buffer)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             final var streamListener = property.getReadValueFromStreamListener();
             for (var u = 0; u < count; u++) {
                 streamListener.readFromStream(buffer);
@@ -2680,14 +2680,14 @@ public class PLYLoader extends GeometryLoader {
          * Checks that the end of the stream has not been reached before the
          * last face.
          *
-         * @throws LoaderException if file is truncated.
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException if file is truncated.
+         * @throws IOException           if an I/O error occurs.
          */
-        private void checkFaceNotTruncated() throws LoaderException, IOException {
+        private void checkFaceNotTruncated() throws GeometryDataException, IOException {
             final var truncated = readingEdges ? currentEdge < (numberOfEdges - 1)
                     : currentFace < (faceElement.getNumberOfInstances() - 1);
             if (fileAccess.isEndOfStream() && truncated) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
         }
 
@@ -2703,13 +2703,13 @@ public class PLYLoader extends GeometryLoader {
          * @return true if the face was added, false if it was skipped because
          * it could not be triangulated.
          * @throws NotAvailableException if a listener is not available.
-         * @throws LoaderException       if file data is corrupt or triangulation
+         * @throws GeometryDataException if file data is corrupt or triangulation
          *                               fails and errors must not be ignored.
          * @throws IOException           if an I/O error occurs.
          */
         private boolean addFaceToChunk(final ByteBuffer buffer, final long[] faceIndices,
                                        final float[] faceTexcoords)
-                throws NotAvailableException, LoaderException, IOException {
+                throws NotAvailableException, GeometryDataException, IOException {
             // positions in the face of the vertices of each triangle (or of the only face when it is a triangle)
             int[] corners;
             if (faceIndices.length > TRIANGLE_VERTICES) {
@@ -2727,7 +2727,7 @@ public class PLYLoader extends GeometryLoader {
                     // reset face stream position
                     fileAccess.seek(currentStreamPosition);
                     if (!loader.continueIfTriangulationError) {
-                        throw new LoaderException(e);
+                        throw new GeometryDataException(e);
                     }
                     loader.skippedFaces++;
                     return false;
@@ -2989,9 +2989,9 @@ public class PLYLoader extends GeometryLoader {
          * Adds data of last vertex that has been read to the arrays of current
          * chunk of data.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices or indices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices or indices.
          */
-        private void addNewVertexDataToChunk() throws LoaderException {
+        private void addNewVertexDataToChunk() throws GeometryDataException {
             storeVertexDataInChunkArrays();
 
             // if arrays of indices become full, we need to resize them
@@ -3019,9 +3019,9 @@ public class PLYLoader extends GeometryLoader {
          * read in the arrays of current chunk of data, and updates the bounding
          * box of the chunk.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices.
          */
-        private void storeVertexDataInChunkArrays() throws LoaderException {
+        private void storeVertexDataInChunkArrays() throws GeometryDataException {
             if (verticesInChunk >= verticesCapacity) {
                 increaseVertexArraysSize();
             }
@@ -3094,9 +3094,9 @@ public class PLYLoader extends GeometryLoader {
          * chunks of data.
          *
          * @param existingIndex Index to be added into chunk.
-         * @throws LoaderException if the chunk cannot hold more indices.
+         * @throws GeometryDataException if the chunk cannot hold more indices.
          */
-        private void addExistingVertexToChunk(final int existingIndex) throws LoaderException {
+        private void addExistingVertexToChunk(final int existingIndex) throws GeometryDataException {
             // if arrays of indices become full, we need to resize them
             if (indicesInChunk >= indicesInChunkSize) {
                 increaseIndicesArraySize();
@@ -3112,9 +3112,9 @@ public class PLYLoader extends GeometryLoader {
          * chunk. This method is called when arrays get full and need to be
          * enlarged.
          *
-         * @throws LoaderException if the chunk cannot hold more indices.
+         * @throws GeometryDataException if the chunk cannot hold more indices.
          */
-        private void increaseIndicesArraySize() throws LoaderException {
+        private void increaseIndicesArraySize() throws GeometryDataException {
             final var newIndicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, indicesInChunk + 1L,
                     ChunkArrays.MAX_ARRAY_LENGTH);
 
@@ -3131,9 +3131,9 @@ public class PLYLoader extends GeometryLoader {
          * capacity never exceeds the effective maximum number of vertices in
          * a chunk.
          *
-         * @throws LoaderException if the chunk cannot hold more vertices.
+         * @throws GeometryDataException if the chunk cannot hold more vertices.
          */
-        private void increaseVertexArraysSize() throws LoaderException {
+        private void increaseVertexArraysSize() throws GeometryDataException {
             final var newCapacity = ChunkArrays.grow(verticesCapacity, verticesInChunk + 1L,
                     loader.getEffectiveMaxVerticesInChunk());
 
@@ -3213,11 +3213,11 @@ public class PLYLoader extends GeometryLoader {
          * Reads header data to set up listeners capable of reading stream data
          * according to data types contained in header.
          *
-         * @throws LoaderException Raised if file is corrupted (header is
-         *                         invalid).
-         * @throws IOException     if an I/O error occurs.
+         * @throws GeometryDataException Raised if file is corrupted (header is
+         *                               invalid).
+         * @throws IOException           if an I/O error occurs.
          */
-        private void setUp() throws LoaderException, IOException {
+        private void setUp() throws GeometryDataException, IOException {
             // read header to set up listeners
             try {
                 totalInstances = 0;
@@ -3225,7 +3225,7 @@ public class PLYLoader extends GeometryLoader {
                 readTextureMaterials();
                 for (final var element : loader.header.getElements()) {
                     if (!element.isValidElement()) {
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                     totalInstances += element.getNumberOfInstances();
 
@@ -3272,7 +3272,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new XuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new XfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new XdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3295,7 +3295,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new YuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new YfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new YdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3318,7 +3318,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new ZuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new ZfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new ZdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3341,7 +3341,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new NXuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new NXfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new NXdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3364,7 +3364,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new NYuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new NYfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new NYdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3387,7 +3387,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new NZuintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new NZfloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new NZdoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3411,7 +3411,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new RedUintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new RedFloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new RedDoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3435,7 +3435,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new GreenUintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new GreenFloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new GreenDoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3459,7 +3459,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new BlueUintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new BlueFloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new BlueDoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3483,7 +3483,7 @@ public class PLYLoader extends GeometryLoader {
                                         case PLY_UINT -> new AlphaUintReadValueFromBufferListener();
                                         case PLY_FLOAT -> new AlphaFloatReadValueFromBufferListener();
                                         case PLY_DOUBLE -> new AlphaDoubleReadValueFromBufferListener();
-                                        default -> throw new LoaderException();
+                                        default -> throw new GeometryDataException();
                                     };
                                     property.setReadValueFromBufferListener(bufferListener);
                                 }
@@ -3563,14 +3563,14 @@ public class PLYLoader extends GeometryLoader {
                                 case PLY_UINT -> new FaceUintReadValueFromBufferListener();
                                 case PLY_FLOAT -> new FaceFloatReadValueFromBufferListener();
                                 case PLY_DOUBLE -> new FaceDoubleReadValueFromBufferListener();
-                                default -> throw new LoaderException();
+                                default -> throw new GeometryDataException();
                             };
                             property.setReadValueFromBufferListener(bufferListener);
                         }
 
                         if (numberOfFaces > 0 && indexProperty == null) {
                             // faces need a list of vertex indices
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
                         indicesAvailable = numberOfFaces > 0 && indexProperty != null;
                     } else {
@@ -3599,7 +3599,7 @@ public class PLYLoader extends GeometryLoader {
                 findFirstVertexAndFaceStreamPosition();
 
                 if (vertexElement == null || !firstVertexStreamPositionAvailable) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 currentFace = 0;
@@ -3607,24 +3607,24 @@ public class PLYLoader extends GeometryLoader {
                 if (isPointCloud()) {
                     if (hasTriangleStrips()) {
                         // do not silently drop the surface of the mesh
-                        throw new LoaderException("Triangle strips are not supported");
+                        throw new GeometryDataException("Triangle strips are not supported");
                     }
                     // point clouds have no faces, so vertices are read
                     // consecutively
                     if (numberOfVertices == 0) {
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                     fileAccess.seek(firstVertexStreamPosition);
                 } else {
                     // set stream into 1st face position
                     if (!firstFaceStreamPositionAvailable) {
-                        throw new LoaderException();
+                        throw new GeometryDataException();
                     }
                     fileAccess.seek(firstFaceStreamPosition);
                 }
 
             } catch (final NotAvailableException e) {
-                throw new LoaderException(e);
+                throw new GeometryDataException(e);
             }
         }
 
@@ -3771,11 +3771,11 @@ public class PLYLoader extends GeometryLoader {
          * read.
          *
          * @param element element containing the edges.
-         * @throws LoaderException       if a vertex property is missing or is a list, or the limit of vertices in a
+         * @throws GeometryDataException if a vertex property is missing or is a list, or the limit of vertices in a
          *                               chunk is below 2.
          * @throws NotAvailableException if a property of the element is not valid.
          */
-        private void setUpEdgeElement(final PLYElement element) throws LoaderException, NotAvailableException {
+        private void setUpEdgeElement(final PLYElement element) throws GeometryDataException, NotAvailableException {
             for (final var property : element.getProperties()) {
                 if (property.getPropertyType() != PLYPropertyType.PROPERTY_PLY_SCALAR) {
                     continue;
@@ -3789,7 +3789,7 @@ public class PLYLoader extends GeometryLoader {
 
             if (edgeVertex1Property == null || edgeVertex2Property == null
                     || loader.getEffectiveMaxVerticesInChunk() < EDGE_VERTICES) {
-                throw new LoaderException();
+                throw new GeometryDataException();
             }
 
             edgeElement = element;
@@ -3826,13 +3826,14 @@ public class PLYLoader extends GeometryLoader {
          * without reading them when their size is constant. When edges are enabled and the file has them, the first
          * edge is also located, so the elements located before it are skipped too.
          *
-         * @throws LoaderException       Raised if file is corrupted and location of
+         * @throws GeometryDataException Raised if file is corrupted and location of
          *                               first vertex, face or edge cannot be found.
          * @throws NotAvailableException Raised if header does not contain a
          *                               given element.
          * @throws IOException           if an I/O error occurs.
          */
-        private void findFirstVertexAndFaceStreamPosition() throws LoaderException, NotAvailableException, IOException {
+        private void findFirstVertexAndFaceStreamPosition()
+                throws GeometryDataException, NotAvailableException, IOException {
 
             final var buffer = ByteBuffer.allocate(BUFFER_SIZE);
 
@@ -3842,7 +3843,7 @@ public class PLYLoader extends GeometryLoader {
             // iterate over elements in header
             for (final var element : loader.header.getElements()) {
                 if (!element.isValidElement()) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 if (VERTEX_ELEMENT.equals(element.getName())) {
@@ -3871,7 +3872,7 @@ public class PLYLoader extends GeometryLoader {
                 if (elementSize > 0 && !(isPointCloud() && element == vertexElement)
                         && nElems > (file.length() - fileAccess.getPosition()) / elementSize) {
                     // file does not contain all the declared data
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 // stop once the first vertex, the first face (point clouds do not need it) and, when edges are
@@ -3903,7 +3904,7 @@ public class PLYLoader extends GeometryLoader {
                     // iterate on properties of element
                     for (final var property : element.getProperties()) {
                         if (!property.isValidProperty()) {
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         // number of elements in list (initially assume that is
@@ -3916,7 +3917,7 @@ public class PLYLoader extends GeometryLoader {
                             readLengthValueFromStreamListener.readFromStream(buffer);
 
                             if (fileAccess.isEndOfStream() && (counter < (totalInstances - 1))) {
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
 
                             readLengthValueFromBufferListener = property.getReadLengthValueFromBufferListener();
@@ -3931,7 +3932,7 @@ public class PLYLoader extends GeometryLoader {
                             readValueFromStreamListener.readFromStream(buffer);
 
                             if (fileAccess.isEndOfStream() && (counter < (totalInstances - 1))) {
-                                throw new LoaderException();
+                                throw new GeometryDataException();
                             }
                         }
                     }
@@ -4271,15 +4272,15 @@ public class PLYLoader extends GeometryLoader {
              * desired vertex.
              *
              * @param vertexIndex vertexIndex of vertex to be searched.
-             * @throws LoaderException if file is corrupted.
-             * @throws IOException     if an I/O error occurs.
+             * @throws GeometryDataException if file is corrupted.
+             * @throws IOException           if an I/O error occurs.
              */
             @Override
-            public void fetch(final long vertexIndex) throws LoaderException, IOException {
+            public void fetch(final long vertexIndex) throws GeometryDataException, IOException {
 
                 final var nElems = vertexElement.getNumberOfInstances();
                 if (vertexIndex < 0 || vertexIndex >= nElems) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 final var pos = firstVertexStreamPosition + (vertexIndex * vertexDataSize);
@@ -4300,17 +4301,17 @@ public class PLYLoader extends GeometryLoader {
              * desired vertex.
              *
              * @param vertexIndex vertexIndex of vertex to be searched.
-             * @throws LoaderException       if file is corrupted.
+             * @throws GeometryDataException if file is corrupted.
              * @throws IOException           if an I/O error occurs.
              * @throws NotAvailableException if a given element in the header
              *                               is not available.
              */
             @Override
-            public void fetch(final long vertexIndex) throws LoaderException, IOException, NotAvailableException {
+            public void fetch(final long vertexIndex) throws GeometryDataException, IOException, NotAvailableException {
 
                 final var nElems = vertexElement.getNumberOfInstances();
                 if (vertexIndex < 0 || vertexIndex >= nElems) {
-                    throw new LoaderException();
+                    throw new GeometryDataException();
                 }
 
                 final var fetchBuffer = ByteBuffer.allocate(BUFFER_SIZE);
@@ -4345,7 +4346,7 @@ public class PLYLoader extends GeometryLoader {
                     // iterate on vertex element properties
                     for (final var property : vertexElement.getProperties()) {
                         if (!property.isValidProperty()) {
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
 
                         // set delegates to read property value
@@ -4354,7 +4355,7 @@ public class PLYLoader extends GeometryLoader {
                         readValueFromStreamListener.readFromStream(fetchBuffer);
 
                         if (fileAccess.isEndOfStream() && (i < (vertexIndex - 1))) {
-                            throw new LoaderException();
+                            throw new GeometryDataException();
                         }
                     }
                 }

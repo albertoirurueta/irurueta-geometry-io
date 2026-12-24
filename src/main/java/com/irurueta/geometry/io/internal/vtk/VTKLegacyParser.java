@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
@@ -30,8 +30,8 @@ import java.util.Set;
 
 /**
  * Reads the legacy VTK format ({@code .vtk}, {@code # vtk DataFile Version x.y}), ASCII or BINARY (big endian), with
- * the data set {@code POLYDATA}, into a {@link MeshStager}. Any other data set is a {@link LoaderException} that names
- * it.
+ * the data set {@code POLYDATA}, into a {@link MeshStager}. Any other data set is a {@link GeometryDataException} that
+ * names it.
  * <ul>
  * <li>{@code POINTS n type}: the positions. {@code VERTICES}, {@code LINES}, {@code POLYGONS} and
  * {@code TRIANGLE_STRIPS} are read in both layouts of cells: {@code count size} followed by {@code n i1 ... in}
@@ -50,8 +50,8 @@ import java.util.Set;
  * </ul>
  * Types are those of {@link VTKDataType}. A binary array is read by its declared size, and every size that is declared
  * is checked against the length of the file, so a truncated file or a size that is too large gives a
- * {@link LoaderException} without reading or allocating anything in proportion to the declaration. Memory does not
- * depend on the size of the file, except for one cell, which is held while it is staged.
+ * {@link GeometryDataException} without reading or allocating anything in proportion to the declaration. Memory does
+ * not depend on the size of the file, except for one cell, which is held while it is staged.
  */
 public final class VTKLegacyParser {
 
@@ -376,17 +376,17 @@ public final class VTKLegacyParser {
      *
      * @param meshStager stager to fill. A mesh is started with {@link MeshStager#beginMesh(String, int)}.
      * @return the staged mesh, which the caller must close.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is not valid, is truncated, or its data set is not {@code POLYDATA}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not valid, is truncated, or its data set is not {@code POLYDATA}.
      */
-    public StagedMesh<Integer> read(final MeshStager<Integer> meshStager) throws IOException, LoaderException {
+    public StagedMesh<Integer> read(final MeshStager<Integer> meshStager) throws IOException, GeometryDataException {
         this.stager = meshStager;
         readHeader();
         for (var keyword = token(); keyword != null; keyword = token()) {
             readSection(keyword);
         }
         if (!hasDataSet) {
-            throw new LoaderException("VTK file without DATASET");
+            throw new GeometryDataException("VTK file without DATASET");
         }
         if (!hasPrimitives) {
             for (var i = 0L; i < pointCount; i++) {
@@ -446,11 +446,11 @@ public final class VTKLegacyParser {
      * @param first   index of the first offset.
      * @param count   number of offsets.
      * @return the offsets.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
      */
     static long[] readOffsets(final ChunkStaging offsets, final long first, final int count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var ints = offsets.readInts(first * Long.BYTES, Integer.BYTES, 2 * count);
         final var result = new long[count];
         for (var i = 0; i < count; i++) {
@@ -465,12 +465,12 @@ public final class VTKLegacyParser {
      * @param previous offset where the cell starts.
      * @param offset   offset where the cell ends, not lower than the start.
      * @return number of points.
-     * @throws LoaderException if the cell has more points than an array can hold.
+     * @throws GeometryDataException if the cell has more points than an array can hold.
      */
-    static int cellSize(final long previous, final long offset) throws LoaderException {
+    static int cellSize(final long previous, final long offset) throws GeometryDataException {
         final var size = offset - previous;
         if (size > MAX_ARRAY) {
-            throw new LoaderException("VTK cell with too many points: " + size);
+            throw new GeometryDataException("VTK cell with too many points: " + size);
         }
         return (int) size;
     }
@@ -478,22 +478,22 @@ public final class VTKLegacyParser {
     /**
      * Reads the version, the title and the encoding.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid.
      */
-    private void readHeader() throws IOException, LoaderException {
+    private void readHeader() throws IOException, GeometryDataException {
         final var version = line();
         if (version == null || !version.startsWith(VERSION_PREFIX)) {
-            throw new LoaderException("Not a legacy VTK file: it does not start with '" + VERSION_PREFIX + "'");
+            throw new GeometryDataException("Not a legacy VTK file: it does not start with '" + VERSION_PREFIX + "'");
         }
         if (line() == null) {
-            throw new LoaderException("Truncated VTK file: no title");
+            throw new GeometryDataException("Truncated VTK file: no title");
         }
         final var encoding = token();
         if ("BINARY".equalsIgnoreCase(encoding)) {
             binary = true;
         } else if (!"ASCII".equalsIgnoreCase(encoding)) {
-            throw new LoaderException("Unknown VTK encoding: " + encoding);
+            throw new GeometryDataException("Unknown VTK encoding: " + encoding);
         }
     }
 
@@ -501,10 +501,10 @@ public final class VTKLegacyParser {
      * Reads a section that starts with a keyword.
      *
      * @param keyword keyword, already read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the section is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
      */
-    private void readSection(final String keyword) throws IOException, LoaderException {
+    private void readSection(final String keyword) throws IOException, GeometryDataException {
         switch (keyword.toUpperCase(Locale.ROOT)) {
             case "DATASET" -> readDataSet();
             case "POINTS" -> readPoints();
@@ -520,23 +520,23 @@ public final class VTKLegacyParser {
             case LOOKUP_TABLE -> readLookupTable();
             case "FIELD" -> readField();
             case "METADATA" -> skipMetadata();
-            default -> throw new LoaderException("Unknown VTK keyword: " + keyword);
+            default -> throw new GeometryDataException("Unknown VTK keyword: " + keyword);
         }
     }
 
     /**
      * Reads the data set, which must be a polygonal one, and starts the mesh.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data set is not supported.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data set is not supported.
      */
-    private void readDataSet() throws IOException, LoaderException {
+    private void readDataSet() throws IOException, GeometryDataException {
         final var name = required(token());
         if (!"POLYDATA".equalsIgnoreCase(name)) {
-            throw new LoaderException("VTK data set " + name + " is not supported: only POLYDATA is");
+            throw new GeometryDataException("VTK data set " + name + " is not supported: only POLYDATA is");
         }
         if (hasDataSet) {
-            throw new LoaderException("VTK file with more than one DATASET");
+            throw new GeometryDataException("VTK file with more than one DATASET");
         }
         hasDataSet = true;
         stager.beginMesh(null, 1);
@@ -545,19 +545,19 @@ public final class VTKLegacyParser {
     /**
      * Reads the positions.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the section is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
      */
-    private void readPoints() throws IOException, LoaderException {
+    private void readPoints() throws IOException, GeometryDataException {
         checkDataSet();
         if (pointCount >= 0) {
-            throw new LoaderException("VTK file with more than one POINTS section");
+            throw new GeometryDataException("VTK file with more than one POINTS section");
         }
         final var count = readCount();
         final var type = readType();
         endHeader();
         if (count > Integer.MAX_VALUE) {
-            throw new LoaderException("Too many VTK points: " + count);
+            throw new GeometryDataException("Too many VTK points: " + count);
         }
         final var values = multiply(count, XYZ);
         checkAvailable(values, type);
@@ -575,10 +575,10 @@ public final class VTKLegacyParser {
      * Reads the cells of a section, in any of the two layouts.
      *
      * @param keyword keyword of the section, in upper case.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the section is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
      */
-    private void readCells(final String keyword) throws IOException, LoaderException {
+    private void readCells(final String keyword) throws IOException, GeometryDataException {
         checkDataSet();
         final var first = readCount();
         final var second = readCount();
@@ -596,26 +596,27 @@ public final class VTKLegacyParser {
      * @param keyword   keyword of the section.
      * @param cellCount number of cells.
      * @param size      total number of integers.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the section is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
      */
     private void readLegacyCells(final String keyword, final long cellCount, final long size)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         checkAvailable(size, VTKDataType.INT);
         if (cellCount > size) {
-            throw new LoaderException(VTK_PREFIX + keyword + " declare " + cellCount + " cells in " + size
+            throw new GeometryDataException(VTK_PREFIX + keyword + " declare " + cellCount + " cells in " + size
                     + " integers");
         }
         startArray();
         var left = size;
         for (var cell = 0L; cell < cellCount; cell++) {
             if (left < 1) {
-                throw new LoaderException(VTK_PREFIX + keyword + " have fewer integers than declared");
+                throw new GeometryDataException(VTK_PREFIX + keyword + " have fewer integers than declared");
             }
             final var points = readLong(VTKDataType.INT);
             left--;
             if (points < 0 || points > left) {
-                throw new LoaderException(VTK_PREFIX + keyword + " cell " + cell + " has an invalid number of points: "
+                throw new GeometryDataException(VTK_PREFIX + keyword + " cell " + cell
+                        + " has an invalid number of points: "
                         + points);
             }
             readCorners((int) points, VTKDataType.INT);
@@ -623,7 +624,7 @@ public final class VTKLegacyParser {
             emit(keyword, (int) points);
         }
         if (left != 0) {
-            throw new LoaderException(VTK_PREFIX + keyword + " have more integers than declared");
+            throw new GeometryDataException(VTK_PREFIX + keyword + " have more integers than declared");
         }
     }
 
@@ -631,14 +632,14 @@ public final class VTKLegacyParser {
      * Reads cells that are stored as offsets and connectivity. The offsets are staged in a temporary file, because the
      * connectivity that follows them must be read in order.
      *
-     * @param keyword          keyword of the section.
-     * @param offsetCount      number of offsets, one more than the number of cells.
+     * @param keyword                keyword of the section.
+     * @param offsetCount            number of offsets, one more than the number of cells.
      * @param connectivityCount number of values of the connectivity.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the section is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
      */
     private void readOffsetCells(final String keyword, final long offsetCount, final long connectivityCount)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         token();
         final var offsetType = readType();
         endHeader();
@@ -649,7 +650,7 @@ public final class VTKLegacyParser {
             offsets.openFileAccess();
             final var keywordFound = required(token());
             if (!CONNECTIVITY.equalsIgnoreCase(keywordFound)) {
-                throw new LoaderException(VTK_PREFIX + keyword + " expect CONNECTIVITY but have " + keywordFound);
+                throw new GeometryDataException(VTK_PREFIX + keyword + " expect CONNECTIVITY but have " + keywordFound);
             }
             final var type = readType();
             endHeader();
@@ -672,24 +673,25 @@ public final class VTKLegacyParser {
      * @param offsetCount       number of offsets.
      * @param type              type of the offsets.
      * @param connectivityCount number of values of the connectivity, which the last offset must be.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the offsets are not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the offsets are not valid.
      */
     private void stageOffsets(final ChunkStaging offsets, final long offsetCount, final VTKDataType type,
-                              final long connectivityCount) throws IOException, LoaderException {
+                              final long connectivityCount) throws IOException, GeometryDataException {
         offsets.begin();
         startArray();
         var previous = 0L;
         for (var i = 0L; i < offsetCount; i++) {
             final var offset = readLong(type);
             if ((i == 0 && offset != 0) || offset < previous || offset > connectivityCount) {
-                throw new LoaderException("VTK offset " + i + " is not valid: " + offset);
+                throw new GeometryDataException("VTK offset " + i + " is not valid: " + offset);
             }
             putOffset(offsets, offset);
             previous = offset;
         }
         if (offsetCount > 0 && previous != connectivityCount) {
-            throw new LoaderException("The last VTK offset (" + previous + ") is not the size of the connectivity ("
+            throw new GeometryDataException("The last VTK offset (" + previous
+                    + ") is not the size of the connectivity ("
                     + connectivityCount + ")");
         }
         offsets.end();
@@ -702,11 +704,11 @@ public final class VTKLegacyParser {
      * @param offsets     staging of the offsets, ready to be read.
      * @param offsetCount number of offsets.
      * @param type        type of the connectivity.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
      */
     private void readConnectivity(final String keyword, final ChunkStaging offsets, final long offsetCount,
-                                  final VTKDataType type) throws IOException, LoaderException {
+                                  final VTKDataType type) throws IOException, GeometryDataException {
         final var window = BUFFER_SIZE / Long.BYTES;
         var window0 = new long[0];
         var windowStart = 0L;
@@ -732,17 +734,17 @@ public final class VTKLegacyParser {
      *
      * @param count number of corners.
      * @param type  type of the indices.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range of an integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range of an integer.
      */
-    private void readCorners(final int count, final VTKDataType type) throws IOException, LoaderException {
+    private void readCorners(final int count, final VTKDataType type) throws IOException, GeometryDataException {
         if (corners.length < count) {
             corners = new int[Math.min(MAX_ARRAY, Math.max(count, corners.length * 2))];
         }
         for (var i = 0; i < count; i++) {
             final var index = readLong(type);
             if (index < 0 || index > Integer.MAX_VALUE) {
-                throw new LoaderException("VTK point index out of range: " + index);
+                throw new GeometryDataException("VTK point index out of range: " + index);
             }
             corners[i] = (int) index;
         }
@@ -843,13 +845,14 @@ public final class VTKLegacyParser {
      * Starts the data of points or cells.
      *
      * @param newSection section that starts.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the count is not valid or differs from the number of points.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the count is not valid or differs from the number of points.
      */
-    private void startData(final Section newSection) throws IOException, LoaderException {
+    private void startData(final Section newSection) throws IOException, GeometryDataException {
         final var count = readCount();
         if (newSection == Section.POINT && pointCount >= 0 && count != pointCount) {
-            throw new LoaderException("POINT_DATA has " + count + " tuples but there are " + pointCount + " points");
+            throw new GeometryDataException("POINT_DATA has " + count + " tuples but there are " + pointCount
+                    + " points");
         }
         section = newSection;
         sectionCount = count;
@@ -859,10 +862,10 @@ public final class VTKLegacyParser {
      * Reads an array of {@code NORMALS}, {@code VECTORS} or {@code TENSORS}.
      *
      * @param kind kind of the array.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private void readNamedArray(final Kind kind) throws IOException, LoaderException {
+    private void readNamedArray(final Kind kind) throws IOException, GeometryDataException {
         final var name = decode(required(token()));
         final var typeName = required(token());
         endHeader();
@@ -873,10 +876,10 @@ public final class VTKLegacyParser {
     /**
      * Reads an array of {@code TEXTURE_COORDINATES}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private void readTextureCoordinates() throws IOException, LoaderException {
+    private void readTextureCoordinates() throws IOException, GeometryDataException {
         final var name = decode(required(token()));
         final var components = readComponents();
         final var typeName = required(token());
@@ -887,10 +890,10 @@ public final class VTKLegacyParser {
     /**
      * Reads an array of {@code SCALARS}, with its optional {@code LOOKUP_TABLE} line.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private void readScalars() throws IOException, LoaderException {
+    private void readScalars() throws IOException, GeometryDataException {
         final var name = decode(required(token()));
         final var typeName = required(token());
         var components = 1;
@@ -915,10 +918,10 @@ public final class VTKLegacyParser {
     /**
      * Reads an array of {@code COLOR_SCALARS}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
-    private void readColorScalars() throws IOException, LoaderException {
+    private void readColorScalars() throws IOException, GeometryDataException {
         final var name = decode(required(token()));
         final var components = readComponents();
         endHeader();
@@ -930,10 +933,10 @@ public final class VTKLegacyParser {
      * Skips a lookup table: {@code LOOKUP_TABLE name size}, with 4 values for each entry (floats in ASCII, bytes in
      * BINARY).
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the table is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the table is not valid.
      */
-    private void readLookupTable() throws IOException, LoaderException {
+    private void readLookupTable() throws IOException, GeometryDataException {
         required(token());
         final var size = readCount();
         endHeader();
@@ -946,10 +949,10 @@ public final class VTKLegacyParser {
     /**
      * Reads a {@code FIELD}: {@code FIELD name n} and then the arrays {@code name components tuples type}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the field is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the field is not valid.
      */
-    private void readField() throws IOException, LoaderException {
+    private void readField() throws IOException, GeometryDataException {
         required(token());
         final var arrays = readCount();
         for (var i = 0L; i < arrays; i++) {
@@ -965,10 +968,10 @@ public final class VTKLegacyParser {
     /**
      * Skips a block of metadata, which ends with an empty line.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException never, declared for the readers of lines.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException never, declared for the readers of lines.
      */
-    private void skipMetadata() throws IOException, LoaderException {
+    private void skipMetadata() throws IOException, GeometryDataException {
         var line = line();
         while (line != null) {
             line = line();
@@ -987,11 +990,11 @@ public final class VTKLegacyParser {
      * @param components number of components of each tuple.
      * @param tuples    number of tuples.
      * @param expected  number of tuples that the point data must have.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
      */
     private void readArray(final Kind kind, final String name, final String typeName, final int components,
-                           final long tuples, final long expected) throws IOException, LoaderException {
+                           final long tuples, final long expected) throws IOException, GeometryDataException {
         final var lower = typeName.toLowerCase(Locale.ROOT);
         if (lower.endsWith(STRING)) {
             skipStrings(multiply(tuples, components));
@@ -1006,7 +1009,7 @@ public final class VTKLegacyParser {
             return;
         }
         if (components > MAX_COMPONENTS) {
-            throw new LoaderException("Too many components in VTK array " + name + ": " + components);
+            throw new GeometryDataException("Too many components in VTK array " + name + ": " + components);
         }
         final var values = new double[components];
         switch (target(kind, name, type, components)) {
@@ -1061,11 +1064,11 @@ public final class VTKLegacyParser {
      * @param components number of components, 3 or 4.
      * @param tuples     number of tuples.
      * @param values     array of the components of a tuple.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
      */
     private void readColors(final Kind kind, final VTKDataType type, final int components, final long tuples,
-                            final double[] values) throws IOException, LoaderException {
+                            final double[] values) throws IOException, GeometryDataException {
         stager.useColors(components, StagedMesh.BY_VERTEX);
         colorsUsed = true;
         final var scale = kind == Kind.COLOR_SCALARS && type.isFloatingPoint() ? MAX_COLOR : 1;
@@ -1085,11 +1088,11 @@ public final class VTKLegacyParser {
      * @param components number of components.
      * @param tuples     number of tuples.
      * @param values     array of the components of a tuple.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
      */
     private void readAttribute(final String name, final VTKDataType type, final int components, final long tuples,
-                               final double[] values) throws IOException, LoaderException {
+                               final double[] values) throws IOException, GeometryDataException {
         var unique = name;
         for (var i = 2; !attributeNames.add(unique); i++) {
             unique = name + "_" + i;
@@ -1121,10 +1124,10 @@ public final class VTKLegacyParser {
      *
      * @param type   type of the values.
      * @param values array to fill.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not valid.
      */
-    private void readTuple(final VTKDataType type, final double[] values) throws IOException, LoaderException {
+    private void readTuple(final VTKDataType type, final double[] values) throws IOException, GeometryDataException {
         for (var i = 0; i < values.length; i++) {
             values[i] = readDouble(type);
         }
@@ -1135,10 +1138,10 @@ public final class VTKLegacyParser {
      *
      * @param type  type of the values.
      * @param count number of values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
      */
-    private void skipValues(final VTKDataType type, final long count) throws IOException, LoaderException {
+    private void skipValues(final VTKDataType type, final long count) throws IOException, GeometryDataException {
         if (!binary) {
             for (var i = 0L; i < count; i++) {
                 required(token());
@@ -1156,10 +1159,10 @@ public final class VTKLegacyParser {
      * needs a string over 1 GiB.
      *
      * @param count number of strings.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
      */
-    private void skipStrings(final long count) throws IOException, LoaderException {
+    private void skipStrings(final long count) throws IOException, GeometryDataException {
         if (!binary) {
             line();
             for (var i = 0L; i < count; i++) {
@@ -1189,10 +1192,10 @@ public final class VTKLegacyParser {
      * Reads a byte of a binary section.
      *
      * @return the byte, from 0 to 255.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private int nextOrFail() throws IOException, LoaderException {
+    private int nextOrFail() throws IOException, GeometryDataException {
         final var b = next();
         if (b < 0) {
             throw truncated();
@@ -1204,10 +1207,10 @@ public final class VTKLegacyParser {
      * Skips bytes of a binary section.
      *
      * @param bytes number of bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends before them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before them.
      */
-    private void skipBytes(final long bytes) throws IOException, LoaderException {
+    private void skipBytes(final long bytes) throws IOException, GeometryDataException {
         var left = bytes;
         while (left > 0) {
             if (!require(1)) {
@@ -1224,10 +1227,10 @@ public final class VTKLegacyParser {
      *
      * @param type type of the value.
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends or the value is not a number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends or the value is not a number.
      */
-    private double readDouble(final VTKDataType type) throws IOException, LoaderException {
+    private double readDouble(final VTKDataType type) throws IOException, GeometryDataException {
         if (binary) {
             if (type == VTKDataType.BIT) {
                 return readBit();
@@ -1253,10 +1256,10 @@ public final class VTKLegacyParser {
      *
      * @param type type of the value.
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends or the value is not a number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends or the value is not a number.
      */
-    private long readLong(final VTKDataType type) throws IOException, LoaderException {
+    private long readLong(final VTKDataType type) throws IOException, GeometryDataException {
         if (binary) {
             if (type == VTKDataType.BIT) {
                 return (long) readBit();
@@ -1273,7 +1276,7 @@ public final class VTKLegacyParser {
         try {
             return type.parseLong(token);
         } catch (final NumberFormatException e) {
-            throw new LoaderException(NOT_A_NUMBER + token, e);
+            throw new GeometryDataException(NOT_A_NUMBER + token, e);
         }
     }
 
@@ -1281,10 +1284,10 @@ public final class VTKLegacyParser {
      * Reads the next bit of an array of bits.
      *
      * @return 0 or 1.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private int readBit() throws IOException, LoaderException {
+    private int readBit() throws IOException, GeometryDataException {
         if (bitsLeft == 0) {
             bitByte = next();
             if (bitByte < 0) {
@@ -1302,14 +1305,14 @@ public final class VTKLegacyParser {
      * @param token text of the value.
      * @param cause the error of the parser.
      * @return the value.
-     * @throws LoaderException if the text is not a number.
+     * @throws GeometryDataException if the text is not a number.
      */
-    private static double special(final String token, final NumberFormatException cause) throws LoaderException {
+    private static double special(final String token, final NumberFormatException cause) throws GeometryDataException {
         return switch (token.toLowerCase(Locale.ROOT)) {
             case "nan", "-nan", "+nan" -> Double.NaN;
             case "inf", "+inf", "infinity", "+infinity" -> Double.POSITIVE_INFINITY;
             case "-inf", "-infinity" -> Double.NEGATIVE_INFINITY;
-            default -> throw new LoaderException(NOT_A_NUMBER + token, cause);
+            default -> throw new GeometryDataException(NOT_A_NUMBER + token, cause);
         };
     }
 
@@ -1325,9 +1328,9 @@ public final class VTKLegacyParser {
      *
      * @param count number of values.
      * @param type  type of the values.
-     * @throws LoaderException if the file is too short.
+     * @throws GeometryDataException if the file is too short.
      */
-    private void checkAvailable(final long count, final VTKDataType type) throws LoaderException {
+    private void checkAvailable(final long count, final VTKDataType type) throws GeometryDataException {
         final var left = Math.max(0, length - (base + bufferPosition));
         final long max;
         if (!binary) {
@@ -1338,7 +1341,7 @@ public final class VTKLegacyParser {
             max = left / type.getSize();
         }
         if (count > max) {
-            throw new LoaderException("Truncated VTK file: " + count + " values of type " + type.getLegacyName()
+            throw new GeometryDataException("Truncated VTK file: " + count + " values of type " + type.getLegacyName()
                     + " are declared and the file has bytes for " + max);
         }
     }
@@ -1349,24 +1352,24 @@ public final class VTKLegacyParser {
      * @param a first factor.
      * @param b second factor.
      * @return the product.
-     * @throws LoaderException if it overflows.
+     * @throws GeometryDataException if it overflows.
      */
-    private static long multiply(final long a, final long b) throws LoaderException {
+    private static long multiply(final long a, final long b) throws GeometryDataException {
         try {
             return Math.multiplyExact(a, b);
         } catch (final ArithmeticException e) {
-            throw new LoaderException("VTK size too large: " + a + " x " + b, e);
+            throw new GeometryDataException("VTK size too large: " + a + " x " + b, e);
         }
     }
 
     /**
      * Checks that the data set was read.
      *
-     * @throws LoaderException if it was not.
+     * @throws GeometryDataException if it was not.
      */
-    private void checkDataSet() throws LoaderException {
+    private void checkDataSet() throws GeometryDataException {
         if (!hasDataSet) {
-            throw new LoaderException("VTK section before DATASET");
+            throw new GeometryDataException("VTK section before DATASET");
         }
     }
 
@@ -1375,12 +1378,12 @@ public final class VTKLegacyParser {
      *
      * @param name name in the legacy format.
      * @return the type.
-     * @throws LoaderException if the type is not known.
+     * @throws GeometryDataException if the type is not known.
      */
-    private static VTKDataType fromName(final String name) throws LoaderException {
+    private static VTKDataType fromName(final String name) throws GeometryDataException {
         final var type = VTKDataType.fromLegacyName(name);
         if (type == null) {
-            throw new LoaderException("Unknown VTK data type: " + name);
+            throw new GeometryDataException("Unknown VTK data type: " + name);
         }
         return type;
     }
@@ -1389,10 +1392,10 @@ public final class VTKLegacyParser {
      * Reads the name of a numeric type.
      *
      * @return the type.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the type is not known.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the type is not known.
      */
-    private VTKDataType readType() throws IOException, LoaderException {
+    private VTKDataType readType() throws IOException, GeometryDataException {
         return fromName(required(token()));
     }
 
@@ -1400,10 +1403,10 @@ public final class VTKLegacyParser {
      * Reads a count.
      *
      * @return the count, not negative.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if it is not a non-negative integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not a non-negative integer.
      */
-    private long readCount() throws IOException, LoaderException {
+    private long readCount() throws IOException, GeometryDataException {
         final var token = required(token());
         try {
             final var value = Long.parseLong(token);
@@ -1413,17 +1416,17 @@ public final class VTKLegacyParser {
         } catch (final NumberFormatException ignored) {
             // reported below
         }
-        throw new LoaderException("Invalid VTK count: " + token);
+        throw new GeometryDataException("Invalid VTK count: " + token);
     }
 
     /**
      * Reads a number of components.
      *
      * @return the number of components.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if it is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not valid.
      */
-    private int readComponents() throws IOException, LoaderException {
+    private int readComponents() throws IOException, GeometryDataException {
         return parseComponents(required(token()));
     }
 
@@ -1432,9 +1435,9 @@ public final class VTKLegacyParser {
      *
      * @param token text.
      * @return the number of components.
-     * @throws LoaderException if it is not valid.
+     * @throws GeometryDataException if it is not valid.
      */
-    private static int parseComponents(final String token) throws LoaderException {
+    private static int parseComponents(final String token) throws GeometryDataException {
         try {
             final var value = Integer.parseInt(token);
             if (value >= 1 && value <= MAX_COMPONENTS) {
@@ -1443,7 +1446,7 @@ public final class VTKLegacyParser {
         } catch (final NumberFormatException ignored) {
             // reported below
         }
-        throw new LoaderException("Invalid number of components in VTK file: " + token);
+        throw new GeometryDataException("Invalid number of components in VTK file: " + token);
     }
 
     /**
@@ -1451,9 +1454,9 @@ public final class VTKLegacyParser {
      *
      * @param token token, or {@code null} at the end of the file.
      * @return the token.
-     * @throws LoaderException if the token is {@code null}.
+     * @throws GeometryDataException if the token is {@code null}.
      */
-    private static String required(final String token) throws LoaderException {
+    private static String required(final String token) throws GeometryDataException {
         if (token == null) {
             throw truncated();
         }
@@ -1465,17 +1468,17 @@ public final class VTKLegacyParser {
      *
      * @return the exception.
      */
-    private static LoaderException truncated() {
-        return new LoaderException("Truncated VTK file");
+    private static GeometryDataException truncated() {
+        return new GeometryDataException("Truncated VTK file");
     }
 
     /**
      * Ends the line of a header. In BINARY the data starts right after it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException never, declared for the readers.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException never, declared for the readers.
      */
-    private void endHeader() throws IOException, LoaderException {
+    private void endHeader() throws IOException, GeometryDataException {
         if (!binary) {
             return;
         }
@@ -1520,10 +1523,10 @@ public final class VTKLegacyParser {
      * Reads the next token: characters up to white space, which is not consumed. Leading white space is skipped.
      *
      * @return the token, or {@code null} at the end of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the token is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
      */
-    private String token() throws IOException, LoaderException {
+    private String token() throws IOException, GeometryDataException {
         while (require(1) && (buffer[bufferPosition] & BYTE_MASK) <= ' ') {
             bufferPosition++;
         }
@@ -1534,10 +1537,10 @@ public final class VTKLegacyParser {
      * Reads the next token of the current line, without skipping the end of the line.
      *
      * @return the token, or {@code null} if the line ends first.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the token is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
      */
-    private String tokenOnLine() throws IOException, LoaderException {
+    private String tokenOnLine() throws IOException, GeometryDataException {
         while (require(1) && (buffer[bufferPosition] == ' ' || buffer[bufferPosition] == '\t'
                 || buffer[bufferPosition] == '\r')) {
             bufferPosition++;
@@ -1551,17 +1554,17 @@ public final class VTKLegacyParser {
      * @param any true if the token can start with any non white space character; false if it must not start at a
      *            line end.
      * @return the token, or {@code null} if there is none.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the token is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the token is too long.
      */
-    private String collect(final boolean any) throws IOException, LoaderException {
+    private String collect(final boolean any) throws IOException, GeometryDataException {
         if (!require(1) || (!any && buffer[bufferPosition] == '\n')) {
             return null;
         }
         text.setLength(0);
         while (require(1) && (buffer[bufferPosition] & BYTE_MASK) > ' ') {
             if (text.length() >= MAX_TOKEN) {
-                throw new LoaderException("VTK token too long");
+                throw new GeometryDataException("VTK token too long");
             }
             text.append((char) (buffer[bufferPosition] & BYTE_MASK));
             bufferPosition++;
@@ -1573,10 +1576,10 @@ public final class VTKLegacyParser {
      * Reads a line, without its end.
      *
      * @return the line, or {@code null} at the end of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the line is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the line is too long.
      */
-    private String line() throws IOException, LoaderException {
+    private String line() throws IOException, GeometryDataException {
         if (!require(1)) {
             return null;
         }
@@ -1587,7 +1590,7 @@ public final class VTKLegacyParser {
                 break;
             }
             if (text.length() >= MAX_TOKEN) {
-                throw new LoaderException("VTK line too long");
+                throw new GeometryDataException("VTK line too long");
             }
             text.append((char) b);
         }

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -112,10 +112,10 @@ public final class GzipFiles {
      * @param file     gzip file.
      * @param maxBytes maximum number of decompressed bytes allowed.
      * @return temporary file with the decompressed content.
-     * @throws LoaderException if the file is not gzip, is truncated or corrupted, exceeds the limit or cannot be
+     * @throws GeometryDataException if the file is not gzip, is truncated or corrupted, exceeds the limit or cannot be
      *                         read or written.
      */
-    public static File decompress(final File file, final long maxBytes) throws LoaderException {
+    public static File decompress(final File file, final long maxBytes) throws GeometryDataException {
         File result = null;
         var success = false;
         try (InputStream in = new GZIPInputStream(new BufferedInputStream(new FileInputStream(file), BLOCK_SIZE),
@@ -128,7 +128,8 @@ public final class GzipFiles {
                 while ((n = in.read(buffer)) >= 0) {
                     total += n;
                     if (total > maxBytes) {
-                        throw new LoaderException("Decompressed size exceeds the limit of " + maxBytes + " bytes");
+                        throw new GeometryDataException("Decompressed size exceeds the limit of " + maxBytes
+                                + " bytes");
                     }
                     out.write(buffer, 0, n);
                 }
@@ -136,7 +137,7 @@ public final class GzipFiles {
             success = true;
             return result;
         } catch (final IOException e) {
-            throw new LoaderException("Invalid, truncated or corrupted gzip file", e);
+            throw new GeometryDataException("Invalid, truncated or corrupted gzip file", e);
         } finally {
             if (!success && result != null) {
                 deleteQuietly(result);

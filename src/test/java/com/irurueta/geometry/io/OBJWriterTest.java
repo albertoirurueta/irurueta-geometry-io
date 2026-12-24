@@ -567,12 +567,12 @@ class OBJWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenChunkIsInvalid_throwsLoaderExceptionAndUnlocks() throws Exception {
+    void write_whenChunkIsInvalid_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var chunk = triangle();
         chunk.setNormalsData(new float[TRIANGLE_VERTICES]);
         final var writer = createWriter(out(), List.of(chunk), null);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
     }
@@ -1368,7 +1368,7 @@ class OBJWriterTest {
                 action.run(holder.get());
             }
             final var iterator = chunks.iterator();
-            return new GeometryLoaderIterator() {
+            return new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();

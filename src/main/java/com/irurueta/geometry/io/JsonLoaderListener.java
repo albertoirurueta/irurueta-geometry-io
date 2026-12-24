@@ -48,7 +48,7 @@ public interface JsonLoaderListener extends GeometryLoaderListener {
      * @param textureImageWidth  Texture image width in pixels, or -1 if it is not known.
      * @param textureImageHeight Texture image height in pixels, or -1 if it is not known.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process by raising a LoaderException.
+     * false otherwise. Returning false will halt the loading process by raising a GeometryDataException.
      * @see #onTextureReceived(JsonLoader, int, int, int)
      */
     boolean onTextureDataAvailable(JsonLoader loader, File textureFile, int textureId, int textureImageWidth,

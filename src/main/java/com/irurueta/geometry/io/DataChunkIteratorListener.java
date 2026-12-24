@@ -19,11 +19,11 @@ package com.irurueta.geometry.io;
  * Interface that contains method to notify when iterator is finished and there
  * are no more chunks to read.
  */
-public interface GeometryLoaderIteratorListener {
+public interface DataChunkIteratorListener {
     /**
      * Method called when a loader iterator has no more data to be read.
      *
      * @param iterator Iterator loading a file.
      */
-    void onIteratorFinished(GeometryLoaderIterator iterator);
+    void onIteratorFinished(DataChunkIterator iterator);
 }

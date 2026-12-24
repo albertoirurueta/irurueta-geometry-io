@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
@@ -238,12 +238,12 @@ class VTKXmlParserTest {
      * Checks every combination of format, encoding, compression, header type and byte order.
      *
      * @param vtp file to be read.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @ParameterizedTest
     @MethodSource("combinations")
-    void read_whenAnyCombination_readsSquare(final Vtp vtp) throws IOException, LoaderException {
+    void read_whenAnyCombination_readsSquare(final Vtp vtp) throws IOException, GeometryDataException {
         final var meshes = read(vtp.build());
         assertSquare(meshes);
     }
@@ -252,14 +252,14 @@ class VTKXmlParserTest {
      * Checks that the samples written by VTK in every format give the same sphere.
      *
      * @param name name of the file.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @ParameterizedTest
     @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-raw-uncompressed.vtp",
             "vtk/vtk-sphere-base64-zlib.vtp",
             "vtk/vtk-sphere-appended-raw.vtp"})
-    void read_whenSampleOfVtk_readsSphere(final String name) throws IOException, LoaderException {
+    void read_whenSampleOfVtk_readsSphere(final String name) throws IOException, GeometryDataException {
         final var meshes = read(TestFiles.get(name));
         assertEquals(1, meshes.size());
         final var mesh = meshes.get(0);
@@ -274,14 +274,14 @@ class VTKXmlParserTest {
      * of the samples and that the sphere does not change.
      *
      * @param name name of the file.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @ParameterizedTest
     @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-base64-zlib.vtp",
             "vtk/vtk-sphere-appended-raw.vtp"})
     void read_whenUnknownElementsAreInContainers_readsSphere(final String name)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var original = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.ISO_8859_1);
         final var modified = original.replaceAll(
                 "<(VTKFile|PolyData|Piece|PointData|CellData|Points|Verts|Lines|Strips|Polys)(\\s[^<>]*[^/<>])?>",
@@ -296,7 +296,7 @@ class VTKXmlParserTest {
 
     /**
      * Checks that a sample cut at some bytes (at every one in the markup, and at steps in the data) is either read or
-     * a {@link LoaderException}, never another exception.
+     * a {@link GeometryDataException}, never another exception.
      *
      * @param name name of the file.
      * @throws IOException if the test fails.
@@ -305,13 +305,13 @@ class VTKXmlParserTest {
     @ValueSource(strings = {"vtk/vtk-sphere-ascii.vtp", "vtk/vtk-sphere-base64-zlib.vtp",
             "vtk/vtk-sphere-appended-raw.vtp",
             "vtk/vtk-sphere-raw-uncompressed.vtp"})
-    void read_whenSampleIsCut_readsItOrThrowsLoaderException(final String name) throws IOException {
+    void read_whenSampleIsCut_readsItOrThrowsGeometryDataException(final String name) throws IOException {
         final var data = Files.readAllBytes(TestFiles.get(name).toPath());
         var failures = 0;
         for (var length = 0; length < data.length; length += length < CUT_MARKUP ? 1 : CUT_STEP) {
             try {
                 read(Arrays.copyOf(data, length));
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -321,11 +321,11 @@ class VTKXmlParserTest {
     /**
      * Checks that all the samples have the same coordinates.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenSamplesOfVtk_givesSamePositions() throws IOException, LoaderException {
+    void read_whenSamplesOfVtk_givesSamePositions() throws IOException, GeometryDataException {
         final var ascii = floats(read(TestFiles.get("vtk/vtk-sphere-ascii.vtp")).get(0).getPositions());
         final var zlib = floats(read(TestFiles.get("vtk/vtk-sphere-base64-zlib.vtp")).get(0).getPositions());
         final var raw = floats(read(TestFiles.get("vtk/vtk-sphere-appended-raw.vtp")).get(0).getPositions());
@@ -336,11 +336,11 @@ class VTKXmlParserTest {
     /**
      * Checks that each piece is a mesh of its own.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenSeveralPieces_returnsOneMeshForEach() throws IOException, LoaderException {
+    void read_whenSeveralPieces_returnsOneMeshForEach() throws IOException, GeometryDataException {
         for (final var storage : Storage.values()) {
             final var vtp = new Vtp(storage);
             addSquare(vtp.piece());
@@ -359,11 +359,11 @@ class VTKXmlParserTest {
     /**
      * Checks that a piece without points is skipped and empty cells are accepted.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenEmptyArrays_skipsPiece() throws IOException, LoaderException {
+    void read_whenEmptyArrays_skipsPiece() throws IOException, GeometryDataException {
         for (final var storage : Storage.values()) {
             final var vtp = new Vtp(storage);
             final var empty = vtp.piece();
@@ -380,11 +380,11 @@ class VTKXmlParserTest {
     /**
      * Checks that points are returned when there are no cells.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenNoCells_returnsPoints() throws IOException, LoaderException {
+    void read_whenNoCells_returnsPoints() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.piece().add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         final var mesh = read(vtp.build()).get(0);
@@ -396,11 +396,11 @@ class VTKXmlParserTest {
     /**
      * Checks that points that no cell uses are dropped when there are cells.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenCellsDoNotUseAllPoints_onlyReturnsCells() throws IOException, LoaderException {
+    void read_whenCellsDoNotUseAllPoints_onlyReturnsCells() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3});
@@ -414,11 +414,11 @@ class VTKXmlParserTest {
     /**
      * Checks vertices, poly-lines, strips and polygons of every size.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenEveryKindOfCell_mapsPrimitives() throws IOException, LoaderException {
+    void read_whenEveryKindOfCell_mapsPrimitives() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ,
@@ -440,11 +440,11 @@ class VTKXmlParserTest {
     /**
      * Checks the winding of the triangles of a strip, which alternates.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenStrip_alternatesWinding() throws IOException, LoaderException {
+    void read_whenStrip_alternatesWinding() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0});
@@ -457,11 +457,11 @@ class VTKXmlParserTest {
     /**
      * Checks that poly-lines give a segment between each pair of consecutive points.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenLines_givesSegments() throws IOException, LoaderException {
+    void read_whenLines_givesSegments() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 0, 0, 2, 0, 0});
@@ -476,11 +476,11 @@ class VTKXmlParserTest {
     /**
      * Checks that vertices, a polygon of one corner and another of two give points and a line.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenDegeneratePolygons_givesPointsAndLines() throws IOException, LoaderException {
+    void read_whenDegeneratePolygons_givesPointsAndLines() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 0, 0, 2, 0, 0});
@@ -496,11 +496,11 @@ class VTKXmlParserTest {
     /**
      * Checks that offsets that come before the connectivity, with a leading zero, are combined with it.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenOffsetsBeforeConnectivity_readsCells() throws IOException, LoaderException {
+    void read_whenOffsetsBeforeConnectivity_readsCells() throws IOException, GeometryDataException {
         for (final var storage : Storage.values()) {
             final var vtp = new Vtp(storage);
             final var piece = vtp.piece();
@@ -515,11 +515,11 @@ class VTKXmlParserTest {
     /**
      * Checks that a leading zero offset after the connectivity is accepted.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenOffsetsHaveLeadingZero_readsCells() throws IOException, LoaderException {
+    void read_whenOffsetsHaveLeadingZero_readsCells() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, POSITIONS);
@@ -531,11 +531,11 @@ class VTKXmlParserTest {
     /**
      * Checks that raw data that contains less-than characters, even the start of the appended data element, is read.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenBinaryDataContainsLessThan_readsIt() throws IOException, LoaderException {
+    void read_whenBinaryDataContainsLessThan_readsIt() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         final var piece = vtp.piece();
         addSquare(piece);
@@ -554,13 +554,13 @@ class VTKXmlParserTest {
      *
      * @param type  name of the type.
      * @param order byte order.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @ParameterizedTest
     @MethodSource("types")
     void read_whenAnyType_convertsValues(final String type, final ByteOrder order) throws IOException,
-            LoaderException {
+            GeometryDataException {
         for (final var storage : new Storage[]{Storage.INLINE, Storage.APPENDED_RAW, Storage.ASCII}) {
             final var vtp = new Vtp(storage);
             vtp.order = order;
@@ -578,11 +578,11 @@ class VTKXmlParserTest {
     /**
      * Checks points of double precision.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenDoublePoints_convertsToFloat() throws IOException, LoaderException {
+    void read_whenDoublePoints_convertsToFloat() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.APPENDED_BASE64);
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float64", XYZ, new double[]{0.5, 1.5, -2.5, 3, 4, 5, 6, 7, 8});
@@ -593,11 +593,11 @@ class VTKXmlParserTest {
     /**
      * Checks that unsigned 64-bit values above the range of a long are converted.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenHugeUnsigned64_convertsToFloat() throws IOException, LoaderException {
+    void read_whenHugeUnsigned64_convertsToFloat() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         final var piece = vtp.piece();
         addSquare(piece);
@@ -610,11 +610,11 @@ class VTKXmlParserTest {
     /**
      * Checks texture coordinates (only the first two components), colors by name and unsupported arrays.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenPointData_mapsArrays() throws IOException, LoaderException {
+    void read_whenPointData_mapsArrays() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.pointDataAttributes = "TCoords=\"uv\"";
@@ -641,11 +641,11 @@ class VTKXmlParserTest {
     /**
      * Checks that the active scalars of bytes with 3 components are the colors.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenActiveScalarsAreBytes_areColors() throws IOException, LoaderException {
+    void read_whenActiveScalarsAreBytes_areColors() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         piece.pointDataAttributes = "Scalars=\"paint\"";
@@ -659,11 +659,11 @@ class VTKXmlParserTest {
     /**
      * Checks that arrays without name get a generated one and that a second array of bytes becomes an attribute.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenArrayHasNoName_generatesOne() throws IOException, LoaderException {
+    void read_whenArrayHasNoName_generatesOne() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         final var piece = vtp.piece();
         addSquare(piece);
@@ -682,7 +682,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         vtp.compressorAttribute = "vtkLZ4DataCompressor";
         addSquare(vtp.piece());
-        final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+        final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         assertTrue(e.getMessage().contains("vtkLZ4DataCompressor"));
     }
 
@@ -696,7 +696,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.rootType = "UnstructuredGrid";
         addSquare(vtp.piece());
-        final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+        final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         assertTrue(e.getMessage().contains("UnstructuredGrid"));
     }
 
@@ -710,21 +710,21 @@ class VTKXmlParserTest {
         final var header = new Vtp(Storage.INLINE);
         header.headerTypeAttribute = "UInt16";
         addSquare(header.piece());
-        assertThrows(LoaderException.class, () -> read(header.build()));
+        assertThrows(GeometryDataException.class, () -> read(header.build()));
         final var order = new Vtp(Storage.INLINE);
         order.byteOrderAttribute = "Middle";
         addSquare(order.piece());
-        assertThrows(LoaderException.class, () -> read(order.build()));
+        assertThrows(GeometryDataException.class, () -> read(order.build()));
     }
 
     /**
      * Checks that the byte order and the header type default to little endian and 32 bits.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenAttributesMissing_usesDefaults() throws IOException, LoaderException {
+    void read_whenAttributesMissing_usesDefaults() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.byteOrderAttribute = "";
         vtp.headerTypeAttribute = "";
@@ -748,7 +748,7 @@ class VTKXmlParserTest {
         for (var i = 0; i < BLOCK_SIZE; i++) {
             bytes[start + HEADER_BYTES + i] ^= CORRUPTION;
         }
-        assertThrows(LoaderException.class, () -> read(bytes));
+        assertThrows(GeometryDataException.class, () -> read(bytes));
     }
 
     /**
@@ -763,7 +763,7 @@ class VTKXmlParserTest {
         vtp.blockSize = BLOCK_SIZE;
         vtp.corruptBlocks = true;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -782,7 +782,7 @@ class VTKXmlParserTest {
                 final var bytes = vtp.build();
                 final var cut = new byte[bytes.length - 60];
                 System.arraycopy(bytes, 0, cut, 0, cut.length);
-                assertThrows(LoaderException.class, () -> read(cut), storage + " " + compressed);
+                assertThrows(GeometryDataException.class, () -> read(cut), storage + " " + compressed);
             }
         }
     }
@@ -797,7 +797,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.sizeDelta = SQUARE_POINTS * Float.BYTES * 3;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -810,7 +810,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.sizeDelta = 1;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -823,7 +823,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         vtp.sizeDelta = Float.BYTES * 3;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -839,7 +839,7 @@ class VTKXmlParserTest {
             vtp.blockSize = BLOCK_SIZE;
             vtp.blockSizeDelta = delta;
             addSquare(vtp.piece());
-            assertThrows(LoaderException.class, () -> read(vtp.build()), "delta " + delta);
+            assertThrows(GeometryDataException.class, () -> read(vtp.build()), "delta " + delta);
         }
     }
 
@@ -855,7 +855,7 @@ class VTKXmlParserTest {
         vtp.blockSize = BLOCK_SIZE;
         vtp.blockSizeDelta = HUGE_BLOCK;
         addSquare(vtp.piece());
-        final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+        final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         assertTrue(e.getMessage().contains("limit"));
     }
 
@@ -871,7 +871,7 @@ class VTKXmlParserTest {
         vtp.blockSize = BLOCK_SIZE;
         vtp.compressedSizeOverride = HUGE_BLOCK;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -886,19 +886,19 @@ class VTKXmlParserTest {
         many.blockSize = BLOCK_SIZE;
         many.blockCountOverride = Integer.MAX_VALUE;
         addSquare(many.piece());
-        assertThrows(LoaderException.class, () -> read(many.build()));
+        assertThrows(GeometryDataException.class, () -> read(many.build()));
         final var last = new Vtp(Storage.APPENDED_RAW);
         last.compressed = true;
         last.blockSize = BLOCK_SIZE;
         last.lastSizeOverride = BLOCK_SIZE + 1;
         addSquare(last.piece());
-        assertThrows(LoaderException.class, () -> read(last.build()));
+        assertThrows(GeometryDataException.class, () -> read(last.build()));
         final var zero = new Vtp(Storage.APPENDED_RAW);
         zero.compressed = true;
         zero.blockSize = BLOCK_SIZE;
         zero.blockSizeOverride = 0;
         addSquare(zero.piece());
-        assertThrows(LoaderException.class, () -> read(zero.build()));
+        assertThrows(GeometryDataException.class, () -> read(zero.build()));
     }
 
     /**
@@ -912,7 +912,7 @@ class VTKXmlParserTest {
         vtp.longHeader = true;
         vtp.sizeOverride = -1L;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -927,7 +927,7 @@ class VTKXmlParserTest {
         vtp.blockSize = BLOCK_SIZE;
         vtp.emptyBlocks = true;
         addSquare(vtp.piece());
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -939,13 +939,13 @@ class VTKXmlParserTest {
     void read_whenArrayLengthDoesNotMatchPoints_throws() throws IOException {
         final var declared = new Vtp(Storage.INLINE);
         addSquare(declared.piece()).declaredPoints = SQUARE_POINTS + 1;
-        assertThrows(LoaderException.class, () -> read(declared.build()));
+        assertThrows(GeometryDataException.class, () -> read(declared.build()));
         final var shorter = new Vtp(Storage.INLINE);
         final var piece = shorter.piece();
         addSquare(piece);
         piece.add("PointData", "short", "Float32", 1, new double[]{1, 2});
         piece.declaredPoints = -1;
-        assertThrows(LoaderException.class, () -> read(shorter.build()));
+        assertThrows(GeometryDataException.class, () -> read(shorter.build()));
     }
 
     /**
@@ -959,7 +959,7 @@ class VTKXmlParserTest {
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1});
         piece.declaredPoints = -1;
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -971,7 +971,7 @@ class VTKXmlParserTest {
     void read_whenPointsHaveTwoComponents_throws() throws IOException {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.piece().add("Points", "Points", "Float32", 2, new double[]{0, 0, 1, 1});
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
     }
 
     /**
@@ -983,7 +983,7 @@ class VTKXmlParserTest {
     void read_whenPointsOfUnknownType_throws() throws IOException {
         final var vtp = new Vtp(Storage.ASCII);
         vtp.piece().add("Points", "Points", "Float16", XYZ, new double[]{0, 0, 0});
-        final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+        final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         assertTrue(e.getMessage().contains("Float16"));
     }
 
@@ -998,12 +998,12 @@ class VTKXmlParserTest {
         final var piece = vtp.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         piece.add("Polys", "connectivity", "String", 1, new double[]{0, 1, 2});
-        assertThrows(LoaderException.class, () -> read(vtp.build()));
+        assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         final var offsets = new Vtp(Storage.ASCII);
         final var second = offsets.piece();
         second.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         second.add("Polys", "offsets", "String", 1, new double[]{3});
-        assertThrows(LoaderException.class, () -> read(offsets.build()));
+        assertThrows(GeometryDataException.class, () -> read(offsets.build()));
     }
 
     /**
@@ -1035,7 +1035,7 @@ class VTKXmlParserTest {
                         piece.add("Polys", "connectivity", "Int32", 1, c[0]);
                         piece.add("Polys", "offsets", "Int32", 1, c[1]);
                     }
-                    assertThrows(LoaderException.class, () -> read(vtp.build()),
+                    assertThrows(GeometryDataException.class, () -> read(vtp.build()),
                             storage + " " + offsetsFirst + " " + java.util.Arrays.deepToString(c));
                 }
             }
@@ -1054,18 +1054,18 @@ class VTKXmlParserTest {
         var piece = connectivity.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         piece.add("Polys", "connectivity", "Int32", 1, new double[]{0, 1, 2});
-        assertThrows(LoaderException.class, () -> read(connectivity.build()));
+        assertThrows(GeometryDataException.class, () -> read(connectivity.build()));
         final var offsets = new Vtp(Storage.INLINE);
         piece = offsets.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         piece.add("Polys", "offsets", "Int32", 1, new double[]{3});
-        assertThrows(LoaderException.class, () -> read(offsets.build()));
+        assertThrows(GeometryDataException.class, () -> read(offsets.build()));
         final var twice = new Vtp(Storage.INLINE);
         piece = twice.piece();
         piece.add("Points", "Points", "Float32", XYZ, new double[]{0, 0, 0, 1, 1, 1, 2, 2, 2});
         piece.add("Polys", "connectivity", "Int32", 1, new double[]{0, 1, 2});
         piece.add("Polys", "connectivity", "Int32", 1, new double[]{0, 1, 2});
-        assertThrows(LoaderException.class, () -> read(twice.build()));
+        assertThrows(GeometryDataException.class, () -> read(twice.build()));
     }
 
     /**
@@ -1088,7 +1088,7 @@ class VTKXmlParserTest {
                 piece.add("Polys", "connectivity", "Int32", 1, ones);
                 piece.add("Polys", "offsets", "Int32", 1, count);
             }
-            assertThrows(LoaderException.class, () -> read(vtp.build()), "offsets first " + offsetsFirst);
+            assertThrows(GeometryDataException.class, () -> read(vtp.build()), "offsets first " + offsetsFirst);
         }
     }
 
@@ -1112,7 +1112,7 @@ class VTKXmlParserTest {
                 piece.add("Polys", "offsets", "Int64", 1, new double[]{LARGE_OFFSET});
             }
 
-            final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+            final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
 
             final var expected = offsetsFirst ? "beyond their connectivity" : "invalid offset " + LARGE_OFFSET;
             assertTrue(e.getMessage().contains(expected), e.getMessage());
@@ -1122,12 +1122,12 @@ class VTKXmlParserTest {
     /**
      * Checks that staged offsets keep their 64 bits: a truncated one would be seen as lower than zero.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
     @SuppressWarnings("unchecked")
-    void offsets_whenStagedOffsetsExceedIntegerRange_keepsThem() throws IOException, LoaderException {
+    void offsets_whenStagedOffsetsExceedIntegerRange_keepsThem() throws IOException, GeometryDataException {
         final var stager = (MeshStager<Integer>) mock(MeshStager.class);
         try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
             final var offsets = cells.offsets();
@@ -1137,7 +1137,7 @@ class VTKXmlParserTest {
             final var connectivity = cells.connectivity();
             connectivity.value(0);
 
-            final var e = assertThrows(LoaderException.class, connectivity::end);
+            final var e = assertThrows(GeometryDataException.class, connectivity::end);
             assertTrue(e.getMessage().contains("beyond their connectivity"), e.getMessage());
         }
     }
@@ -1145,49 +1145,49 @@ class VTKXmlParserTest {
     /**
      * Checks that an offset that is not an integer is rejected.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
     @SuppressWarnings("unchecked")
-    void offsets_whenValueNotValid_throwsLoaderException() throws IOException, LoaderException {
+    void offsets_whenValueNotValid_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var stager = (MeshStager<Integer>) mock(MeshStager.class);
         try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
             final var offsets = cells.offsets();
 
-            assertThrows(LoaderException.class, () -> offsets.value(-1));
-            assertThrows(LoaderException.class, () -> offsets.value(NOT_INTEGER));
-            assertThrows(LoaderException.class, () -> offsets.value(Double.MAX_VALUE));
+            assertThrows(GeometryDataException.class, () -> offsets.value(-1));
+            assertThrows(GeometryDataException.class, () -> offsets.value(NOT_INTEGER));
+            assertThrows(GeometryDataException.class, () -> offsets.value(Double.MAX_VALUE));
         }
     }
 
     /**
      * Checks that an index of a point that does not fit in an integer is rejected.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
     @SuppressWarnings("unchecked")
-    void connectivity_whenIndexNotValid_throwsLoaderException() throws IOException, LoaderException {
+    void connectivity_whenIndexNotValid_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var stager = (MeshStager<Integer>) mock(MeshStager.class);
         try (var cells = new VTKXmlCells(VTKXmlCells.Kind.POLYS, stager)) {
             final var connectivity = cells.connectivity();
 
-            assertThrows(LoaderException.class, () -> connectivity.value(-1));
-            assertThrows(LoaderException.class, () -> connectivity.value(NOT_INTEGER));
-            assertThrows(LoaderException.class, () -> connectivity.value(LARGE_OFFSET));
+            assertThrows(GeometryDataException.class, () -> connectivity.value(-1));
+            assertThrows(GeometryDataException.class, () -> connectivity.value(NOT_INTEGER));
+            assertThrows(GeometryDataException.class, () -> connectivity.value(LARGE_OFFSET));
         }
     }
 
     /**
      * Checks that a large polygon is read.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenLargePolygon_triangulatesIt() throws IOException, LoaderException {
+    void read_whenLargePolygon_triangulatesIt() throws IOException, GeometryDataException {
         final var corners = 100;
         final var points = new double[corners * 3];
         final var connectivity = new double[corners];
@@ -1215,7 +1215,7 @@ class VTKXmlParserTest {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         vtp.omitAppendedData = true;
         addSquare(vtp.piece());
-        final var e = assertThrows(LoaderException.class, () -> read(vtp.build()));
+        final var e = assertThrows(GeometryDataException.class, () -> read(vtp.build()));
         assertTrue(e.getMessage().contains("AppendedData"));
     }
 
@@ -1230,7 +1230,7 @@ class VTKXmlParserTest {
             final var vtp = new Vtp(Storage.APPENDED_RAW);
             vtp.offsetOverride = offset;
             addSquare(vtp.piece());
-            assertThrows(LoaderException.class, () -> read(vtp.build()), offset);
+            assertThrows(GeometryDataException.class, () -> read(vtp.build()), offset);
         }
     }
 
@@ -1244,30 +1244,30 @@ class VTKXmlParserTest {
         final var bad = new Vtp(Storage.INLINE);
         bad.textTransform = text -> "!" + text;
         addSquare(bad.piece());
-        assertThrows(LoaderException.class, () -> read(bad.build()));
+        assertThrows(GeometryDataException.class, () -> read(bad.build()));
         final var odd = new Vtp(Storage.INLINE);
         odd.textTransform = text -> text.replace("=", "").substring(0, text.replace("=", "").length() - 1)
                 + "A";
         addSquare(odd.piece());
-        assertThrows(LoaderException.class, () -> read(odd.build()));
+        assertThrows(GeometryDataException.class, () -> read(odd.build()));
         final var wide = new Vtp(Storage.INLINE);
         wide.textTransform = text -> "\u00e9" + text;
         addSquare(wide.piece());
-        assertThrows(LoaderException.class, () -> read(wide.build()));
+        assertThrows(GeometryDataException.class, () -> read(wide.build()));
         final var appended = new Vtp(Storage.APPENDED_BASE64);
         appended.textTransform = text -> "!" + text;
         addSquare(appended.piece());
-        assertThrows(LoaderException.class, () -> read(appended.build()));
+        assertThrows(GeometryDataException.class, () -> read(appended.build()));
     }
 
     /**
      * Checks that base64 text with white space, and without padding at the end, is read.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenBase64HasWhitespaceAndNoPadding_readsIt() throws IOException, LoaderException {
+    void read_whenBase64HasWhitespaceAndNoPadding_readsIt() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.INLINE);
         vtp.separateHeader = false;
         vtp.textTransform = text -> {
@@ -1288,11 +1288,11 @@ class VTKXmlParserTest {
     /**
      * Checks that text split by comments and CDATA is read.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenTextHasCommentsAndCdata_readsIt() throws IOException, LoaderException {
+    void read_whenTextHasCommentsAndCdata_readsIt() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.ASCII);
         vtp.textTransform = text -> "<![CDATA[" + text + "]]><!-- note -->";
         addSquare(vtp.piece());
@@ -1302,11 +1302,11 @@ class VTKXmlParserTest {
     /**
      * Checks that a nested element does not give text to the array.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenArrayHasNestedInformation_ignoresIt() throws IOException, LoaderException {
+    void read_whenArrayHasNestedInformation_ignoresIt() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.ASCII);
         vtp.nested = "<InformationKey name=\"K\"><Value index=\"0\">99 98</Value></InformationKey>";
         addSquare(vtp.piece());
@@ -1316,11 +1316,11 @@ class VTKXmlParserTest {
     /**
      * Checks that a long text is read in pieces.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenLargeArray_readsAllValues() throws IOException, LoaderException {
+    void read_whenLargeArray_readsAllValues() throws IOException, GeometryDataException {
         final var count = 40000;
         final var values = new double[count * 3];
         for (var i = 0; i < values.length; i++) {
@@ -1344,8 +1344,8 @@ class VTKXmlParserTest {
      */
     @Test
     void read_whenNotXml_throws() throws IOException {
-        assertThrows(LoaderException.class, () -> read("not xml at all".getBytes(StandardCharsets.UTF_8)));
-        assertThrows(LoaderException.class, () -> read(new byte[0]));
+        assertThrows(GeometryDataException.class, () -> read("not xml at all".getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(new byte[0]));
     }
 
     /**
@@ -1357,7 +1357,7 @@ class VTKXmlParserTest {
     void read_whenDoctype_throws() throws IOException {
         final var xml = "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]><VTKFile type=\"PolyData\">"
                 + "<PolyData/></VTKFile>";
-        assertThrows(LoaderException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
     /**
@@ -1367,8 +1367,8 @@ class VTKXmlParserTest {
      */
     @Test
     void read_whenRootOrPolyDataMissing_throws() throws IOException {
-        assertThrows(LoaderException.class, () -> read("<root/>".getBytes(StandardCharsets.UTF_8)));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class, () -> read("<root/>".getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class,
                 () -> read("<VTKFile type=\"PolyData\"></VTKFile>".getBytes(StandardCharsets.UTF_8)));
     }
 
@@ -1380,12 +1380,12 @@ class VTKXmlParserTest {
     @Test
     void read_whenCountsAreNotNumbers_throws() throws IOException {
         final var points = "<VTKFile type=\"PolyData\"><PolyData><Piece NumberOfPoints=\"x\"/></PolyData></VTKFile>";
-        assertThrows(LoaderException.class, () -> read(points.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(points.getBytes(StandardCharsets.UTF_8)));
         for (final var components : new String[]{"y", "0"}) {
             final var xml = "<VTKFile type=\"PolyData\"><PolyData><Piece><Points><DataArray type=\"Float32\" "
                     + "NumberOfComponents=\"" + components + "\" format=\"ascii\">1 2 3</DataArray></Points></Piece>"
                     + "</PolyData></VTKFile>";
-            assertThrows(LoaderException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)), components);
+            assertThrows(GeometryDataException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)), components);
         }
     }
 
@@ -1398,7 +1398,7 @@ class VTKXmlParserTest {
     void read_whenFormatUnknown_throws() throws IOException {
         final var xml = "<VTKFile type=\"PolyData\"><PolyData><Piece><Points><DataArray type=\"Float32\" "
                 + "NumberOfComponents=\"3\" format=\"zip\">1 2 3</DataArray></Points></Piece></PolyData></VTKFile>";
-        assertThrows(LoaderException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
     /**
@@ -1411,7 +1411,7 @@ class VTKXmlParserTest {
         final var xml = "<VTKFile type=\"PolyData\"><PolyData><Piece><Points><DataArray type=\"Float32\" "
                 + "NumberOfComponents=\"3\" format=\"ascii\">1 two 3</DataArray></Points></Piece></PolyData>"
                 + "</VTKFile>";
-        assertThrows(LoaderException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
     /**
@@ -1423,19 +1423,19 @@ class VTKXmlParserTest {
     void read_whenAppendedDataMalformed_throws() throws IOException {
         final var noUnderscore = "<VTKFile type=\"PolyData\"><PolyData/><AppendedData encoding=\"raw\"> abc"
                 + "</AppendedData></VTKFile>";
-        assertThrows(LoaderException.class, () -> read(noUnderscore.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(noUnderscore.getBytes(StandardCharsets.UTF_8)));
         final var noClose = "<VTKFile type=\"PolyData\"><PolyData/><AppendedData encoding=\"raw\"";
-        assertThrows(LoaderException.class, () -> read(noClose.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(GeometryDataException.class, () -> read(noClose.getBytes(StandardCharsets.UTF_8)));
     }
 
     /**
      * Checks that a partial match of the start of the appended data element does not confuse the scan.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenCommentLooksLikeAppendedData_stillFindsIt() throws IOException, LoaderException {
+    void read_whenCommentLooksLikeAppendedData_stillFindsIt() throws IOException, GeometryDataException {
         final var vtp = new Vtp(Storage.APPENDED_RAW);
         vtp.comment = "<<Appended <AppendedDat <A";
         addSquare(vtp.piece());
@@ -1445,11 +1445,11 @@ class VTKXmlParserTest {
     /**
      * Checks that the piece is not an error when the file has an empty PolyData.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void read_whenNoPieces_returnsNoMeshes() throws IOException, LoaderException {
+    void read_whenNoPieces_returnsNoMeshes() throws IOException, GeometryDataException {
         final var xml = "<VTKFile type=\"PolyData\"><PolyData></PolyData></VTKFile>";
         assertTrue(read(xml.getBytes(StandardCharsets.UTF_8)).isEmpty());
     }
@@ -1457,11 +1457,11 @@ class VTKXmlParserTest {
     /**
      * Checks that the decoder of base64 text and raw bytes delivers split values in pieces of any size.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void acceptRaw_whenValuesSplitAcrossPieces_deliversThem() throws IOException, LoaderException {
+    void acceptRaw_whenValuesSplitAcrossPieces_deliversThem() throws IOException, GeometryDataException {
         final var values = new ArrayList<Double>();
         final var sink = mock(VTKXmlDecoder.Sink.class);
         doAnswer(invocation -> values.add(invocation.getArgument(0))).when(sink).value(anyDouble());
@@ -1491,7 +1491,7 @@ class VTKXmlParserTest {
     void end_whenDataEndsInsideValue_throws() {
         final var decoder = new VTKXmlDecoder(mock(VTKXmlDecoder.Sink.class), VTKXmlDecoder.Type.FLOAT32,
                 ByteOrder.LITTLE_ENDIAN, false, false);
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             final var data = new byte[]{4, 0, 0, 0, 1, 2, 3};
             decoder.acceptRaw(data, 0, data.length);
             decoder.end();
@@ -1562,10 +1562,10 @@ class VTKXmlParserTest {
      *
      * @param bytes content of the file.
      * @return the meshes, closed after the test.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the file is not valid.
      */
-    private List<StagedMesh<Integer>> read(final byte[] bytes) throws IOException, LoaderException {
+    private List<StagedMesh<Integer>> read(final byte[] bytes) throws IOException, GeometryDataException {
         final var file = Files.createTempFile(folder, "test", ".vtp").toFile();
         Files.write(file.toPath(), bytes);
         return read(file);
@@ -1576,10 +1576,10 @@ class VTKXmlParserTest {
      *
      * @param file file.
      * @return the meshes, closed after the test.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the file is not valid.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the file is not valid.
      */
-    private List<StagedMesh<Integer>> read(final File file) throws IOException, LoaderException {
+    private List<StagedMesh<Integer>> read(final File file) throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(LIMIT)) {
             final var meshes = new VTKXmlParser(stager).read(file);
             opened.addAll(meshes);
@@ -1609,10 +1609,10 @@ class VTKXmlParserTest {
      * Checks that the meshes are the square of the tests.
      *
      * @param meshes meshes.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static void assertSquare(final List<StagedMesh<Integer>> meshes) throws IOException, LoaderException {
+    private static void assertSquare(final List<StagedMesh<Integer>> meshes) throws IOException, GeometryDataException {
         assertEquals(1, meshes.size());
         final var mesh = meshes.get(0);
         assertArrayEquals(POSITIONS, floats(mesh.getPositions()), 0.0f);
@@ -1669,10 +1669,10 @@ class VTKXmlParserTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static float[] floats(final StagedArray array) throws IOException, LoaderException {
+    private static float[] floats(final StagedArray array) throws IOException, GeometryDataException {
         array.staging().openFileAccess();
         return array.staging().readFloats(array.offset(), (int) (array.count() * array.components()));
     }
@@ -1682,10 +1682,10 @@ class VTKXmlParserTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static short[] bytes(final StagedArray array) throws IOException, LoaderException {
+    private static short[] bytes(final StagedArray array) throws IOException, GeometryDataException {
         array.staging().openFileAccess();
         return array.staging().readBytes(array.offset(), (int) (array.count() * array.components()));
     }
@@ -1696,11 +1696,11 @@ class VTKXmlParserTest {
      * @param mesh  mesh.
      * @param group group.
      * @return integers.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     private static int[] ints(final StagedMesh<Integer> mesh, final PrimitiveGroup<Integer> group)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var ints = group.type().getCorners() * mesh.getCornerInts();
         mesh.getPrimitives().openFileAccess();
         final var result = new ArrayList<Integer>();
@@ -1718,10 +1718,10 @@ class VTKXmlParserTest {
      *
      * @param mesh mesh.
      * @return indices of the corners.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static int[] triangles(final StagedMesh<Integer> mesh) throws IOException, LoaderException {
+    private static int[] triangles(final StagedMesh<Integer> mesh) throws IOException, GeometryDataException {
         for (final var group : mesh.getGroups()) {
             if (group.type() == PrimitiveType.TRIANGLE) {
                 return ints(mesh, group);

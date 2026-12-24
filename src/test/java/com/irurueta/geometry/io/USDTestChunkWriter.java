@@ -50,11 +50,11 @@ public final class USDTestChunkWriter {
      * @param doubleSided  true if the faces are seen from both sides.
      * @param colorFactor  factor applied to the colors, or null.
      * @return features of the chunk that are lost.
-     * @throws LoaderException if the chunk is not valid.
-     * @throws IOException     if the layer cannot be written.
+     * @throws GeometryDataException if the chunk is not valid.
+     * @throws IOException           if the layer cannot be written.
      */
     public Set<GeometryFeature> writeChunk(final DataChunk chunk, final String materialPath, final boolean doubleSided,
-                                           final float[] colorFactor) throws LoaderException, IOException {
+                                           final float[] colorFactor) throws GeometryDataException, IOException {
         return writer.writeChunk(chunk, materialPath, doubleSided, colorFactor);
     }
 }
