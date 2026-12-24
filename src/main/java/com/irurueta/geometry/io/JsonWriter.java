@@ -203,11 +203,11 @@ public class JsonWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where trans-coded data will be written to.
      */
-    public JsonWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public JsonWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         charset = null;
         version = DEFAULT_VERSION;
         base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
@@ -219,13 +219,13 @@ public class JsonWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where trans-coded data will be written to.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public JsonWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public JsonWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         charset = null;
         version = DEFAULT_VERSION;
         base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
@@ -481,7 +481,7 @@ public class JsonWriter extends GeometryWriter {
         try {
             textureCounter = 0;
             v2Writer.beginTextures();
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
             throwPendingLoss();
 
@@ -523,7 +523,7 @@ public class JsonWriter extends GeometryWriter {
 
         textureCounter = 0;
         writer.write("{\"textures\":[");
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         throwPendingLoss();
 

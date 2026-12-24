@@ -124,43 +124,43 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the PCD is written.
      */
-    public PCDWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public PCDWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PCDWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public PCDWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the PCD is written.
      */
-    public PCDWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public PCDWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PCDWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public PCDWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**

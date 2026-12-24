@@ -20,7 +20,7 @@ import com.irurueta.geometry.io.GeometryWriter;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.MaterialConverter;
 import com.irurueta.geometry.io.OBJMaterial;
-import com.irurueta.geometry.io.OBJMaterialLoader;
+import com.irurueta.geometry.io.OBJMaterialReader;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.ThreeDSMaterial;
@@ -45,7 +45,7 @@ import java.util.function.Function;
  * MTL statements are equal (ids are not compared, because custom loaders can leave all of them at 0). Materials with
  * equal names but different statements get a numeric suffix.
  * <p>
- * Colors are written so that {@link OBJMaterialLoader} reads back exactly the same values, even though it truncates
+ * Colors are written so that {@link OBJMaterialReader} reads back exactly the same values, even though it truncates
  * them. The names of the texture images are given by a function, because they depend on where the images are
  * written; by default the file name of each texture is used.
  * <p>

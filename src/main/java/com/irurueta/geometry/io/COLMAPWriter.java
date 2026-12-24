@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes the structure-from-motion data of any {@link SfMLoader} (COLMAP, NVM, Bundler, Meshroom or E57) as a COLMAP
+ * Writes the structure-from-motion data of any {@link SfMReader} (COLMAP, NVM, Bundler, Meshroom or E57) as a COLMAP
  * sparse model: the files {@code cameras}, {@code images} and {@code points3D}, in text or binary form
  * ({@link COLMAPStorageMode}), inside a directory.
  * <p>
@@ -46,13 +46,13 @@ import java.util.Map;
  * the order of the source and points from 1 in the order of their tracks.
  * <p>
  * COLMAP stores the observations of each image, while NVM, Bundler and Meshroom store them for each point. When the
- * source has no per-image observations ({@link SfMLoader#hasImageObservations()} is false) the observations are
+ * source has no per-image observations ({@link SfMReader#hasImageObservations()} is false) the observations are
  * sorted on disk with a counting sort: a first pass over the tracks counts the observations of each image, a second
  * one writes the points and puts each observation in its slot of a temporary file, and a third one writes the images
  * reading the slots in order. The time is linear and the memory is proportional to the number of images only.
  * <p>
  * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the loader added back.
- * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPLoader}) gets them from the
+ * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPReader}) gets them from the
  * points chunks of the loader, which keep the precision of a {@code float} relative to the origin of the loader.
  * <p>
  * Camera models of the source that COLMAP cannot hold are converted to the closest COLMAP model, and
@@ -160,7 +160,7 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Loader of the source to be written.
      */
-    private final SfMLoader source;
+    private final SfMReader source;
 
     /**
      * Directory where the model is written.
@@ -188,7 +188,7 @@ public class COLMAPWriter extends GeometryWriter {
      * @param source    loader of the source to be written.
      * @param directory directory where the model is written. It is created if it does not exist.
      */
-    public COLMAPWriter(final SfMLoader source, final File directory) {
+    public COLMAPWriter(final SfMReader source, final File directory) {
         super(source, null);
         this.source = source;
         this.directory = directory;
@@ -201,7 +201,7 @@ public class COLMAPWriter extends GeometryWriter {
      * @param directory directory where the model is written. It is created if it does not exist.
      * @param listener  listener to be notified of progress changes and lost features.
      */
-    public COLMAPWriter(final SfMLoader source, final File directory, final GeometryWriterListener listener) {
+    public COLMAPWriter(final SfMReader source, final File directory, final GeometryWriterListener listener) {
         super(source, null, listener);
         this.source = source;
         this.directory = directory;
@@ -485,7 +485,7 @@ public class COLMAPWriter extends GeometryWriter {
          */
         void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
             for (final var name : new String[]{CAMERAS, IMAGES, POINTS}) {
-                if (isLoaderFile(modelFile(name))) {
+                if (isReaderFile(modelFile(name))) {
                     throw new IOException("The output file is the file read by the loader");
                 }
             }
@@ -685,7 +685,7 @@ public class COLMAPWriter extends GeometryWriter {
                 NotAvailableException {
             coordinatesFile = File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, directory);
             try (var out = new BinaryOutput(coordinatesFile)) {
-                final var iterator = source.load();
+                final var iterator = source.read();
                 while (iterator.hasNext()) {
                     final var chunk = iterator.next();
                     final var origin = source.getOrigin();
@@ -895,7 +895,7 @@ public class COLMAPWriter extends GeometryWriter {
          */
         private void writeChunks(final PointOutput out) throws GeometryIOException, IOException, NotReadyException,
                 NotAvailableException {
-            final var iterator = source.load();
+            final var iterator = source.read();
             var sequence = 0L;
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
@@ -939,8 +939,8 @@ public class COLMAPWriter extends GeometryWriter {
                     }
                     case EXTRA_ATTRIBUTES -> {
                         for (final var attribute : chunk.getVertexAttributes()) {
-                            if (!SfMLoader.ERROR_ATTRIBUTE.equals(attribute.getName())
-                                    && !SfMLoader.TRACK_LENGTH_ATTRIBUTE.equals(attribute.getName())) {
+                            if (!SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName())
+                                    && !SfMReader.TRACK_LENGTH_ATTRIBUTE.equals(attribute.getName())) {
                                 reportLost(feature);
                             }
                         }
@@ -1011,7 +1011,7 @@ public class COLMAPWriter extends GeometryWriter {
                 return null;
             }
             for (final var attribute : chunk.getVertexAttributes()) {
-                if (SfMLoader.ERROR_ATTRIBUTE.equals(attribute.getName()) && attribute.getComponents() == 1) {
+                if (SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName()) && attribute.getComponents() == 1) {
                     final var values = attribute.getValues();
                     final var result = new double[values.length];
                     for (var i = 0; i < values.length; i++) {

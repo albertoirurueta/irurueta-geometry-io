@@ -431,11 +431,11 @@ class ThreeDSMaterialDecoderTest {
      */
     private static ThreeDSChunk goToEntry(final AbstractFileAccess fileAccess)
             throws IOException, GeometryDataException {
-        ThreeDSChunk.load(fileAccess);
-        final var version = ThreeDSChunk.load(fileAccess);
+        ThreeDSChunk.read(fileAccess);
+        final var version = ThreeDSChunk.read(fileAccess);
         fileAccess.seek(version.getEndStreamPosition());
-        ThreeDSChunk.load(fileAccess);
-        final var meshVersion = ThreeDSChunk.load(fileAccess);
+        ThreeDSChunk.read(fileAccess);
+        final var meshVersion = ThreeDSChunk.read(fileAccess);
         fileAccess.seek(meshVersion.getEndStreamPosition());
         final var entry = ThreeDSChunkReader.readChild(fileAccess, Long.MAX_VALUE);
         assertEquals(ThreeDSChunk.MAT_ENTRY, entry.getChunkId());

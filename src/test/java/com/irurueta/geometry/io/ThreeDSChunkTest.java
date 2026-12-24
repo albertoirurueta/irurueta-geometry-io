@@ -166,12 +166,12 @@ class ThreeDSChunkTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void load_whenFileContainsChunkHeader_readsIdSizeAndPositions(@TempDir final File dir) throws IOException {
+    void read_whenFileContainsChunkHeader_readsIdSizeAndPositions(@TempDir final File dir) throws IOException {
         final var file = new File(dir, FILE_NAME);
         Files.write(file.toPath(), CHUNK_BYTES);
 
         try (final var fileAccess = new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
-            final var chunk = ThreeDSChunk.load(fileAccess);
+            final var chunk = ThreeDSChunk.read(fileAccess);
 
             assertEquals(ThreeDSChunk.M3DMAGIC, chunk.getChunkId());
             assertEquals(CHUNK_SIZE, chunk.getSize());

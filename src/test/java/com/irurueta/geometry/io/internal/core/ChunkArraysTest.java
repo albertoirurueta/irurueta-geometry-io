@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.GeometryDataException;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -88,7 +88,7 @@ class ChunkArraysTest {
      */
     @Test
     void initialCapacity_whenLimitAboveCap_returnsCap() {
-        assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(GeometryLoader.UNLIMITED_VERTICES));
+        assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(GeometryReader.UNLIMITED_VERTICES));
         assertEquals(INITIAL_CAP, ChunkArrays.initialCapacity(INITIAL_CAP));
     }
 

@@ -283,46 +283,46 @@ public class PLYWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the PLY is written. The images of textures are copied to its folder.
      */
-    public PLYWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public PLYWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the PLY is written. The images of textures are copied to its folder.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PLYWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public PLYWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the PLY is written.
      */
-    public PLYWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public PLYWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         file = null;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the PLY is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PLYWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public PLYWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         file = null;
     }
 
@@ -342,7 +342,7 @@ public class PLYWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -457,7 +457,7 @@ public class PLYWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -503,22 +503,22 @@ public class PLYWriter extends GeometryWriter {
      */
     @Override
     File defaultReceivedTextureFile() {
-        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+        return reader instanceof ThreeMFReader && file != null && textureCopyEnabled
                 ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
     /**
      * Gets the material library of an OBJ file from the folder of the source file when there is no listener.
      *
-     * @param sourceLoader OBJ loader requesting the material library.
+     * @param sourceReader OBJ loader requesting the material library.
      * @param path         path of the material library as found in the OBJ file.
      * @return material loader, or null if the library does not exist.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
         try {
-            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
-                    (MaterialLoaderListener) getInternalListeners());
+            return new OBJMaterialReader(WriterHooks.resolveMaterialLibrary(sourceReader.file, path),
+                    (MaterialReaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;
         }
@@ -594,7 +594,7 @@ public class PLYWriter extends GeometryWriter {
             NotAvailableException {
         final var summary = new Summary();
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {
@@ -754,9 +754,9 @@ public class PLYWriter extends GeometryWriter {
      * @throws IOException     if the file cannot be opened.
      * @throws LockedException never, as the loader is new.
      */
-    private static BinaryLoader openStaged(final File staged) throws IOException, LockedException {
-        final var result = new BinaryLoader(staged);
-        result.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);
+    private static BinaryReader openStaged(final File staged) throws IOException, LockedException {
+        final var result = new BinaryReader(staged);
+        result.setMaxVerticesInChunk(GeometryReader.UNLIMITED_VERTICES);
         return result;
     }
 
@@ -773,8 +773,8 @@ public class PLYWriter extends GeometryWriter {
      */
     private static void writeVertices(final File staged, final Layout layout, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
-        try (var stagedLoader = openStaged(staged)) {
-            final var iter = stagedLoader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 layout.writeVertices(iter.next(), sink);
             }
@@ -796,8 +796,8 @@ public class PLYWriter extends GeometryWriter {
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         final var withTexture = summary.needsTextureNumbers();
         var offset = 0L;
-        try (var stagedLoader = openStaged(staged)) {
-            final var iter = stagedLoader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);
@@ -836,8 +836,8 @@ public class PLYWriter extends GeometryWriter {
     private static void writeEdges(final File staged, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         var offset = 0L;
-        try (var stagedLoader = openStaged(staged)) {
-            final var iter = stagedLoader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);

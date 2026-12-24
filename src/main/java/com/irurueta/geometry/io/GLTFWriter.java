@@ -234,47 +234,47 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param file   file where the glTF is written.
      */
-    public GLTFWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public GLTFWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param file     file where the glTF is written.
      * @param listener listener to be notified of events (it can be a {@link GLTFWriterListener}).
      */
-    public GLTFWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public GLTFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param stream stream where the glTF is written. It is not closed.
      */
-    public GLTFWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param stream   stream where the glTF is written. It is not closed.
      * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream
      *                 in {@link GLTFStorageMode#SEPARATE} mode).
      */
-    public GLTFWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -294,7 +294,7 @@ public class GLTFWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -392,13 +392,13 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Gets the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader loader of the OBJ file.
+     * @param sourceReader loader of the OBJ file.
      * @param path         path of the library, as written by the source.
      * @return loader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());
     }
 
     /**
@@ -477,7 +477,7 @@ public class GLTFWriter extends GeometryWriter {
             }
             return;
         }
-        if (isLoaderFile(file)) {
+        if (isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
         if (separate) {
@@ -485,7 +485,7 @@ public class GLTFWriter extends GeometryWriter {
             if (first.equalsIgnoreCase(file.getName())) {
                 throw new IOException("The buffer file would overwrite the output file");
             }
-            if (isLoaderFile(new File(folder(), first))) {
+            if (isReaderFile(new File(folder(), first))) {
                 throw new IOException(BUFFER_IS_SOURCE);
             }
         }
@@ -504,7 +504,7 @@ public class GLTFWriter extends GeometryWriter {
         mode = getStorageMode();
         try {
             open();
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
             writeChunks(iter);
             output.align();
@@ -761,7 +761,7 @@ public class GLTFWriter extends GeometryWriter {
         bufferNames.add(name);
         if (file != null) {
             final var target = new File(folder(), name);
-            if (isLoaderFile(target)) {
+            if (isReaderFile(target)) {
                 throw new IOException(BUFFER_IS_SOURCE);
             }
             final var result = new BufferedOutputStream(new FileOutputStream(target), GeometryOutput.BUFFER_SIZE);

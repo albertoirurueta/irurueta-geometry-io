@@ -176,8 +176,8 @@ class STLWriterTest {
     void constructor_whenFile_hasDefaultProperties() throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
         final var listener = mock(GeometryWriterListener.class);
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, output);
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, output);
             assertSame(output, writer.getFile());
             assertNull(writer.getStream());
             assertNull(writer.getListener());
@@ -187,7 +187,7 @@ class STLWriterTest {
             assertNull(writer.getTemporaryFolder());
             assertFalse(writer.isLocked());
 
-            final var withListener = new STLWriter(loader, output, listener);
+            final var withListener = new STLWriter(reader, output, listener);
             assertSame(listener, withListener.getListener());
             assertSame(output, withListener.getFile());
         }
@@ -202,13 +202,13 @@ class STLWriterTest {
     void constructor_whenStream_hasNoFile() throws Exception {
         final var stream = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, stream);
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, stream);
             assertNull(writer.getFile());
             assertSame(stream, writer.getStream());
             assertTrue(writer.isReady());
 
-            final var withListener = new STLWriter(loader, stream, listener);
+            final var withListener = new STLWriter(reader, stream, listener);
             assertSame(listener, withListener.getListener());
             assertSame(stream, withListener.getStream());
         }
@@ -220,10 +220,10 @@ class STLWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void isReady_whenLoaderOrOutputIsMissing_returnsFalse() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            assertFalse(new STLWriter(loader, (File) null).isReady());
-            assertFalse(new STLWriter(loader, (OutputStream) null).isReady());
+    void isReady_whenReaderOrOutputIsMissing_returnsFalse() throws Exception {
+        try (var reader = readerOf(triangle(null))) {
+            assertFalse(new STLWriter(reader, (File) null).isReady());
+            assertFalse(new STLWriter(reader, (OutputStream) null).isReady());
         }
         assertFalse(new STLWriter(null, folder.resolve(OUTPUT_NAME).toFile()).isReady());
     }
@@ -235,8 +235,8 @@ class STLWriterTest {
      */
     @Test
     void setters_whenNotLocked_changeProperties() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.setAsciiEnabled(true);
             writer.setFacetColorsEnabled(true);
             writer.setTemporaryFolder(folder.toFile());
@@ -265,8 +265,8 @@ class STLWriterTest {
             return null;
         }).when(listener).onWriteStart(any());
 
-        try (var loader = loaderOf(triangle(null))) {
-            writerHolder[0] = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile(), listener);
+        try (var reader = readerOf(triangle(null))) {
+            writerHolder[0] = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile(), listener);
             writerHolder[0].write();
             assertFalse(writerHolder[0].isLocked());
         }
@@ -280,8 +280,8 @@ class STLWriterTest {
      */
     @Test
     void write_whenNotReady_throwsNotReadyException() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, (File) null);
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, (File) null);
             assertThrows(NotReadyException.class, writer::write);
         }
     }
@@ -298,8 +298,8 @@ class STLWriterTest {
         final var source = folder.resolve("source.obj");
         Files.writeString(source, "mtllib lib.mtl\nusemtl mat\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
 
-        try (var loader = GeometryLoader.create(source.toFile())) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = GeometryReader.create(source.toFile())) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.write();
 
             assertEquals(EnumSet.of(GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES),
@@ -317,8 +317,8 @@ class STLWriterTest {
         final var source = folder.resolve("source.obj");
         Files.writeString(source, "mtllib missing.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
 
-        try (var loader = GeometryLoader.create(source.toFile())) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = GeometryReader.create(source.toFile())) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.write();
 
             assertEquals(EnumSet.of(GeometryFeature.MATERIALS), writer.getLostFeatures());
@@ -331,10 +331,10 @@ class STLWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenOutputIsLoaderFile_throwsIOException() throws Exception {
+    void write_whenOutputIsReaderFile_throwsIOException() throws Exception {
         final var source = writeStl(triangle(null), false, false);
-        try (var loader = GeometryLoader.create(source)) {
-            final var writer = new STLWriter(loader, source);
+        try (var reader = GeometryReader.create(source)) {
+            final var writer = new STLWriter(reader, source);
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
         }
@@ -383,10 +383,10 @@ class STLWriterTest {
 
         final var output = writeStl(chunk, ascii, false);
 
-        try (var loader = GeometryLoader.create(output)) {
-            assertInstanceOf(STLLoader.class, loader);
-            assertEquals(GeometryFormat.STL, loader.getGeometryFormat());
-            final var triangles = triangles(loadAll(loader));
+        try (var reader = GeometryReader.create(output)) {
+            assertInstanceOf(STLReader.class, reader);
+            assertEquals(GeometryFormat.STL, reader.getGeometryFormat());
+            final var triangles = triangles(readAll(reader));
             assertEquals(2, triangles.size());
             assertArrayEquals(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0}, triangles.get(0), ABSOLUTE_ERROR);
             assertArrayEquals(new float[]{1, 0, 0, 1, 1, 0, 0, 1, 0}, triangles.get(1), ABSOLUTE_ERROR);
@@ -402,8 +402,8 @@ class STLWriterTest {
     void write_whenChunkHasNoIndices_usesConsecutiveVertices() throws Exception {
         final var output = writeStl(triangle(null), false, false);
 
-        try (var loader = GeometryLoader.create(output)) {
-            final var triangles = triangles(loadAll(loader));
+        try (var reader = GeometryReader.create(output)) {
+            final var triangles = triangles(readAll(reader));
             assertEquals(1, triangles.size());
             assertArrayEquals(TRIANGLE, triangles.getFirst(), ABSOLUTE_ERROR);
         }
@@ -422,8 +422,8 @@ class STLWriterTest {
         final var fileOutput = writeStl(chunk, ascii, false);
 
         final var stream = new ByteArrayOutputStream();
-        try (var loader = loaderOf(chunk)) {
-            final var writer = new STLWriter(loader, stream);
+        try (var reader = readerOf(chunk)) {
+            final var writer = new STLWriter(reader, stream);
             writer.setAsciiEnabled(ascii);
             writer.write();
         }
@@ -440,8 +440,8 @@ class STLWriterTest {
     void write_whenBinaryStream_deletesTemporaryFile() throws Exception {
         final var temporary = Files.createDirectory(folder.resolve("temporary"));
         final var stream = mock(OutputStream.class);
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, stream);
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, stream);
             writer.setTemporaryFolder(temporary.toFile());
             writer.write();
         }
@@ -460,8 +460,8 @@ class STLWriterTest {
     @Test
     void write_whenBinaryStreamFails_deletesTemporaryFile() throws Exception {
         final var temporary = Files.createDirectory(folder.resolve("temporary"));
-        try (var loader = loaderOf(triangle(FIRST_NAME))) {
-            final var writer = new STLWriter(loader, new ByteArrayOutputStream());
+        try (var reader = readerOf(triangle(FIRST_NAME))) {
+            final var writer = new STLWriter(reader, new ByteArrayOutputStream());
             writer.setTemporaryFolder(temporary.toFile());
             writer.setStrict(true);
             assertThrows(LostDataException.class, writer::write);
@@ -492,8 +492,8 @@ class STLWriterTest {
         final var output = writeStl(chunk, false, false);
 
         assertEquals((long) BINARY_PREAMBLE_SIZE + (long) MANY_FACETS * FACET_SIZE, output.length());
-        try (var loader = GeometryLoader.create(output)) {
-            final var triangles = triangles(loadAll(loader));
+        try (var reader = GeometryReader.create(output)) {
+            final var triangles = triangles(readAll(reader));
             assertEquals(MANY_FACETS, triangles.size());
             assertArrayEquals(Arrays.copyOfRange(coords, coords.length - TRIANGLE_VALUES, coords.length),
                     triangles.getLast(), ABSOLUTE_ERROR);
@@ -511,8 +511,8 @@ class STLWriterTest {
         final var second = triangle(SECOND_NAME);
 
         final var ascii = writeStl(true, false, false, first, second);
-        try (var loader = GeometryLoader.create(ascii)) {
-            final var chunks = loadAll(loader);
+        try (var reader = GeometryReader.create(ascii)) {
+            final var chunks = readAll(reader);
             assertEquals(List.of(FIRST_NAME, SECOND_NAME), chunks.stream().map(DataChunk::getName).toList());
         }
         final var text = Files.readString(ascii.toPath());
@@ -522,8 +522,8 @@ class STLWriterTest {
 
         final var listener = mock(GeometryWriterListener.class);
         final var binary = folder.resolve("binary.stl").toFile();
-        try (var loader = loaderOf(first, second)) {
-            final var writer = new STLWriter(loader, binary, listener);
+        try (var reader = readerOf(first, second)) {
+            final var writer = new STLWriter(reader, binary, listener);
             writer.write();
             assertEquals(EnumSet.of(GeometryFeature.NAMES), writer.getLostFeatures());
         }
@@ -581,9 +581,9 @@ class STLWriterTest {
 
         final var output = writeStl(chunk, false, false);
 
-        try (var loader = GeometryLoader.create(output)) {
-            final var loaded = loadAll(loader).getFirst();
-            assertArrayEquals(normal, Arrays.copyOf(loaded.getNormalsData(), RGB), ABSOLUTE_ERROR);
+        try (var reader = GeometryReader.create(output)) {
+            final var read = readAll(reader).getFirst();
+            assertArrayEquals(normal, Arrays.copyOf(read.getNormalsData(), RGB), ABSOLUTE_ERROR);
         }
     }
 
@@ -601,10 +601,10 @@ class STLWriterTest {
 
         assertEquals(EnumSet.of(GeometryFeature.NORMALS), lost);
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        try (var loader = GeometryLoader.create(output)) {
-            final var loaded = loadAll(loader).getFirst();
+        try (var reader = GeometryReader.create(output)) {
+            final var read = readAll(reader).getFirst();
             assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f},
-                    Arrays.copyOf(loaded.getNormalsData(), RGB), ABSOLUTE_ERROR);
+                    Arrays.copyOf(read.getNormalsData(), RGB), ABSOLUTE_ERROR);
         }
     }
 
@@ -620,10 +620,10 @@ class STLWriterTest {
 
         assertTrue(lostWhenWriting(false, false, triangle(null)).isEmpty());
         assertTrue(lostWhenWriting(false, false, zero).isEmpty());
-        try (var loader = GeometryLoader.create(folder.resolve(OUTPUT_NAME).toFile())) {
-            final var loaded = loadAll(loader).getFirst();
+        try (var reader = GeometryReader.create(folder.resolve(OUTPUT_NAME).toFile())) {
+            final var read = readAll(reader).getFirst();
             assertArrayEquals(new float[]{0.0f, 0.0f, 1.0f},
-                    Arrays.copyOf(loaded.getNormalsData(), RGB), ABSOLUTE_ERROR);
+                    Arrays.copyOf(read.getNormalsData(), RGB), ABSOLUTE_ERROR);
         }
     }
 
@@ -660,9 +660,9 @@ class STLWriterTest {
 
         assertTrue(lostWhenWriting(false, true, uniform).isEmpty());
         assertEquals(RED_ATTRIBUTE, attributeOfFirstFacet(folder.resolve(OUTPUT_NAME)));
-        try (var loader = GeometryLoader.create(folder.resolve(OUTPUT_NAME).toFile())) {
-            final var loaded = loadAll(loader).getFirst();
-            assertArrayEquals(new short[]{255, 0, 0, 255, 0, 0, 255, 0, 0}, loaded.getColorData());
+        try (var reader = GeometryReader.create(folder.resolve(OUTPUT_NAME).toFile())) {
+            final var read = readAll(reader).getFirst();
+            assertArrayEquals(new short[]{255, 0, 0, 255, 0, 0, 255, 0, 0}, read.getColorData());
         }
 
         final var mixed = new DataChunk();
@@ -756,8 +756,8 @@ class STLWriterTest {
 
         final var listener = mock(GeometryWriterListener.class);
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        try (var loader = loaderOf(points, triangle(null), lines)) {
-            final var writer = new STLWriter(loader, output, listener);
+        try (var reader = readerOf(points, triangle(null), lines)) {
+            final var writer = new STLWriter(reader, output, listener);
             writer.write();
             assertEquals(EnumSet.of(GeometryFeature.POINTS, GeometryFeature.LINES), writer.getLostFeatures());
         }
@@ -778,8 +778,8 @@ class STLWriterTest {
         points.setVerticesCoordinatesData(TRIANGLE.clone());
         points.setPrimitiveType(PrimitiveType.POINTS);
 
-        try (var loader = loaderOf(points)) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = readerOf(points)) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.setStrict(true);
             final var error = assertThrows(LostDataException.class, writer::write);
             assertEquals(GeometryFeature.POINTS, error.getFeature());
@@ -794,8 +794,8 @@ class STLWriterTest {
      */
     @Test
     void write_whenStrictAndNothingIsLost_writes() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.setStrict(true);
             writer.write();
             assertTrue(writer.getLostFeatures().isEmpty());
@@ -823,11 +823,11 @@ class STLWriterTest {
 
         assertTrue(lostWhenWriting(false, false, chunk).isEmpty());
 
-        try (var loader = GeometryLoader.create(folder.resolve(OUTPUT_NAME).toFile())) {
-            final var loaded = loadAll(loader);
-            final var triangle = triangles(loaded).getFirst();
+        try (var reader = GeometryReader.create(folder.resolve(OUTPUT_NAME).toFile())) {
+            final var read = readAll(reader);
+            final var triangle = triangles(read).getFirst();
             assertArrayEquals(new float[]{0, 0, 0, 0, 1, 0, -1, 0, 0}, triangle, ABSOLUTE_ERROR);
-            assertEquals(1.0f, loaded.getFirst().getNormalsData()[2], ABSOLUTE_ERROR);
+            assertEquals(1.0f, read.getFirst().getNormalsData()[2], ABSOLUTE_ERROR);
         }
     }
 
@@ -838,8 +838,8 @@ class STLWriterTest {
      */
     @Test
     void write_whenCalledTwice_writesAgain() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.write();
             final var first = Files.readAllBytes(folder.resolve(OUTPUT_NAME));
             writer.write();
@@ -854,8 +854,8 @@ class STLWriterTest {
      */
     @Test
     void processTextureFile_whenCalled_doesNothing() throws Exception {
-        try (var loader = loaderOf(triangle(null))) {
-            final var writer = new STLWriter(loader, folder.resolve(OUTPUT_NAME).toFile());
+        try (var reader = readerOf(triangle(null))) {
+            final var writer = new STLWriter(reader, folder.resolve(OUTPUT_NAME).toFile());
             writer.processTextureFile(new Texture(0), folder.resolve("missing.jpg").toFile());
             assertNotNull(writer);
         }
@@ -884,7 +884,7 @@ class STLWriterTest {
      * @return loader, which must be closed.
      * @throws Exception if something fails.
      */
-    private GeometryLoader loaderOf(final DataChunk... chunks) throws Exception {
+    private GeometryReader readerOf(final DataChunk... chunks) throws Exception {
         final var source = folder.resolve(SOURCE_NAME).toFile();
         try (var writer = new BinaryV3Writer(source, ByteOrder.LITTLE_ENDIAN, false)) {
             for (final var chunk : chunks) {
@@ -892,7 +892,7 @@ class STLWriterTest {
             }
             writer.finish();
         }
-        return new BinaryLoader(source);
+        return new BinaryReader(source);
     }
 
     /**
@@ -921,8 +921,8 @@ class STLWriterTest {
     private File writeStl(final boolean ascii, final boolean facetColors, final boolean strict,
                           final DataChunk... chunks) throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        try (var loader = loaderOf(chunks)) {
-            final var writer = new STLWriter(loader, output);
+        try (var reader = readerOf(chunks)) {
+            final var writer = new STLWriter(reader, output);
             writer.setAsciiEnabled(ascii);
             writer.setFacetColorsEnabled(facetColors);
             writer.setStrict(strict);
@@ -943,8 +943,8 @@ class STLWriterTest {
     private EnumSet<GeometryFeature> lostWhenWriting(final boolean ascii, final boolean facetColors,
                                                  final DataChunk chunk) throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        try (var loader = loaderOf(chunk)) {
-            final var writer = new STLWriter(loader, output);
+        try (var reader = readerOf(chunk)) {
+            final var writer = new STLWriter(reader, output);
             writer.setAsciiEnabled(ascii);
             writer.setFacetColorsEnabled(facetColors);
             writer.write();
@@ -969,13 +969,13 @@ class STLWriterTest {
     /**
      * Loads every chunk.
      *
-     * @param loader loader to read.
+     * @param reader loader to read.
      * @return chunks.
      * @throws Exception if something fails.
      */
-    private static List<DataChunk> loadAll(final GeometryLoader loader) throws Exception {
+    private static List<DataChunk> readAll(final GeometryReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             result.add(iterator.next());
         }

@@ -75,7 +75,7 @@ public final class ThreeDSChunkReader {
             throw new GeometryDataException("Truncated chunk header at position " + position);
         }
 
-        final var chunk = ThreeDSChunk.load(fileAccess);
+        final var chunk = ThreeDSChunk.read(fileAccess);
         if (chunk.getSize() < HEADER_SIZE) {
             throw new GeometryDataException("Invalid chunk size " + chunk.getSize() + " at position " + position);
         }

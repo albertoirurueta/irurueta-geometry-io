@@ -179,9 +179,9 @@ class OBJWriterTest {
      */
     @Test
     void constructor_whenFile_keepsArguments() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var file = new File(OUT_OBJ);
-        final var writer = new OBJWriter(loader, file);
+        final var writer = new OBJWriter(reader, file);
 
         assertSame(file, writer.getFile());
         assertNull(writer.getStream());
@@ -198,7 +198,7 @@ class OBJWriterTest {
     @Test
     void constructor_whenFileAndListener_keepsArguments() {
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new OBJWriter(mock(GeometryLoader.class), new File(OUT_OBJ), listener);
+        final var writer = new OBJWriter(mock(GeometryReader.class), new File(OUT_OBJ), listener);
 
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
@@ -210,7 +210,7 @@ class OBJWriterTest {
     @Test
     void constructor_whenStream_keepsArguments() {
         final var stream = new ByteArrayOutputStream();
-        final var writer = new OBJWriter(mock(GeometryLoader.class), stream);
+        final var writer = new OBJWriter(mock(GeometryReader.class), stream);
 
         assertNull(writer.getFile());
         assertSame(stream, writer.getStream());
@@ -224,7 +224,7 @@ class OBJWriterTest {
     @Test
     void constructor_whenStreamAndListener_keepsArguments() {
         final var listener = mock(OBJWriterListener.class);
-        final var writer = new OBJWriter(mock(GeometryLoader.class), new ByteArrayOutputStream(), listener);
+        final var writer = new OBJWriter(mock(GeometryReader.class), new ByteArrayOutputStream(), listener);
 
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
@@ -234,10 +234,10 @@ class OBJWriterTest {
      * Checks that a writer without loader or output is not ready.
      */
     @Test
-    void isReady_whenLoaderOrOutputIsMissing_returnsFalse() {
+    void isReady_whenReaderOrOutputIsMissing_returnsFalse() {
         assertFalse(new OBJWriter(null, new File(OUT_OBJ)).isReady());
-        assertFalse(new OBJWriter(mock(GeometryLoader.class), (File) null).isReady());
-        assertFalse(new OBJWriter(mock(GeometryLoader.class), (OutputStream) null).isReady());
+        assertFalse(new OBJWriter(mock(GeometryReader.class), (File) null).isReady());
+        assertFalse(new OBJWriter(mock(GeometryReader.class), (OutputStream) null).isReady());
     }
 
     /**
@@ -247,7 +247,7 @@ class OBJWriterTest {
      */
     @Test
     void setters_whenNotLocked_setProperties() throws LockedException {
-        final var writer = new OBJWriter(mock(GeometryLoader.class), new File(OUT_OBJ));
+        final var writer = new OBJWriter(mock(GeometryReader.class), new File(OUT_OBJ));
 
         writer.setVertexColorsEnabled(true);
         writer.setTextureCopyEnabled(false);
@@ -266,7 +266,7 @@ class OBJWriterTest {
      */
     @Test
     void setMaterialLibraryName_whenInvalid_throwsIllegalArgumentException() {
-        final var writer = new OBJWriter(mock(GeometryLoader.class), new File(OUT_OBJ));
+        final var writer = new OBJWriter(mock(GeometryReader.class), new File(OUT_OBJ));
 
         assertThrows(IllegalArgumentException.class, () -> writer.setMaterialLibraryName(" "));
         assertThrows(IllegalArgumentException.class, () -> writer.setMaterialLibraryName("a/b.mtl"));
@@ -279,13 +279,13 @@ class OBJWriterTest {
      */
     @Test
     void getMaterialLibraryName_whenFile_derivesNameFromFile() {
-        assertEquals("model.mtl", new OBJWriter(mock(GeometryLoader.class), new File("model.v2.obj"))
+        assertEquals("model.mtl", new OBJWriter(mock(GeometryReader.class), new File("model.v2.obj"))
                 .getMaterialLibraryName().replace("model.v2", "model"));
-        assertEquals("noext.mtl", new OBJWriter(mock(GeometryLoader.class),
+        assertEquals("noext.mtl", new OBJWriter(mock(GeometryReader.class),
                 new File("noext")).getMaterialLibraryName());
-        assertEquals("a_b.mtl", new OBJWriter(mock(GeometryLoader.class),
+        assertEquals("a_b.mtl", new OBJWriter(mock(GeometryReader.class),
                 new File("a\nb.obj")).getMaterialLibraryName());
-        assertEquals("materials.mtl", new OBJWriter(mock(GeometryLoader.class), new File("")).getMaterialLibraryName());
+        assertEquals("materials.mtl", new OBJWriter(mock(GeometryReader.class), new File("")).getMaterialLibraryName());
     }
 
     /**
@@ -583,17 +583,17 @@ class OBJWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLoaderFails_throwsIoExceptionAndUnlocks() throws Exception {
-        final var loader = mock(GeometryLoader.class);
+    void write_whenReaderFails_throwsIoExceptionAndUnlocks() throws Exception {
+        final var reader = mock(GeometryReader.class);
         doAnswer(invocation -> {
             throw new IOException("failure");
-        }).when(loader).load();
-        final var writer = new OBJWriter(loader, out());
+        }).when(reader).read();
+        final var writer = new OBJWriter(reader, out());
 
         assertThrows(IOException.class, writer::write);
 
         assertFalse(writer.isLocked());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
     }
 
     /**
@@ -640,8 +640,8 @@ class OBJWriterTest {
     void write_whenOutputIsSourceFile_throwsIoException() throws Exception {
         final var source = TwoTrianglesTestFiles.create(folder, "obj");
 
-        try (var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            final var writer = new OBJWriter(loader, source);
+        try (var reader = TwoTrianglesTestFiles.createReader(source)) {
+            final var writer = new OBJWriter(reader, source);
 
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
@@ -660,8 +660,8 @@ class OBJWriterTest {
         final var source = TwoTrianglesTestFiles.create(folder, extension);
         final var out = folder.resolve("converted.obj").toFile();
 
-        try (var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            new OBJWriter(loader, out).write();
+        try (var reader = TwoTrianglesTestFiles.createReader(source)) {
+            new OBJWriter(reader, out).write();
         }
 
         final var expected = chunksOf(source);
@@ -684,8 +684,8 @@ class OBJWriterTest {
         final var target = Files.createDirectory(folder.resolve("target"));
         final var out = target.resolve(OUT_OBJ).toFile();
 
-        try (var loader = new OBJLoader(source)) {
-            new OBJWriter(loader, out).write();
+        try (var reader = new OBJReader(source)) {
+            new OBJWriter(reader, out).write();
         }
 
         assertTrue(new File(target.toFile(), "out.mtl").exists());
@@ -710,8 +710,8 @@ class OBJWriterTest {
         final var target = Files.createDirectory(folder.resolve("target"));
         final var out = target.resolve(OUT_OBJ).toFile();
 
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new OBJWriter(loader, out);
+        try (var reader = new OBJReader(source)) {
+            final var writer = new OBJWriter(reader, out);
             writer.setTextureCopyEnabled(false);
             writer.write();
 
@@ -732,8 +732,8 @@ class OBJWriterTest {
         final var source = createNestedSource();
         final var out = folder.resolve("copy.obj").toFile();
 
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new OBJWriter(loader, out);
+        try (var reader = new OBJReader(source)) {
+            final var writer = new OBJWriter(reader, out);
             writer.setTextureCopyEnabled(false);
             writer.write();
         }
@@ -753,8 +753,8 @@ class OBJWriterTest {
         final var used = Files.writeString(target.resolve("wood.png"), OTHER_IMAGE_CONTENTS);
         final var unused = Files.writeString(target.resolve("spare.png"), OTHER_IMAGE_CONTENTS);
 
-        try (var loader = new OBJLoader(source)) {
-            new OBJWriter(loader, target.resolve(OUT_OBJ).toFile()).write();
+        try (var reader = new OBJReader(source)) {
+            new OBJWriter(reader, target.resolve(OUT_OBJ).toFile()).write();
         }
 
         assertEquals(OTHER_IMAGE_CONTENTS, Files.readString(used));
@@ -782,8 +782,8 @@ class OBJWriterTest {
             return folder.resolve(texture.getFileName()).toFile();
         }).when(listener).onValidateTexture(any(), any());
 
-        try (var loader = new OBJLoader(source)) {
-            new OBJWriter(loader, target.resolve(OUT_OBJ).toFile(), listener).write();
+        try (var reader = new OBJReader(source)) {
+            new OBJWriter(reader, target.resolve(OUT_OBJ).toFile(), listener).write();
         }
 
         verify(listener, atLeastOnce()).onValidateTexture(any(), any());
@@ -830,12 +830,12 @@ class OBJWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLibraryIsLoaderFile_throwsIoExceptionAndKeepsSource() throws Exception {
+    void write_whenLibraryIsReaderFile_throwsIoExceptionAndKeepsSource() throws Exception {
         final var source = createNestedSource();
         final var contents = read(source);
 
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new OBJWriter(loader, out());
+        try (var reader = new OBJReader(source)) {
+            final var writer = new OBJWriter(reader, out());
             writer.setMaterialLibraryName(source.getName());
 
             assertThrows(IOException.class, writer::write);
@@ -855,8 +855,8 @@ class OBJWriterTest {
         final var source = copySourceFiles();
         final var out = folder.resolve(OUT_OBJ).toFile();
 
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new OBJWriter(loader, out);
+        try (var reader = new OBJReader(source)) {
+            final var writer = new OBJWriter(reader, out);
             writer.setMaterialLibraryName(TEXTURED_MTL);
 
             assertThrows(IOException.class, writer::write);
@@ -882,8 +882,8 @@ class OBJWriterTest {
             return new File(folder.toFile(), TEXTURE_IMAGE);
         }).when(listener).onValidateTexture(any(), any());
 
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new OBJWriter(loader, out, listener);
+        try (var reader = new OBJReader(source)) {
+            final var writer = new OBJWriter(reader, out, listener);
             writer.setMaterialLibraryName(TEXTURED_MTL);
 
             assertThrows(IOException.class, writer::write);
@@ -901,8 +901,8 @@ class OBJWriterTest {
         Files.writeString(source, "mtllib missing.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl a\nf 1 2 3\n");
         final var out = folder.resolve(OUT_OBJ).toFile();
 
-        try (var loader = new OBJLoader(source.toFile())) {
-            final var writer = new OBJWriter(loader, out);
+        try (var reader = new OBJReader(source.toFile())) {
+            final var writer = new OBJWriter(reader, out);
             writer.write();
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.MATERIALS));
@@ -928,8 +928,8 @@ class OBJWriterTest {
             return new File(folder.toFile(), TEXTURE_IMAGE);
         }).when(listener).onValidateTexture(any(), any());
 
-        try (var loader = new OBJLoader(source)) {
-            new OBJWriter(loader, out, listener).write();
+        try (var reader = new OBJReader(source)) {
+            new OBJWriter(reader, out, listener).write();
         }
 
         assertTrue(new File(target.toFile(), TEXTURE_IMAGE).exists());
@@ -1019,9 +1019,9 @@ class OBJWriterTest {
 
         final var chunk = triangle();
         chunk.setMaterial(texturedMaterial());
-        final var loader = loaderOf(List.of(chunk), w -> deliverTexture(w, texture()));
-        final var writer = new OBJWriter(loader.loader, obj, listener);
-        loader.holder.set(writer);
+        final var reader = readerOf(List.of(chunk), w -> deliverTexture(w, texture()));
+        final var writer = new OBJWriter(reader.reader, obj, listener);
+        reader.holder.set(writer);
         writer.setMaterialLibraryName(LIBRARY_NAME);
 
         writer.write();
@@ -1048,9 +1048,9 @@ class OBJWriterTest {
         final var listener = mock(OBJWriterListener.class);
         final var chunk = triangle();
         chunk.setMaterial(texturedMaterial());
-        final var loader = loaderOf(List.of(chunk), null);
-        final var writer = new OBJWriter(loader.loader, obj, listener);
-        loader.holder.set(writer);
+        final var reader = readerOf(List.of(chunk), null);
+        final var writer = new OBJWriter(reader.reader, obj, listener);
+        reader.holder.set(writer);
 
         writer.write();
 
@@ -1076,9 +1076,9 @@ class OBJWriterTest {
         }).when(listener).onValidateTexture(any(), any());
         final var chunk = triangle();
         chunk.setMaterial(texturedMaterial());
-        final var loader = loaderOf(List.of(chunk), w -> deliverTexture(w, texture()));
-        final var writer = new OBJWriter(loader.loader, new ByteArrayOutputStream(), listener);
-        loader.holder.set(writer);
+        final var reader = readerOf(List.of(chunk), w -> deliverTexture(w, texture()));
+        final var writer = new OBJWriter(reader.reader, new ByteArrayOutputStream(), listener);
+        reader.holder.set(writer);
 
         writer.write();
 
@@ -1097,9 +1097,9 @@ class OBJWriterTest {
         final var obj = spy(new ByteArrayOutputStream());
         final var chunk = triangle();
         chunk.setMaterial(material());
-        final var loader = loaderOf(List.of(chunk), null);
-        final var writer = new OBJWriter(loader.loader, obj);
-        loader.holder.set(writer);
+        final var reader = readerOf(List.of(chunk), null);
+        final var writer = new OBJWriter(reader.reader, obj);
+        reader.holder.set(writer);
 
         writer.write();
 
@@ -1143,9 +1143,9 @@ class OBJWriterTest {
         doReturn(failing).when(listener).onMaterialLibraryRequested(any(), anyString());
         final var chunk = triangle();
         chunk.setMaterial(material());
-        final var loader = loaderOf(List.of(chunk), null);
-        final var writer = new OBJWriter(loader.loader, new ByteArrayOutputStream(), listener);
-        loader.holder.set(writer);
+        final var reader = readerOf(List.of(chunk), null);
+        final var writer = new OBJWriter(reader.reader, new ByteArrayOutputStream(), listener);
+        reader.holder.set(writer);
 
         assertThrows(IOException.class, writer::write);
 
@@ -1236,8 +1236,8 @@ class OBJWriterTest {
      */
     private static List<DataChunk> chunksOf(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        try (var loader = GeometryLoader.create(file)) {
-            final var iterator = loader.load();
+        try (var reader = GeometryReader.create(file)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 result.add(iterator.next());
             }
@@ -1332,7 +1332,7 @@ class OBJWriterTest {
      * @param texture texture to be delivered.
      */
     private static void deliverTexture(final OBJWriter writer, final Texture texture) {
-        ((MaterialLoaderListener) writer.getInternalListeners()).onValidateTexture(null, texture);
+        ((MaterialReaderListener) writer.getInternalListeners()).onValidateTexture(null, texture);
     }
 
     /**
@@ -1344,11 +1344,11 @@ class OBJWriterTest {
      * @return created writer.
      * @throws Exception if any unexpected error occurs.
      */
-    private static OBJWriter createWriter(final File out, final List<DataChunk> chunks, final LoadAction action)
+    private static OBJWriter createWriter(final File out, final List<DataChunk> chunks, final ReadAction action)
             throws Exception {
-        final var loader = loaderOf(chunks, action);
-        final var writer = new OBJWriter(loader.loader, out);
-        loader.holder.set(writer);
+        final var reader = readerOf(chunks, action);
+        final var writer = new OBJWriter(reader.reader, out);
+        reader.holder.set(writer);
         return writer;
     }
 
@@ -1360,9 +1360,9 @@ class OBJWriterTest {
      * @return loader and holder of the writer that uses it.
      * @throws Exception if any unexpected error occurs.
      */
-    private static MockedLoader loaderOf(final List<DataChunk> chunks, final LoadAction action) throws Exception {
+    private static MockedReader readerOf(final List<DataChunk> chunks, final ReadAction action) throws Exception {
         final var holder = new AtomicReference<OBJWriter>();
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         doAnswer(invocation -> {
             if (action != null) {
                 action.run(holder.get());
@@ -1379,24 +1379,24 @@ class OBJWriterTest {
                     return iterator.next();
                 }
             };
-        }).when(loader).load();
-        return new MockedLoader(loader, holder);
+        }).when(reader).read();
+        return new MockedReader(reader, holder);
     }
 
     /**
      * Mocked loader and holder of the writer that uses it.
      *
-     * @param loader mocked loader.
+     * @param reader mocked loader.
      * @param holder holder of the writer.
      */
-    private record MockedLoader(GeometryLoader loader, AtomicReference<OBJWriter> holder) {
+    private record MockedReader(GeometryReader reader, AtomicReference<OBJWriter> holder) {
     }
 
     /**
      * Action executed by the loader of a test when it starts loading.
      */
     @FunctionalInterface
-    private interface LoadAction {
+    private interface ReadAction {
 
         /**
          * Runs the action.

@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.GeometryDataException;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 
 /**
  * Computes the capacity of the buffers used to build chunks, so that they start
@@ -33,7 +33,7 @@ public final class ChunkArrays {
     /**
      * Initial capacity used when the limit is higher.
      */
-    private static final int INITIAL_CAPACITY = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+    private static final int INITIAL_CAPACITY = GeometryReader.MAX_VERTICES_16_BIT_INDICES;
 
     /**
      * Growth factor numerator (1.5 times the capacity).

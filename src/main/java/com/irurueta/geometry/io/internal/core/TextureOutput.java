@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Texture;
-import com.irurueta.geometry.io.ThreeDSLoader;
+import com.irurueta.geometry.io.ThreeDSReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -38,9 +38,9 @@ import java.util.Set;
  * <p>
  * The name is the last part of the file name of the texture, so nothing is ever written out of the target folder.
  * Textures with the same original file name share one output, different ones with the same last part get a suffix.
- * Files that already exist are never overwritten nor deleted: they are reused if they have the same contents as the image,
- * and otherwise the image gets a suffix. Names that only differ in case also get a suffix, because some file systems
- * ignore it.
+ * Files that already exist are never overwritten nor deleted: they are reused if they have the same contents as the
+ * image, and otherwise the image gets a suffix. Names that only differ in case also get a suffix, because some file
+ * systems ignore it.
  * Streams supplied by the caller are flushed but not closed.
  */
 public final class TextureOutput {
@@ -166,8 +166,8 @@ public final class TextureOutput {
     }
 
     /**
-     * Makes the names of the images registered from now on have the extension of their contents, for formats whose tools
-     * choose how to read an image by its extension. An extension that only differs in case is kept when images
+     * Makes the names of the images registered from now on have the extension of their contents, for formats whose
+     * tools choose how to read an image by its extension. An extension that only differs in case is kept when images
      * are written into a folder, as the same file can already be there, and is written in lower case otherwise.
      */
     public void useImageExtensions() {
@@ -241,17 +241,17 @@ public final class TextureOutput {
      * Finds the image of a texture in the folder of the source file of a loader. The image is only returned if it is
      * a file that stays inside that folder, so a mesh cannot make a writer copy other files of the disk.
      *
-     * @param loader  loader of the source mesh, or null.
+     * @param reader  loader of the source mesh, or null.
      * @param source  source file of the loader, or null if it has none.
      * @param texture texture to be found.
      * @return image file, or null if not found or outside the folder of the source file.
      */
-    public static File findImage(final GeometryLoader loader, final File source, final Texture texture) {
+    public static File findImage(final GeometryReader reader, final File source, final Texture texture) {
         if (source == null || !texture.isFileNameAvailable()) {
             return null;
         }
         final var exact = resolveInside(source, texture.getFileName());
-        if (exact != null || !(loader instanceof ThreeDSLoader)) {
+        if (exact != null || !(reader instanceof ThreeDSReader)) {
             return exact;
         }
         return findIgnoringCase(source, texture.getFileName());

@@ -234,7 +234,7 @@ class COLMAPWriterTest {
         final var model = directory.resolve("source");
         Files.createDirectory(model);
         writeColmap(model, scene);
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
             writer.setStorageMode(mode);
@@ -242,7 +242,7 @@ class COLMAPWriterTest {
 
             assertEquals(Set.of(), writer.getLostFeatures());
             assertFiles(output, mode);
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertSameModel(source, written);
                 // ids are kept
                 assertEquals(FIRST_CAMERA_ID, written.getCameras().get(0).getId());
@@ -286,14 +286,14 @@ class COLMAPWriterTest {
                 + " a.jpg\n" + PIXEL_X + " " + PIXEL_Y + " " + FIRST_POINT_ID + "\n");
         Files.writeString(model.resolve("points3D.txt"), FIRST_POINT_ID + " 1 2 3 10 20 30 0.5 " + FIRST_IMAGE_ID
                 + " 0\n");
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
             writer.setStorageMode(mode);
             writer.write();
 
             assertEquals(Set.of(), writer.getLostFeatures());
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 final var cameras = written.getCameras();
                 assertEquals(1, cameras.size());
                 final var camera = cameras.get(0);
@@ -318,7 +318,7 @@ class COLMAPWriterTest {
                                                              @TempDir final Path directory) throws Exception {
         final var file = directory.resolve("model.nvm");
         Files.writeString(file, nvmText(newScene(), 0.0), StandardCharsets.UTF_8);
-        try (var source = new NVMLoader(file.toFile())) {
+        try (var source = new NVMReader(file.toFile())) {
             assertFalse(source.hasImageObservations());
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
@@ -328,7 +328,7 @@ class COLMAPWriterTest {
 
             assertEquals(Set.of(), writer.getLostFeatures());
             assertFiles(output, mode);
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertSameModel(source, written);
                 assertEquals(WIDTH, written.getCameras().get(0).getWidth());
                 assertEquals(HEIGHT, written.getCameras().get(0).getHeight());
@@ -358,7 +358,7 @@ class COLMAPWriterTest {
         final var file = directory.resolve("bundle.out");
         Files.writeString(file, bundlerText(scene), StandardCharsets.UTF_8);
         Files.writeString(directory.resolve("list.txt"), String.join("\n", scene.names) + "\n");
-        try (var source = new BundlerLoader(file.toFile())) {
+        try (var source = new BundlerReader(file.toFile())) {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
             writer.setStorageMode(mode);
@@ -367,7 +367,7 @@ class COLMAPWriterTest {
 
             assertEquals(Set.of(), writer.getLostFeatures());
             assertFiles(output, mode);
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertSameModel(source, written);
                 assertEquals(scene.names[0], readImages(written).get(0).getName());
             }
@@ -388,7 +388,7 @@ class COLMAPWriterTest {
             throws Exception {
         final var file = directory.resolve("cameras.sfm");
         Files.writeString(file, meshroomText(newScene()), StandardCharsets.UTF_8);
-        try (var source = new MeshroomLoader(file.toFile())) {
+        try (var source = new MeshroomReader(file.toFile())) {
             assertEquals(LARGE_ID, source.getCameras().get(0).getId());
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
@@ -396,7 +396,7 @@ class COLMAPWriterTest {
             writer.write();
 
             assertFiles(output, mode);
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertSameModel(source, written);
                 assertEquals(1L, written.getCameras().get(0).getId());
                 final var images = readImages(written);
@@ -434,11 +434,11 @@ class COLMAPWriterTest {
         final var xyz = directory.resolve("points.xyz");
         Files.writeString(xyz, text);
         final var e57 = directory.resolve("points.e57");
-        try (var loader = new XYZLoader(xyz.toFile())) {
-            new E57Writer(loader, e57.toFile()).write();
+        try (var reader = new XYZReader(xyz.toFile())) {
+            new E57Writer(reader, e57.toFile()).write();
         }
 
-        try (var source = new E57Loader(e57.toFile())) {
+        try (var source = new E57Reader(e57.toFile())) {
             assertFalse(source.hasTracks());
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
@@ -446,7 +446,7 @@ class COLMAPWriterTest {
             writer.write();
 
             assertFiles(output, mode);
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertEquals(0, written.getCameras().size());
                 assertEquals(0L, written.getImageCount());
                 assertEquals(E57_POINTS, written.getPointCount());
@@ -475,7 +475,7 @@ class COLMAPWriterTest {
             throws Exception {
         final var file = directory.resolve("model.nvm");
         Files.writeString(file, nvmText(newScene(), 0.0), StandardCharsets.UTF_8);
-        try (var source = new NVMLoader(file.toFile())) {
+        try (var source = new NVMReader(file.toFile())) {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
 
@@ -501,7 +501,7 @@ class COLMAPWriterTest {
             throws Exception {
         final var file = directory.resolve("model.nvm");
         Files.writeString(file, nvmText(newScene(), NVM_RADIAL), StandardCharsets.UTF_8);
-        try (var source = new NVMLoader(file.toFile())) {
+        try (var source = new NVMReader(file.toFile())) {
             final var listener = mock(GeometryWriterListener.class);
             final var writer = new COLMAPWriter(source, directory.resolve("lenient").toFile(), listener);
             writer.setDefaultImageSize(WIDTH, HEIGHT);
@@ -509,7 +509,7 @@ class COLMAPWriterTest {
 
             assertEquals(Set.of(GeometryFeature.LENS_DISTORTION), writer.getLostFeatures());
             verify(listener, times(1)).onFeatureLost(writer, GeometryFeature.LENS_DISTORTION);
-            try (var written = new COLMAPLoader(directory.resolve("lenient").toFile())) {
+            try (var written = new COLMAPReader(directory.resolve("lenient").toFile())) {
                 assertEquals("RADIAL", written.getCameras().get(0).getModelName());
             }
 
@@ -535,7 +535,7 @@ class COLMAPWriterTest {
         final var model = directory.resolve("source");
         Files.createDirectory(model);
         writeColmap(model, newScene());
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var listener = mock(GeometryWriterListener.class);
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile(), listener);
             doAnswer(invocation -> {
@@ -564,7 +564,7 @@ class COLMAPWriterTest {
     @Test
     void constructor_whenArgumentsAreMissing_writerIsNotReady(@TempDir final Path directory) throws Exception {
         assertFalse(new COLMAPWriter(null, directory.toFile()).isReady());
-        try (var source = new NVMLoader()) {
+        try (var source = new NVMReader()) {
             final var withoutDirectory = new COLMAPWriter(source, null);
             assertFalse(withoutDirectory.isReady());
             assertThrows(NotReadyException.class, withoutDirectory::write);
@@ -598,7 +598,7 @@ class COLMAPWriterTest {
     @Test
     void write_whenOutputIsTheSourceModel_throwsIOException(@TempDir final Path directory) throws Exception {
         writeColmap(directory, newScene());
-        try (var source = new COLMAPLoader(directory.toFile())) {
+        try (var source = new COLMAPReader(directory.toFile())) {
             final var writer = new COLMAPWriter(source, directory.toFile());
             writer.setStorageMode(COLMAPStorageMode.TEXT);
 
@@ -622,7 +622,7 @@ class COLMAPWriterTest {
         Files.writeString(model.resolve("cameras.txt"), "1 PINHOLE 640 480 500 500 320 240\n");
         Files.writeString(model.resolve("images.txt"), "1 1 0 0 0 0 0 0 7 a.jpg\n\n");
         Files.writeString(model.resolve("points3D.txt"), "1 1 2 3 10 20 30 0.5 1 0\n");
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
 
@@ -648,7 +648,7 @@ class COLMAPWriterTest {
         Files.writeString(model.resolve("cameras.txt"), "1 PINHOLE 640 480 500 500 320 240\n");
         Files.writeString(model.resolve("images.txt"), "1 1 0 0 0 0 0 0 1 a.jpg\n\n");
         Files.writeString(model.resolve("points3D.txt"), "1 1 2 3 10 20 30 0.5 9 0\n");
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
 
             assertThrows(GeometryDataException.class, writer::write);
@@ -672,14 +672,14 @@ class COLMAPWriterTest {
         final var model = directory.resolve("source");
         Files.createDirectory(model);
         writeColmap(model, newScene());
-        try (var source = new StrippedLoader(model.toFile())) {
+        try (var source = new StrippedReader(model.toFile())) {
             assertFalse(source.hasImageObservations());
             final var output = directory.resolve("output");
             final var writer = new COLMAPWriter(source, output.toFile());
             writer.setStorageMode(mode);
             writer.write();
 
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertEquals(POINT_COUNT, written.getPointCount());
                 final var expected = readPoints(source);
                 final var actual = readPoints(written);
@@ -716,11 +716,11 @@ class COLMAPWriterTest {
         Files.writeString(model.resolve("cameras.txt"), "1 PINHOLE 640 480 500 500 320 240\n");
         Files.writeString(model.resolve("images.txt"), images.toString());
         Files.writeString(model.resolve("points3D.txt"), "1 1 2 3 10 20 30 0.5 " + count + " 0\n");
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var output = directory.resolve("output");
             new COLMAPWriter(source, output.toFile()).write();
 
-            try (var written = new COLMAPLoader(output.toFile())) {
+            try (var written = new COLMAPReader(output.toFile())) {
                 assertEquals(count, written.getImageCount());
                 assertEquals(1, readTracks(written).size());
             }
@@ -738,7 +738,7 @@ class COLMAPWriterTest {
         final var file = directory.resolve("cameras.sfm");
         Files.writeString(file, meshroomText(newScene()).replace("\"radial3\"", "\"equidistant\""),
                 StandardCharsets.UTF_8);
-        try (var source = new MeshroomLoader(file.toFile())) {
+        try (var source = new MeshroomReader(file.toFile())) {
             assertFalse(source.getCameras().get(0).isRepresentable());
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
 
@@ -769,12 +769,12 @@ class COLMAPWriterTest {
         final var xyz = directory.resolve("points.xyz");
         Files.writeString(xyz, text);
         final var e57 = directory.resolve("points.e57");
-        try (var loader = new XYZLoader(xyz.toFile())) {
-            loader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY);
-            new E57Writer(loader, e57.toFile()).write();
+        try (var reader = new XYZReader(xyz.toFile())) {
+            reader.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY);
+            new E57Writer(reader, e57.toFile()).write();
         }
 
-        try (var source = new E57Loader(e57.toFile())) {
+        try (var source = new E57Reader(e57.toFile())) {
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
             writer.write();
 
@@ -805,7 +805,7 @@ class COLMAPWriterTest {
                 + radTan + "\n");
         Files.writeString(model.resolve("images.txt"), "1 1 0 0 0 0 0 0 1 a.jpg\n\n");
         Files.writeString(model.resolve("points3D.txt"), "");
-        try (var source = new COLMAPLoader(model.toFile())) {
+        try (var source = new COLMAPReader(model.toFile())) {
             final var textOutput = directory.resolve("text");
             final var text = new COLMAPWriter(source, textOutput.toFile());
             text.setStorageMode(COLMAPStorageMode.TEXT);
@@ -852,14 +852,14 @@ class COLMAPWriterTest {
                 + "\"color\":[\"300\",\"-4\",\"7\"],\"X\":[\"1\",\"2\",\"3\"],\"observations\":"
                 + "[{\"observationId\":\"1\",\"featureId\":\"0\",\"x\":[\"1.5\",\"2.5\"]}]}]}";
         Files.writeString(file, json);
-        try (var source = new MeshroomLoader(file.toFile())) {
+        try (var source = new MeshroomReader(file.toFile())) {
             for (final var mode : COLMAPStorageMode.values()) {
                 final var output = directory.resolve(mode.name());
                 final var writer = new COLMAPWriter(source, output.toFile());
                 writer.setStorageMode(mode);
                 writer.write();
 
-                try (var written = new COLMAPLoader(output.toFile())) {
+                try (var written = new COLMAPReader(output.toFile())) {
                     final var track = readTracks(written).get(0);
                     assertEquals(MAX_COLOR, track.getRed());
                     assertEquals(0, track.getGreen());
@@ -883,7 +883,7 @@ class COLMAPWriterTest {
     void write_whenSourceHasCameras_camerasAreNotLost(@TempDir final Path directory) throws Exception {
         final var file = directory.resolve("model.nvm");
         Files.writeString(file, nvmText(newScene(), 0.0), StandardCharsets.UTF_8);
-        try (var source = new NVMLoader(file.toFile())) {
+        try (var source = new NVMReader(file.toFile())) {
             final var writer = new COLMAPWriter(source, directory.resolve("output").toFile());
             writer.setDefaultImageSize(WIDTH, HEIGHT);
             writer.setStrict(true);
@@ -930,7 +930,7 @@ class COLMAPWriterTest {
      * @param written loader of the model written.
      * @throws Exception if the test fails.
      */
-    private static void assertSameModel(final SfMLoader source, final COLMAPLoader written) throws Exception {
+    private static void assertSameModel(final SfMReader source, final COLMAPReader written) throws Exception {
         final var expectedCameras = source.getCameras();
         final var actualCameras = written.getCameras();
         assertEquals(expectedCameras.size(), actualCameras.size());
@@ -1041,13 +1041,13 @@ class COLMAPWriterTest {
     /**
      * Reads all the images of a loader.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return images.
      * @throws Exception if reading fails.
      */
-    private static List<SfMImage> readImages(final SfMLoader loader) throws Exception {
+    private static List<SfMImage> readImages(final SfMReader reader) throws Exception {
         final var images = new ArrayList<SfMImage>();
-        try (var iterator = loader.images()) {
+        try (var iterator = reader.images()) {
             while (iterator.hasNext()) {
                 images.add(iterator.next());
             }
@@ -1058,16 +1058,16 @@ class COLMAPWriterTest {
     /**
      * Reads all the tracks of a loader.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
-    private static List<SfMTrack> readTracks(final SfMLoader loader) throws Exception {
+    private static List<SfMTrack> readTracks(final SfMReader reader) throws Exception {
         final var tracks = new ArrayList<SfMTrack>();
-        if (!loader.hasTracks()) {
+        if (!reader.hasTracks()) {
             return tracks;
         }
-        try (var iterator = loader.tracks()) {
+        try (var iterator = reader.tracks()) {
             while (iterator.hasNext()) {
                 tracks.add(iterator.next());
             }
@@ -1078,16 +1078,16 @@ class COLMAPWriterTest {
     /**
      * Reads the points of the chunks of a loader, with the origin added back.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return coordinates of the points.
      * @throws Exception if reading fails.
      */
-    private static List<double[]> readPoints(final SfMLoader loader) throws Exception {
+    private static List<double[]> readPoints(final SfMReader reader) throws Exception {
         final var points = new ArrayList<double[]>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             final var chunk = iterator.next();
-            final var origin = loader.getOrigin();
+            final var origin = reader.getOrigin();
             final var coordinates = chunk.getVerticesCoordinatesData();
             for (var i = 0; i + AXES <= coordinates.length; i += AXES) {
                 points.add(new double[]{coordinates[i] + origin[0], coordinates[i + 1] + origin[1],
@@ -1339,7 +1339,7 @@ class COLMAPWriterTest {
     /**
      * COLMAP loader whose tracks have no coordinates and that reports no observations per image, as some formats do.
      */
-    private static final class StrippedLoader extends COLMAPLoader {
+    private static final class StrippedReader extends COLMAPReader {
 
         /**
          * Constructor.
@@ -1347,7 +1347,7 @@ class COLMAPWriterTest {
          * @param f directory of the model.
          * @throws IOException if the model cannot be found.
          */
-        StrippedLoader(final File f) throws IOException {
+        StrippedReader(final File f) throws IOException {
             super(f);
         }
 

@@ -131,7 +131,7 @@ class GeometryWriterTest {
     /**
      * Loader provided to the writer.
      */
-    private GeometryLoader loader;
+    private GeometryReader reader;
 
     /**
      * Stream provided to the writer.
@@ -153,10 +153,10 @@ class GeometryWriterTest {
      */
     @BeforeEach
     void setUp() {
-        loader = mock(GeometryLoader.class);
+        reader = mock(GeometryReader.class);
         stream = mock(OutputStream.class);
         listener = mock(GeometryWriterListener.class);
-        writer = createWriter(loader, stream, listener);
+        writer = createWriter(reader, stream, listener);
     }
 
     /**
@@ -165,7 +165,7 @@ class GeometryWriterTest {
     @Test
     void constructor_whenNoListener_keepsArguments() {
         final var result = mock(GeometryWriter.class,
-                withSettings().useConstructor(loader, stream).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, stream).defaultAnswer(CALLS_REAL_METHODS));
 
         assertSame(stream, result.getStream());
         assertNull(result.getListener());
@@ -214,7 +214,7 @@ class GeometryWriterTest {
      * Checks that the writer is ready with a loader and a stream.
      */
     @Test
-    void isReady_whenLoaderAndStream_returnsTrue() {
+    void isReady_whenReaderAndStream_returnsTrue() {
         assertTrue(writer.isReady());
     }
 
@@ -223,14 +223,14 @@ class GeometryWriterTest {
      */
     @Test
     void isReady_whenNoStream_returnsFalse() {
-        assertFalse(createWriter(loader, null, listener).isReady());
+        assertFalse(createWriter(reader, null, listener).isReady());
     }
 
     /**
      * Checks that the writer is not ready without a loader.
      */
     @Test
-    void isReady_whenNoLoader_returnsFalse() {
+    void isReady_whenNoReader_returnsFalse() {
         assertFalse(createWriter(null, stream, listener).isReady());
     }
 
@@ -238,8 +238,8 @@ class GeometryWriterTest {
      * Checks that progress is forwarded to the listener.
      */
     @Test
-    void onLoadProgressChange_whenListener_notifiesListener() {
-        writer.getInternalListeners().onLoadProgressChange(loader, PROGRESS);
+    void onReadProgressChange_whenListener_notifiesListener() {
+        writer.getInternalListeners().onReadProgressChange(reader, PROGRESS);
 
         verify(listener).onWriteProgressChange(writer, PROGRESS);
     }
@@ -248,10 +248,10 @@ class GeometryWriterTest {
      * Checks that progress is ignored without a listener.
      */
     @Test
-    void onLoadProgressChange_whenNoListener_doesNothing() {
-        final var other = createWriter(loader, stream, null);
+    void onReadProgressChange_whenNoListener_doesNothing() {
+        final var other = createWriter(reader, stream, null);
 
-        other.getInternalListeners().onLoadProgressChange(loader, PROGRESS);
+        other.getInternalListeners().onReadProgressChange(reader, PROGRESS);
 
         verify(listener, never()).onWriteProgressChange(any(), anyFloat());
     }
@@ -260,15 +260,15 @@ class GeometryWriterTest {
      * Checks that load start and end notifications of loaders and material loaders are ignored.
      */
     @Test
-    void onLoadStartAndEnd_whenCalled_doNothing() {
-        final var materialLoader = mock(MaterialLoader.class);
+    void onReadStartAndEnd_whenCalled_doNothing() {
+        final var materialReader = mock(MaterialReader.class);
         final var internal = writer.getInternalListeners();
-        final var materialListener = assertInstanceOf(MaterialLoaderListener.class, internal);
+        final var materialListener = assertInstanceOf(MaterialReaderListener.class, internal);
 
-        internal.onLoadStart(loader);
-        internal.onLoadEnd(loader);
-        materialListener.onLoadStart(materialLoader);
-        materialListener.onLoadEnd(materialLoader);
+        internal.onReadStart(reader);
+        internal.onReadEnd(reader);
+        materialListener.onReadStart(materialReader);
+        materialListener.onReadEnd(materialReader);
 
         verifyNoInteractions(listener);
     }
@@ -279,41 +279,41 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void onMaterialLoaderRequested_whenFileExists_returnsMaterialLoader() throws IOException {
+    void onMaterialReaderRequested_whenFileExists_returnsMaterialReader() throws IOException {
         final var file = new File(tempDir, MATERIAL_FILE_NAME);
         Files.createFile(file.toPath());
         when(listener.onMaterialFileRequested(writer, MATERIAL_PATH)).thenReturn(file);
 
-        assertNotNull(objListener(writer).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH));
+        assertNotNull(objListener(writer).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH));
     }
 
     /**
      * Checks that no material loader is created when the file does not exist.
      */
     @Test
-    void onMaterialLoaderRequested_whenFileMissing_returnsNull() {
+    void onMaterialReaderRequested_whenFileMissing_returnsNull() {
         when(listener.onMaterialFileRequested(writer, MATERIAL_PATH))
                 .thenReturn(new File(tempDir, MISSING_FILE_NAME));
 
-        assertNull(objListener(writer).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH));
+        assertNull(objListener(writer).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH));
     }
 
     /**
      * Checks that no material loader is created when the listener provides no file.
      */
     @Test
-    void onMaterialLoaderRequested_whenNoFileProvided_returnsNull() {
-        assertNull(objListener(writer).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH));
+    void onMaterialReaderRequested_whenNoFileProvided_returnsNull() {
+        assertNull(objListener(writer).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH));
     }
 
     /**
      * Checks that no material loader is created without a listener.
      */
     @Test
-    void onMaterialLoaderRequested_whenNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
+    void onMaterialReaderRequested_whenNoListener_returnsNull() {
+        final var other = createWriter(reader, stream, null);
 
-        assertNull(objListener(other).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH));
+        assertNull(objListener(other).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH));
     }
 
     /**
@@ -324,7 +324,7 @@ class GeometryWriterTest {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
 
-        assertSame(file, binaryListener(writer).onTextureReceived(mock(BinaryLoader.class), TEXTURE_ID,
+        assertSame(file, binaryListener(writer).onTextureReceived(mock(BinaryReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -333,9 +333,9 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureReceived_whenNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
-        assertNull(binaryListener(other).onTextureReceived(mock(BinaryLoader.class), TEXTURE_ID,
+        assertNull(binaryListener(other).onTextureReceived(mock(BinaryReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -350,7 +350,7 @@ class GeometryWriterTest {
         final var converted = new File(tempDir, CONVERTED_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
 
-        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryLoader.class), file, TEXTURE_ID,
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer).processTextureFile(any(Texture.class), eq(converted));
@@ -368,7 +368,7 @@ class GeometryWriterTest {
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
         final var captor = ArgumentCaptor.forClass(Texture.class);
 
-        binaryListener(writer).onTextureDataAvailable(mock(BinaryLoader.class), file, TEXTURE_ID,
+        binaryListener(writer).onTextureDataAvailable(mock(BinaryReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT);
 
         verify(writer).processTextureFile(captor.capture(), eq(file));
@@ -389,7 +389,7 @@ class GeometryWriterTest {
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
         doThrow(IOException.class).when(writer).processTextureFile(any(), any());
 
-        assertFalse(binaryListener(writer).onTextureDataAvailable(mock(BinaryLoader.class), file, TEXTURE_ID,
+        assertFalse(binaryListener(writer).onTextureDataAvailable(mock(BinaryReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
         verify(listener).onTextureDataProcessed(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT);
     }
@@ -403,7 +403,7 @@ class GeometryWriterTest {
     void onTextureDataAvailable_whenListenerReturnsNull_doesNotProcess() throws IOException {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
 
-        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryLoader.class), file, TEXTURE_ID,
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer, never()).processTextureFile(any(), any());
@@ -417,10 +417,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenNoListener_processesTextureFile() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
 
-        assertTrue(binaryListener(other).onTextureDataAvailable(mock(BinaryLoader.class), file, TEXTURE_ID,
+        assertTrue(binaryListener(other).onTextureDataAvailable(mock(BinaryReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(other).processTextureFile(any(Texture.class), eq(file));
@@ -433,7 +433,7 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenNoTextureFile_returnsTrueWithoutProcessing() throws IOException {
-        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryLoader.class), null, TEXTURE_ID,
+        assertTrue(binaryListener(writer).onTextureDataAvailable(mock(BinaryReader.class), null, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer, never()).processTextureFile(any(), any());
@@ -448,7 +448,7 @@ class GeometryWriterTest {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
 
-        assertSame(file, jsonListener(writer).onTextureReceived(mock(JsonLoader.class), TEXTURE_ID,
+        assertSame(file, jsonListener(writer).onTextureReceived(mock(JsonReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -457,9 +457,9 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureReceived_whenJsonSourceAndNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
-        assertNull(jsonListener(other).onTextureReceived(mock(JsonLoader.class), TEXTURE_ID,
+        assertNull(jsonListener(other).onTextureReceived(mock(JsonReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -475,7 +475,7 @@ class GeometryWriterTest {
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
         final var captor = ArgumentCaptor.forClass(Texture.class);
 
-        assertTrue(jsonListener(writer).onTextureDataAvailable(mock(JsonLoader.class), file, TEXTURE_ID,
+        assertTrue(jsonListener(writer).onTextureDataAvailable(mock(JsonReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer).processTextureFile(captor.capture(), eq(converted));
@@ -491,10 +491,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenJsonSourceAndNoListener_processesTextureFile() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
 
-        assertTrue(jsonListener(other).onTextureDataAvailable(mock(JsonLoader.class), file, TEXTURE_ID,
+        assertTrue(jsonListener(other).onTextureDataAvailable(mock(JsonReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(other).processTextureFile(any(Texture.class), eq(file));
@@ -507,10 +507,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenJsonSourceAndProcessingFails_returnsFalse() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         doThrow(IOException.class).when(other).processTextureFile(any(), any());
 
-        assertFalse(jsonListener(other).onTextureDataAvailable(mock(JsonLoader.class),
+        assertFalse(jsonListener(other).onTextureDataAvailable(mock(JsonReader.class),
                 new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -522,7 +522,7 @@ class GeometryWriterTest {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
 
-        assertSame(file, gltfListener(writer).onTextureReceived(mock(GLTFLoader.class), TEXTURE_ID,
+        assertSame(file, gltfListener(writer).onTextureReceived(mock(GLTFReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -531,9 +531,9 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureReceived_whenGltfSourceAndNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
-        assertNull(gltfListener(other).onTextureReceived(mock(GLTFLoader.class), TEXTURE_ID,
+        assertNull(gltfListener(other).onTextureReceived(mock(GLTFReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -549,7 +549,7 @@ class GeometryWriterTest {
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
         final var captor = ArgumentCaptor.forClass(Texture.class);
 
-        assertTrue(gltfListener(writer).onTextureDataAvailable(mock(GLTFLoader.class), file, TEXTURE_ID,
+        assertTrue(gltfListener(writer).onTextureDataAvailable(mock(GLTFReader.class), file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
 
         verify(writer).processTextureFile(captor.capture(), eq(converted));
@@ -564,10 +564,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenGltfSourceAndProcessingFails_returnsFalse() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         doThrow(IOException.class).when(other).processTextureFile(any(), any());
 
-        assertFalse(gltfListener(other).onTextureDataAvailable(mock(GLTFLoader.class),
+        assertFalse(gltfListener(other).onTextureDataAvailable(mock(GLTFReader.class),
                 new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -579,7 +579,7 @@ class GeometryWriterTest {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
 
-        assertSame(file, threeMFListener(writer).onTextureReceived(mock(ThreeMFLoader.class), TEXTURE_ID,
+        assertSame(file, threeMFListener(writer).onTextureReceived(mock(ThreeMFReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -588,9 +588,9 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureReceived_whenThreeMFSourceAndNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
-        assertNull(threeMFListener(other).onTextureReceived(mock(ThreeMFLoader.class), TEXTURE_ID,
+        assertNull(threeMFListener(other).onTextureReceived(mock(ThreeMFReader.class), TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -605,7 +605,7 @@ class GeometryWriterTest {
         final var converted = new File(tempDir, CONVERTED_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
         final var captor = ArgumentCaptor.forClass(Texture.class);
-        final var source = mock(ThreeMFLoader.class);
+        final var source = mock(ThreeMFReader.class);
         when(source.getTextureFileName()).thenReturn(TEXTURE_FILE_NAME);
 
         assertTrue(threeMFListener(writer).onTextureDataAvailable(source, file, TEXTURE_ID,
@@ -623,10 +623,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenThreeMFSourceAndProcessingFails_returnsFalse() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         doThrow(IOException.class).when(other).processTextureFile(any(), any());
 
-        assertFalse(threeMFListener(other).onTextureDataAvailable(mock(ThreeMFLoader.class),
+        assertFalse(threeMFListener(other).onTextureDataAvailable(mock(ThreeMFReader.class),
                 new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -638,12 +638,12 @@ class GeometryWriterTest {
     void onTextureReceived_whenUSDZSourceAndListener_returnsListenerFile() {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureReceived(writer, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
-        final var packaged = mock(USDZLoader.class);
+        final var packaged = mock(USDZReader.class);
         when(packaged.isPackaged()).thenReturn(true);
 
         assertSame(file, usdzListener(writer).onTextureReceived(packaged, TEXTURE_ID, TEXTURE_WIDTH,
                 TEXTURE_HEIGHT));
-        assertSame(file, usdzListener(writer).onTextureReceived(mock(USDZLoader.class), TEXTURE_ID, TEXTURE_WIDTH,
+        assertSame(file, usdzListener(writer).onTextureReceived(mock(USDZReader.class), TEXTURE_ID, TEXTURE_WIDTH,
                 TEXTURE_HEIGHT));
     }
 
@@ -652,12 +652,12 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureReceived_whenUSDZSourceAndNoListener_returnsNull() {
-        final var other = createWriter(loader, stream, null);
-        final var packaged = mock(USDZLoader.class);
+        final var other = createWriter(reader, stream, null);
+        final var packaged = mock(USDZReader.class);
         when(packaged.isPackaged()).thenReturn(true);
 
         assertNull(usdzListener(other).onTextureReceived(packaged, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
-        assertNull(usdzListener(other).onTextureReceived(mock(USDZLoader.class), TEXTURE_ID, TEXTURE_WIDTH,
+        assertNull(usdzListener(other).onTextureReceived(mock(USDZReader.class), TEXTURE_ID, TEXTURE_WIDTH,
                 TEXTURE_HEIGHT));
     }
 
@@ -672,7 +672,7 @@ class GeometryWriterTest {
         final var converted = new File(tempDir, CONVERTED_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(converted);
         final var captor = ArgumentCaptor.forClass(Texture.class);
-        final var source = mock(USDZLoader.class);
+        final var source = mock(USDZReader.class);
         when(source.getTextureFileName()).thenReturn(TEXTURE_FILE_NAME);
 
         assertTrue(usdzListener(writer).onTextureDataAvailable(source, file, TEXTURE_ID, TEXTURE_WIDTH,
@@ -690,10 +690,10 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenUSDZSourceAndProcessingFails_returnsFalse() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         doThrow(IOException.class).when(other).processTextureFile(any(), any());
 
-        assertFalse(usdzListener(other).onTextureDataAvailable(mock(USDZLoader.class),
+        assertFalse(usdzListener(other).onTextureDataAvailable(mock(USDZReader.class),
                 new File(tempDir, TEXTURE_FILE_NAME), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT));
     }
 
@@ -718,7 +718,7 @@ class GeometryWriterTest {
     void onRemoteTexture_whenWriterCannotKeepIt_recordsTextures(final boolean strict) throws Exception {
         writer.setStrict(strict);
 
-        jsonListener(writer).onRemoteTexture(mock(JsonLoader.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+        jsonListener(writer).onRemoteTexture(mock(JsonReader.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
                 REMOTE_URL, null);
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
@@ -735,7 +735,7 @@ class GeometryWriterTest {
         doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
         final var captor = ArgumentCaptor.forClass(Texture.class);
 
-        jsonListener(writer).onRemoteTexture(mock(JsonLoader.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+        jsonListener(writer).onRemoteTexture(mock(JsonReader.class), TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
                 REMOTE_URL, REMOTE_ID);
 
         verify(writer).processRemoteTexture(captor.capture(), eq(REMOTE_URL), eq(REMOTE_ID));
@@ -757,11 +757,11 @@ class GeometryWriterTest {
         final var failure = new IOException();
         doThrow(failure).when(writer).processRemoteTexture(any(), any(), any());
         final var internal = jsonListener(writer);
-        final var jsonLoader = mock(JsonLoader.class);
+        final var jsonReader = mock(JsonReader.class);
 
         final var ex = assertThrows(IOException.class, () -> writer.runWriting(() -> {
-            internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
-            internal.onRemoteTexture(jsonLoader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+            internal.onRemoteTexture(jsonReader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+            internal.onRemoteTexture(jsonReader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
         }));
 
         assertSame(failure, ex);
@@ -778,9 +778,9 @@ class GeometryWriterTest {
      */
     @Test
     void onTextureDataAvailable_whenJsonSourceHasRemoteReference_isKnownWhileProcessing() throws Exception {
-        final var jsonLoader = mock(JsonLoader.class);
-        when(jsonLoader.getTextureRemoteUrl()).thenReturn(REMOTE_URL);
-        when(jsonLoader.getTextureRemoteId()).thenReturn(REMOTE_ID);
+        final var jsonReader = mock(JsonReader.class);
+        when(jsonReader.getTextureRemoteUrl()).thenReturn(REMOTE_URL);
+        when(jsonReader.getTextureRemoteId()).thenReturn(REMOTE_ID);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
         doAnswer(invocation -> {
@@ -789,7 +789,7 @@ class GeometryWriterTest {
             return null;
         }).when(writer).processTextureFile(any(), any());
 
-        assertTrue(jsonListener(writer).onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH,
+        assertTrue(jsonListener(writer).onTextureDataAvailable(jsonReader, file, TEXTURE_ID, TEXTURE_WIDTH,
                 TEXTURE_HEIGHT));
 
         verify(writer).processTextureFile(any(), eq(file));
@@ -806,21 +806,21 @@ class GeometryWriterTest {
     @Test
     void onRemoteTexture_whenImageWasEmbedded_isNotWrittenTwiceUntilNextWriting() throws Exception {
         doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
-        final var jsonLoader = mock(JsonLoader.class);
+        final var jsonReader = mock(JsonReader.class);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
         final var internal = jsonListener(writer);
 
-        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-        internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
+        internal.onTextureDataAvailable(jsonReader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        internal.onRemoteTexture(jsonReader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
         verify(writer, never()).processRemoteTexture(any(), any(), any());
 
         // a texture written with its image is forgotten after its remote reference, and at the start of a writing
-        internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
+        internal.onRemoteTexture(jsonReader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, REMOTE_ID);
         verify(writer, times(1)).processRemoteTexture(any(), any(), any());
 
-        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
-        writer.runWriting(() -> internal.onRemoteTexture(jsonLoader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
+        internal.onTextureDataAvailable(jsonReader, file, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT);
+        writer.runWriting(() -> internal.onRemoteTexture(jsonReader, TEXTURE_ID, TEXTURE_WIDTH, TEXTURE_HEIGHT,
                 REMOTE_URL, REMOTE_ID));
         verify(writer, times(2)).processRemoteTexture(any(), any(), any());
     }
@@ -833,14 +833,14 @@ class GeometryWriterTest {
     @Test
     void onRemoteTexture_whenOtherTextureWasEmbedded_isWritten() throws Exception {
         doReturn(true).when(writer).processRemoteTexture(any(), any(), any());
-        final var jsonLoader = mock(JsonLoader.class);
+        final var jsonReader = mock(JsonReader.class);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         when(listener.onTextureDataAvailable(writer, file, TEXTURE_WIDTH, TEXTURE_HEIGHT)).thenReturn(file);
         final var internal = jsonListener(writer);
 
-        internal.onTextureDataAvailable(jsonLoader, file, TEXTURE_ID,
+        internal.onTextureDataAvailable(jsonReader, file, TEXTURE_ID,
                 TEXTURE_WIDTH, TEXTURE_HEIGHT);
-        internal.onRemoteTexture(jsonLoader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
+        internal.onRemoteTexture(jsonReader, TEXTURE_ID + 1, TEXTURE_WIDTH, TEXTURE_HEIGHT, REMOTE_URL, null);
 
         verify(writer).processRemoteTexture(any(), eq(REMOTE_URL), any());
     }
@@ -857,7 +857,7 @@ class GeometryWriterTest {
         texture.setValid(true);
         when(listener.onValidateTexture(writer, texture)).thenReturn(file);
 
-        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         verify(writer).processTextureFile(texture, file);
         verify(listener).onDidValidateTexture(writer, file);
@@ -876,7 +876,7 @@ class GeometryWriterTest {
         when(listener.onValidateTexture(writer, texture)).thenReturn(file);
         doThrow(IOException.class).when(writer).processTextureFile(texture, file);
 
-        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
         verify(listener).onDidValidateTexture(writer, file);
     }
 
@@ -892,7 +892,7 @@ class GeometryWriterTest {
         texture.setValid(false);
         when(listener.onValidateTexture(writer, texture)).thenReturn(file);
 
-        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         verify(writer, never()).processTextureFile(any(), any());
         verify(listener, never()).onDidValidateTexture(any(), any());
@@ -908,7 +908,7 @@ class GeometryWriterTest {
         final var texture = new Texture(TEXTURE_ID);
         texture.setValid(true);
 
-        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         verify(writer, never()).processTextureFile(any(), any());
         verify(listener, never()).onDidValidateTexture(any(), any());
@@ -925,7 +925,7 @@ class GeometryWriterTest {
         final var texture = new Texture(TEXTURE_ID);
         texture.setValid(false);
 
-        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         verify(listener, never()).onValidateTexture(any(), any());
         verify(writer, never()).processTextureFile(any(), any());
@@ -936,9 +936,9 @@ class GeometryWriterTest {
      */
     @Test
     void onValidateTexture_whenNoListener_returnsTrue() {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
-        assertTrue(materialListener(other).onValidateTexture(mock(MaterialLoader.class), new Texture(TEXTURE_ID)));
+        assertTrue(materialListener(other).onValidateTexture(mock(MaterialReader.class), new Texture(TEXTURE_ID)));
     }
 
     /**
@@ -994,7 +994,7 @@ class GeometryWriterTest {
      */
     @Test
     void reportLost_whenNoListener_recordsFeature() throws LostDataException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
 
         other.reportLost(GeometryFeature.NAMES);
 
@@ -1081,11 +1081,11 @@ class GeometryWriterTest {
 
         assertEquals(1, ran.get());
         assertFalse(writer.isLocked());
-        final var order = org.mockito.Mockito.inOrder(listener, loader);
+        final var order = org.mockito.Mockito.inOrder(listener, reader);
         order.verify(listener).onWriteStart(writer);
-        order.verify(loader).setListener(writer.getInternalListeners());
+        order.verify(reader).setListener(writer.getInternalListeners());
         order.verify(listener).onWriteEnd(writer);
-        order.verify(loader).abandonLoading();
+        order.verify(reader).abandonReading();
     }
 
     /**
@@ -1107,7 +1107,7 @@ class GeometryWriterTest {
      */
     @Test
     void runWriting_whenSourceHasCameras_reportsCamerasLostOnce() throws Exception {
-        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfm = sfmReaderWithCameras(List.of(camera()));
         final var sfmWriter = createWriter(sfm, stream, listener);
 
         sfmWriter.runWriting(() -> {
@@ -1126,7 +1126,7 @@ class GeometryWriterTest {
      */
     @Test
     void runWriting_whenWriterHoldsCameras_doesNotReportCameras() throws Exception {
-        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfm = sfmReaderWithCameras(List.of(camera()));
         final var sfmWriter = createWriter(sfm, stream, listener);
         doReturn(true).when(sfmWriter).holdsCameras();
 
@@ -1148,7 +1148,7 @@ class GeometryWriterTest {
     @ValueSource(classes = {IOException.class, GeometryDataException.class})
     void runWriting_whenCamerasCannotBeRead_writesWithoutReportingCameras(final Class<? extends Exception> failure)
             throws Exception {
-        final var sfm = mock(SfMLoader.class);
+        final var sfm = mock(SfMReader.class);
         doThrow(failure).when(sfm).getCameras();
         final var sfmWriter = createWriter(sfm, stream, listener);
         final var operation = mock(GeometryWriter.WritingOperation.class);
@@ -1168,7 +1168,7 @@ class GeometryWriterTest {
      */
     @Test
     void runWriting_whenSourceHasNoCameras_doesNotReportCameras() throws Exception {
-        final var sfm = sfmLoaderWithCameras(List.of());
+        final var sfm = sfmReaderWithCameras(List.of());
         final var sfmWriter = createWriter(sfm, stream, listener);
 
         sfmWriter.runWriting(() -> {
@@ -1183,7 +1183,7 @@ class GeometryWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void runWriting_whenSourceIsPlainLoader_doesNotReportCameras() throws Exception {
+    void runWriting_whenSourceIsPlainReader_doesNotReportCameras() throws Exception {
         writer.runWriting(() -> {
         });
 
@@ -1198,7 +1198,7 @@ class GeometryWriterTest {
      */
     @Test
     void runWriting_whenStrictAndSourceHasCameras_throwsLostDataException() throws Exception {
-        final var sfm = sfmLoaderWithCameras(List.of(camera()));
+        final var sfm = sfmReaderWithCameras(List.of(camera()));
         final var sfmWriter = createWriter(sfm, stream, listener);
         sfmWriter.setStrict(true);
 
@@ -1237,12 +1237,12 @@ class GeometryWriterTest {
      * @throws LockedException never happens.
      */
     @Test
-    void runWriting_whenLoaderLocked_doesNotAbandonLoader() throws LockedException {
-        doThrow(LockedException.class).when(loader).setListener(any());
+    void runWriting_whenReaderLocked_doesNotAbandonReader() throws LockedException {
+        doThrow(LockedException.class).when(reader).setListener(any());
 
         assertThrows(GeometryDataException.class, () -> writer.runWriting(() -> { }));
 
-        verify(loader, never()).abandonLoading();
+        verify(reader, never()).abandonReading();
         assertFalse(writer.isLocked());
     }
 
@@ -1256,7 +1256,7 @@ class GeometryWriterTest {
         }));
 
         assertInstanceOf(IllegalStateException.class, exception.getCause());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
         assertFalse(writer.isLocked());
     }
 
@@ -1285,7 +1285,7 @@ class GeometryWriterTest {
 
         assertEquals(GeometryFeature.MATERIALS, exception.getFeature());
         verify(listener, never()).onWriteEnd(any());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
         assertFalse(writer.isLocked());
         assertEquals(EnumSet.of(GeometryFeature.MATERIALS), writer.getLostFeatures());
     }
@@ -1296,12 +1296,12 @@ class GeometryWriterTest {
      * @throws LockedException never happens.
      */
     @Test
-    void runWriting_whenStrictAndReportedLoss_unlocksLoaderAndWriter() throws LockedException {
+    void runWriting_whenStrictAndReportedLoss_unlocksReaderAndWriter() throws LockedException {
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, () -> writer.runWriting(() -> writer.reportLost(GeometryFeature.NAMES)));
 
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
         assertFalse(writer.isLocked());
     }
 
@@ -1328,11 +1328,11 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void isLoaderFile_whenLoaderWithoutFile_returnsFalse() throws IOException {
+    void isReaderFile_whenReaderWithoutFile_returnsFalse() throws IOException {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
 
-        assertFalse(writer.isLoaderFile(file));
+        assertFalse(writer.isReaderFile(file));
     }
 
     /**
@@ -1341,15 +1341,15 @@ class GeometryWriterTest {
      * @throws Exception if the file cannot be created.
      */
     @Test
-    void isLoaderFile_whenSameFile_returnsTrue() throws Exception {
+    void isReaderFile_whenSameFile_returnsTrue() throws Exception {
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
-        final var source = mock(GeometryLoader.class);
+        final var source = mock(GeometryReader.class);
         source.file = file;
         final var other = createWriter(source, stream, listener);
 
-        assertTrue(other.isLoaderFile(file));
-        assertFalse(other.isLoaderFile(new File(tempDir, CONVERTED_FILE_NAME)));
+        assertTrue(other.isReaderFile(file));
+        assertFalse(other.isReaderFile(new File(tempDir, CONVERTED_FILE_NAME)));
     }
 
     /**
@@ -1357,7 +1357,7 @@ class GeometryWriterTest {
      */
     @Test
     void defaultHooks_whenNotOverridden_keepCurrentBehaviour() {
-        assertNull(writer.defaultMaterialLoader(mock(OBJLoader.class), MATERIAL_PATH));
+        assertNull(writer.defaultMaterialReader(mock(OBJReader.class), MATERIAL_PATH));
         assertNull(writer.defaultTextureFile(new Texture(TEXTURE_ID)));
         assertFalse(writer.keepsTextureNames());
     }
@@ -1366,8 +1366,8 @@ class GeometryWriterTest {
      * Checks that materials are recorded as lost when no material loader is created.
      */
     @Test
-    void onMaterialLoaderRequested_whenNoMaterialLoader_recordsMaterials() {
-        objListener(writer).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH);
+    void onMaterialReaderRequested_whenNoMaterialReader_recordsMaterials() {
+        objListener(writer).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH);
 
         assertEquals(EnumSet.of(GeometryFeature.MATERIALS), writer.getLostFeatures());
         verify(listener).onFeatureLost(writer, GeometryFeature.MATERIALS);
@@ -1379,12 +1379,12 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void onMaterialLoaderRequested_whenMaterialLoader_doesNotRecordMaterials() throws IOException {
+    void onMaterialReaderRequested_whenMaterialReader_doesNotRecordMaterials() throws IOException {
         final var file = new File(tempDir, MATERIAL_FILE_NAME);
         Files.createFile(file.toPath());
         when(listener.onMaterialFileRequested(writer, MATERIAL_PATH)).thenReturn(file);
 
-        assertNotNull(objListener(writer).onMaterialLoaderRequested(mock(OBJLoader.class), MATERIAL_PATH));
+        assertNotNull(objListener(writer).onMaterialReaderRequested(mock(OBJReader.class), MATERIAL_PATH));
 
         assertTrue(writer.getLostFeatures().isEmpty());
     }
@@ -1395,15 +1395,15 @@ class GeometryWriterTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void onMaterialLoaderRequested_whenNoListener_usesDefaultMaterialLoader() throws IOException {
+    void onMaterialReaderRequested_whenNoListener_usesDefaultMaterialReader() throws IOException {
         final var file = new File(tempDir, MATERIAL_FILE_NAME);
         Files.createFile(file.toPath());
-        final var other = createWriter(loader, stream, null);
-        final var sourceLoader = mock(OBJLoader.class);
-        final var materialLoader = new OBJMaterialLoader(file);
-        doReturn(materialLoader).when(other).defaultMaterialLoader(sourceLoader, MATERIAL_PATH);
+        final var other = createWriter(reader, stream, null);
+        final var sourceReader = mock(OBJReader.class);
+        final var materialReader = new OBJMaterialReader(file);
+        doReturn(materialReader).when(other).defaultMaterialReader(sourceReader, MATERIAL_PATH);
 
-        assertSame(materialLoader, objListener(other).onMaterialLoaderRequested(sourceLoader, MATERIAL_PATH));
+        assertSame(materialReader, objListener(other).onMaterialReaderRequested(sourceReader, MATERIAL_PATH));
 
         assertTrue(other.getLostFeatures().isEmpty());
     }
@@ -1413,7 +1413,7 @@ class GeometryWriterTest {
      */
     @Test
     void onValidateTexture_whenNoImage_recordsTextures() {
-        materialListener(writer).onValidateTexture(mock(MaterialLoader.class), new Texture(TEXTURE_ID));
+        materialListener(writer).onValidateTexture(mock(MaterialReader.class), new Texture(TEXTURE_ID));
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
     }
@@ -1427,7 +1427,7 @@ class GeometryWriterTest {
         final var texture = new Texture(TEXTURE_ID);
         texture.setValid(true);
 
-        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         assertTrue(writer.getLostFeatures().isEmpty());
     }
@@ -1444,7 +1444,7 @@ class GeometryWriterTest {
         texture.setValid(true);
         when(listener.onValidateTexture(writer, texture)).thenReturn(file);
 
-        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         assertTrue(writer.getLostFeatures().isEmpty());
     }
@@ -1459,7 +1459,7 @@ class GeometryWriterTest {
         texture.setValid(false);
         when(listener.onValidateTexture(writer, texture)).thenReturn(new File(tempDir, TEXTURE_FILE_NAME));
 
-        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertFalse(materialListener(writer).onValidateTexture(mock(MaterialReader.class), texture));
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
     }
@@ -1471,12 +1471,12 @@ class GeometryWriterTest {
      */
     @Test
     void onValidateTexture_whenNoListenerAndDefaultFile_processesDefaultFile() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         final var texture = new Texture(TEXTURE_ID);
         doReturn(file).when(other).defaultTextureFile(texture);
 
-        assertTrue(materialListener(other).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertTrue(materialListener(other).onValidateTexture(mock(MaterialReader.class), texture));
 
         verify(other).processTextureFile(texture, file);
         assertTrue(other.getLostFeatures().isEmpty());
@@ -1489,13 +1489,13 @@ class GeometryWriterTest {
      */
     @Test
     void onValidateTexture_whenDefaultFileFails_returnsFalseAndRecordsTextures() throws IOException {
-        final var other = createWriter(loader, stream, null);
+        final var other = createWriter(reader, stream, null);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         final var texture = new Texture(TEXTURE_ID);
         doReturn(file).when(other).defaultTextureFile(texture);
         doThrow(IOException.class).when(other).processTextureFile(texture, file);
 
-        assertFalse(materialListener(other).onValidateTexture(mock(MaterialLoader.class), texture));
+        assertFalse(materialListener(other).onValidateTexture(mock(MaterialReader.class), texture));
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), other.getLostFeatures());
     }
@@ -1508,9 +1508,9 @@ class GeometryWriterTest {
     @Test
     void writeDeclaredTextures_whenNoImage_removesTextureAndRecordsLoss() throws IOException {
         final var material = plyMaterial();
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
-        final var other = createWriter(plyLoader, stream, listener);
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyReader, stream, listener);
 
         other.writeDeclaredTextures();
 
@@ -1526,9 +1526,9 @@ class GeometryWriterTest {
     @Test
     void writeDeclaredTextures_whenNoImageAndNamesKept_keepsTexture() throws IOException {
         final var material = plyMaterial();
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
-        final var other = createWriter(plyLoader, stream, listener);
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyReader, stream, listener);
         doReturn(true).when(other).keepsTextureNames();
 
         other.writeDeclaredTextures();
@@ -1545,10 +1545,10 @@ class GeometryWriterTest {
     @Test
     void writeDeclaredTextures_whenRejectedAndNamesKept_removesTexture() throws IOException {
         final var material = plyMaterial();
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
         when(listener.onValidateTexture(any(), any())).thenReturn(new File(tempDir, TEXTURE_FILE_NAME));
-        final var other = createWriter(plyLoader, stream, listener);
+        final var other = createWriter(plyReader, stream, listener);
         doReturn(true).when(other).keepsTextureNames();
 
         other.writeDeclaredTextures();
@@ -1569,10 +1569,10 @@ class GeometryWriterTest {
         texture.setValid(true);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
         when(listener.onValidateTexture(any(), any())).thenReturn(file);
-        final var other = createWriter(plyLoader, stream, listener);
+        final var other = createWriter(plyReader, stream, listener);
 
         other.writeDeclaredTextures();
 
@@ -1594,9 +1594,9 @@ class GeometryWriterTest {
         texture.setValid(true);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
-        final var other = createWriter(plyLoader, stream, null);
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyReader, stream, null);
         doReturn(file).when(other).defaultTextureFile(texture);
 
         other.writeDeclaredTextures();
@@ -1614,10 +1614,10 @@ class GeometryWriterTest {
     void writeDeclaredTextures_whenImageFileMissing_removesTexture() throws IOException {
         final var material = plyMaterial();
         material.getDiffuseTextureMap().setValid(true);
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
         when(listener.onValidateTexture(any(), any())).thenReturn(new File(tempDir, MISSING_FILE_NAME));
-        final var other = createWriter(plyLoader, stream, listener);
+        final var other = createWriter(plyReader, stream, listener);
 
         other.writeDeclaredTextures();
 
@@ -1633,9 +1633,9 @@ class GeometryWriterTest {
     @Test
     void writeDeclaredTextures_whenValidationIgnored_removesTexture() throws IOException {
         final var material = plyMaterial();
-        final var plyLoader = mock(PLYLoader.class);
-        when(plyLoader.getTextureMaterials()).thenReturn(List.of(material));
-        final var other = createWriter(plyLoader, stream, listener);
+        final var plyReader = mock(PLYReader.class);
+        when(plyReader.getTextureMaterials()).thenReturn(List.of(material));
+        final var other = createWriter(plyReader, stream, listener);
         other.ignoreTextureValidation = true;
 
         other.writeDeclaredTextures();
@@ -1656,10 +1656,10 @@ class GeometryWriterTest {
         texture.setValid(true);
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
-        final var threeDSLoader = mock(ThreeDSLoader.class);
-        when(threeDSLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var threeDSReader = mock(ThreeDSReader.class);
+        when(threeDSReader.getTextureMaterials()).thenReturn(List.of(material));
         when(listener.onValidateTexture(any(), any())).thenReturn(file);
-        final var other = createWriter(threeDSLoader, stream, listener);
+        final var other = createWriter(threeDSReader, stream, listener);
 
         other.writeDeclaredTextures();
 
@@ -1678,10 +1678,10 @@ class GeometryWriterTest {
         final var material = plyMaterial();
         final var file = new File(tempDir, TEXTURE_FILE_NAME);
         Files.createFile(file.toPath());
-        final var threeDSLoader = mock(ThreeDSLoader.class);
-        when(threeDSLoader.getTextureMaterials()).thenReturn(List.of(material));
+        final var threeDSReader = mock(ThreeDSReader.class);
+        when(threeDSReader.getTextureMaterials()).thenReturn(List.of(material));
         when(listener.onValidateTexture(any(), any())).thenReturn(file);
-        final var other = createWriter(threeDSLoader, stream, listener);
+        final var other = createWriter(threeDSReader, stream, listener);
 
         other.writeDeclaredTextures();
 
@@ -1704,13 +1704,13 @@ class GeometryWriterTest {
         texture.setValid(true);
         final var material = new Material();
         material.setDiffuseTextureMap(texture);
-        try (var threeDSLoader = new ThreeDSLoader(source) {
+        try (var threeDSReader = new ThreeDSReader(source) {
             @Override
             List<Material> getTextureMaterials() {
                 return List.of(material);
             }
         }) {
-            final var other = createWriter(threeDSLoader, stream, null);
+            final var other = createWriter(threeDSReader, stream, null);
             doAnswer(invocation -> other.findSourceImage(invocation.getArgument(0)))
                     .when(other).defaultTextureFile(any());
 
@@ -1739,8 +1739,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return OBJ loader listener.
      */
-    private static OBJLoaderListener objListener(final GeometryWriter target) {
-        return assertInstanceOf(OBJLoaderListener.class, target.getInternalListeners());
+    private static OBJReaderListener objListener(final GeometryWriter target) {
+        return assertInstanceOf(OBJReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1749,8 +1749,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return binary loader listener.
      */
-    private static BinaryLoaderListener binaryListener(final GeometryWriter target) {
-        return assertInstanceOf(BinaryLoaderListener.class, target.getInternalListeners());
+    private static BinaryReaderListener binaryListener(final GeometryWriter target) {
+        return assertInstanceOf(BinaryReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1759,8 +1759,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return JSON loader listener.
      */
-    private static JsonLoaderListener jsonListener(final GeometryWriter target) {
-        return assertInstanceOf(JsonLoaderListener.class, target.getInternalListeners());
+    private static JsonReaderListener jsonListener(final GeometryWriter target) {
+        return assertInstanceOf(JsonReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1769,8 +1769,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return glTF loader listener.
      */
-    private static GLTFLoaderListener gltfListener(final GeometryWriter target) {
-        return assertInstanceOf(GLTFLoaderListener.class, target.getInternalListeners());
+    private static GLTFReaderListener gltfListener(final GeometryWriter target) {
+        return assertInstanceOf(GLTFReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1779,8 +1779,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return 3MF loader listener.
      */
-    private static ThreeMFLoaderListener threeMFListener(final GeometryWriter target) {
-        return assertInstanceOf(ThreeMFLoaderListener.class, target.getInternalListeners());
+    private static ThreeMFReaderListener threeMFListener(final GeometryWriter target) {
+        return assertInstanceOf(ThreeMFReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1789,8 +1789,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return USDZ loader listener.
      */
-    private static USDZLoaderListener usdzListener(final GeometryWriter target) {
-        return assertInstanceOf(USDZLoaderListener.class, target.getInternalListeners());
+    private static USDZReaderListener usdzListener(final GeometryWriter target) {
+        return assertInstanceOf(USDZReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1799,8 +1799,8 @@ class GeometryWriterTest {
      * @param target writer.
      * @return material loader listener.
      */
-    private static MaterialLoaderListener materialListener(final GeometryWriter target) {
-        return assertInstanceOf(MaterialLoaderListener.class, target.getInternalListeners());
+    private static MaterialReaderListener materialListener(final GeometryWriter target) {
+        return assertInstanceOf(MaterialReaderListener.class, target.getInternalListeners());
     }
 
     /**
@@ -1819,8 +1819,8 @@ class GeometryWriterTest {
      * @return mocked loader.
      * @throws Exception never happens.
      */
-    private static SfMLoader sfmLoaderWithCameras(final List<SfMCamera> cameras) throws Exception {
-        final var result = mock(SfMLoader.class);
+    private static SfMReader sfmReaderWithCameras(final List<SfMCamera> cameras) throws Exception {
+        final var result = mock(SfMReader.class);
         doReturn(cameras).when(result).getCameras();
         return result;
     }
@@ -1833,7 +1833,7 @@ class GeometryWriterTest {
      * @param writerListener listener to be used.
      * @return mocked writer.
      */
-    private static GeometryWriter createWriter(final GeometryLoader source, final OutputStream target,
+    private static GeometryWriter createWriter(final GeometryReader source, final OutputStream target,
                                        final GeometryWriterListener writerListener) {
         return mock(GeometryWriter.class, withSettings().useConstructor(source, target, writerListener)
                 .defaultAnswer(CALLS_REAL_METHODS));

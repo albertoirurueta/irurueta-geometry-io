@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link E57Writer}: files are read back with {@link E57Loader}.
+ * Tests for {@link E57Writer}: files are read back with {@link E57Reader}.
  */
 class E57WriterTest {
 
@@ -208,17 +208,17 @@ class E57WriterTest {
      */
     @Test
     void constructor_whenFile_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var output = tempDir.resolve("out.e57").toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new E57Writer(loader, output, listener);
+        final var writer = new E57Writer(reader, output, listener);
 
         assertSame(output, writer.getFile());
         assertNull(writer.getStream());
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
-        assertNull(new E57Writer(loader, output).getListener());
+        assertNull(new E57Writer(reader, output).getListener());
     }
 
     /**
@@ -226,17 +226,17 @@ class E57WriterTest {
      */
     @Test
     void constructor_whenStream_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var out = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new E57Writer(loader, out, listener);
+        final var writer = new E57Writer(reader, out, listener);
 
         assertNull(writer.getFile());
         assertSame(out, writer.getStream());
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
-        assertNull(new E57Writer(loader, out).getListener());
+        assertNull(new E57Writer(reader, out).getListener());
     }
 
     /**
@@ -263,7 +263,7 @@ class E57WriterTest {
             chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 1, INTENSITIES.clone()));
         }
         final var file = tempDir.resolve("out.e57").toFile();
-        final var writer = new E57Writer(createLoader(chunk), file);
+        final var writer = new E57Writer(createReader(chunk), file);
 
         writer.write();
 
@@ -299,8 +299,8 @@ class E57WriterTest {
         final var file = tempDir.resolve("a.e57").toFile();
         final var out = new ByteArrayOutputStream();
 
-        new E57Writer(createLoader(chunk), file).write();
-        new E57Writer(createLoader(chunk), out).write();
+        new E57Writer(createReader(chunk), file).write();
+        new E57Writer(createReader(chunk), out).write();
 
         final var fromFile = Files.readAllBytes(file.toPath());
         final var fromStream = out.toByteArray();
@@ -319,7 +319,7 @@ class E57WriterTest {
     void write_whenSmallCloud_writesConsistentHeader() throws Exception {
         final var chunk = cloud(COORDINATES);
         final var file = tempDir.resolve("header.e57").toFile();
-        final var writer = new E57Writer(createLoader(chunk), file);
+        final var writer = new E57Writer(createReader(chunk), file);
         writer.setGuidSupplier(() -> GUID);
 
         writer.write();
@@ -366,7 +366,7 @@ class E57WriterTest {
         chunk.setColorData(colors);
         final var file = tempDir.resolve("large.e57").toFile();
 
-        new E57Writer(createLoader(chunk), file).write();
+        new E57Writer(createReader(chunk), file).write();
 
         final var bytes = Files.readAllBytes(file.toPath());
         assertTrue(bytes.length / PAGE_SIZE > MIN_PAGES);
@@ -392,7 +392,7 @@ class E57WriterTest {
     @Test
     void write_whenOriginIsNotZero_writesDoubleCoordinatesAndBounds() throws Exception {
         final var file = tempDir.resolve("origin.e57").toFile();
-        final var writer = new E57Writer(createLoader(cloud(COORDINATES)), file);
+        final var writer = new E57Writer(createReader(cloud(COORDINATES)), file);
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
         writer.write();
@@ -407,11 +407,11 @@ class E57WriterTest {
         assertTrue(xml.contains(">500001.0<"));
         assertTrue(xml.contains(">4500008.0<"));
 
-        final var loader = new E57Loader(file);
-        loader.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
-        final var chunks = readAll(loader);
+        final var reader = new E57Reader(file);
+        reader.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
+        final var chunks = readAll(reader);
         assertArrayEquals(COORDINATES, chunks.getFirst().getVerticesCoordinatesData(), ABSOLUTE_ERROR);
-        final var unshifted = new E57Loader(file);
+        final var unshifted = new E57Reader(file);
         unshifted.setOriginSubtracted(false);
         final var global = readAll(unshifted).getFirst().getVerticesCoordinatesData();
         assertEquals((float) (COORDINATES[0] + ORIGIN_X), global[0], 1.0f);
@@ -425,13 +425,13 @@ class E57WriterTest {
      */
     @Test
     void write_whenSourceHasOrigin_usesIt() throws Exception {
-        final var source = mock(PointCloudLoader.class,
+        final var source = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(source).isReady();
         final var iterator = mock(DataChunkIterator.class);
         when(iterator.hasNext()).thenReturn(true, false);
         when(iterator.next()).thenReturn(cloud(COORDINATES));
-        when(source.load()).thenAnswer(invocation -> {
+        when(source.read()).thenAnswer(invocation -> {
             source.resolveOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
             return iterator;
         });
@@ -457,7 +457,7 @@ class E57WriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setIndicesData(new int[]{0, 1, 2});
         final var file = tempDir.resolve("mesh.e57").toFile();
-        final var writer = new E57Writer(createLoader(chunk), file);
+        final var writer = new E57Writer(createReader(chunk), file);
 
         writer.write();
 
@@ -484,7 +484,7 @@ class E57WriterTest {
         lines.addVertexAttribute(new VertexAttribute(INTENSITY, 1, INTENSITIES.clone()));
         lines.addVertexAttribute(new VertexAttribute("classification", 1, INTENSITIES.clone()));
         final var file = tempDir.resolve("lines.e57").toFile();
-        final var writer = new E57Writer(createLoader(lines), file);
+        final var writer = new E57Writer(createReader(lines), file);
 
         writer.write();
 
@@ -495,7 +495,7 @@ class E57WriterTest {
         assertNull(read.getVertexAttribute("classification"));
         assertArrayEquals(INTENSITIES, read.getVertexAttribute(INTENSITY).getValues(), ABSOLUTE_ERROR);
 
-        final var strict = new E57Writer(createLoader(lines), tempDir.resolve("strict.e57").toFile());
+        final var strict = new E57Writer(createReader(lines), tempDir.resolve("strict.e57").toFile());
         strict.setStrict(true);
         assertThrows(LostDataException.class, strict::write);
     }
@@ -508,7 +508,7 @@ class E57WriterTest {
     @Test
     void write_whenSourceIsEmpty_writesFileWithoutPoints() throws Exception {
         final var file = tempDir.resolve("empty.e57").toFile();
-        final var writer = new E57Writer(createLoader(), file);
+        final var writer = new E57Writer(createReader(), file);
 
         writer.write();
 
@@ -529,7 +529,7 @@ class E57WriterTest {
         second.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{SECOND_INTENSITY}));
         final var file = tempDir.resolve("chunks.e57").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new E57Writer(createLoader(first, second), file, listener);
+        final var writer = new E57Writer(createReader(first, second), file, listener);
 
         writer.write();
 
@@ -564,7 +564,7 @@ class E57WriterTest {
         chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 2, new float[]{7.0f, 8.0f, 9.0f, 10.0f}));
         final var file = tempDir.resolve("pairs.e57").toFile();
 
-        new E57Writer(createLoader(chunk), file).write();
+        new E57Writer(createReader(chunk), file).write();
 
         assertArrayEquals(new float[]{7.0f, 9.0f}, read(file).getFirst().getVertexAttribute(INTENSITY).getValues(),
                 ABSOLUTE_ERROR);
@@ -580,8 +580,8 @@ class E57WriterTest {
         final var first = new ByteArrayOutputStream();
         final var second = new ByteArrayOutputStream();
 
-        new E57Writer(createLoader(cloud(COORDINATES)), first).write();
-        new E57Writer(createLoader(cloud(COORDINATES)), second).write();
+        new E57Writer(createReader(cloud(COORDINATES)), first).write();
+        new E57Writer(createReader(cloud(COORDINATES)), second).write();
 
         assertEquals(first.size(), second.size());
         assertFalse(Arrays.equals(first.toByteArray(), second.toByteArray()));
@@ -644,16 +644,16 @@ class E57WriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 
     /**
@@ -664,25 +664,25 @@ class E57WriterTest {
      * @throws Exception if something fails.
      */
     private static List<DataChunk> read(final File file) throws Exception {
-        final var loader = new E57Loader(file);
-        loader.setOriginSubtracted(false);
-        return readAll(loader);
+        final var reader = new E57Reader(file);
+        reader.setOriginSubtracted(false);
+        return readAll(reader);
     }
 
     /**
      * Reads all the chunks of a loader.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return chunks.
      * @throws Exception if something fails.
      */
-    private static List<DataChunk> readAll(final E57Loader loader) throws Exception {
+    private static List<DataChunk> readAll(final E57Reader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             chunks.add(iterator.next());
         }
-        loader.close();
+        reader.close();
         return chunks;
     }
 }

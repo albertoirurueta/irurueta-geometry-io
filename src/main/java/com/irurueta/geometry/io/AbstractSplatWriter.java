@@ -75,45 +75,45 @@ abstract class AbstractSplatWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the splats are written.
      */
-    protected AbstractSplatWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    protected AbstractSplatWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    protected AbstractSplatWriter(final GeometryLoader loader, final File file,
+    protected AbstractSplatWriter(final GeometryReader reader, final File file,
                                   final GeometryWriterListener listener) {
-        super(loader, file, listener);
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the splats are written.
      */
-    protected AbstractSplatWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    protected AbstractSplatWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    protected AbstractSplatWriter(final GeometryLoader loader, final OutputStream stream,
+    protected AbstractSplatWriter(final GeometryReader reader, final OutputStream stream,
                                   final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
     }
 
     /**

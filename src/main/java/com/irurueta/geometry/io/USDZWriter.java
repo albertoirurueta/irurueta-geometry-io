@@ -295,48 +295,48 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param file   file where the layer or package is written.
      */
-    public USDZWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public USDZWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param file     file where the layer or package is written.
      * @param listener listener to be notified of events (it can be a {@link USDZWriterListener}).
      */
-    public USDZWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public USDZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param stream stream where the layer or package is written. It is not closed.
      */
-    public USDZWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public USDZWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param stream   stream where the layer or package is written. It is not closed.
      * @param listener listener to be notified of events (it must be a {@link USDZWriterListener} to get the images of
      *                 a plain layer written to a stream).
      */
-    public USDZWriter(final GeometryLoader loader, final OutputStream stream,
+    public USDZWriter(final GeometryReader reader, final OutputStream stream,
                       final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -356,7 +356,7 @@ public class USDZWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -529,7 +529,7 @@ public class USDZWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException(OUTPUT_IS_SOURCE);
         }
 
@@ -564,13 +564,13 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Gets the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader loader of the OBJ file.
+     * @param sourceReader loader of the OBJ file.
      * @param path         path of the library, as written by the source.
      * @return loader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());
     }
 
     /**
@@ -619,7 +619,7 @@ public class USDZWriter extends GeometryWriter {
         encoding = getLayerEncoding();
         packagedOutput = isPackaged();
         open();
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         writeChunks(iter);
         finishLayer();

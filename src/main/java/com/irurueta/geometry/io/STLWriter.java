@@ -193,48 +193,48 @@ public class STLWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
-    public STLWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public STLWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where trans-coded data will be written to. It is truncated if it exists.
      * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
      *                 starts or finishes.
      */
-    public STLWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public STLWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where trans-coded data will be written to. It is flushed but never closed.
      */
-    public STLWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public STLWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where trans-coded data will be written to. It is flushed but never closed.
      * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
      *                 starts or finishes.
      */
-    public STLWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public STLWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -254,7 +254,7 @@ public class STLWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -342,7 +342,7 @@ public class STLWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -373,15 +373,15 @@ public class STLWriter extends GeometryWriter {
      * Gets the material library of an OBJ file from the folder of the source file when there is no listener, so
      * the materials of the source are found and reported as lost, as STL holds none of them.
      *
-     * @param sourceLoader OBJ loader requesting the material library.
+     * @param sourceReader OBJ loader requesting the material library.
      * @param path         path of the material library as found in the OBJ file.
      * @return material loader, or null if the library does not exist.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
         try {
-            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
-                    (MaterialLoaderListener) getInternalListeners());
+            return new OBJMaterialReader(WriterHooks.resolveMaterialLibrary(sourceReader.file, path),
+                    (MaterialReaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;
         }
@@ -473,7 +473,7 @@ public class STLWriter extends GeometryWriter {
      */
     private void writeChunks(final FacetSink sink) throws GeometryIOException, IOException, NotReadyException,
             NotAvailableException {
-        final var iter = loader.load();
+        final var iter = reader.read();
         while (iter.hasNext()) {
             final var chunk = iter.next();
             if (listener != null) {

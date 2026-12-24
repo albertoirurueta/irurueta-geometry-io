@@ -1046,7 +1046,7 @@ public class ThreeDSChunk {
      * @return loaded chunk header.
      * @throws IOException if an I/O error occurs.
      */
-    public static ThreeDSChunk load(final AbstractFileAccess fileAccess) throws IOException {
+    public static ThreeDSChunk read(final AbstractFileAccess fileAccess) throws IOException {
         final var chunk = new ThreeDSChunk();
         chunk.startStreamPosition = fileAccess.getPosition();
         chunk.chunkId = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);

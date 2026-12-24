@@ -24,10 +24,10 @@
  * <li>structure-from-motion reconstructions in COLMAP, VisualSfM NVM, Bundler, Meshroom and E57 files.</li>
  * </ul>
  * <p>
- * A file can be read in any of the supported formats using the required GeometryLoader implementation. A loader simply
+ * A file can be read in any of the supported formats using the required GeometryReader implementation. A loader simply
  * allows reading a file iteratively in small chunks.
  * <p>
- * Writer implementations allow reading a 3D file using a GeometryLoader and write it to provided output stream using
+ * Writer implementations allow reading a 3D file using a GeometryReader and write it to provided output stream using
  * the format implemented by the specific GeometryWriter being used (i.e. JSON, binary, etc.)
  * <p>
  * The public types of this package are the API of the library. The helpers they use are in the

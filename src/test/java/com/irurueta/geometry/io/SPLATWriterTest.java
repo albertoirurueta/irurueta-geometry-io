@@ -42,7 +42,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link SPLATWriter}. Files are read back with {@link SPLATLoader}.
+ * Tests for {@link SPLATWriter}. Files are read back with {@link SPLATReader}.
  */
 class SPLATWriterTest {
 
@@ -59,7 +59,7 @@ class SPLATWriterTest {
     /**
      * Number of bytes of a record.
      */
-    private static final int RECORD = SPLATLoader.RECORD_BYTES;
+    private static final int RECORD = SPLATReader.RECORD_BYTES;
 
     /**
      * Offset of the colour in a record.
@@ -220,10 +220,10 @@ class SPLATWriterTest {
         final var listener = mock(GeometryWriterListener.class);
         final var stream = new ByteArrayOutputStream();
 
-        final var withFile = new SPLATWriter(createLoader(), output);
-        final var withFileAndListener = new SPLATWriter(createLoader(), output, listener);
-        final var withStream = new SPLATWriter(createLoader(), stream);
-        final var withStreamAndListener = new SPLATWriter(createLoader(), stream, listener);
+        final var withFile = new SPLATWriter(createReader(), output);
+        final var withFileAndListener = new SPLATWriter(createReader(), output, listener);
+        final var withStream = new SPLATWriter(createReader(), stream);
+        final var withStreamAndListener = new SPLATWriter(createReader(), stream, listener);
 
         assertEquals(output, withFile.getFile());
         assertTrue(withFile.isReady());
@@ -240,7 +240,7 @@ class SPLATWriterTest {
      */
     @Test
     void holdsAttribute_whenName_returnsExpected() throws Exception {
-        final var writer = new SPLATWriter(createLoader(), output);
+        final var writer = new SPLATWriter(createReader(), output);
 
         assertFalse(writer.holdsHarmonics());
         assertTrue(writer.holdsAttribute("f_dc_0"));
@@ -270,7 +270,7 @@ class SPLATWriterTest {
         add(chunk, "rot_1", ROT_X);
         add(chunk, "rot_2", ROT_Y);
         add(chunk, "rot_3", ROT_X);
-        final var writer = new SPLATWriter(createLoader(chunk), output);
+        final var writer = new SPLATWriter(createReader(chunk), output);
 
         writer.write();
 
@@ -298,7 +298,7 @@ class SPLATWriterTest {
      */
     @Test
     void write_whenPointsWithoutAttributes_writesWhiteDefaultSplats() throws Exception {
-        final var writer = new SPLATWriter(createLoader(points(POSITIONS)), output);
+        final var writer = new SPLATWriter(createReader(points(POSITIONS)), output);
 
         writer.write();
 
@@ -325,7 +325,7 @@ class SPLATWriterTest {
         final var chunk = points(POSITIONS);
         chunk.setColorData(RGBA_COLORS);
         chunk.setColorComponents(AXES + 1);
-        final var writer = new SPLATWriter(createLoader(chunk), output);
+        final var writer = new SPLATWriter(createReader(chunk), output);
         writer.setDefaultScale(SCALE);
 
         writer.write();
@@ -349,14 +349,14 @@ class SPLATWriterTest {
         for (var i = 0; i < DEGREE_ONE_HARMONICS; i++) {
             add(chunk, "f_rest_" + i, HARMONIC);
         }
-        final var writer = new SPLATWriter(createLoader(chunk), output);
+        final var writer = new SPLATWriter(createReader(chunk), output);
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.EXTRA_ATTRIBUTES), writer.getLostFeatures());
         assertEquals(SPLATS * RECORD, output.length());
 
-        final var strict = new SPLATWriter(createLoader(chunk), new File(folder, "strict.splat"));
+        final var strict = new SPLATWriter(createReader(chunk), new File(folder, "strict.splat"));
         strict.setStrict(true);
         assertThrows(LostDataException.class, strict::write);
     }
@@ -368,7 +368,7 @@ class SPLATWriterTest {
      */
     @Test
     void write_whenOriginIsSet_addsIt() throws Exception {
-        final var writer = new SPLATWriter(createLoader(points(POSITIONS)), output);
+        final var writer = new SPLATWriter(createReader(points(POSITIONS)), output);
         writer.setOrigin(ORIGIN, 0.0, -ORIGIN);
 
         writer.write();
@@ -387,8 +387,8 @@ class SPLATWriterTest {
     @Test
     void write_whenStream_writesSameBytes() throws Exception {
         final var stream = new ByteArrayOutputStream();
-        new SPLATWriter(createLoader(points(POSITIONS)), stream).write();
-        new SPLATWriter(createLoader(points(POSITIONS)), output).write();
+        new SPLATWriter(createReader(points(POSITIONS)), stream).write();
+        new SPLATWriter(createReader(points(POSITIONS)), output).write();
 
         assertArrayEquals(Files.readAllBytes(output.toPath()), stream.toByteArray());
     }
@@ -401,7 +401,7 @@ class SPLATWriterTest {
     @Test
     void write_whenSeveralChunks_keepsOrder() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new SPLATWriter(createLoader(points(POSITIONS), points(POSITIONS)), output, listener);
+        final var writer = new SPLATWriter(createReader(points(POSITIONS), points(POSITIONS)), output, listener);
 
         writer.write();
 
@@ -424,7 +424,7 @@ class SPLATWriterTest {
         for (var i = 0; i < coords.length; i++) {
             coords[i] = i;
         }
-        new SPLATWriter(createLoader(points(coords)), output).write();
+        new SPLATWriter(createReader(points(coords)), output).write();
 
         final var buffer = ByteBuffer.wrap(Files.readAllBytes(output.toPath())).order(ByteOrder.LITTLE_ENDIAN);
         assertEquals(count * RECORD, buffer.capacity());
@@ -439,14 +439,14 @@ class SPLATWriterTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {0, Integer.MAX_VALUE})
-    void write_whenKnownFileIsLoaded_givesSameBytes(final int limit) throws Exception {
+    void write_whenKnownFileIsRead_givesSameBytes(final int limit) throws Exception {
         final var input = new File(folder, "input.splat");
         final var original = known();
         Files.write(input.toPath(), original);
-        final var loader = new SPLATLoader(input, 2);
-        loader.setFileSizeLimitToKeepInMemory(limit);
+        final var reader = new SPLATReader(input, 2);
+        reader.setFileSizeLimitToKeepInMemory(limit);
 
-        new SPLATWriter(loader, output).write();
+        new SPLATWriter(reader, output).write();
 
         assertArrayEquals(original, Files.readAllBytes(output.toPath()));
     }
@@ -458,11 +458,11 @@ class SPLATWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenSampleIsLoaded_givesSameValues() throws Exception {
+    void write_whenSampleIsRead_givesSameValues() throws Exception {
         final var input = TestFiles.get(SAMPLE);
         final var original = Files.readAllBytes(input.toPath());
 
-        new SPLATWriter(new SPLATLoader(input), output).write();
+        new SPLATWriter(new SPLATReader(input), output).write();
 
         final var bytes = Files.readAllBytes(output.toPath());
         assertEquals(original.length, bytes.length);
@@ -552,12 +552,12 @@ class SPLATWriterTest {
      * @return loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        doAnswer(invocation -> iteratorOf(chunks)).when(loader).load();
-        return loader;
+        doReturn(true).when(reader).isReady();
+        doAnswer(invocation -> iteratorOf(chunks)).when(reader).read();
+        return reader;
     }
 
     /**

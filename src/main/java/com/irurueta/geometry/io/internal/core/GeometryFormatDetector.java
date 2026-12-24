@@ -16,12 +16,12 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.GeometryFormat;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.LockedException;
-import com.irurueta.geometry.io.OBJLoader;
-import com.irurueta.geometry.io.SPLATLoader;
-import com.irurueta.geometry.io.STLLoader;
-import com.irurueta.geometry.io.XYZLoader;
+import com.irurueta.geometry.io.OBJReader;
+import com.irurueta.geometry.io.SPLATReader;
+import com.irurueta.geometry.io.STLReader;
+import com.irurueta.geometry.io.XYZReader;
 import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
 import com.irurueta.geometry.io.internal.collada.COLLADAFormat;
 import com.irurueta.geometry.io.internal.dxf.DXFFormat;
@@ -51,7 +51,7 @@ import java.util.Locale;
  * Detects the format of a mesh file from its content, falling back to its file
  * extension when the content is not recognised.
  * <p>
- * This class is kept apart from {@link GeometryLoader} so that the detection rules can
+ * This class is kept apart from {@link GeometryReader} so that the detection rules can
  * be tested on their own.
  */
 public final class GeometryFormatDetector {
@@ -310,14 +310,14 @@ public final class GeometryFormatDetector {
      * the one declared by a binary STL header, which can start with any byte),
      * GLB (the magic bytes), 3MF (see {@link ThreeMFPackage#isThreeMF(File)}), USD ({@code #usda} or
      * {@code PXR-USDC} at the start, or a ZIP file whose first entry is a USD layer), 3DS (see
-     * {@link ThreeDSFormat#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see {@link JsonHeadScanner#isJsonHead(byte[], int)}), glTF (see
-     * {@link GLTFFormat#isGltfHead(byte[], int)}), STL, OBJ and text point clouds (see
-     * {@link XYZLoader#isValidFile()}). A {@code .splat} file (extension and a length multiple of 32) is
-     * detected right after PLY; SPZ (gzip with {@code NGSP}, or {@code NGSP}), OFF, VTK, COLLADA, VRML / X3D (also
-     * gzipped) and DXF, right before binary v2. NVM ({@code NVM_V3}) and Bundler ({@code # Bundle file v0.3}) are detected
-     * by their first line before PCD and text point clouds, and Meshroom by a top-level JSON object with an array
-     * member {@code views}, {@code intrinsics}, {@code poses} or {@code structure} before JSON. If the content is not recognised, the file extension is used,
-     * ignoring case.
+     * {@link ThreeDSFormat#isThreeDSHead(byte[], int, long)}, tested right before binary v2), JSON (see
+     * {@link JsonHeadScanner#isJsonHead(byte[], int)}), glTF (see {@link GLTFFormat#isGltfHead(byte[], int)}), STL, OBJ
+     * and text point clouds (see {@link XYZReader#isValidFile()}). A {@code .splat} file (extension and a length
+     * multiple of 32) is detected right after PLY; SPZ (gzip with {@code NGSP}, or {@code NGSP}), OFF, VTK, COLLADA,
+     * VRML / X3D (also gzipped) and DXF, right before binary v2. NVM ({@code NVM_V3}) and Bundler
+     * ({@code # Bundle file v0.3}) are detected by their first line before PCD and text point clouds, and Meshroom by a
+     * top-level JSON object with an array member {@code views}, {@code intrinsics}, {@code poses} or {@code structure}
+     * before JSON. If the content is not recognised, the file extension is used, ignoring case.
      *
      * @param file file to be inspected.
      * @return detected format, or null if the format is unknown.
@@ -405,7 +405,7 @@ public final class GeometryFormatDetector {
     private static boolean isSplatFile(final File file) {
         final var length = file.length();
         return file.getName().toLowerCase(Locale.ROOT).endsWith(SPLAT_EXTENSION) && length > 0
-                && length % SPLATLoader.RECORD_BYTES == 0;
+                && length % SPLATReader.RECORD_BYTES == 0;
     }
 
     /**
@@ -742,8 +742,8 @@ public final class GeometryFormatDetector {
      * @throws IOException if an I/O error occurs.
      */
     private static boolean isValidStl(final File file) throws IOException {
-        try (var loader = new STLLoader(file)) {
-            return loader.isValidFile();
+        try (var reader = new STLReader(file)) {
+            return reader.isValidFile();
         } catch (final LockedException e) {
             // never happens because the loader has just been created
             return false;
@@ -758,8 +758,8 @@ public final class GeometryFormatDetector {
      * @throws IOException if an I/O error occurs.
      */
     private static boolean isValidObj(final File file) throws IOException {
-        try (var loader = new OBJLoader(file)) {
-            return loader.isValidFile();
+        try (var reader = new OBJReader(file)) {
+            return reader.isValidFile();
         } catch (final LockedException e) {
             // never happens because the loader has just been created
             return false;
@@ -774,8 +774,8 @@ public final class GeometryFormatDetector {
      * @throws IOException if an I/O error occurs.
      */
     private static boolean isValidXyz(final File file) throws IOException {
-        try (var loader = new XYZLoader(file)) {
-            return loader.isValidFile();
+        try (var reader = new XYZReader(file)) {
+            return reader.isValidFile();
         } catch (final LockedException e) {
             // never happens because the loader has just been created
             return false;

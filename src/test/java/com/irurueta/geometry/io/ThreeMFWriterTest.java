@@ -204,15 +204,15 @@ class ThreeMFWriterTest {
      */
     @Test
     void constructor_whenFileOrStream_hasDefaultState() throws Exception {
-        final var loader = createLoader(triangle(0.0f));
+        final var reader = createReader(triangle(0.0f));
         final var listener = mock(GeometryWriterListener.class);
         final var file = tempDir.resolve("a.3mf").toFile();
         final var stream = new ByteArrayOutputStream();
 
-        final var fileWriter = new ThreeMFWriter(loader, file);
-        final var listenedFileWriter = new ThreeMFWriter(loader, file, listener);
-        final var streamWriter = new ThreeMFWriter(loader, stream);
-        final var listenedStreamWriter = new ThreeMFWriter(loader, stream, listener);
+        final var fileWriter = new ThreeMFWriter(reader, file);
+        final var listenedFileWriter = new ThreeMFWriter(reader, file, listener);
+        final var streamWriter = new ThreeMFWriter(reader, stream);
+        final var listenedStreamWriter = new ThreeMFWriter(reader, stream, listener);
 
         assertEquals(file, fileWriter.getFile());
         assertEquals(ThreeMFUnit.MILLIMETER, ThreeMFWriter.DEFAULT_UNIT);
@@ -223,7 +223,7 @@ class ThreeMFWriterTest {
         assertSame(stream, streamWriter.getStream());
         assertTrue(fileWriter.isReady());
         assertTrue(streamWriter.isReady());
-        assertFalse(new ThreeMFWriter(loader, (File) null).isReady());
+        assertFalse(new ThreeMFWriter(reader, (File) null).isReady());
         assertFalse(new ThreeMFWriter(null, stream).isReady());
     }
 
@@ -234,7 +234,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void setUnit_whenNotLocked_changesUnit() throws Exception {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
 
         writer.setUnit(ThreeMFUnit.INCH);
 
@@ -246,7 +246,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void setUnit_whenNull_throwsIllegalArgumentException() {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setUnit(null));
         assertEquals(ThreeMFWriter.DEFAULT_UNIT, writer.getUnit());
@@ -272,7 +272,7 @@ class ThreeMFWriterTest {
             return null;
         }).when(listener).onChunkAvailable(any(), any());
 
-        new ThreeMFWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream(), listener).write();
+        new ThreeMFWriter(createReader(triangle(0.0f)), new ByteArrayOutputStream(), listener).write();
 
         verify(listener).onChunkAvailable(any(), any());
         assertTrue(failures.isEmpty(), failures::toString);
@@ -283,7 +283,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void write_whenNotReady_throwsNotReadyException() {
-        assertThrows(NotReadyException.class, new ThreeMFWriter(createLoader(), (File) null)::write);
+        assertThrows(NotReadyException.class, new ThreeMFWriter(createReader(), (File) null)::write);
     }
 
     /**
@@ -295,7 +295,7 @@ class ThreeMFWriterTest {
     void write_whenTwoChunks_writesPackageWithAssembly() throws Exception {
         final var out = new ByteArrayOutputStream();
 
-        new ThreeMFWriter(createLoader(triangle(0.0f), triangle(1.0f)), out).write();
+        new ThreeMFWriter(createReader(triangle(0.0f), triangle(1.0f)), out).write();
         final var entries = unzip(out.toByteArray());
         final var model = text(entries, MODEL);
 
@@ -319,7 +319,7 @@ class ThreeMFWriterTest {
     void write_whenUnitIsSet_declaresUnit() throws Exception {
         for (final var unit : ThreeMFUnit.values()) {
             final var out = new ByteArrayOutputStream();
-            final var writer = new ThreeMFWriter(createLoader(triangle(0.0f)), out);
+            final var writer = new ThreeMFWriter(createReader(triangle(0.0f)), out);
             writer.setUnit(unit);
 
             writer.write();
@@ -338,7 +338,7 @@ class ThreeMFWriterTest {
     void write_whenMeshIsEmpty_writesModelWithoutObjects() throws Exception {
         final var out = new ByteArrayOutputStream();
 
-        new ThreeMFWriter(createLoader(), out).write();
+        new ThreeMFWriter(createReader(), out).write();
         final var entries = unzip(out.toByteArray());
 
         assertEquals(0, count(text(entries, MODEL), OBJECT));
@@ -362,8 +362,8 @@ class ThreeMFWriterTest {
 
         for (final var entry : sources.entrySet()) {
             final var file = tempDir.resolve(entry.getKey() + ".3mf").toFile();
-            try (var loader = GeometryLoader.create(entry.getValue())) {
-                new ThreeMFWriter(loader, file).write();
+            try (var reader = GeometryReader.create(entry.getValue())) {
+                new ThreeMFWriter(reader, file).write();
             }
 
             final var entries = unzip(Files.readAllBytes(file.toPath()));
@@ -380,8 +380,8 @@ class ThreeMFWriterTest {
     @Test
     void write_whenSourceIsThreeMF_writesEveryFormat() throws Exception {
         final var source = tempDir.resolve("source.3mf").toFile();
-        try (var loader = GeometryLoader.create(texturedGlb())) {
-            new ThreeMFWriter(loader, source).write();
+        try (var reader = GeometryReader.create(texturedGlb())) {
+            new ThreeMFWriter(reader, source).write();
         }
         final var image = Files.readAllBytes(TestFiles.get("obj/" + JPEG_IMAGE).toPath());
         final var folder = Files.createDirectories(tempDir.resolve("targets"));
@@ -392,33 +392,33 @@ class ThreeMFWriterTest {
         final var binary = folder.resolve("t.bin3").toFile();
         final var json = folder.resolve("t.json").toFile();
         final var gltf = folder.resolve("t.glb").toFile();
-        try (var loader = new ThreeMFLoader(source)) {
-            new PLYWriter(loader, ply).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new PLYWriter(reader, ply).write();
         }
         final var texture = folder.resolve("texture.jpeg").toFile();
         final var objListener = mock(GeometryWriterListener.class);
         doReturn(texture).when(objListener).onTextureReceived(any(), anyInt(), anyInt());
-        try (var loader = new ThreeMFLoader(source)) {
-            new OBJWriter(loader, obj, objListener).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new OBJWriter(reader, obj, objListener).write();
         }
-        try (var loader = new ThreeMFLoader(source)) {
-            new STLWriter(loader, stl).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new STLWriter(reader, stl).write();
         }
-        try (var loader = new ThreeMFLoader(source)) {
-            new BinaryWriter(loader, binary).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new BinaryWriter(reader, binary).write();
         }
-        try (var loader = new ThreeMFLoader(source);
+        try (var reader = new ThreeMFReader(source);
              OutputStream out = Files.newOutputStream(json.toPath())) {
-            new JsonWriter(loader, out).write();
+            new JsonWriter(reader, out).write();
         }
-        try (var loader = new ThreeMFLoader(source)) {
-            new GLTFWriter(loader, gltf).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new GLTFWriter(reader, gltf).write();
         }
 
         for (final var file : new File[]{ply, obj, stl, binary, json, gltf}) {
             assertTrue(file.length() > 0, file.getName());
-            try (var loader = GeometryLoader.create(file)) {
-                assertTrue(loader.load().hasNext(), file.getName());
+            try (var reader = GeometryReader.create(file)) {
+                assertTrue(reader.read().hasNext(), file.getName());
             }
         }
         assertArrayEquals(image, Files.readAllBytes(texture.toPath()));
@@ -439,8 +439,8 @@ class ThreeMFWriterTest {
         final var obj = folder.resolve("t.obj").toFile();
         final var ply = folder.resolve("t.ply").toFile();
 
-        try (var loader = new ThreeMFLoader(source)) {
-            final var writer = new OBJWriter(loader, obj);
+        try (var reader = new ThreeMFReader(source)) {
+            final var writer = new OBJWriter(reader, obj);
             writer.write();
             assertTrue(writer.getLostFeatures().isEmpty(), writer.getLostFeatures()::toString);
         }
@@ -451,8 +451,8 @@ class ThreeMFWriterTest {
         assertArrayEquals(png(LARGE_IMAGE), Files.readAllBytes(folder.resolve(IMAGE_B)));
         Files.delete(folder.resolve(IMAGE_A));
 
-        try (var loader = new ThreeMFLoader(source)) {
-            final var writer = new PLYWriter(loader, ply);
+        try (var reader = new ThreeMFReader(source)) {
+            final var writer = new PLYWriter(reader, ply);
             writer.write();
             assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
         }
@@ -469,16 +469,16 @@ class ThreeMFWriterTest {
         final var source = twoTexturesPackage();
 
         for (final var copy : new boolean[]{true, false}) {
-            try (var loader = new ThreeMFLoader(source)) {
-                final var writer = copy ? new OBJWriter(loader, new ByteArrayOutputStream())
-                        : new OBJWriter(loader, tempDir.resolve("nocopy.obj").toFile());
+            try (var reader = new ThreeMFReader(source)) {
+                final var writer = copy ? new OBJWriter(reader, new ByteArrayOutputStream())
+                        : new OBJWriter(reader, tempDir.resolve("nocopy.obj").toFile());
                 writer.setTextureCopyEnabled(copy);
                 writer.write();
                 assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
             }
         }
-        try (var loader = new ThreeMFLoader(source)) {
-            final var writer = new BinaryWriter(loader, tempDir.resolve("t.bin3").toFile());
+        try (var reader = new ThreeMFReader(source)) {
+            final var writer = new BinaryWriter(reader, tempDir.resolve("t.bin3").toFile());
             writer.write();
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
         }
@@ -496,8 +496,8 @@ class ThreeMFWriterTest {
         Files.write(folder.resolve(IMAGE_A), png(OTHER_IMAGE));
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new ThreeMFLoader(source)) {
-            new ThreeMFWriter(loader, out).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new ThreeMFWriter(reader, out).write();
         }
 
         assertArrayEquals(png(SMALL_IMAGE), unzip(out.toByteArray()).get(FIRST_PNG));
@@ -514,11 +514,11 @@ class ThreeMFWriterTest {
         final var source = twoTexturesPackage();
         final var binary = tempDir.resolve("ids.bin3").toFile();
         final var json = tempDir.resolve("ids.json").toFile();
-        try (var loader = new ThreeMFLoader(source)) {
-            new BinaryWriter(loader, binary, storingListener()).write();
+        try (var reader = new ThreeMFReader(source)) {
+            new BinaryWriter(reader, binary, storingListener()).write();
         }
-        try (var loader = new ThreeMFLoader(source); OutputStream out = Files.newOutputStream(json.toPath())) {
-            new JsonWriter(loader, out, storingListener()).write();
+        try (var reader = new ThreeMFReader(source); OutputStream out = Files.newOutputStream(json.toPath())) {
+            new JsonWriter(reader, out, storingListener()).write();
         }
 
         final var expected = Map.of("usesB", LARGE_IMAGE, "usesA", SMALL_IMAGE);
@@ -541,11 +541,11 @@ class ThreeMFWriterTest {
         for (final var entry : inputs.entrySet()) {
             final var first = tempDir.resolve(entry.getKey() + "-1.3mf").toFile();
             final var second = tempDir.resolve(entry.getKey() + "-2.3mf").toFile();
-            try (var loader = GeometryLoader.create(entry.getValue())) {
-                new ThreeMFWriter(loader, first).write();
+            try (var reader = GeometryReader.create(entry.getValue())) {
+                new ThreeMFWriter(reader, first).write();
             }
-            try (var loader = new ThreeMFLoader(first)) {
-                new ThreeMFWriter(loader, second).write();
+            try (var reader = new ThreeMFReader(first)) {
+                new ThreeMFWriter(reader, second).write();
             }
 
             final var expected = unzip(Files.readAllBytes(first.toPath()));
@@ -572,8 +572,8 @@ class ThreeMFWriterTest {
 
         for (final var entry : sources.entrySet()) {
             final var out = new ByteArrayOutputStream();
-            try (var loader = GeometryLoader.create(entry.getValue())) {
-                new ThreeMFWriter(loader, out).write();
+            try (var reader = GeometryReader.create(entry.getValue())) {
+                new ThreeMFWriter(reader, out).write();
             }
 
             final var entries = unzip(out.toByteArray());
@@ -591,8 +591,8 @@ class ThreeMFWriterTest {
         final var obj = copyTexturedObj();
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new OBJLoader(obj)) {
-            final var writer = new ThreeMFWriter(loader, out);
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new ThreeMFWriter(reader, out);
             writer.write();
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.MATERIALS));
@@ -628,8 +628,8 @@ class ThreeMFWriterTest {
                 tempDir.resolve("tex.png").toFile()));
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new OBJLoader(obj.toFile())) {
-            new ThreeMFWriter(loader, out).write();
+        try (var reader = new OBJReader(obj.toFile())) {
+            new ThreeMFWriter(reader, out).write();
         }
         final var entries = unzip(out.toByteArray());
 
@@ -649,8 +649,8 @@ class ThreeMFWriterTest {
         Files.copy(TestFiles.get("obj/" + BMP_IMAGE).toPath(), tempDir.resolve(BMP_IMAGE));
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new OBJLoader(obj)) {
-            final var writer = new ThreeMFWriter(loader, out);
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new ThreeMFWriter(reader, out);
             writer.write();
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
@@ -670,8 +670,8 @@ class ThreeMFWriterTest {
         final var obj = writeObj("missing", "none.png");
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new OBJLoader(obj)) {
-            final var writer = new ThreeMFWriter(loader, out);
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new ThreeMFWriter(reader, out);
             writer.write();
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
@@ -689,8 +689,8 @@ class ThreeMFWriterTest {
     void write_whenStrictAndFeaturesAreLost_throwsLostDataException() throws Exception {
         final var obj = copyTexturedObj();
 
-        try (var loader = new OBJLoader(obj)) {
-            final var writer = new ThreeMFWriter(loader, new ByteArrayOutputStream());
+        try (var reader = new OBJReader(obj)) {
+            final var writer = new ThreeMFWriter(reader, new ByteArrayOutputStream());
             writer.setStrict(true);
 
             assertThrows(LostDataException.class, writer::write);
@@ -707,10 +707,10 @@ class ThreeMFWriterTest {
     void write_whenStream_doesNotCloseStreamAndWritesSameAsFile() throws Exception {
         final var out = spy(new ByteArrayOutputStream());
         final var file = tempDir.resolve("same.3mf").toFile();
-        final var loader = createLoader(triangle(0.0f));
+        final var reader = createReader(triangle(0.0f));
 
-        new ThreeMFWriter(loader, out).write();
-        new ThreeMFWriter(createLoader(triangle(0.0f)), file).write();
+        new ThreeMFWriter(reader, out).write();
+        new ThreeMFWriter(createReader(triangle(0.0f)), file).write();
 
         verify(out, never()).close();
         assertArrayEquals(Files.readAllBytes(file.toPath()), out.toByteArray());
@@ -727,9 +727,9 @@ class ThreeMFWriterTest {
         final var first = new ByteArrayOutputStream();
         final var second = new ByteArrayOutputStream();
 
-        try (var loader = new OBJLoader(obj)) {
-            new ThreeMFWriter(loader, first).write();
-            new ThreeMFWriter(loader, second).write();
+        try (var reader = new OBJReader(obj)) {
+            new ThreeMFWriter(reader, first).write();
+            new ThreeMFWriter(reader, second).write();
         }
 
         assertArrayEquals(first.toByteArray(), second.toByteArray());
@@ -758,7 +758,7 @@ class ThreeMFWriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var output = tempDir.resolve("level.3mf").toFile();
 
-        new ThreeMFWriter(createLoader(chunk), output).write();
+        new ThreeMFWriter(createReader(chunk), output).write();
 
         try (var zip = new ZipFile(output)) {
             final var entry = zip.getEntry(MODEL);
@@ -780,13 +780,13 @@ class ThreeMFWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void write_whenLoadingFails_unlocksDeletesFileAndKeepsStreamOpen() throws Exception {
-        final var loader = mock(GeometryLoader.class);
-        doThrow(new GeometryDataException()).when(loader).load();
+    void write_whenReadingFails_unlocksDeletesFileAndKeepsStreamOpen() throws Exception {
+        final var reader = mock(GeometryReader.class);
+        doThrow(new GeometryDataException()).when(reader).read();
         final var file = tempDir.resolve("failed.3mf").toFile();
-        final var fileWriter = new ThreeMFWriter(loader, file);
+        final var fileWriter = new ThreeMFWriter(reader, file);
         final var out = spy(new ByteArrayOutputStream());
-        final var streamWriter = new ThreeMFWriter(loader, out);
+        final var streamWriter = new ThreeMFWriter(reader, out);
 
         assertThrows(GeometryDataException.class, fileWriter::write);
         assertThrows(GeometryDataException.class, streamWriter::write);
@@ -806,7 +806,7 @@ class ThreeMFWriterTest {
     void write_whenChunkIsInvalid_deletesFile() throws Exception {
         final var invalid = triangle(Float.NaN);
         final var file = tempDir.resolve("nan.3mf").toFile();
-        final var writer = new ThreeMFWriter(createLoader(triangle(0.0f), invalid), file);
+        final var writer = new ThreeMFWriter(createReader(triangle(0.0f), invalid), file);
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -825,8 +825,8 @@ class ThreeMFWriterTest {
         final var source = tempDir.resolve("source.stl");
         Files.write(source, original);
 
-        try (var loader = new STLLoader(source.toFile())) {
-            assertThrows(IOException.class, new ThreeMFWriter(loader, source.toFile())::write);
+        try (var reader = new STLReader(source.toFile())) {
+            assertThrows(IOException.class, new ThreeMFWriter(reader, source.toFile())::write);
         }
 
         assertArrayEquals(original, Files.readAllBytes(source));
@@ -839,7 +839,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void defaultReceivedTextureFile_whenWriting_isDeletedByWriter() throws Exception {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
 
         final var file = writer.defaultReceivedTextureFile();
         assertTrue(file.exists());
@@ -853,7 +853,7 @@ class ThreeMFWriterTest {
      */
     @Test
     void processTextureFile_whenFileDoesNotExistOrNotWriting_isIgnored() {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
 
         assertDoesNotThrow(() -> writer.processTextureFile(new Texture(1), tempDir.resolve("none.png").toFile()));
         assertDoesNotThrow(() -> writer.processTextureFile(new Texture(1), tempDir.toFile()));
@@ -865,20 +865,20 @@ class ThreeMFWriterTest {
      * @throws Exception never happens.
      */
     @Test
-    void defaultMaterialLoader_whenLibraryDoesNotExist_returnsNull() throws Exception {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
-        final var source = mock(OBJLoader.class);
+    void defaultMaterialReader_whenLibraryDoesNotExist_returnsNull() throws Exception {
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
+        final var source = mock(OBJReader.class);
         final var path = tempDir.resolve("none.mtl").toAbsolutePath().toString();
 
-        assertNull(writer.defaultMaterialLoader(source, path));
+        assertNull(writer.defaultMaterialReader(source, path));
     }
 
     /**
      * Checks that the hook of the textures finds nothing for a mock loader.
      */
     @Test
-    void defaultTextureFile_whenLoaderHasNoFile_returnsNull() {
-        final var writer = new ThreeMFWriter(createLoader(), new ByteArrayOutputStream());
+    void defaultTextureFile_whenReaderHasNoFile_returnsNull() {
+        final var writer = new ThreeMFWriter(createReader(), new ByteArrayOutputStream());
 
         assertNull(writer.defaultTextureFile(new Texture(1)));
     }
@@ -1018,8 +1018,8 @@ class ThreeMFWriterTest {
     private File texturedGlb() throws Exception {
         final var obj = copyTexturedObj();
         final var target = tempDir.resolve("textured.glb").toFile();
-        try (var loader = new OBJLoader(obj)) {
-            new GLTFWriter(loader, target).write();
+        try (var reader = new OBJReader(obj)) {
+            new GLTFWriter(reader, target).write();
         }
         return target;
     }
@@ -1125,22 +1125,22 @@ class ThreeMFWriterTest {
      */
     private static Map<String, Integer> imageWidths(final File file) throws Exception {
         final var widths = new HashMap<Integer, Integer>();
-        final var listener = mock(GeometryLoaderListener.class, withSettings().extraInterfaces(
-                ThreeMFLoaderListener.class, BinaryLoaderListener.class, JsonLoaderListener.class));
+        final var listener = mock(GeometryReaderListener.class, withSettings().extraInterfaces(
+                ThreeMFReaderListener.class, BinaryReaderListener.class, JsonReaderListener.class));
         final Answer<File> store = invocation -> {
             widths.put(invocation.getArgument(1), invocation.getArgument(2));
             return null;
         };
-        doAnswer(store).when((ThreeMFLoaderListener) listener).onTextureReceived(any(ThreeMFLoader.class), anyInt(),
+        doAnswer(store).when((ThreeMFReaderListener) listener).onTextureReceived(any(ThreeMFReader.class), anyInt(),
                 anyInt(), anyInt());
-        doAnswer(store).when((BinaryLoaderListener) listener).onTextureReceived(any(BinaryLoader.class), anyInt(),
+        doAnswer(store).when((BinaryReaderListener) listener).onTextureReceived(any(BinaryReader.class), anyInt(),
                 anyInt(), anyInt());
-        doAnswer(store).when((JsonLoaderListener) listener).onTextureReceived(any(JsonLoader.class), anyInt(),
+        doAnswer(store).when((JsonReaderListener) listener).onTextureReceived(any(JsonReader.class), anyInt(),
                 anyInt(), anyInt());
 
         final var result = new HashMap<String, Integer>();
-        try (var loader = GeometryLoader.create(file, listener)) {
-            final var iterator = loader.load();
+        try (var reader = GeometryReader.create(file, listener)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 result.put(chunk.getName(), widths.get(chunk.getMaterial().getDiffuseTextureMap().getId()));
@@ -1165,12 +1165,12 @@ class ThreeMFWriterTest {
             invocation.<Texture>getArgument(1).setValid(true);
             return new File(obj.getParentFile(), JPEG_IMAGE);
         }).when(listener).onValidateTexture(any(), any());
-        try (var loader = new OBJLoader(obj)) {
+        try (var reader = new OBJReader(obj)) {
             if (binary) {
-                new BinaryWriter(loader, target, listener).write();
+                new BinaryWriter(reader, target, listener).write();
             } else {
                 try (OutputStream out = Files.newOutputStream(target.toPath())) {
-                    new JsonWriter(loader, out, listener).write();
+                    new JsonWriter(reader, out, listener).write();
                 }
             }
         }
@@ -1183,8 +1183,8 @@ class ThreeMFWriterTest {
      * @param chunks chunks to be returned.
      * @return mocked loader.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) {
-        final var loader = mock(GeometryLoader.class);
+    private static GeometryReader createReader(final DataChunk... chunks) {
+        final var reader = mock(GeometryReader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
             doReturn(new DataChunkIterator() {
@@ -1197,11 +1197,11 @@ class ThreeMFWriterTest {
                 public DataChunk next() {
                     return iterator.next();
                 }
-            }).when(loader).load();
+            }).when(reader).read();
         } catch (final Exception e) {
             throw new IllegalStateException(e);
         }
-        return loader;
+        return reader;
     }
 
     /**

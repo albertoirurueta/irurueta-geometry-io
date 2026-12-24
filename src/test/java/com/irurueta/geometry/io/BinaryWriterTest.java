@@ -766,11 +766,11 @@ public class BinaryWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLoaderAndFile_hasExpectedState() throws IOException {
+    void constructor_whenReaderAndFile_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
-        final var writer = new BinaryWriter(loader, outF);
+        final var writer = new BinaryWriter(reader, outF);
 
         assertTrue(writer.isReady());
         assertFalse(writer.isLocked());
@@ -789,12 +789,12 @@ public class BinaryWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLoaderFileAndListener_hasExpectedState() throws IOException {
+    void constructor_whenReaderFileAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new BinaryWriter(loader, outF, listener);
+        final var writer = new BinaryWriter(reader, outF, listener);
 
         assertTrue(writer.isReady());
         assertFalse(writer.isLocked());
@@ -812,10 +812,10 @@ public class BinaryWriterTest {
     @Test
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.bin").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new BinaryWriter(loader, outF);
+        final var writer = new BinaryWriter(reader, outF);
         assertNull(writer.getListener());
 
         writer.setListener(listener);
@@ -831,7 +831,7 @@ public class BinaryWriterTest {
      */
     @Test
     void setters_whenNotLocked_setValues() throws IOException, LockedException {
-        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYReader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
         writer.setVersion(BinaryWriter.VERSION_2);
@@ -850,7 +850,7 @@ public class BinaryWriterTest {
      */
     @Test
     void setVersion_whenUnsupported_throwsIllegalArgumentException() throws IOException {
-        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYReader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(UNSUPPORTED_VERSION));
@@ -870,7 +870,7 @@ public class BinaryWriterTest {
             NotReadyException {
         final var listener = mock(GeometryWriterListener.class);
         final var failures = new ArrayList<AssertionError>();
-        final var writer = new BinaryWriter(new PLYLoader(TestFiles.get(PLY_FILE)),
+        final var writer = new BinaryWriter(new PLYReader(TestFiles.get(PLY_FILE)),
                 tempDir.resolve(OUTPUT_NAME).toFile(), listener);
         doAnswer(invocation -> {
             try {
@@ -909,13 +909,13 @@ public class BinaryWriterTest {
             LockedException, GeometryDataException, NotReadyException {
         final var source = TestFiles.get(inputFile);
         final var outF = tempDir.resolve(source.getName() + ".bin").toFile();
-        final var loader = createLoader(source);
+        final var reader = createReader(source);
         final var listener = createListener(source.getParentFile().toPath());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
 
-        final var writer = new BinaryWriter(loader, outF);
+        final var writer = new BinaryWriter(reader, outF);
         writer.setListener(listener);
         assertTrue(writer.isReady());
 
@@ -938,9 +938,9 @@ public class BinaryWriterTest {
      */
     @Test
     void write_whenFileIsNull_throwsNotReadyException() throws IOException {
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
-        final var writer = new BinaryWriter(loader, (File) null);
+        final var writer = new BinaryWriter(reader, (File) null);
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -950,7 +950,7 @@ public class BinaryWriterTest {
      * Checks that a writer without loader is not ready and cannot write.
      */
     @Test
-    void write_whenLoaderIsNull_throwsNotReadyException() {
+    void write_whenReaderIsNull_throwsNotReadyException() {
         final var writer = new BinaryWriter(null, tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertFalse(writer.isReady());
@@ -972,7 +972,7 @@ public class BinaryWriterTest {
         final var listener = createListener(tempDir);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        final var writer = new BinaryWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new BinaryWriter(new OBJReader(objFile), out, listener);
         writer.write();
 
         assertTrue(out.length() > 0);
@@ -999,7 +999,7 @@ public class BinaryWriterTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        final var writer = new BinaryWriter(new OBJLoader(objFile), out);
+        final var writer = new BinaryWriter(new OBJReader(objFile), out);
         writer.write();
 
         assertTrue(out.length() > 0);
@@ -1021,7 +1021,7 @@ public class BinaryWriterTest {
         doReturn(null).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new BinaryWriter(new OBJLoader(objFile), out, listener).write();
+        new BinaryWriter(new OBJReader(objFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -1043,7 +1043,7 @@ public class BinaryWriterTest {
         doReturn(tempDir.resolve("missing.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new BinaryWriter(new OBJLoader(objFile), out, listener).write();
+        new BinaryWriter(new OBJReader(objFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -1064,7 +1064,7 @@ public class BinaryWriterTest {
             texture.setValid(false);
             return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
         }).when(listener).onValidateTexture(any(), any());
-        final var writer = new BinaryWriter(new OBJLoader(objFile), tempDir.resolve(OUTPUT_NAME).toFile(),
+        final var writer = new BinaryWriter(new OBJReader(objFile), tempDir.resolve(OUTPUT_NAME).toFile(),
                 listener);
 
         assertThrows(GeometryDataException.class, writer::write);
@@ -1092,7 +1092,7 @@ public class BinaryWriterTest {
             return null;
         }).when(listener).onValidateTexture(any(), any());
 
-        new BinaryWriter(new OBJLoader(objFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new BinaryWriter(new OBJReader(objFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -1113,7 +1113,7 @@ public class BinaryWriterTest {
         final var listener = createListener(tempDir);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new BinaryWriter(new BinaryLoader(binaryFile), out, listener).write();
+        new BinaryWriter(new BinaryReader(binaryFile), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
@@ -1136,7 +1136,7 @@ public class BinaryWriterTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
 
-        new BinaryWriter(new BinaryLoader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new BinaryWriter(new BinaryReader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
         verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -1157,7 +1157,7 @@ public class BinaryWriterTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new BinaryWriter(new BinaryLoader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new BinaryWriter(new BinaryReader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
         verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
@@ -1179,7 +1179,7 @@ public class BinaryWriterTest {
         doReturn(tempDir.resolve("missing.jpg").toFile()).when(listener)
                 .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new BinaryWriter(new BinaryLoader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
+        new BinaryWriter(new BinaryReader(binaryFile), tempDir.resolve(OUTPUT_NAME).toFile(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_PROCESSED) > 0);
     }
@@ -1198,7 +1198,7 @@ public class BinaryWriterTest {
         final var binaryFile = createBinaryWithTextures();
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new BinaryWriter(new BinaryLoader(binaryFile), out).write();
+        new BinaryWriter(new BinaryReader(binaryFile), out).write();
 
         assertTrue(out.length() > 0);
     }
@@ -1214,18 +1214,18 @@ public class BinaryWriterTest {
         final var listener = createListener(tempDir);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        new BinaryWriter(new JsonLoader(json), out, listener).write();
+        new BinaryWriter(new JsonReader(json), out, listener).write();
 
         assertTrue(out.length() > 0);
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
         assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_AVAILABLE));
         assertEquals(count(listener, ON_TEXTURE_RECEIVED), count(listener, ON_TEXTURE_DATA_PROCESSED));
-        final var binaryListener = mock(BinaryLoaderListener.class);
+        final var binaryListener = mock(BinaryReaderListener.class);
         doAnswer(invocation -> Files.createTempFile(tempDir, "back", ".jpg").toFile())
                 .when(binaryListener).onTextureReceived(any(), anyInt(), anyInt(), anyInt());
         doReturn(true).when(binaryListener).onTextureDataAvailable(any(), any(), anyInt(), anyInt(), anyInt());
-        try (final var loader = new BinaryLoader(out, binaryListener)) {
-            final var iterator = loader.load();
+        try (final var reader = new BinaryReader(out, binaryListener)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 assertNotNull(iterator.next());
             }
@@ -1244,7 +1244,7 @@ public class BinaryWriterTest {
         final var json = createJsonWithTextures(true);
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
 
-        final var writer = new BinaryWriter(new JsonLoader(json), out);
+        final var writer = new BinaryWriter(new JsonReader(json), out);
         writer.write();
 
         assertTrue(out.length() > 0);
@@ -1265,7 +1265,7 @@ public class BinaryWriterTest {
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
         final var listener = useListener ? createListener(tempDir) : null;
 
-        final var writer = new BinaryWriter(new JsonLoader(json), out, listener);
+        final var writer = new BinaryWriter(new JsonReader(json), out, listener);
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
@@ -1282,7 +1282,7 @@ public class BinaryWriterTest {
     @Test
     void write_whenStrictAndSourceIsJsonWithRemoteTextures_throwsLostDataException() throws Exception {
         final var json = createJsonWithTextures(false);
-        final var writer = new BinaryWriter(new JsonLoader(json), tempDir.resolve(OUTPUT_NAME).toFile());
+        final var writer = new BinaryWriter(new JsonReader(json), tempDir.resolve(OUTPUT_NAME).toFile());
         writer.setStrict(true);
 
         final var ex = assertThrows(LostDataException.class, writer::write);
@@ -1302,7 +1302,7 @@ public class BinaryWriterTest {
         final var folder = tempDir.resolve("folder").toFile();
         assertTrue(folder.mkdir());
 
-        final var writer = new BinaryWriter(new OBJLoader(objFile), folder);
+        final var writer = new BinaryWriter(new OBJReader(objFile), folder);
 
         assertThrows(IOException.class, writer::write);
         assertFalse(writer.isLocked());
@@ -1317,7 +1317,7 @@ public class BinaryWriterTest {
     void write_whenMeshContentIsMalformed_throwsException() throws IOException {
         final var objFile = createObjWithAllTextureMaps(MALFORMED_OBJ_LINES);
 
-        final var writer = new BinaryWriter(new OBJLoader(objFile), tempDir.resolve(OUTPUT_NAME).toFile());
+        final var writer = new BinaryWriter(new OBJReader(objFile), tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(Exception.class, writer::write);
     }
@@ -1353,9 +1353,9 @@ public class BinaryWriterTest {
         assertFalse(writer.isLocked());
         final var textureFiles = new ArrayList<File>();
         final var binaryListener = createBinaryListener(textureFiles);
-        try (final var loader = new BinaryLoader(outF, binaryListener)) {
-            assertEquals(GeometryFormat.BINARY3, loader.getGeometryFormat());
-            final var it = loader.load();
+        try (final var reader = new BinaryReader(outF, binaryListener)) {
+            assertEquals(GeometryFormat.BINARY3, reader.getGeometryFormat());
+            final var it = reader.read();
             assertTrue(it.hasNext());
             final var read = it.next();
             assertFalse(it.hasNext());
@@ -1545,8 +1545,8 @@ public class BinaryWriterTest {
         assertEquals(0, file.getInt(file.entryOffset(1) + CHUNK_MATERIAL_OFFSET));
         assertEquals(1, file.getInt(file.entryOffset(2) + CHUNK_MATERIAL_OFFSET));
 
-        try (final var loader = new BinaryLoader(outF)) {
-            final var it = loader.load();
+        try (final var reader = new BinaryReader(outF)) {
+            final var it = reader.read();
             final var a = it.next();
             final var b = it.next();
             final var c = it.next();
@@ -1860,9 +1860,9 @@ public class BinaryWriterTest {
         assertEquals(0, file.getInt(HEADER_CHUNKS_OFFSET));
         assertEquals(0, file.getInt(HEADER_ENTRY_COUNT_OFFSET));
         assertEquals(outF.length(), file.getLong(HEADER_TOC_OFFSET_OFFSET));
-        try (final var loader = new BinaryLoader(outF)) {
-            assertTrue(loader.isValidFile());
-            assertFalse(loader.load().hasNext());
+        try (final var reader = new BinaryReader(outF)) {
+            assertTrue(reader.isValidFile());
+            assertFalse(reader.read().hasNext());
         }
     }
 
@@ -1885,8 +1885,8 @@ public class BinaryWriterTest {
         assertEquals(cloud.getMaxX(), file.getFloat(HEADER_BOX_OFFSET + 3L * Float.BYTES), 0.0f);
         assertEquals(PRIMITIVE_POINTS, file.getInt(file.entryOffset(0) + CHUNK_PRIMITIVE_OFFSET));
         assertEquals(0, file.getInt(file.entryOffset(1)));
-        try (final var loader = new BinaryLoader(outF)) {
-            final var it = loader.load();
+        try (final var reader = new BinaryReader(outF)) {
+            final var it = reader.read();
             assertChunkEquals(cloud, it.next());
             final var read = it.next();
             assertNull(read.getVerticesCoordinatesData());
@@ -1937,7 +1937,7 @@ public class BinaryWriterTest {
 
         final var ex = assertThrows(GeometryDataException.class, writer::write);
 
-        assertTrue(ex.getMessage().contains(String.valueOf(GeometryLoader.MAX_VERTICES_16_BIT_INDICES)));
+        assertTrue(ex.getMessage().contains(String.valueOf(GeometryReader.MAX_VERTICES_16_BIT_INDICES)));
         assertTrue(ex.getMessage().contains("version 3"));
         assertFalse(writer.isLocked());
         assertDoesNotThrow(() -> writer.setVersion(BinaryWriter.VERSION_3));
@@ -1949,18 +1949,18 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenFailsWithPendingChunks_unlocksLoader() throws Exception {
+    void write_whenFailsWithPendingChunks_unlocksReader() throws Exception {
         final var random = new UniformRandomizer(new Random(SEED));
         final var source = write(createChunk(random, WIDE_VERTICES, RGB, true),
                 createChunk(random, WIDE_VERTICES, RGB, true));
         final var outF = tempDir.resolve("retry.bin").toFile();
-        try (final var loader = new BinaryLoader(source)) {
-            final var writer = new BinaryWriter(loader, outF);
+        try (final var reader = new BinaryReader(source)) {
+            final var writer = new BinaryWriter(reader, outF);
             writer.setVersion(BinaryWriter.VERSION_2);
             assertThrows(GeometryDataException.class, writer::write);
-            assertFalse(loader.isLocked());
+            assertFalse(reader.isLocked());
 
-            loader.setMaxVerticesInChunk(GeometryLoader.MAX_VERTICES_16_BIT_INDICES);
+            reader.setMaxVerticesInChunk(GeometryReader.MAX_VERTICES_16_BIT_INDICES);
             writer.write();
         }
 
@@ -1978,15 +1978,15 @@ public class BinaryWriterTest {
     void write_whenRetriedAfterFailureWithPendingChunks_writesWholeFile(final String extension) throws Exception {
         final var source = TwoTrianglesTestFiles.create(tempDir, extension);
         final var expected = tempDir.resolve("expected.bin").toFile();
-        try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            new BinaryWriter(loader, expected).write();
+        try (final var reader = TwoTrianglesTestFiles.createReader(source)) {
+            new BinaryWriter(reader, expected).write();
         }
         final var retried = tempDir.resolve("retried.bin").toFile();
         final var listener = mock(GeometryWriterListener.class);
         doThrow(new IllegalStateException()).when(listener).onChunkAvailable(any(), any());
 
-        try (final var loader = TwoTrianglesTestFiles.createLoader(source)) {
-            final var writer = new BinaryWriter(loader, retried, listener);
+        try (final var reader = TwoTrianglesTestFiles.createReader(source)) {
+            final var writer = new BinaryWriter(reader, retried, listener);
             assertThrows(GeometryDataException.class, writer::write);
 
             writer.setListener(null);
@@ -2003,15 +2003,15 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLoaderIsLocked_keepsItLocked() throws Exception {
+    void write_whenReaderIsLocked_keepsItLocked() throws Exception {
         final var source = write(createChunk(new UniformRandomizer(new Random(SEED)), RGB, RGB, true));
-        try (final var loader = new BinaryLoader(source)) {
-            loader.load();
-            final var writer = new BinaryWriter(loader, tempDir.resolve("locked.bin").toFile());
+        try (final var reader = new BinaryReader(source)) {
+            reader.read();
+            final var writer = new BinaryWriter(reader, tempDir.resolve("locked.bin").toFile());
 
             assertThrows(GeometryDataException.class, writer::write);
 
-            assertTrue(loader.isLocked());
+            assertTrue(reader.isLocked());
         }
     }
 
@@ -2112,9 +2112,9 @@ public class BinaryWriterTest {
         writer.write();
 
         assertEquals(BinaryWriter.VERSION_2, Files.readAllBytes(outF.toPath())[0]);
-        try (final var loader = new BinaryLoader(outF)) {
-            assertEquals(GeometryFormat.BINARY2, loader.getGeometryFormat());
-            assertChunkEquals(chunk, loader.load().next());
+        try (final var reader = new BinaryReader(outF)) {
+            assertEquals(GeometryFormat.BINARY2, reader.getGeometryFormat());
+            assertChunkEquals(chunk, reader.read().next());
         }
     }
 
@@ -2129,11 +2129,11 @@ public class BinaryWriterTest {
         final var v2 = tempDir.resolve("v2.bin").toFile();
         final var v3 = tempDir.resolve("v3.bin").toFile();
         final var listener = createListener(tempDir);
-        final var writerV2 = new BinaryWriter(new OBJLoader(objFile), v2, listener);
+        final var writerV2 = new BinaryWriter(new OBJReader(objFile), v2, listener);
         writerV2.setVersion(BinaryWriter.VERSION_2);
         writerV2.write();
 
-        final var writerV3 = new BinaryWriter(new BinaryLoader(v2), v3, listener);
+        final var writerV3 = new BinaryWriter(new BinaryReader(v2), v3, listener);
         writerV3.setEndianType(EndianType.BIG_ENDIAN_TYPE);
         writerV3.write();
 
@@ -2144,8 +2144,8 @@ public class BinaryWriterTest {
             assertChunkEquals(chunksV2.get(i), chunksV3.get(i));
             assertMaterialEquals(chunksV2.get(i).getMaterial(), chunksV3.get(i).getMaterial());
         }
-        try (final var loader = new BinaryLoader(v3)) {
-            assertEquals(GeometryFormat.BINARY3, loader.getGeometryFormat());
+        try (final var reader = new BinaryReader(v3)) {
+            assertEquals(GeometryFormat.BINARY3, reader.getGeometryFormat());
         }
     }
 
@@ -2155,15 +2155,15 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLoadingFailsAfterAChunk_leavesInvalidFile() throws Exception {
+    void write_whenReadingFailsAfterAChunk_leavesInvalidFile() throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var iterator = mock(DataChunkIterator.class);
         when(iterator.hasNext()).thenReturn(true);
         when(iterator.next()).thenReturn(chunk).thenThrow(new GeometryDataException());
-        doReturn(iterator).when(loader).load();
-        final var writer = new BinaryWriter(loader, outF);
+        doReturn(iterator).when(reader).read();
+        final var writer = new BinaryWriter(reader, outF);
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -2172,7 +2172,7 @@ public class BinaryWriterTest {
         final var bytes = Files.readAllBytes(outF.toPath());
         assertTrue(bytes.length >= HEADER_SIZE);
         assertArrayEquals(new byte[HEADER_SIZE], Arrays.copyOf(bytes, HEADER_SIZE));
-        try (final var invalid = new BinaryLoader(outF)) {
+        try (final var invalid = new BinaryReader(outF)) {
             assertFalse(invalid.isValidFile());
         }
     }
@@ -2183,10 +2183,10 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void write_whenLoaderFailsUnexpectedly_throwsGeometryDataException() throws Exception {
-        final var loader = mock(GeometryLoader.class);
-        doThrow(new IllegalStateException()).when(loader).load();
-        final var writer = new BinaryWriter(loader, tempDir.resolve(OUTPUT_NAME).toFile());
+    void write_whenReaderFailsUnexpectedly_throwsGeometryDataException() throws Exception {
+        final var reader = mock(GeometryReader.class);
+        doThrow(new IllegalStateException()).when(reader).read();
+        final var writer = new BinaryWriter(reader, tempDir.resolve(OUTPUT_NAME).toFile());
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -2204,8 +2204,8 @@ public class BinaryWriterTest {
         final var source = write(chunk);
         final var original = Files.readAllBytes(source.toPath());
 
-        try (final var loader = new BinaryLoader(source)) {
-            final var writer = new BinaryWriter(loader, source);
+        try (final var reader = new BinaryReader(source)) {
+            final var writer = new BinaryWriter(reader, source);
 
             assertThrows(IOException.class, writer::write);
 
@@ -2261,7 +2261,7 @@ public class BinaryWriterTest {
      */
     @ParameterizedTest(name = "{index} - maxVertices = {0}")
     @CsvSource({"0", "6"})
-    void write_whenChunksHaveEveryNewField_loadsThemWithBinaryLoader(final int maxVertices) throws Exception {
+    void write_whenChunksHaveEveryNewField_readsThemWithBinaryReader(final int maxVertices) throws Exception {
         final var randomizer = new UniformRandomizer(new Random(SEED));
         final var triangles = createChunk(randomizer, SMALL_VERTICES, RGB, true);
         addNewFields(triangles, randomizer, SMALL_VERTICES, CHUNK_NAME);
@@ -2271,11 +2271,11 @@ public class BinaryWriterTest {
         final var outF = write(triangles, lines);
 
         final var read = new ArrayList<DataChunk>();
-        try (final var loader = new BinaryLoader(outF)) {
+        try (final var reader = new BinaryReader(outF)) {
             if (maxVertices > 0) {
-                loader.setMaxVerticesInChunk(maxVertices);
+                reader.setMaxVerticesInChunk(maxVertices);
             }
-            final var it = loader.load();
+            final var it = reader.read();
             while (it.hasNext()) {
                 read.add(it.next());
             }
@@ -2321,10 +2321,10 @@ public class BinaryWriterTest {
         Files.writeString(obj, OBJ_WITH_NAMES);
 
         final var chunks = roundTrip(() -> {
-            final var loader = new OBJLoader(obj.toFile());
-            loader.setSplitByNameEnabled(true);
-            loader.setLinesAndPointsEnabled(true);
-            return loader;
+            final var reader = new OBJReader(obj.toFile());
+            reader.setSplitByNameEnabled(true);
+            reader.setLinesAndPointsEnabled(true);
+            return reader;
         });
 
         assertTrue(chunks.size() >= MIN_OBJ_CHUNKS);
@@ -2345,10 +2345,10 @@ public class BinaryWriterTest {
         Files.writeString(ply, PLY_WITH_EXTRAS);
 
         final var chunks = roundTrip(() -> {
-            final var loader = new PLYLoader(ply.toFile());
-            loader.setEdgesEnabled(true);
-            loader.setFaceColorsEnabled(true);
-            return loader;
+            final var reader = new PLYReader(ply.toFile());
+            reader.setEdgesEnabled(true);
+            reader.setFaceColorsEnabled(true);
+            return reader;
         });
 
         assertTrue(chunks.size() >= 2);
@@ -2367,7 +2367,7 @@ public class BinaryWriterTest {
         final var stl = tempDir.resolve("named.stl");
         Files.writeString(stl, STL_WITH_NAME);
 
-        final var chunks = roundTrip(() -> new STLLoader(stl.toFile()));
+        final var chunks = roundTrip(() -> new STLReader(stl.toFile()));
 
         assertEquals(1, chunks.size());
     }
@@ -2418,7 +2418,7 @@ public class BinaryWriterTest {
         final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk), null);
         writer.setVersion(version);
         final var listener = mock(GeometryWriterListener.class);
-        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
+        final var withListener = new BinaryWriter(writer.reader, writer.getFile(), listener);
         withListener.setVersion(version);
 
         withListener.write();
@@ -2437,7 +2437,7 @@ public class BinaryWriterTest {
         final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(),
                 List.of(createFullChunk(), createFullChunk()), null);
         final var listener = mock(GeometryWriterListener.class);
-        final var withListener = new BinaryWriter(writer.loader, writer.getFile(), listener);
+        final var withListener = new BinaryWriter(writer.reader, writer.getFile(), listener);
 
         withListener.write();
 
@@ -2495,7 +2495,7 @@ public class BinaryWriterTest {
     void write_whenTextureImageNotProvided_reportsTextures(final byte version) throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
-                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                w -> ((MaterialReaderListener) w.getInternalListeners())
                         .onValidateTexture(null, createTexture(0)));
         writer.setVersion(version);
 
@@ -2531,7 +2531,7 @@ public class BinaryWriterTest {
      */
     @ParameterizedTest
     @ValueSource(bytes = {BinaryWriter.VERSION_2, BinaryWriter.VERSION_3})
-    void write_whenCalledWhileLoading_doesNotBreakWriting(final byte version) throws Exception {
+    void write_whenCalledWhileReading_doesNotBreakWriting(final byte version) throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         final var image = Files.copy(TestFiles.get(SOURCE_TEXTURE_NAME).toPath(), tempDir.resolve(TEXTURE_NAME));
         final var out = tempDir.resolve(OUTPUT_NAME).toFile();
@@ -2556,7 +2556,7 @@ public class BinaryWriterTest {
     void write_whenStrictAndTextureImageNotProvided_throwsLostDataException() throws Exception {
         final var chunk = createChunk(new UniformRandomizer(new Random(SEED)), SMALL_VERTICES, RGB, true);
         final var writer = createWriter(tempDir.resolve(OUTPUT_NAME).toFile(), List.of(chunk),
-                w -> ((MaterialLoaderListener) w.getInternalListeners())
+                w -> ((MaterialReaderListener) w.getInternalListeners())
                         .onValidateTexture(null, createTexture(0)));
         writer.setStrict(true);
 
@@ -2573,14 +2573,14 @@ public class BinaryWriterTest {
      * @return created loader.
      * @throws IOException if an I/O error occurs.
      */
-    private static GeometryLoader createLoader(final File file) throws IOException {
+    private static GeometryReader createReader(final File file) throws IOException {
         final var name = file.getName();
         if (name.endsWith(".ply")) {
-            return new PLYLoader(file);
+            return new PLYReader(file);
         } else if (name.endsWith(".obj")) {
-            return new OBJLoader(file);
+            return new OBJReader(file);
         } else {
-            return new STLLoader(file);
+            return new STLReader(file);
         }
     }
 
@@ -2591,17 +2591,17 @@ public class BinaryWriterTest {
      * @return chunks read from the binary file.
      * @throws Exception if any unexpected error occurs.
      */
-    private List<DataChunk> roundTrip(final Callable<GeometryLoader> factory) throws Exception {
+    private List<DataChunk> roundTrip(final Callable<GeometryReader> factory) throws Exception {
         final var expected = new ArrayList<DataChunk>();
-        try (final var loader = factory.call()) {
-            final var it = loader.load();
+        try (final var reader = factory.call()) {
+            final var it = reader.read();
             while (it.hasNext()) {
                 expected.add(it.next());
             }
         }
         final var outF = tempDir.resolve(OUTPUT_NAME).toFile();
-        try (final var loader = factory.call()) {
-            new BinaryWriter(loader, outF).write();
+        try (final var reader = factory.call()) {
+            new BinaryWriter(reader, outF).write();
         }
         final var actual = readAll(outF);
 
@@ -2766,7 +2766,7 @@ public class BinaryWriterTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
-        new BinaryWriter(new OBJLoader(objFile), binaryFile, listener).write();
+        new BinaryWriter(new OBJReader(objFile), binaryFile, listener).write();
         return binaryFile;
     }
 
@@ -2794,7 +2794,7 @@ public class BinaryWriterTest {
                 .when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
         doReturn("http://example.com/texture").when(listener).onRemoteTextureUrlRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setEmbedTexturedEnabled(embedded);
         writer.setRemoteTextureUrlEnabled(!embedded);
         writer.write();
@@ -2844,7 +2844,7 @@ public class BinaryWriterTest {
     private static BinaryWriter createWriter(
             final File out, final List<DataChunk> chunks, final TextureAction action) throws Exception {
         final var holder = new AtomicReference<BinaryWriter>();
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         doAnswer(invocation -> {
             if (action != null) {
                 action.run(holder.get());
@@ -2861,8 +2861,8 @@ public class BinaryWriterTest {
                     return iterator.next();
                 }
             };
-        }).when(loader).load();
-        final var writer = new BinaryWriter(loader, out);
+        }).when(reader).read();
+        final var writer = new BinaryWriter(reader, out);
         holder.set(writer);
         return writer;
     }
@@ -2875,8 +2875,8 @@ public class BinaryWriterTest {
      * @throws Exception if any unexpected error occurs.
      */
     private static DataChunk readFirstChunk(final File file) throws Exception {
-        try (final var loader = new BinaryLoader(file)) {
-            return loader.load().next();
+        try (final var reader = new BinaryReader(file)) {
+            return reader.read().next();
         }
     }
 
@@ -2889,8 +2889,8 @@ public class BinaryWriterTest {
      */
     private static List<DataChunk> readAll(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        try (final var loader = new BinaryLoader(file)) {
-            final var it = loader.load();
+        try (final var reader = new BinaryReader(file)) {
+            final var it = reader.read();
             while (it.hasNext()) {
                 result.add(it.next());
             }
@@ -2904,8 +2904,8 @@ public class BinaryWriterTest {
      * @param textureFiles list where the files of the received textures are added.
      * @return created listener.
      */
-    private BinaryLoaderListener createBinaryListener(final List<File> textureFiles) {
-        final var listener = mock(BinaryLoaderListener.class);
+    private BinaryReaderListener createBinaryListener(final List<File> textureFiles) {
+        final var listener = mock(BinaryReaderListener.class);
         doAnswer(invocation -> {
             final var file = Files.createTempFile(tempDir, "received", ".jpg").toFile();
             textureFiles.add(file);

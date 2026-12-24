@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.binary;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AlphaMode;
-import com.irurueta.geometry.io.BinaryLoader;
+import com.irurueta.geometry.io.BinaryReader;
 import com.irurueta.geometry.io.BinaryWriterTest;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
@@ -524,8 +524,8 @@ class BinaryV3WriterTest {
             writer.finish();
         }
 
-        try (var loader = new BinaryLoader(file.toFile())) {
-            final var iterator = loader.load();
+        try (var reader = new BinaryReader(file.toFile())) {
+            final var iterator = reader.read();
             assertEquals(name, iterator.next().getName());
         }
     }
@@ -550,8 +550,8 @@ class BinaryV3WriterTest {
             writer.finish();
         }
 
-        try (var loader = new BinaryLoader(file.toFile())) {
-            final var read = loader.load().next().getMaterial();
+        try (var reader = new BinaryReader(file.toFile())) {
+            final var read = reader.read().next().getMaterial();
             assertEquals(BASE_COLOR[0], read.getBaseColorRed(), 0.0f);
             assertEquals(1.0f, read.getBaseColorGreen(), 0.0f);
             assertEquals(1.0f, read.getBaseColorBlue(), 0.0f);

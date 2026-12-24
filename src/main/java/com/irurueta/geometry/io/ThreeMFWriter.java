@@ -190,47 +190,47 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param file   output file.
      */
-    public ThreeMFWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public ThreeMFWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param file     output file.
      * @param listener listener to notify events and to provide the images of the textures.
      */
-    public ThreeMFWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public ThreeMFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param stream output stream, which is not closed by this writer.
      */
-    public ThreeMFWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public ThreeMFWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param stream   output stream, which is not closed by this writer.
      * @param listener listener to notify events and to provide the images of the textures.
      */
-    public ThreeMFWriter(final GeometryLoader loader, final OutputStream stream,
+    public ThreeMFWriter(final GeometryReader reader, final OutputStream stream,
                          final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -250,7 +250,7 @@ public class ThreeMFWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -290,7 +290,7 @@ public class ThreeMFWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -324,13 +324,13 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Gets the loader of the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader OBJ loader requesting the library.
+     * @param sourceReader OBJ loader requesting the library.
      * @param path         path of the library as found in the OBJ file.
      * @return material loader, or null if the library cannot be resolved.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());
     }
 
     /**
@@ -373,7 +373,7 @@ public class ThreeMFWriter extends GeometryWriter {
         zip.setLevel(Deflater.BEST_SPEED);
         chunkWriter = new ThreeMFChunkWriter(zip);
 
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         while (iter.hasNext()) {
             final var chunk = iter.next();

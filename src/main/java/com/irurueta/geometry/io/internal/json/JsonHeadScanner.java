@@ -15,14 +15,14 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.GLTFLoader;
-import com.irurueta.geometry.io.JsonLoader;
+import com.irurueta.geometry.io.GLTFReader;
+import com.irurueta.geometry.io.JsonReader;
 import java.nio.charset.StandardCharsets;
 
 /**
  * Scans the leading bytes of a file as JSON text, without parsing it: it skips white space, strings and whole values so
  * that a few members of the first object of a document can be recognised. It is shared by the detection of the JSON
- * meshes written by this library ({@link JsonLoader}) and of glTF files ({@link GLTFLoader}).
+ * meshes written by this library ({@link JsonReader}) and of glTF files ({@link GLTFReader}).
  * <p>
  * Positions are indices in an array of bytes, and {@code length} is the number of valid bytes of the array. Methods
  * that find the end of a value return {@code -1} when the value is not complete within the bytes.
@@ -162,7 +162,7 @@ public final class JsonHeadScanner {
     }
 
     /**
-     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link JsonLoader#isValidFile()}.
+     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link JsonReader#isValidFile()}.
      *
      * @param head   leading bytes of a file.
      * @param length number of valid bytes of {@code head}.
@@ -173,7 +173,7 @@ public final class JsonHeadScanner {
     }
 
     /**
-     * Gets the version of the JSON mesh that starts with some bytes. See {@link JsonLoader#isValidFile()}.
+     * Gets the version of the JSON mesh that starts with some bytes. See {@link JsonReader#isValidFile()}.
      *
      * @param head   leading bytes of a file.
      * @param length number of valid bytes of {@code head}.

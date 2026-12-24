@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests that a 3DGS PLY (Gaussian splats, 62 properties of degree 3) survives {@link PLYLoader} and
+ * Tests that a 3DGS PLY (Gaussian splats, 62 properties of degree 3) survives {@link PLYReader} and
  * {@link PLYWriter}, and its conversion to SPZ and {@code .splat} and back, within the precision of each encoding.
  */
 class GaussianSplatConversionTest {
@@ -128,7 +128,8 @@ class GaussianSplatConversionTest {
     private static final float SPZ_COLOR_ERROR = 0.5f / 255.0f / 0.15f + 1e-4f;
 
     /**
-     * Tolerance of the harmonics of SPZ (half of the bucket of 4 bits, 16 of 128, plus half a step of the rounding to a byte).
+     * Tolerance of the harmonics of SPZ (half of the bucket of 4 bits, 16 of 128, plus half a step of the rounding to a
+     * byte).
      */
     private static final float SPZ_HARMONIC_ERROR = 8.5f / 128.0f + 1e-4f;
 
@@ -160,7 +161,7 @@ class GaussianSplatConversionTest {
     Path folder;
 
     /**
-     * Checks that a 3DGS PLY keeps every value and name through {@link PLYLoader} and {@link PLYWriter}, and that
+     * Checks that a 3DGS PLY keeps every value and name through {@link PLYReader} and {@link PLYWriter}, and that
      * the properties are written in the usual order.
      *
      * @throws Exception if something fails.
@@ -170,8 +171,8 @@ class GaussianSplatConversionTest {
         final var source = createPly();
         final var out = folder.resolve("out.ply").toFile();
 
-        try (var loader = openPly(source)) {
-            new PLYWriter(loader, out).write();
+        try (var reader = openPly(source)) {
+            new PLYWriter(reader, out).write();
         }
 
         assertEquals(USUAL_ORDER, headerProperties(out));
@@ -199,15 +200,15 @@ class GaussianSplatConversionTest {
         final var spz = folder.resolve("splats.spz").toFile();
         final var out = folder.resolve("back.ply").toFile();
 
-        try (var loader = openPly(source)) {
-            final var writer = new SPZWriter(loader, spz);
+        try (var reader = openPly(source)) {
+            final var writer = new SPZWriter(reader, spz);
             writer.write();
             // the splat attributes and the three degrees of harmonics are all held
             assertEquals(EnumSet.of(GeometryFeature.NORMALS), writer.getLostFeatures());
         }
-        try (var loader = GeometryLoader.create(spz)) {
-            assertEquals(GeometryFormat.SPZ, loader.getGeometryFormat());
-            new PLYWriter(loader, out).write();
+        try (var reader = GeometryReader.create(spz)) {
+            assertEquals(GeometryFormat.SPZ, reader.getGeometryFormat());
+            new PLYWriter(reader, out).write();
         }
 
         final var original = Splats.of(source);
@@ -236,18 +237,18 @@ class GaussianSplatConversionTest {
         final var splat = folder.resolve("splats.splat").toFile();
         final var out = folder.resolve("back.ply").toFile();
 
-        try (var loader = openPly(source)) {
-            final var writer = new SPLATWriter(loader, splat);
+        try (var reader = openPly(source)) {
+            final var writer = new SPLATWriter(reader, splat);
             writer.write();
             // the normals of the PLY are lost too, because a splat has none
             assertEquals(EnumSet.of(GeometryFeature.NORMALS, GeometryFeature.EXTRA_ATTRIBUTES),
                     writer.getLostFeatures());
         }
-        assertEquals(0L, splat.length() % SPLATLoader.RECORD_BYTES);
-        assertEquals((long) SPLATS * SPLATLoader.RECORD_BYTES, splat.length());
-        try (var loader = GeometryLoader.create(splat)) {
-            assertEquals(GeometryFormat.SPLAT, loader.getGeometryFormat());
-            new PLYWriter(loader, out).write();
+        assertEquals(0L, splat.length() % SPLATReader.RECORD_BYTES);
+        assertEquals((long) SPLATS * SPLATReader.RECORD_BYTES, splat.length());
+        try (var reader = GeometryReader.create(splat)) {
+            assertEquals(GeometryFormat.SPLAT, reader.getGeometryFormat());
+            new PLYWriter(reader, out).write();
         }
 
         final var original = Splats.of(source);
@@ -323,10 +324,10 @@ class GaussianSplatConversionTest {
      * @return loader.
      * @throws Exception if something fails.
      */
-    private static PLYLoader openPly(final File file) throws Exception {
-        final var loader = new PLYLoader(file);
-        loader.setExtraAttributesEnabled(true);
-        return loader;
+    private static PLYReader openPly(final File file) throws Exception {
+        final var reader = new PLYReader(file);
+        reader.setExtraAttributesEnabled(true);
+        return reader;
     }
 
     /**
@@ -442,8 +443,8 @@ class GaussianSplatConversionTest {
         static Splats of(final File file) throws Exception {
             final var positions = new ArrayList<Float>();
             final var attributes = new LinkedHashMap<String, List<Float>>();
-            try (var loader = openAny(file)) {
-                final var iterator = loader.load();
+            try (var reader = openAny(file)) {
+                final var iterator = reader.read();
                 while (iterator.hasNext()) {
                     final var chunk = iterator.next();
                     for (final var value : chunk.getVerticesCoordinatesData()) {
@@ -470,12 +471,12 @@ class GaussianSplatConversionTest {
          * @return loader.
          * @throws Exception if something fails.
          */
-        private static GeometryLoader openAny(final File file) throws Exception {
-            final var loader = GeometryLoader.create(file);
-            if (loader instanceof PLYLoader ply) {
+        private static GeometryReader openAny(final File file) throws Exception {
+            final var reader = GeometryReader.create(file);
+            if (reader instanceof PLYReader ply) {
                 ply.setExtraAttributesEnabled(true);
             }
-            return loader;
+            return reader;
         }
 
         /**

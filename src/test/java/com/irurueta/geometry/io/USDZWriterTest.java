@@ -197,15 +197,15 @@ class USDZWriterTest {
      */
     @Test
     void constructor_whenFileOrStream_hasDefaultState() throws Exception {
-        final var loader = createLoader(triangle(0.0f));
+        final var reader = createReader(triangle(0.0f));
         final var listener = mock(GeometryWriterListener.class);
         final var file = tempDir.resolve("a.usdz").toFile();
         final var stream = new ByteArrayOutputStream();
 
-        final var fileWriter = new USDZWriter(loader, file);
-        final var listenedFileWriter = new USDZWriter(loader, file, listener);
-        final var streamWriter = new USDZWriter(loader, stream);
-        final var listenedStreamWriter = new USDZWriter(loader, stream, listener);
+        final var fileWriter = new USDZWriter(reader, file);
+        final var listenedFileWriter = new USDZWriter(reader, file, listener);
+        final var streamWriter = new USDZWriter(reader, stream);
+        final var listenedStreamWriter = new USDZWriter(reader, stream, listener);
 
         assertEquals(file, fileWriter.getFile());
         assertSame(listener, listenedFileWriter.getListener());
@@ -214,7 +214,7 @@ class USDZWriterTest {
         assertSame(stream, streamWriter.getStream());
         assertTrue(fileWriter.isReady());
         assertTrue(streamWriter.isReady());
-        assertFalse(new USDZWriter(loader, (File) null).isReady());
+        assertFalse(new USDZWriter(reader, (File) null).isReady());
         assertFalse(new USDZWriter(null, stream).isReady());
         assertEquals(1.0, fileWriter.getMetersPerUnit());
         assertEquals(USDZWriter.DEFAULT_METERS_PER_UNIT, fileWriter.getMetersPerUnit());
@@ -230,15 +230,15 @@ class USDZWriterTest {
      */
     @Test
     void getLayerEncoding_whenNotSet_dependsOnFileName() throws Exception {
-        final var loader = createLoader();
+        final var reader = createReader();
 
-        assertEquals(USDLayerEncoding.USDC, encodingOf(loader, "a.usdz"));
-        assertEquals(USDLayerEncoding.USDA, encodingOf(loader, "a.usda"));
-        assertEquals(USDLayerEncoding.USDA, encodingOf(loader, "A.USDA"));
-        assertEquals(USDLayerEncoding.USDC, encodingOf(loader, "a.usdc"));
-        assertEquals(USDLayerEncoding.USDC, encodingOf(loader, "a.usd"));
-        assertEquals(USDLayerEncoding.USDC, encodingOf(loader, "a.bin"));
-        assertEquals(USDLayerEncoding.USDC, new USDZWriter(loader, new ByteArrayOutputStream()).getLayerEncoding());
+        assertEquals(USDLayerEncoding.USDC, encodingOf(reader, "a.usdz"));
+        assertEquals(USDLayerEncoding.USDA, encodingOf(reader, "a.usda"));
+        assertEquals(USDLayerEncoding.USDA, encodingOf(reader, "A.USDA"));
+        assertEquals(USDLayerEncoding.USDC, encodingOf(reader, "a.usdc"));
+        assertEquals(USDLayerEncoding.USDC, encodingOf(reader, "a.usd"));
+        assertEquals(USDLayerEncoding.USDC, encodingOf(reader, "a.bin"));
+        assertEquals(USDLayerEncoding.USDC, new USDZWriter(reader, new ByteArrayOutputStream()).getLayerEncoding());
     }
 
     /**
@@ -246,15 +246,15 @@ class USDZWriterTest {
      */
     @Test
     void isPackaged_whenNotSet_dependsOnFileName() {
-        final var loader = createLoader();
+        final var reader = createReader();
 
-        assertTrue(packagedOf(loader, "a.usdz"));
-        assertTrue(packagedOf(loader, "A.USDZ"));
-        assertFalse(packagedOf(loader, "a.usda"));
-        assertFalse(packagedOf(loader, "a.usdc"));
-        assertFalse(packagedOf(loader, "a.usd"));
-        assertTrue(packagedOf(loader, "a.bin"));
-        assertTrue(new USDZWriter(loader, new ByteArrayOutputStream()).isPackaged());
+        assertTrue(packagedOf(reader, "a.usdz"));
+        assertTrue(packagedOf(reader, "A.USDZ"));
+        assertFalse(packagedOf(reader, "a.usda"));
+        assertFalse(packagedOf(reader, "a.usdc"));
+        assertFalse(packagedOf(reader, "a.usd"));
+        assertTrue(packagedOf(reader, "a.bin"));
+        assertTrue(new USDZWriter(reader, new ByteArrayOutputStream()).isPackaged());
     }
 
     /**
@@ -264,7 +264,7 @@ class USDZWriterTest {
      */
     @Test
     void setLayerEncoding_whenSetAndReset_changesEncoding() throws Exception {
-        final var writer = new USDZWriter(createLoader(), tempDir.resolve("a.usdz").toFile());
+        final var writer = new USDZWriter(createReader(), tempDir.resolve("a.usdz").toFile());
 
         writer.setLayerEncoding(USDLayerEncoding.USDA);
         writer.setPackaged(false);
@@ -284,7 +284,7 @@ class USDZWriterTest {
      */
     @Test
     void setMetersPerUnit_whenValid_changesValue() throws Exception {
-        final var writer = new USDZWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new USDZWriter(createReader(), new ByteArrayOutputStream());
 
         writer.setMetersPerUnit(MILLIMETERS);
         writer.setUpAxis(USDUpAxis.Z);
@@ -302,7 +302,7 @@ class USDZWriterTest {
      */
     @Test
     void setMetersPerUnit_whenNotPositiveAndFinite_throwsIllegalArgumentException() {
-        final var writer = new USDZWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new USDZWriter(createReader(), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setMetersPerUnit(0.0));
         assertThrows(IllegalArgumentException.class, () -> writer.setMetersPerUnit(-1.0));
@@ -316,7 +316,7 @@ class USDZWriterTest {
      */
     @Test
     void setWidth_whenNotPositiveAndFinite_throwsIllegalArgumentException() {
-        final var writer = new USDZWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new USDZWriter(createReader(), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setWidth(0.0f));
         assertThrows(IllegalArgumentException.class, () -> writer.setWidth(-1.0f));
@@ -330,7 +330,7 @@ class USDZWriterTest {
      */
     @Test
     void setUpAxis_whenNull_throwsIllegalArgumentException() {
-        final var writer = new USDZWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new USDZWriter(createReader(), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setUpAxis(null));
         assertEquals(USDUpAxis.Y, writer.getUpAxis());
@@ -361,7 +361,7 @@ class USDZWriterTest {
             return null;
         }).when(listener).onChunkAvailable(any(), any());
 
-        new USDZWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream(), listener).write();
+        new USDZWriter(createReader(triangle(0.0f)), new ByteArrayOutputStream(), listener).write();
 
         verify(listener).onChunkAvailable(any(), any());
         assertTrue(failures.isEmpty(), failures::toString);
@@ -372,7 +372,7 @@ class USDZWriterTest {
      */
     @Test
     void write_whenNotReady_throwsNotReadyException() {
-        assertThrows(NotReadyException.class, new USDZWriter(createLoader(), (File) null)::write);
+        assertThrows(NotReadyException.class, new USDZWriter(createReader(), (File) null)::write);
     }
 
     /**
@@ -395,8 +395,8 @@ class USDZWriterTest {
         final var obj = copyTexturedObj();
         final var file = output("textured.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(obj)) {
+            new USDZWriter(reader, file).write();
         }
 
         final var entries = unzip(file);
@@ -425,8 +425,8 @@ class USDZWriterTest {
     @Test
     void write_whenBinarySource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.bin3").toFile();
-        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
-            new BinaryWriter(loader, source).write();
+        try (var reader = GeometryReader.create(TestFiles.get(PLY_FILE))) {
+            new BinaryWriter(reader, source).write();
         }
 
         assertPackageOfSource(source);
@@ -440,9 +440,9 @@ class USDZWriterTest {
     @Test
     void write_whenJsonSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.json").toFile();
-        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE));
+        try (var reader = GeometryReader.create(TestFiles.get(PLY_FILE));
              OutputStream out = Files.newOutputStream(source.toPath())) {
-            new JsonWriter(loader, out).write();
+            new JsonWriter(reader, out).write();
         }
 
         assertPackageOfSource(source);
@@ -456,8 +456,8 @@ class USDZWriterTest {
     @Test
     void write_whenGltfSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.glb").toFile();
-        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
-            new GLTFWriter(loader, source).write();
+        try (var reader = GeometryReader.create(TestFiles.get(PLY_FILE))) {
+            new GLTFWriter(reader, source).write();
         }
 
         assertPackageOfSource(source);
@@ -471,8 +471,8 @@ class USDZWriterTest {
     @Test
     void write_whenThreeMfSource_writesPackage() throws Exception {
         final var source = tempDir.resolve("source.3mf").toFile();
-        try (var loader = GeometryLoader.create(TestFiles.get(PLY_FILE))) {
-            new ThreeMFWriter(loader, source).write();
+        try (var reader = GeometryReader.create(TestFiles.get(PLY_FILE))) {
+            new ThreeMFWriter(reader, source).write();
         }
 
         assertPackageOfSource(source);
@@ -486,7 +486,7 @@ class USDZWriterTest {
     @Test
     void write_whenUsdaSource_writesEveryFormatWithSameTriangles() throws Exception {
         final var source = output("source.usda");
-        final var original = createLoader(triangle(0.0f), triangle(2.0f));
+        final var original = createReader(triangle(0.0f), triangle(2.0f));
         final var writer = new USDZWriter(original, source);
         writer.setLayerEncoding(USDLayerEncoding.USDA);
         writer.setPackaged(false);
@@ -494,25 +494,25 @@ class USDZWriterTest {
 
         for (final var extension : List.of("ply", "obj", "stl", "bin3", "json", "glb", "3mf")) {
             final var target = output("converted." + extension);
-            try (var loader = new USDZLoader(source)) {
+            try (var reader = new USDZReader(source)) {
                 switch (extension) {
-                    case "ply" -> new PLYWriter(loader, target).write();
-                    case "obj" -> new OBJWriter(loader, target).write();
-                    case "stl" -> new STLWriter(loader, target).write();
-                    case "bin3" -> new BinaryWriter(loader, target).write();
+                    case "ply" -> new PLYWriter(reader, target).write();
+                    case "obj" -> new OBJWriter(reader, target).write();
+                    case "stl" -> new STLWriter(reader, target).write();
+                    case "bin3" -> new BinaryWriter(reader, target).write();
                     case "json" -> {
                         try (OutputStream out = Files.newOutputStream(target.toPath())) {
-                            new JsonWriter(loader, out).write();
+                            new JsonWriter(reader, out).write();
                         }
                     }
-                    case "glb" -> new GLTFWriter(loader, target).write();
-                    default -> new ThreeMFWriter(loader, target).write();
+                    case "glb" -> new GLTFWriter(reader, target).write();
+                    default -> new ThreeMFWriter(reader, target).write();
                 }
             }
 
             var triangles = 0;
-            try (var loader = GeometryLoader.create(target)) {
-                final var iterator = loader.load();
+            try (var reader = GeometryReader.create(target)) {
+                final var iterator = reader.read();
                 while (iterator.hasNext()) {
                     final var chunk = iterator.next();
                     triangles += chunk.isIndicesDataAvailable() ? chunk.getIndicesData().length / 3
@@ -538,21 +538,21 @@ class USDZWriterTest {
         second.setColorComponents(RGBA_COMPONENTS);
         second.setFloatColorData(new float[]{1, 0, 0, 1, 0, 1, 0, 0.5f, 0, 0, 1, 0.25f});
         final var source = output("source.usda");
-        final var original = new USDZWriter(createLoader(first, second), source);
+        final var original = new USDZWriter(createReader(first, second), source);
         original.setLayerEncoding(USDLayerEncoding.USDA);
         original.setPackaged(false);
         original.write();
 
         for (final var packaged : List.of(false, true)) {
             final var target = output(packaged ? "copy.usdz" : "copy.usda");
-            try (var loader = new USDZLoader(source)) {
-                final var writer = new USDZWriter(loader, target);
+            try (var reader = new USDZReader(source)) {
+                final var writer = new USDZWriter(reader, target);
                 writer.setLayerEncoding(USDLayerEncoding.USDA);
                 writer.setPackaged(packaged);
                 writer.write();
             }
 
-            try (var one = new USDZLoader(source); var two = new USDZLoader(target)) {
+            try (var one = new USDZReader(source); var two = new USDZReader(target)) {
                 final var expected = chunksOf(one);
                 final var actual = chunksOf(two);
 
@@ -584,14 +584,14 @@ class USDZWriterTest {
     void write_whenSourceHasEmbeddedImages_writesImagesAndDeletesTemporaryFiles() throws Exception {
         final var obj = copyTexturedObj();
         final var glb = tempDir.resolve("textured.glb").toFile();
-        try (var loader = GeometryLoader.create(obj)) {
-            new GLTFWriter(loader, glb).write();
+        try (var reader = GeometryReader.create(obj)) {
+            new GLTFWriter(reader, glb).write();
         }
         final var file = output("embedded.usdz");
         final var temporary = temporaryFolder();
 
-        try (var loader = GeometryLoader.create(glb)) {
-            final var writer = new USDZWriter(loader, file);
+        try (var reader = GeometryReader.create(glb)) {
+            final var writer = new USDZWriter(reader, file);
             writer.setTemporaryFolder(temporary);
             writer.write();
         }
@@ -640,7 +640,7 @@ class USDZWriterTest {
         final var usd = output("d.usd");
 
         for (final var file : new File[]{usdz, usda, usdc, usd}) {
-            new USDZWriter(createLoader(triangle(0.0f)), file).write();
+            new USDZWriter(createReader(triangle(0.0f)), file).write();
         }
 
         assertEquals(Arrays.asList("d.usdc"), new ArrayList<>(unzip(usdz).keySet()));
@@ -659,10 +659,10 @@ class USDZWriterTest {
         final var packagedText = output("t.usdz");
         final var plainCrate = output("c.usda");
 
-        final var first = new USDZWriter(createLoader(triangle(0.0f)), packagedText);
+        final var first = new USDZWriter(createReader(triangle(0.0f)), packagedText);
         first.setLayerEncoding(USDLayerEncoding.USDA);
         first.write();
-        final var second = new USDZWriter(createLoader(triangle(0.0f)), plainCrate);
+        final var second = new USDZWriter(createReader(triangle(0.0f)), plainCrate);
         second.setLayerEncoding(USDLayerEncoding.USDC);
         second.write();
 
@@ -678,7 +678,7 @@ class USDZWriterTest {
     @Test
     void write_whenMetadataIsSet_declaresIt() throws Exception {
         final var file = output("meta.usda");
-        final var writer = new USDZWriter(createLoader(triangle(0.0f)), file);
+        final var writer = new USDZWriter(createReader(triangle(0.0f)), file);
         writer.setMetersPerUnit(MILLIMETERS);
         writer.setUpAxis(USDUpAxis.Z);
 
@@ -701,7 +701,7 @@ class USDZWriterTest {
     void write_whenMetadataIsNotSet_declaresDefaults() throws Exception {
         final var file = output("default.usda");
 
-        new USDZWriter(createLoader(triangle(0.0f)), file).write();
+        new USDZWriter(createReader(triangle(0.0f)), file).write();
         final var text = Files.readString(file.toPath());
 
         assertTrue(text.contains("metersPerUnit = 1"), text);
@@ -723,7 +723,7 @@ class USDZWriterTest {
         lines.setIndicesData(new int[]{0, 1});
         lines.setPrimitiveType(PrimitiveType.LINES);
         final var file = output("pl.usda");
-        final var writer = new USDZWriter(createLoader(points, lines), file);
+        final var writer = new USDZWriter(createReader(points, lines), file);
         writer.setWidth(WIDE);
 
         writer.write();
@@ -747,7 +747,7 @@ class USDZWriterTest {
         chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1});
         final var file = output("golden.usdc");
 
-        new USDZWriter(createLoader(chunk), file).write();
+        new USDZWriter(createReader(chunk), file).write();
 
         assertArrayEquals(Files.readAllBytes(TestFiles.get(GOLDEN_TRIANGLE).toPath()),
                 Files.readAllBytes(file.toPath()));
@@ -769,8 +769,8 @@ class USDZWriterTest {
                 + "vt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nusemtl steel\nf 1/1/1 2/2/1 3/3/1\n");
         final var file = output(GOLDEN_MATERIAL);
 
-        try (var loader = GeometryLoader.create(folder.resolve("golden.obj").toFile())) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(folder.resolve("golden.obj").toFile())) {
+            new USDZWriter(reader, file).write();
         }
 
         assertArrayEquals(Files.readAllBytes(TestFiles.get("usd/" + GOLDEN_MATERIAL).toPath()),
@@ -793,7 +793,7 @@ class USDZWriterTest {
         lines.setIndicesData(new int[]{0, 1, 1, 2});
         lines.setPrimitiveType(PrimitiveType.LINES);
         final var file = output("golden-pl.usdc");
-        final var writer = new USDZWriter(createLoader(points, lines), file);
+        final var writer = new USDZWriter(createReader(points, lines), file);
         writer.setWidth(WIDE);
 
         writer.write();
@@ -828,7 +828,7 @@ class USDZWriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var file = output("indices.usdc");
 
-        new USDZWriter(createLoader(chunk), file).write();
+        new USDZWriter(createReader(chunk), file).write();
 
         final var reader = new USDCTestReader(Files.readAllBytes(file.toPath()));
         final var spec = reader.find("/Root/Mesh.faceVertexIndices");
@@ -846,8 +846,8 @@ class USDZWriterTest {
         final var plain = output("empty.usda");
         final var packaged = output("empty.usdz");
 
-        new USDZWriter(createLoader(), plain).write();
-        new USDZWriter(createLoader(), packaged).write();
+        new USDZWriter(createReader(), plain).write();
+        new USDZWriter(createReader(), packaged).write();
         final var text = Files.readString(plain.toPath());
 
         assertTrue(text.contains(ROOT_PRIM), text);
@@ -867,8 +867,8 @@ class USDZWriterTest {
         final var out = spy(new ByteArrayOutputStream());
         final var file = Files.createDirectories(tempDir.resolve("named")).resolve("model.usdz").toFile();
 
-        new USDZWriter(createLoader(triangle(0.0f)), out).write();
-        new USDZWriter(createLoader(triangle(0.0f)), file).write();
+        new USDZWriter(createReader(triangle(0.0f)), out).write();
+        new USDZWriter(createReader(triangle(0.0f)), file).write();
 
         verify(out, never()).close();
         assertArrayEquals(Files.readAllBytes(file.toPath()), out.toByteArray());
@@ -885,10 +885,10 @@ class USDZWriterTest {
         for (final var encoding : USDLayerEncoding.values()) {
             final var out = spy(new ByteArrayOutputStream());
             final var file = output("plain-" + encoding + ".usd");
-            final var streamWriter = new USDZWriter(createLoader(triangle(0.0f)), out);
+            final var streamWriter = new USDZWriter(createReader(triangle(0.0f)), out);
             streamWriter.setPackaged(false);
             streamWriter.setLayerEncoding(encoding);
-            final var fileWriter = new USDZWriter(createLoader(triangle(0.0f)), file);
+            final var fileWriter = new USDZWriter(createReader(triangle(0.0f)), file);
             fileWriter.setLayerEncoding(encoding);
 
             streamWriter.write();
@@ -912,7 +912,7 @@ class USDZWriterTest {
                 final var first = Files.createDirectories(tempDir.resolve("first")).resolve(name).toFile();
                 final var second = Files.createDirectories(tempDir.resolve("second")).resolve(name).toFile();
                 for (final var file : new File[]{first, second}) {
-                    final var writer = new USDZWriter(createLoader(triangle(0.0f), triangle(1.0f)), file);
+                    final var writer = new USDZWriter(createReader(triangle(0.0f), triangle(1.0f)), file);
                     writer.setPackaged(packaged);
                     writer.setLayerEncoding(encoding);
                     writer.write();
@@ -933,8 +933,8 @@ class USDZWriterTest {
         final var obj = copyTexturedObj();
         final var file = output("aligned.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(obj)) {
+            new USDZWriter(reader, file).write();
         }
         final var data = ByteBuffer.wrap(Files.readAllBytes(file.toPath())).order(ByteOrder.LITTLE_ENDIAN);
 
@@ -962,10 +962,10 @@ class USDZWriterTest {
         final var file = output("big.usdz");
         final var out = new ByteArrayOutputStream();
         final var temporary = temporaryFolder();
-        final var fileWriter = new USDZWriter(createLoader(triangle(0.0f)), file);
+        final var fileWriter = new USDZWriter(createReader(triangle(0.0f)), file);
         fileWriter.setTemporaryFolder(temporary);
         fileWriter.setPackageLimits(1L, MANY_FILES);
-        final var streamWriter = new USDZWriter(createLoader(triangle(0.0f)), out);
+        final var streamWriter = new USDZWriter(createReader(triangle(0.0f)), out);
         streamWriter.setTemporaryFolder(temporary);
         streamWriter.setPackageLimits(1L, MANY_FILES);
 
@@ -986,7 +986,7 @@ class USDZWriterTest {
     @Test
     void write_whenPackageExceedsFiles_failsBeforeWriting() throws Exception {
         final var file = output("many.usdz");
-        final var writer = new USDZWriter(createLoader(triangle(0.0f)), file);
+        final var writer = new USDZWriter(createReader(triangle(0.0f)), file);
         writer.setPackageLimits(USDZPackageWriter.MAX_UINT32, 0);
 
         assertThrows(IOException.class, writer::write);
@@ -1009,7 +1009,7 @@ class USDZWriterTest {
 
         for (final var name : new String[]{"fail.usda", "fail.usdc", "fail.usdz"}) {
             final var file = output(name);
-            final var writer = new USDZWriter(createLoader(triangle(0.0f), invalid), file);
+            final var writer = new USDZWriter(createReader(triangle(0.0f), invalid), file);
             writer.setTemporaryFolder(temporary);
             if (name.endsWith("usda")) {
                 writer.setPackaged(false);
@@ -1035,8 +1035,8 @@ class USDZWriterTest {
 
         for (final var packaged : new boolean[]{true, false}) {
             for (final var encoding : USDLayerEncoding.values()) {
-                try (var loader = GeometryLoader.create(obj)) {
-                    final var writer = new USDZWriter(loader, output("ok-" + packaged + encoding + ".usdz"));
+                try (var reader = GeometryReader.create(obj)) {
+                    final var writer = new USDZWriter(reader, output("ok-" + packaged + encoding + ".usdz"));
                     writer.setPackaged(packaged);
                     writer.setLayerEncoding(encoding);
                     writer.setTemporaryFolder(temporary);
@@ -1057,8 +1057,8 @@ class USDZWriterTest {
     void write_whenStrictAndFeaturesAreLost_throwsLostDataException() throws Exception {
         final var obj = copyTexturedObj();
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, new ByteArrayOutputStream());
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, new ByteArrayOutputStream());
             writer.setStrict(true);
 
             assertThrows(LostDataException.class, writer::write);
@@ -1075,8 +1075,8 @@ class USDZWriterTest {
     void write_whenPhongMaterials_reportsMaterialsAsLost() throws Exception {
         final var obj = copyTexturedObj();
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, new ByteArrayOutputStream());
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, new ByteArrayOutputStream());
 
             writer.write();
 
@@ -1095,8 +1095,8 @@ class USDZWriterTest {
                 StandardCopyOption.REPLACE_EXISTING).toFile();
         final var original = Files.readAllBytes(source.toPath());
 
-        try (var loader = GeometryLoader.create(source)) {
-            final var writer = new USDZWriter(loader, source);
+        try (var reader = GeometryReader.create(source)) {
+            final var writer = new USDZWriter(reader, source);
 
             assertThrows(IOException.class, writer::write);
         }
@@ -1114,8 +1114,8 @@ class USDZWriterTest {
         final var obj = copyTexturedObj();
         final var file = output("plain.usda");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(obj)) {
+            new USDZWriter(reader, file).write();
         }
 
         assertArrayEquals(Files.readAllBytes(obj.toPath().resolveSibling(JPEG_IMAGE)),
@@ -1133,8 +1133,8 @@ class USDZWriterTest {
         final var obj = copyTexturedObj();
         final var file = output("text.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, file);
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, file);
             writer.setLayerEncoding(USDLayerEncoding.USDA);
             writer.write();
         }
@@ -1155,8 +1155,8 @@ class USDZWriterTest {
         final var layer = new ByteArrayOutputStream();
         final var listener = texturedListener(obj, image);
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, layer, listener);
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, layer, listener);
             writer.setPackaged(false);
             writer.setLayerEncoding(USDLayerEncoding.USDA);
             writer.write();
@@ -1178,8 +1178,8 @@ class USDZWriterTest {
         final var obj = copyTexturedObj();
         final var listener = texturedListener(obj, null);
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, new ByteArrayOutputStream(), listener);
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, new ByteArrayOutputStream(), listener);
             writer.setPackaged(false);
             writer.write();
 
@@ -1197,8 +1197,8 @@ class USDZWriterTest {
     void write_whenPlainLayerToStreamWithoutImageListener_reportsTexturesAsLost() throws Exception {
         final var obj = copyTexturedObj();
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, new ByteArrayOutputStream());
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, new ByteArrayOutputStream());
             writer.setPackaged(false);
 
             writer.write();
@@ -1218,8 +1218,8 @@ class USDZWriterTest {
         Files.copy(TestFiles.get("obj/" + BMP_IMAGE).toPath(), obj.toPath().resolveSibling(BMP_IMAGE));
         final var file = output("bmp.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, file);
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, file);
 
             writer.write();
 
@@ -1239,8 +1239,8 @@ class USDZWriterTest {
         Files.write(obj.toPath().resolveSibling("image.png"), png());
         final var file = output("png.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(obj)) {
+            new USDZWriter(reader, file).write();
         }
 
         assertEquals(Arrays.asList("png.usdc", "textures/image.png"), new ArrayList<>(unzip(file).keySet()));
@@ -1261,8 +1261,8 @@ class USDZWriterTest {
         Files.write(obj.toPath().resolveSibling(name), png());
         final var file = output("names.usdz");
 
-        try (var loader = GeometryLoader.create(obj)) {
-            final var writer = new USDZWriter(loader, file);
+        try (var reader = GeometryReader.create(obj)) {
+            final var writer = new USDZWriter(reader, file);
             writer.setLayerEncoding(USDLayerEncoding.USDA);
             writer.write();
             assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
@@ -1290,7 +1290,7 @@ class USDZWriterTest {
         chunk.setColorComponents(RGBA_COMPONENTS);
         chunk.setFloatColorData(new float[]{1, 1, 1, 0.5f, 1, 1, 1, 0.5f, 1, 1, 1, 0.5f});
         final var stream = new ByteArrayOutputStream();
-        final var writer = new USDZWriter(createLoader(chunk), stream);
+        final var writer = new USDZWriter(createReader(chunk), stream);
         writer.setPackaged(false);
         writer.setLayerEncoding(USDLayerEncoding.USDA);
         writer.setStrict(true);
@@ -1312,8 +1312,8 @@ class USDZWriterTest {
     private void assertPackageOfSource(final File source) throws Exception {
         final var file = output("source.usdz");
 
-        try (var loader = GeometryLoader.create(source)) {
-            new USDZWriter(loader, file).write();
+        try (var reader = GeometryReader.create(source)) {
+            new USDZWriter(reader, file).write();
         }
 
         final var entries = unzip(file);
@@ -1336,8 +1336,8 @@ class USDZWriterTest {
     private File write(final File source, final String name, final USDLayerEncoding encoding,
                        final boolean packaged) throws Exception {
         final var file = output(name);
-        try (var loader = GeometryLoader.create(source)) {
-            final var writer = new USDZWriter(loader, file);
+        try (var reader = GeometryReader.create(source)) {
+            final var writer = new USDZWriter(reader, file);
             writer.setLayerEncoding(encoding);
             writer.setPackaged(packaged);
             writer.write();
@@ -1348,23 +1348,23 @@ class USDZWriterTest {
     /**
      * Gets the default encoding of a file name.
      *
-     * @param loader loader of the writer.
+     * @param reader loader of the writer.
      * @param name   name of the file.
      * @return encoding.
      */
-    private USDLayerEncoding encodingOf(final GeometryLoader loader, final String name) {
-        return new USDZWriter(loader, tempDir.resolve(name).toFile()).getLayerEncoding();
+    private USDLayerEncoding encodingOf(final GeometryReader reader, final String name) {
+        return new USDZWriter(reader, tempDir.resolve(name).toFile()).getLayerEncoding();
     }
 
     /**
      * Gets the default packaging of a file name.
      *
-     * @param loader loader of the writer.
+     * @param reader loader of the writer.
      * @param name   name of the file.
      * @return true if it is packaged.
      */
-    private boolean packagedOf(final GeometryLoader loader, final String name) {
-        return new USDZWriter(loader, tempDir.resolve(name).toFile()).isPackaged();
+    private boolean packagedOf(final GeometryReader reader, final String name) {
+        return new USDZWriter(reader, tempDir.resolve(name).toFile()).isPackaged();
     }
 
     /**
@@ -1516,13 +1516,13 @@ class USDZWriterTest {
     /**
      * Loads all the chunks of a loader.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return chunks.
      * @throws Exception if loading fails.
      */
-    private static List<DataChunk> chunksOf(final GeometryLoader loader) throws Exception {
+    private static List<DataChunk> chunksOf(final GeometryReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             result.add(iterator.next());
         }
@@ -1535,8 +1535,8 @@ class USDZWriterTest {
      * @param chunks chunks to be returned.
      * @return mocked loader.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) {
-        final var loader = mock(GeometryLoader.class);
+    private static GeometryReader createReader(final DataChunk... chunks) {
+        final var reader = mock(GeometryReader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
             doReturn(new DataChunkIterator() {
@@ -1549,11 +1549,11 @@ class USDZWriterTest {
                 public DataChunk next() {
                     return iterator.next();
                 }
-            }).when(loader).load();
+            }).when(reader).read();
         } catch (final Exception e) {
             throw new IllegalStateException(e);
         }
-        return loader;
+        return reader;
     }
 
     /**

@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.json;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -700,7 +700,7 @@ public final class JsonV2Writer {
      */
     private void writeIndices(final int[] indices, final int vertexCount) throws IOException {
         if (base64Arrays) {
-            final var wide = vertexCount > GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+            final var wide = vertexCount > GeometryReader.MAX_VERTICES_16_BIT_INDICES;
             writeText(nextKey(JsonV2Format.KEY_INDEX_COMPONENT_TYPE)
                     + (wide ? JsonV2Format.COMPONENT_TYPE_UNSIGNED_INT : JsonV2Format.COMPONENT_TYPE_UNSIGNED_SHORT));
             writeText(nextKey(JsonV2Format.KEY_INDICES) + '"');

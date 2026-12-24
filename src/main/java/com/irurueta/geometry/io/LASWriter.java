@@ -286,43 +286,43 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the points are written.
      */
-    public LASWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public LASWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public LASWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public LASWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the points are written.
      */
-    public LASWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public LASWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public LASWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public LASWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**

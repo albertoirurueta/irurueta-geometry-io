@@ -299,9 +299,9 @@ class PointCloudWriterTest {
         final var file = folder.resolve(OUTPUT_NAME).toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var first = createWriter(createLoader(), file, null, null, noFeatures());
+        final var first = createWriter(createReader(), file, null, null, noFeatures());
         final var second = mock(PointCloudWriter.class,
-                withSettings().useConstructor(createLoader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
 
         assertEquals(file, first.getFile());
         assertTrue(first.isReady());
@@ -321,9 +321,9 @@ class PointCloudWriterTest {
         final var out = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var first = createWriter(createLoader(), out, null, EnumSet.noneOf(GeometryFeature.class));
+        final var first = createWriter(createReader(), out, null, EnumSet.noneOf(GeometryFeature.class));
         final var second = mock(PointCloudWriter.class,
-                withSettings().useConstructor(createLoader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
 
         assertNull(first.getFile());
         assertEquals(out, first.getStream());
@@ -336,7 +336,7 @@ class PointCloudWriterTest {
      * Checks that a writer without a loader is not ready.
      */
     @Test
-    void isReady_whenNoLoader_returnsFalse() {
+    void isReady_whenNoReader_returnsFalse() {
         final var writer = createWriter(null, new ByteArrayOutputStream(), null, EnumSet.noneOf(GeometryFeature.class));
 
         assertFalse(writer.isReady());
@@ -359,7 +359,7 @@ class PointCloudWriterTest {
      */
     @Test
     void write_whenLocked_throwsLockedException() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
         writer.locked = true;
 
         assertThrows(LockedException.class, writer::write);
@@ -371,8 +371,8 @@ class PointCloudWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void getOrigin_whenNotSetAndSourceIsNotPointCloudLoader_returnsZeros() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+    void getOrigin_whenNotSetAndSourceIsNotPointCloudReader_returnsZeros() throws Exception {
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
 
         assertFalse(writer.isOriginSet());
         assertArrayEquals(new double[]{0.0, 0.0, 0.0}, writer.getOrigin(), DELTA);
@@ -385,7 +385,7 @@ class PointCloudWriterTest {
      */
     @Test
     void setOrigin_whenFinite_isReturnedUntilCleared() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
@@ -405,7 +405,7 @@ class PointCloudWriterTest {
      */
     @Test
     void getOrigin_whenModified_doesNotChangeOrigin() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
         writer.getOrigin()[0] = 0.0;
@@ -420,7 +420,7 @@ class PointCloudWriterTest {
      */
     @Test
     void setOrigin_whenNotFinite_throwsIllegalArgumentException() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setOrigin(Double.NaN, 0.0, 0.0));
         assertThrows(IllegalArgumentException.class, () -> writer.setOrigin(0.0, Double.POSITIVE_INFINITY, 0.0));
@@ -435,7 +435,7 @@ class PointCloudWriterTest {
      */
     @Test
     void setters_whenLocked_throwLockedException() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
         writer.locked = true;
         final var temporary = folder.toFile();
 
@@ -450,10 +450,10 @@ class PointCloudWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void getOrigin_whenSourceIsPointCloudLoader_returnsOriginOfSource() throws Exception {
+    void getOrigin_whenSourceIsPointCloudReader_returnsOriginOfSource() throws Exception {
         final var chunk = points(THREE_POINTS);
-        final var loader = createPointCloudLoader(chunk);
-        final var writer = createWriter(loader, new ByteArrayOutputStream(), null, noFeatures());
+        final var reader = createPointCloudReader(chunk);
+        final var writer = createWriter(reader, new ByteArrayOutputStream(), null, noFeatures());
 
         assertArrayEquals(new double[]{0.0, 0.0, 0.0}, writer.getOrigin(), DELTA);
 
@@ -477,8 +477,8 @@ class PointCloudWriterTest {
      */
     @Test
     void write_whenOriginIsSet_overridesOriginOfSource() throws Exception {
-        final var loader = createPointCloudLoader(points(THREE_POINTS));
-        final var writer = createWriter(loader, new ByteArrayOutputStream(), null, noFeatures());
+        final var reader = createPointCloudReader(points(THREE_POINTS));
+        final var writer = createWriter(reader, new ByteArrayOutputStream(), null, noFeatures());
         writer.setOrigin(SET_X, SET_Y, SET_Z);
 
         writer.write();
@@ -496,7 +496,7 @@ class PointCloudWriterTest {
      */
     @Test
     void getOrigin_whenSummaryOriginIsModified_doesNotChangeSummary() throws Exception {
-        final var writer = createWriter(createLoader(points(THREE_POINTS)), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(points(THREE_POINTS)), new ByteArrayOutputStream(), null,
                 noFeatures());
         writer.setOrigin(SET_X, SET_Y, SET_Z);
         writer.write();
@@ -514,7 +514,7 @@ class PointCloudWriterTest {
      */
     @Test
     void write_whenPoints_writesHeaderPointsAndEndInOrder() throws Exception {
-        final var writer = createWriter(createLoader(points(THREE_POINTS)), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(points(THREE_POINTS)), new ByteArrayOutputStream(), null,
                 noFeatures());
 
         writer.write();
@@ -553,7 +553,7 @@ class PointCloudWriterTest {
         chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{1.0f, 2.0f, 3.0f}));
         final var held = EnumSet.of(GeometryFeature.NORMALS, GeometryFeature.COLOR_ALPHA,
                 GeometryFeature.EXTRA_ATTRIBUTES);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), Set.of(INTENSITY), held);
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), Set.of(INTENSITY), held);
 
         writer.write();
 
@@ -582,7 +582,7 @@ class PointCloudWriterTest {
     void write_whenFeatureIsNotHeld_reportsItAndWritesPoints(final GeometryFeature feature,
             final Supplier<DataChunk> chunk) throws Exception {
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = createWriter(createLoader(chunk.get()), new ByteArrayOutputStream(), listener, null,
+        final var writer = createWriter(createReader(chunk.get()), new ByteArrayOutputStream(), listener, null,
                 noFeatures());
 
         writer.write();
@@ -606,7 +606,7 @@ class PointCloudWriterTest {
     void write_whenStrictAndFeatureIsNotHeld_throwsLostDataException(final GeometryFeature feature,
             final Supplier<DataChunk> chunk) throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        final var writer = createWriter(createLoader(chunk.get()), output, null, null, noFeatures());
+        final var writer = createWriter(createReader(chunk.get()), output, null, null, noFeatures());
         writer.setStrict(true);
 
         final var error = assertThrows(LostDataException.class, writer::write);
@@ -627,7 +627,7 @@ class PointCloudWriterTest {
         final var chunk = points(THREE_POINTS);
         chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{1.0f, 2.0f, 3.0f}));
         chunk.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[3]));
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), Set.of(INTENSITY),
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), Set.of(INTENSITY),
                 EnumSet.of(GeometryFeature.EXTRA_ATTRIBUTES));
 
         writer.write();
@@ -647,7 +647,7 @@ class PointCloudWriterTest {
         final var chunk = points(THREE_POINTS);
         final var normals = new float[]{0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f};
         chunk.setNormalsData(normals);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.NORMALS));
 
         writer.write();
@@ -668,7 +668,7 @@ class PointCloudWriterTest {
         final var chunk = points(MESH);
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setIndicesData(new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
 
@@ -689,7 +689,7 @@ class PointCloudWriterTest {
         final var chunk = points(THREE_POINTS);
         chunk.setPrimitiveType(PrimitiveType.LINES);
         chunk.setIndicesData(new int[]{0, 1});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
 
@@ -709,7 +709,7 @@ class PointCloudWriterTest {
         final var matrix = Matrix.identity(MATRIX_SIZE, MATRIX_SIZE);
         matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
 
@@ -731,7 +731,7 @@ class PointCloudWriterTest {
     void write_whenFloatColors_writesSrgbColorsAndReportsFloatColors() throws Exception {
         final var chunk = points(THREE_POINTS);
         chunk.setFloatColorData(new float[]{0.0f, 1.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.2f, 0.2f, 0.2f});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
 
@@ -758,7 +758,7 @@ class PointCloudWriterTest {
         final var first = points(THREE_POINTS);
         first.setColorComponents(RGBA);
         first.setFloatColorData(floats);
-        final var holding = createWriter(createLoader(first), new ByteArrayOutputStream(), null,
+        final var holding = createWriter(createReader(first), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.COLOR_ALPHA));
         holding.write();
 
@@ -773,7 +773,7 @@ class PointCloudWriterTest {
         final var second = points(THREE_POINTS);
         second.setColorComponents(RGBA);
         second.setFloatColorData(floats);
-        final var dropping = createWriter(createLoader(second), new ByteArrayOutputStream(), null, noFeatures());
+        final var dropping = createWriter(createReader(second), new ByteArrayOutputStream(), null, noFeatures());
         dropping.write();
 
         assertEquals(EnumSet.of(GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA),
@@ -793,7 +793,7 @@ class PointCloudWriterTest {
         final var colors = new short[]{1, 2, 3, 4, 5, 6, 7, 8, 9};
         chunk.setColorData(colors);
         chunk.setFloatColorData(new float[THREE_POINTS.length]);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
 
@@ -819,7 +819,7 @@ class PointCloudWriterTest {
         third.addVertexAttribute(new VertexAttribute(SCALAR, 3, new float[]{6.0f, 7.0f, 8.0f}));
         final var held = EnumSet.of(GeometryFeature.NORMALS, GeometryFeature.COLOR_ALPHA,
                 GeometryFeature.EXTRA_ATTRIBUTES);
-        final var writer = createWriter(createLoader(first, second, third), new ByteArrayOutputStream(),
+        final var writer = createWriter(createReader(first, second, third), new ByteArrayOutputStream(),
                 Set.of(INTENSITY, SCALAR), held);
 
         writer.write();
@@ -858,7 +858,7 @@ class PointCloudWriterTest {
      */
     @Test
     void write_whenSourceIsEmpty_writesHeaderAndEndWithoutPoints() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
         writer.setOrigin(SET_X, SET_Y, SET_Z);
 
         writer.write();
@@ -879,7 +879,7 @@ class PointCloudWriterTest {
      */
     @Test
     void write_whenChunkHasNoVertices_skipsIt() throws Exception {
-        final var writer = createWriter(createLoader(new DataChunk(), points(THREE_POINTS)),
+        final var writer = createWriter(createReader(new DataChunk(), points(THREE_POINTS)),
                 new ByteArrayOutputStream(), null, noFeatures());
 
         writer.write();
@@ -898,7 +898,7 @@ class PointCloudWriterTest {
         final var listener = mock(GeometryWriterListener.class);
         final var first = points(THREE_POINTS);
         final var second = points(THREE_POINTS);
-        final var writer = createWriter(createLoader(first, second), new ByteArrayOutputStream(), listener, null,
+        final var writer = createWriter(createReader(first, second), new ByteArrayOutputStream(), listener, null,
                 noFeatures());
 
         writer.write();
@@ -920,7 +920,7 @@ class PointCloudWriterTest {
     @Test
     void write_whenListenerAndNoPoints_doesNotNotifyProgress() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), listener, null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), listener, null, noFeatures());
 
         writer.write();
 
@@ -937,7 +937,7 @@ class PointCloudWriterTest {
     void write_whenFile_writesToFileAndDeletesTemporaryFile() throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
         headerWritesByte = true;
-        final var writer = createWriter(createLoader(points(THREE_POINTS)), output, null, null, noFeatures());
+        final var writer = createWriter(createReader(points(THREE_POINTS)), output, null, null, noFeatures());
 
         writer.write();
 
@@ -955,7 +955,7 @@ class PointCloudWriterTest {
     void write_whenTemporaryFolderAndStream_usesFolderAndDoesNotCloseStream() throws Exception {
         final var temporary = Files.createDirectory(folder.resolve("temporary"));
         final var out = mock(OutputStream.class);
-        final var writer = createWriter(createLoader(points(THREE_POINTS)), out, null, noFeatures());
+        final var writer = createWriter(createReader(points(THREE_POINTS)), out, null, noFeatures());
         writer.setTemporaryFolder(temporary.toFile());
         doAnswer(invocation -> {
             try (var files = Files.list(temporary)) {
@@ -982,7 +982,7 @@ class PointCloudWriterTest {
     @Test
     void write_whenWritingFails_deletesTemporaryAndOutputFiles() throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
-        final var writer = createWriter(createLoader(points(THREE_POINTS)), output, null, null, noFeatures());
+        final var writer = createWriter(createReader(points(THREE_POINTS)), output, null, null, noFeatures());
         doThrow(new IOException("failure")).when(writer).writePoints(any(), any(), any());
 
         assertThrows(IOException.class, writer::write);
@@ -998,11 +998,11 @@ class PointCloudWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenLoadingFails_keepsExistingOutputAndDeletesTemporaryFile() throws Exception {
+    void write_whenReadingFails_keepsExistingOutputAndDeletesTemporaryFile() throws Exception {
         final var output = Files.write(folder.resolve(OUTPUT_NAME), new byte[]{1, 2, 3}).toFile();
-        final var loader = createLoader();
-        doThrow(new GeometryDataException("failure")).when(loader).load();
-        final var writer = createWriter(loader, output, null, null, noFeatures());
+        final var reader = createReader();
+        doThrow(new GeometryDataException("failure")).when(reader).read();
+        final var writer = createWriter(reader, output, null, null, noFeatures());
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -1019,7 +1019,7 @@ class PointCloudWriterTest {
     void write_whenChunkIsNotValid_throwsGeometryDataException() throws Exception {
         final var chunk = points(THREE_POINTS);
         chunk.setNormalsData(new float[1]);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.NORMALS));
 
         assertThrows(GeometryDataException.class, writer::write);
@@ -1032,7 +1032,7 @@ class PointCloudWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenOutputIsLoaderFile_throwsIOException() throws Exception {
+    void write_whenOutputIsReaderFile_throwsIOException() throws Exception {
         final var source = folder.resolve(SOURCE_NAME).toFile();
         try (var writer = new BinaryV3Writer(source, ByteOrder.LITTLE_ENDIAN, false)) {
             writer.writeChunk(points(THREE_POINTS));
@@ -1040,8 +1040,8 @@ class PointCloudWriterTest {
         }
         final var length = source.length();
 
-        try (var loader = new BinaryLoader(source)) {
-            final var writer = createWriter(loader, source, null, null, noFeatures());
+        try (var reader = new BinaryReader(source)) {
+            final var writer = createWriter(reader, source, null, null, noFeatures());
 
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
@@ -1062,8 +1062,8 @@ class PointCloudWriterTest {
             writer.finish();
         }
 
-        try (var loader = new BinaryLoader(source)) {
-            final var writer = createWriter(loader, new ByteArrayOutputStream(), null, noFeatures());
+        try (var reader = new BinaryReader(source)) {
+            final var writer = createWriter(reader, new ByteArrayOutputStream(), null, noFeatures());
             writer.write();
         }
 
@@ -1078,7 +1078,7 @@ class PointCloudWriterTest {
      */
     @Test
     void processTextureFile_whenCalled_doesNothing() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, noFeatures());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, noFeatures());
         final var textureFile = Files.createFile(folder.resolve("texture.png")).toFile();
 
         writer.processTextureFile(new Texture(1), textureFile);
@@ -1212,12 +1212,12 @@ class PointCloudWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        doReturn(iteratorOf(chunks)).when(loader).load();
-        return loader;
+        doReturn(true).when(reader).isReady();
+        doReturn(iteratorOf(chunks)).when(reader).read();
+        return reader;
     }
 
     /**
@@ -1227,15 +1227,15 @@ class PointCloudWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static PointCloudLoader createPointCloudLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(PointCloudLoader.class,
+    private static PointCloudReader createPointCloudReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         doAnswer(invocation -> {
-            loader.resolveOrigin(ORIGIN_X + 0.5, ORIGIN_Y + 0.5, ORIGIN_Z + 0.5);
+            reader.resolveOrigin(ORIGIN_X + 0.5, ORIGIN_Y + 0.5, ORIGIN_Z + 0.5);
             return iteratorOf(chunks);
-        }).when(loader).load();
-        return loader;
+        }).when(reader).read();
+        return reader;
     }
 
     /**
@@ -1256,54 +1256,54 @@ class PointCloudWriterTest {
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param loader     loader of the source.
+     * @param reader     loader of the source.
      * @param out        output stream.
      * @param attributes names of the attributes that the format holds, or null for none.
      * @param held       features that the format holds.
      * @return mocked writer.
      */
-    private PointCloudWriter createWriter(final GeometryLoader loader, final OutputStream out,
+    private PointCloudWriter createWriter(final GeometryReader reader, final OutputStream out,
             final Set<String> attributes, final Set<GeometryFeature> held) {
-        return createWriter(loader, out, null, attributes, held);
+        return createWriter(reader, out, null, attributes, held);
     }
 
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param loader     loader of the source.
+     * @param reader     loader of the source.
      * @param out        output stream.
      * @param listener   listener, or null.
      * @param attributes names of the attributes that the format holds, or null for none.
      * @param held       features that the format holds.
      * @return mocked writer.
      */
-    private PointCloudWriter createWriter(final GeometryLoader loader, final OutputStream out,
+    private PointCloudWriter createWriter(final GeometryReader reader, final OutputStream out,
             final GeometryWriterListener listener, final Set<String> attributes, final Set<GeometryFeature> held) {
         final var writer = listener != null
                 ? mock(PointCloudWriter.class,
-                withSettings().useConstructor(loader, out, listener).defaultAnswer(CALLS_REAL_METHODS))
+                withSettings().useConstructor(reader, out, listener).defaultAnswer(CALLS_REAL_METHODS))
                 : mock(PointCloudWriter.class,
-                withSettings().useConstructor(loader, out).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, out).defaultAnswer(CALLS_REAL_METHODS));
         return record(writer, attributes, held);
     }
 
     /**
      * Creates a mocked writer to a file.
      *
-     * @param loader     loader of the source.
+     * @param reader     loader of the source.
      * @param output     output file.
      * @param listener   listener, or null.
      * @param attributes names of the attributes that the format holds, or null for none.
      * @param held       features that the format holds.
      * @return mocked writer.
      */
-    private PointCloudWriter createWriter(final GeometryLoader loader, final File output,
+    private PointCloudWriter createWriter(final GeometryReader reader, final File output,
             final GeometryWriterListener listener, final Set<String> attributes, final Set<GeometryFeature> held) {
         final var writer = listener != null
                 ? mock(PointCloudWriter.class,
-                withSettings().useConstructor(loader, output, listener).defaultAnswer(CALLS_REAL_METHODS))
+                withSettings().useConstructor(reader, output, listener).defaultAnswer(CALLS_REAL_METHODS))
                 : mock(PointCloudWriter.class,
-                withSettings().useConstructor(loader, output).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, output).defaultAnswer(CALLS_REAL_METHODS));
         return record(writer, attributes, held);
     }
 

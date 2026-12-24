@@ -16,9 +16,9 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.GeometryWriter;
-import com.irurueta.geometry.io.MaterialLoaderListener;
-import com.irurueta.geometry.io.OBJLoader;
-import com.irurueta.geometry.io.OBJMaterialLoader;
+import com.irurueta.geometry.io.MaterialReaderListener;
+import com.irurueta.geometry.io.OBJMaterialReader;
+import com.irurueta.geometry.io.OBJReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Behaviour that writers that keep the textures of their source (glTF, 3MF) share in the hooks
- * {@link GeometryWriter#defaultMaterialLoader(OBJLoader, String)} and
+ * {@link GeometryWriter#defaultMaterialReader(OBJReader, String)} and
  * {@link GeometryWriter#defaultReceivedTextureFile()}, so that it is not copied in each writer.
  */
 public final class WriterHooks {
@@ -45,10 +45,10 @@ public final class WriterHooks {
      * @param listener     listener of the material loader.
      * @return material loader, or null if the library cannot be resolved.
      */
-    public static OBJMaterialLoader materialLoader(final File objFile, final String path,
-                                            final MaterialLoaderListener listener) {
+    public static OBJMaterialReader materialReader(final File objFile, final String path,
+                                            final MaterialReaderListener listener) {
         try {
-            return new OBJMaterialLoader(resolveMaterialLibrary(objFile, path), listener);
+            return new OBJMaterialReader(resolveMaterialLibrary(objFile, path), listener);
         } catch (final IOException ex) {
             return null;
         }

@@ -296,7 +296,7 @@ class DXFEntityReaderTest {
     @ParameterizedTest
     @EnumSource(Encoding.class)
     void read_whenTriangle_returnsOneTriangle(final Encoding encoding) throws IOException, GeometryDataException {
-        final var chunks = load(entities(DXFTestFile.face("L1", TRIANGLE)), encoding);
+        final var chunks = read(entities(DXFTestFile.face("L1", TRIANGLE)), encoding);
 
         assertEquals(1, chunks.size());
         assertEquals("L1", chunks.get(0).getName());
@@ -316,7 +316,7 @@ class DXFEntityReaderTest {
     @EnumSource(Encoding.class)
     void read_whenQuadAndDegenerateQuad_returnsThreeTriangles(final Encoding encoding)
             throws IOException, GeometryDataException {
-        final var chunks = load(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", DEGENERATE_QUAD)),
+        final var chunks = read(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", DEGENERATE_QUAD)),
                 encoding);
 
         assertEquals(1, chunks.size());
@@ -331,7 +331,7 @@ class DXFEntityReaderTest {
      */
     @Test
     void read_whenConsecutiveQuadsShareAnEdge_joinsTheirVertices() throws IOException, GeometryDataException {
-        final var chunks = load(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", NEXT_QUAD)),
+        final var chunks = read(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", NEXT_QUAD)),
                 Encoding.TEXT);
 
         assertEquals(FOUR_TRIANGLES, triangles(chunks));
@@ -346,7 +346,7 @@ class DXFEntityReaderTest {
      */
     @Test
     void read_whenInterleavedLayers_returnsOneChunkForEachLayer() throws IOException, GeometryDataException {
-        final var chunks = load(entities(DXFTestFile.face("A", TRIANGLE) + DXFTestFile.face("B", TRIANGLE)
+        final var chunks = read(entities(DXFTestFile.face("A", TRIANGLE) + DXFTestFile.face("B", TRIANGLE)
                 + DXFTestFile.face("A", TRIANGLE)), Encoding.TEXT);
 
         assertEquals(2, chunks.size());
@@ -404,7 +404,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.face("off", TRIANGLE), DXFTestFile.face("rich", TRIANGLE),
                 DXFTestFile.face("Plain", TRIANGLE), DXFTestFile.face("Weird", TRIANGLE),
                 DXFTestFile.face("Missing", TRIANGLE), END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertColors(chunks, new int[]{RED, BLUE, LAYER_TRUE_COLOR, WHITE, WHITE, NONE});
     }
@@ -423,7 +423,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.face("L", TRIANGLE), "62 3", "420 1122867",
                 DXFTestFile.face("L", TRIANGLE), "62 999",
                 END, EOF);
-        final var chunks = load(content, Encoding.BINARY_NARROW);
+        final var chunks = read(content, Encoding.BINARY_NARROW);
 
         assertColors(chunks, new int[]{GREEN, RED, ENTITY_TRUE_COLOR});
         assertEquals(2, triangles(List.of(chunks.get(1))));
@@ -444,7 +444,7 @@ class DXFEntityReaderTest {
                 + faceVertex(new int[]{1, 2, 3, 4}) + faceVertex(new int[]{-1, 3, 4, 0})
                 + faceVertex(new int[]{1, -2, 0, 0}) + faceVertex(new int[]{4, 0, 0, 0})
                 + faceVertex(new int[]{0, 0, 0, 0}) + "0 SEQEND\n";
-        final var chunks = load(entities(body), encoding);
+        final var chunks = read(entities(body), encoding);
 
         assertEquals("P", chunks.get(0).getName());
         assertEquals(THREE_TRIANGLES, triangles(chunks));
@@ -464,7 +464,7 @@ class DXFEntityReaderTest {
                 + "0 POLYLINE\n8 0\n70 64\n" + vertex(new double[]{0, 0, 0}) + vertex(new double[]{1, 0, 0})
                 + vertex(new double[]{0, 1, 0}) + faceVertex(new int[]{1, 2, 3, 0})
                 + DXFTestFile.face("F", TRIANGLE);
-        final var chunks = load(entities(body), Encoding.TEXT);
+        final var chunks = read(entities(body), Encoding.TEXT);
 
         assertEquals(2, chunks.size());
         assertEquals(2, triangles(chunks));
@@ -479,7 +479,7 @@ class DXFEntityReaderTest {
                 + vertex(new double[]{1, 0, 0}) + vertex(new double[]{0, 1, 0})
                 + faceVertex(new int[]{1, 2, 4, 0}));
 
-        assertThrows(GeometryDataException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
@@ -493,7 +493,7 @@ class DXFEntityReaderTest {
     @EnumSource(Encoding.class)
     void read_whenMesh_returnsItsFaces(final Encoding encoding) throws IOException, GeometryDataException {
         final var content = entities(mesh(new int[]{4, 15}, new int[]{4, 0, 1, 2, 3, 3, 0, 2, 3, 2, 0, 1, 1, 2, 0}));
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertEquals("M", chunks.get(0).getName());
         assertEquals(THREE_TRIANGLES, triangles(chunks));
@@ -509,7 +509,7 @@ class DXFEntityReaderTest {
     @Test
     void read_whenMeshFaceHasManyCorners_triangulatesIt() throws IOException, GeometryDataException {
         final var content = entities(mesh(new int[]{6, 7}, new int[]{6, 0, 1, 3, 5, 4, 2}));
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(HEXAGON_TRIANGLES, triangles(chunks));
     }
@@ -526,7 +526,7 @@ class DXFEntityReaderTest {
         final var content = entities(mesh(new int[]{3, 4}, new int[]{3, 0, 1, 2})
                 + "94 1\n90 0\n90 1\n95 1\n140 1.0\n90 1\n91 1\n92 2\n90 0\n"
                 + "0 MESH\n8 M\n67 1\n92 3\n10 0.0\n20 0.0\n30 0.0\n93 4\n90 3\n90 0\n90 0\n90 0\n");
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(1, chunks.size());
         assertEquals(1, triangles(chunks));
@@ -544,11 +544,11 @@ class DXFEntityReaderTest {
         final var negativeCorners = entities(mesh(new int[]{3, 1}, new int[]{-1}));
         final var negativeVertices = entities(mesh(new int[]{-1, 0}, new int[0]));
 
-        assertThrows(GeometryDataException.class, () -> load(indexTooHigh, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(negativeIndex, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(truncatedList, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(negativeCorners, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(negativeVertices, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(indexTooHigh, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeIndex, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(truncatedList, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeCorners, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeVertices, Encoding.TEXT));
     }
 
     /**
@@ -568,7 +568,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("b", ORIGIN, "41 2.0", "42 3.0", "43 4.0"),
                 DXFTestFile.insert("B", ORIGIN, "50 90.0"),
                 END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertBounds(chunks, new float[][]{{9, 20, 30, 10, 21, 30}, {-2, 0, 0, 0, 3, 0}, {-1, -1, 0, 0, 0, 0}});
     }
@@ -583,7 +583,7 @@ class DXFEntityReaderTest {
     void read_whenInsertIsMirrored_keepsTheOrientationOfTheFaces() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("B", ORIGIN, DXFTestFile.face("0", TRIANGLE)),
                 END, ENTITIES, DXFTestFile.insert("B", ORIGIN, "41 -1.0"), END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertBounds(chunks, new float[][]{{-1, 0, 0, 0, 1, 0}});
         assertTrue(signedAreaZ(chunks.get(0)) > 0.0f);
@@ -602,7 +602,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("B", ORIGIN, "70 2", "71 3", "44 5.0", "45 7.0"),
                 DXFTestFile.insert("B", ORIGIN, "70 2", "44 5.0", "50 90.0"),
                 END, EOF);
-        final var chunks = load(content, Encoding.BINARY_WIDE);
+        final var chunks = read(content, Encoding.BINARY_WIDE);
 
         assertEquals(ARRAY_CHUNKS, chunks.size());
         assertBounds(chunks, new float[][]{
@@ -624,7 +624,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("B", ORIGIN, "210 1.0", "220 0.0", "230 0.0"),
                 DXFTestFile.insert("B", ORIGIN, "210 0.0", "220 0.0", "230 0.0"),
                 END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(THREE_CHUNKS, chunks.size());
         assertBounds(chunks, new float[][]{{-2, 2, -3, -1, 3, -3}, {0, 0, 0, 0, 1, 1}, {0, 0, 0, 1, 1, 0}});
@@ -650,7 +650,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("OUTER", new double[]{0, 30, 0}),
                 byBlockFace,
                 END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(NESTED_CHUNKS, chunks.size());
         assertColors(chunks, new int[]{NONE, GREEN, GREEN, RED, RED, NONE, NONE});
@@ -672,7 +672,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.block("EMPTY", ORIGIN, ""), END,
                 ENTITIES, DXFTestFile.insert("NOPE", ORIGIN), DXFTestFile.insert("EMPTY", ORIGIN), END, EOF);
 
-        assertEquals(0, load(content, Encoding.TEXT).size());
+        assertEquals(0, read(content, Encoding.TEXT).size());
     }
 
     /**
@@ -687,8 +687,8 @@ class DXFEntityReaderTest {
         final var self = DXFTestFile.of(BLOCKS, DXFTestFile.block("S", ORIGIN, DXFTestFile.insert("S", ORIGIN)), END,
                 ENTITIES, DXFTestFile.insert("S", ORIGIN), END, EOF);
 
-        assertThrows(GeometryDataException.class, () -> load(content, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(self, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(self, Encoding.TEXT));
     }
 
     /**
@@ -699,8 +699,8 @@ class DXFEntityReaderTest {
      */
     @Test
     void read_whenInsertsAreNestedTooDeeply_throwsGeometryDataException() throws IOException, GeometryDataException {
-        assertEquals(1, load(chain(DEEP_ENOUGH), Encoding.TEXT).size());
-        assertThrows(GeometryDataException.class, () -> load(chain(TOO_DEEP), Encoding.TEXT));
+        assertEquals(1, read(chain(DEEP_ENOUGH), Encoding.TEXT).size());
+        assertThrows(GeometryDataException.class, () -> read(chain(TOO_DEEP), Encoding.TEXT));
     }
 
     /**
@@ -711,7 +711,7 @@ class DXFEntityReaderTest {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("E", ORIGIN, ""), END, ENTITIES,
                 DXFTestFile.insert("E", ORIGIN, "70 2000", "71 1000"), END, EOF);
 
-        assertThrows(GeometryDataException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
@@ -735,7 +735,7 @@ class DXFEntityReaderTest {
                 "0 INSERT", "2 X", "67 1",
                 "0 TEXT", "1 hello",
                 END, "0 SECTION", "2 OBJECTS", "0 DICTIONARY", END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertEquals(1, chunks.size());
         assertEquals(1, triangles(chunks));
@@ -753,9 +753,9 @@ class DXFEntityReaderTest {
         final var closed = DXFTestFile.of(ENTITIES, DXFTestFile.face("0", TRIANGLE), END);
         final var open = DXFTestFile.of(ENTITIES, DXFTestFile.face("0", TRIANGLE));
 
-        assertEquals(1, load(closed, Encoding.TEXT).size());
-        assertThrows(GeometryDataException.class, () -> load(open, Encoding.TEXT));
-        assertThrows(GeometryDataException.class, () -> load(open, Encoding.BINARY_WIDE));
+        assertEquals(1, read(closed, Encoding.TEXT).size());
+        assertThrows(GeometryDataException.class, () -> read(open, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(open, Encoding.BINARY_WIDE));
     }
 
     /**
@@ -789,7 +789,7 @@ class DXFEntityReaderTest {
     void read_whenFaceHasTwoCorners_throwsGeometryDataException() {
         final var content = entities(DXFTestFile.face("0", new double[]{0, 0, 0, 1, 0, 0}));
 
-        assertThrows(GeometryDataException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
@@ -1011,7 +1011,7 @@ class DXFEntityReaderTest {
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file is malformed.
      */
-    private List<DataChunk> load(final DXFTestFile content, final Encoding encoding)
+    private List<DataChunk> read(final DXFTestFile content, final Encoding encoding)
             throws IOException, GeometryDataException {
         final var file = content.write(folder, "test-" + System.nanoTime() + ".dxf", encoding);
         final var streamed = readFile(file, false);

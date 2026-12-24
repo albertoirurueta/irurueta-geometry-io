@@ -32,7 +32,7 @@ import java.util.EnumSet;
  * The output is a file, because the header of version 3 is completed at the end of the writing. Version 3 (the default)
  * chooses 16 or 32-bit indices for each chunk, stores materials and textures once and supports both byte orders.
  * Version 2 is kept to write files for old readers, and it fails with a {@link GeometryDataException} when a chunk has
- * more than {@link GeometryLoader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
+ * more than {@link GeometryReader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
  * <p>
  * The file can not be the one that the loader is reading.
  */
@@ -149,24 +149,24 @@ public class BinaryWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
-    public BinaryWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public BinaryWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where trans-coded data will be written to. It is truncated if it exists.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public BinaryWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public BinaryWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
@@ -196,7 +196,7 @@ public class BinaryWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && file != null;
+        return reader != null && file != null;
     }
 
     /**
@@ -287,7 +287,7 @@ public class BinaryWriter extends GeometryWriter {
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
 
         checkCanWrite();
-        if (isLoaderFile(file)) {
+        if (isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -361,7 +361,7 @@ public class BinaryWriter extends GeometryWriter {
         try (var writer = new BinaryV3Writer(file, order, checksumEnabled)) {
             v3Writer = writer;
 
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {
@@ -398,7 +398,7 @@ public class BinaryWriter extends GeometryWriter {
             // write version
             dataStream.writeByte(VERSION_2);
 
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {
@@ -796,16 +796,16 @@ public class BinaryWriter extends GeometryWriter {
             throw new GeometryDataException("Binary version 2 only stores indexed triangles or non-indexed points, not "
                     + type + (indices != null ? " with indices" : " without indices") + WRITE_VERSION_3_HINT);
         }
-        if (coords != null && coords.length / XYZ > GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {
+        if (coords != null && coords.length / XYZ > GeometryReader.MAX_VERTICES_16_BIT_INDICES) {
             throw new GeometryDataException("Binary version 2 stores indices in 16 bits, so a chunk cannot have "
                     + "more than "
-                    + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + " vertices; write version 3 instead");
+                    + GeometryReader.MAX_VERTICES_16_BIT_INDICES + " vertices; write version 3 instead");
         }
         if (indices != null) {
             for (final var index : indices) {
-                if (index < 0 || index > GeometryLoader.MAX_VERTICES_16_BIT_INDICES) {
+                if (index < 0 || index > GeometryReader.MAX_VERTICES_16_BIT_INDICES) {
                     throw new GeometryDataException("Binary version 2 stores indices in 16 bits, so an index cannot "
-                            + "exceed " + GeometryLoader.MAX_VERTICES_16_BIT_INDICES + WRITE_VERSION_3_HINT);
+                            + "exceed " + GeometryReader.MAX_VERTICES_16_BIT_INDICES + WRITE_VERSION_3_HINT);
                 }
             }
         }

@@ -216,47 +216,47 @@ public class OBJWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param file   file where the OBJ is written. The material library and the textures are written to its folder.
      */
-    public OBJWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public OBJWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param file     file where the OBJ is written. The material library and the textures are written to its folder.
      * @param listener listener notified of the writing process.
      */
-    public OBJWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public OBJWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader loader of the mesh to be written.
      * @param stream stream where the OBJ is written. It is flushed but not closed.
      */
-    public OBJWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public OBJWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   loader of the mesh to be written.
      * @param stream   stream where the OBJ is written. It is flushed but not closed.
      * @param listener listener notified of the writing process. To write the material library and the textures it
      *                 must be an {@link OBJWriterListener}.
      */
-    public OBJWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public OBJWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -276,7 +276,7 @@ public class OBJWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -368,7 +368,7 @@ public class OBJWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
 
@@ -415,16 +415,16 @@ public class OBJWriter extends GeometryWriter {
     /**
      * Gets the loader of the material library of the source, which is searched in its folder.
      *
-     * @param sourceLoader loader of the source OBJ.
+     * @param sourceReader loader of the source OBJ.
      * @param path         path of the library, as written in the source.
      * @return loader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        final var library = WriterHooks.resolveMaterialLibrary(sourceLoader.file, path);
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        final var library = WriterHooks.resolveMaterialLibrary(sourceReader.file, path);
         sourceLibraries.add(library);
         try {
-            return new OBJMaterialLoader(library, (MaterialLoaderListener) getInternalListeners());
+            return new OBJMaterialReader(library, (MaterialReaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;
         }
@@ -449,7 +449,7 @@ public class OBJWriter extends GeometryWriter {
      */
     @Override
     File defaultReceivedTextureFile() {
-        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+        return reader instanceof ThreeMFReader && file != null && textureCopyEnabled
                 ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
@@ -495,7 +495,7 @@ public class OBJWriter extends GeometryWriter {
         materialWriter = new OBJMaterialWriter(textureOutput::nameOf);
 
         // textures are provided while loading
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         checkLibraryTarget();
 
@@ -825,7 +825,7 @@ public class OBJWriter extends GeometryWriter {
         if (file.getName().equalsIgnoreCase(getMaterialLibraryName())) {
             throw new IOException("The material library would overwrite the output file");
         }
-        if (isLoaderFile(libraryFile())) {
+        if (isReaderFile(libraryFile())) {
             throw new IOException("The material library would overwrite the file read by the loader");
         }
     }

@@ -103,48 +103,48 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the mesh is written.
      */
-    protected AbstractStagedMeshWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    protected AbstractStagedMeshWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    protected AbstractStagedMeshWriter(final GeometryLoader loader, final File file,
+    protected AbstractStagedMeshWriter(final GeometryReader reader, final File file,
                                        final GeometryWriterListener listener) {
-        super(loader, null, listener);
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the mesh is written.
      */
-    protected AbstractStagedMeshWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    protected AbstractStagedMeshWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         file = null;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    protected AbstractStagedMeshWriter(final GeometryLoader loader, final OutputStream stream,
+    protected AbstractStagedMeshWriter(final GeometryReader reader, final OutputStream stream,
                                        final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
         file = null;
     }
 
@@ -164,7 +164,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -203,7 +203,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException("The output file is the file read by the loader");
         }
         runWriting(() -> StagedWriting.run(file, stream, temporaryFolder, TEMPORARY_PREFIX, this::stage,
@@ -253,9 +253,9 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
      * @throws IOException     if the file cannot be opened.
      * @throws LockedException never, as the loader is new.
      */
-    static BinaryLoader openStaged(final File staged) throws IOException, LockedException {
-        final var result = new BinaryLoader(staged);
-        result.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);
+    static BinaryReader openStaged(final File staged) throws IOException, LockedException {
+        final var result = new BinaryReader(staged);
+        result.setMaxVerticesInChunk(GeometryReader.UNLIMITED_VERTICES);
         return result;
     }
 
@@ -346,7 +346,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
             NotAvailableException {
         final var summary = new MeshSummary();
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
-            final var iter = loader.load();
+            final var iter = reader.read();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 if (listener != null) {

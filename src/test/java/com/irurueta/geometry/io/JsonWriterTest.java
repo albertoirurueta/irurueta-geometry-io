@@ -223,12 +223,12 @@ class JsonWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLoaderAndStream_hasExpectedState() throws IOException {
+    void constructor_whenReaderAndStream_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
 
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
@@ -251,13 +251,13 @@ class JsonWriterTest {
      * @throws IOException if an I/O error occurs.
      */
     @Test
-    void constructor_whenLoaderStreamAndListener_hasExpectedState() throws IOException {
+    void constructor_whenReaderStreamAndListener_hasExpectedState() throws IOException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
         final var listener = mock(JsonWriterListener.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream, listener);
+            final var writer = new JsonWriter(reader, outStream, listener);
 
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
@@ -280,10 +280,10 @@ class JsonWriterTest {
     @Test
     void setCharset_whenNotLocked_setsCharset() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             assertNull(writer.getCharset());
             assertTrue(writer.isDefaultCharsetBeingUsed());
 
@@ -306,10 +306,10 @@ class JsonWriterTest {
     @Test
     void setEmbedTexturedEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             assertEquals(JsonWriter.DEFAULT_EMBED_TEXTURES, writer.isEmbedTexturesEnabled());
 
             writer.setEmbedTexturedEnabled(!JsonWriter.DEFAULT_EMBED_TEXTURES);
@@ -330,10 +330,10 @@ class JsonWriterTest {
     @Test
     void setRemoteTextureUrlEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             assertEquals(JsonWriter.DEFAULT_USE_REMOTE_TEXTURE_URL, writer.isRemoteTextureUrlEnabled());
 
             writer.setRemoteTextureUrlEnabled(!JsonWriter.DEFAULT_USE_REMOTE_TEXTURE_URL);
@@ -354,10 +354,10 @@ class JsonWriterTest {
     @Test
     void setRemoteTextureIdEnabled_whenNotLocked_setsValue() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             assertEquals(JsonWriter.DEFAULT_USE_REMOTE_TEXTURE_ID, writer.isRemoteTextureIdEnabled());
 
             writer.setRemoteTextureIdEnabled(!JsonWriter.DEFAULT_USE_REMOTE_TEXTURE_ID);
@@ -378,11 +378,11 @@ class JsonWriterTest {
     @Test
     void setListener_whenNotLocked_setsListener() throws IOException, LockedException {
         final var outF = tempDir.resolve("booksBinary.json").toFile();
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
         final var listener = mock(JsonWriterListener.class);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             assertNull(writer.getListener());
 
             writer.setListener(listener);
@@ -414,14 +414,14 @@ class JsonWriterTest {
             LockedException, GeometryDataException, NotReadyException {
         final var source = TestFiles.get(inputFile);
         final var outF = tempDir.resolve(source.getName() + ".json").toFile();
-        final var loader = createLoader(source);
+        final var reader = createReader(source);
         final var listener = createListener(source.getParentFile().toPath());
         final var lockFailures = new ArrayList<AssertionError>();
         final var progresses = new ArrayList<Float>();
         observeNotifications(listener, lockFailures, progresses);
 
         try (final var outStream = new FileOutputStream(outF)) {
-            final var writer = new JsonWriter(loader, outStream);
+            final var writer = new JsonWriter(reader, outStream);
             writer.setListener(listener);
             writer.setEmbedTexturedEnabled(true);
             writer.setRemoteTextureUrlEnabled(true);
@@ -448,9 +448,9 @@ class JsonWriterTest {
      */
     @Test
     void write_whenStreamIsNull_throwsNotReadyException() throws IOException {
-        final var loader = new PLYLoader(TestFiles.get(PLY_FILE));
+        final var reader = new PLYReader(TestFiles.get(PLY_FILE));
 
-        final var writer = new JsonWriter(loader, null);
+        final var writer = new JsonWriter(reader, null);
 
         assertFalse(writer.isReady());
         assertThrows(NotReadyException.class, writer::write);
@@ -460,7 +460,7 @@ class JsonWriterTest {
      * Checks that a writer without loader is not ready and cannot write.
      */
     @Test
-    void write_whenLoaderIsNull_throwsNotReadyException() {
+    void write_whenReaderIsNull_throwsNotReadyException() {
         final var writer = new JsonWriter(null, new ByteArrayOutputStream());
 
         assertFalse(writer.isReady());
@@ -482,7 +482,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.write();
 
         assertTrue(out.size() > 0);
@@ -508,7 +508,7 @@ class JsonWriterTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out);
+        final var writer = new JsonWriter(new OBJReader(objFile), out);
         writer.write();
 
         assertTrue(out.size() > 0);
@@ -530,7 +530,7 @@ class JsonWriterTest {
         doReturn(null).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = new ByteArrayOutputStream();
 
-        new JsonWriter(new OBJLoader(objFile), out, listener).write();
+        new JsonWriter(new OBJReader(objFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -552,7 +552,7 @@ class JsonWriterTest {
         doReturn(tempDir.resolve("missing.mtl").toFile()).when(listener).onMaterialFileRequested(any(), anyString());
         final var out = new ByteArrayOutputStream();
 
-        new JsonWriter(new OBJLoader(objFile), out, listener).write();
+        new JsonWriter(new OBJReader(objFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertEquals(0, count(listener, ON_VALIDATE_TEXTURE));
@@ -573,7 +573,7 @@ class JsonWriterTest {
             texture.setValid(false);
             return new File(tempDir.toFile(), new File(texture.getFileName()).getName());
         }).when(listener).onValidateTexture(any(), any());
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(), listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(), listener);
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -600,7 +600,7 @@ class JsonWriterTest {
             return null;
         }).when(listener).onValidateTexture(any(), any());
 
-        new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(), listener).write();
+        new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
         assertEquals(0, count(listener, ON_DID_VALIDATE_TEXTURE));
@@ -621,7 +621,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        new JsonWriter(new BinaryLoader(binaryFile), out, listener).write();
+        new JsonWriter(new BinaryReader(binaryFile), out, listener).write();
 
         assertTrue(out.size() > 0);
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
@@ -644,7 +644,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureReceived(any(), anyInt(), anyInt());
 
-        new JsonWriter(new BinaryLoader(binaryFile), new ByteArrayOutputStream(), listener).write();
+        new JsonWriter(new BinaryReader(binaryFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_RECEIVED) > 0);
         verify(listener, never()).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
@@ -665,7 +665,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         doReturn(null).when(listener).onTextureDataAvailable(any(), any(), anyInt(), anyInt());
 
-        new JsonWriter(new BinaryLoader(binaryFile), new ByteArrayOutputStream(), listener).write();
+        new JsonWriter(new BinaryReader(binaryFile), new ByteArrayOutputStream(), listener).write();
 
         assertTrue(count(listener, ON_TEXTURE_DATA_AVAILABLE) > 0);
         verify(listener, never()).onTextureDataProcessed(any(), any(), anyInt(), anyInt());
@@ -687,7 +687,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         doReturn(tempDir.resolve("missing.jpg").toFile()).when(listener)
                 .onTextureDataAvailable(any(), any(), anyInt(), anyInt());
-        final var writer = new JsonWriter(new BinaryLoader(binaryFile), new ByteArrayOutputStream(), listener);
+        final var writer = new JsonWriter(new BinaryReader(binaryFile), new ByteArrayOutputStream(), listener);
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -708,7 +708,7 @@ class JsonWriterTest {
         final var binaryFile = createBinaryWithTextures();
         final var out = new ByteArrayOutputStream();
 
-        new JsonWriter(new BinaryLoader(binaryFile), out).write();
+        new JsonWriter(new BinaryReader(binaryFile), out).write();
 
         assertTrue(out.size() > 0);
     }
@@ -725,7 +725,7 @@ class JsonWriterTest {
         doThrow(new IOException()).when(stream).write(anyInt());
         doThrow(new IOException()).when(stream).write(any(byte[].class), anyInt(), anyInt());
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), stream);
+        final var writer = new JsonWriter(new OBJReader(objFile), stream);
 
         assertThrows(IOException.class, writer::write);
     }
@@ -742,24 +742,24 @@ class JsonWriterTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"obj", "ply", "stl", "bin"})
-    void write_whenFailsWithPendingChunks_unlocksWriterAndLoader(final String extension) throws IOException,
+    void write_whenFailsWithPendingChunks_unlocksWriterAndReader(final String extension) throws IOException,
             LockedException, GeometryDataException, NotReadyException {
         final var file = TwoTrianglesTestFiles.create(tempDir, extension);
         final var expected = new ByteArrayOutputStream();
-        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
-            new JsonWriter(loader, expected).write();
+        try (final var reader = TwoTrianglesTestFiles.createReader(file)) {
+            new JsonWriter(reader, expected).write();
         }
         final var failingStream = mock(OutputStream.class);
         doThrow(new IOException()).when(failingStream).write(any(byte[].class), anyInt(), anyInt());
 
-        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
-            final var writer = new JsonWriter(loader, failingStream);
+        try (final var reader = TwoTrianglesTestFiles.createReader(file)) {
+            final var writer = new JsonWriter(reader, failingStream);
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
-            assertFalse(loader.isLocked());
+            assertFalse(reader.isLocked());
 
             final var stream = new ByteArrayOutputStream();
-            new JsonWriter(loader, stream).write();
+            new JsonWriter(reader, stream).write();
 
             final var json = stream.toString(StandardCharsets.UTF_8);
             assertEquals(expected.toString(StandardCharsets.UTF_8), json);
@@ -776,17 +776,17 @@ class JsonWriterTest {
      * @throws NotReadyException     never, as the loader is ready.
      */
     @Test
-    void write_whenLoaderIsLocked_keepsItLockedAndUnlocksWriter() throws IOException, LockedException,
+    void write_whenReaderIsLocked_keepsItLockedAndUnlocksWriter() throws IOException, LockedException,
             GeometryDataException, NotReadyException {
         final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
-        try (final var loader = new OBJLoader(file)) {
-            loader.load();
-            final var writer = new JsonWriter(loader, new ByteArrayOutputStream());
+        try (final var reader = new OBJReader(file)) {
+            reader.read();
+            final var writer = new JsonWriter(reader, new ByteArrayOutputStream());
 
             assertThrows(GeometryDataException.class, writer::write);
 
             assertFalse(writer.isLocked());
-            assertTrue(loader.isLocked());
+            assertTrue(reader.isLocked());
         }
     }
 
@@ -799,7 +799,7 @@ class JsonWriterTest {
     void write_whenMeshContentIsMalformed_throwsException() throws IOException {
         final var objFile = createObjWithAllTextureMaps(MALFORMED_OBJ_LINES);
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream());
 
         assertThrows(Exception.class, writer::write);
     }
@@ -818,7 +818,7 @@ class JsonWriterTest {
         final var objFile = createObjWithAllTextureMaps(NON_FINITE_OBJ_LINES);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out);
+        final var writer = new JsonWriter(new OBJReader(objFile), out);
         writer.setVersion(JsonWriter.VERSION_1);
         writer.setCharset(StandardCharsets.UTF_8);
         writer.write();
@@ -843,7 +843,7 @@ class JsonWriterTest {
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setVersion(JsonWriter.VERSION_1);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
@@ -875,7 +875,7 @@ class JsonWriterTest {
         doReturn(null).when(listener).onRemoteTextureIdRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
         writer.write();
@@ -901,7 +901,7 @@ class JsonWriterTest {
         final var out = new ByteArrayOutputStream();
         Files.delete(tempDir.resolve(TEXTURE_NAME));
 
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setEmbedTexturedEnabled(true);
 
         // texture cannot be read and the material loader reports it as invalid
@@ -1149,7 +1149,7 @@ class JsonWriterTest {
         final var second = createTriangleChunk();
         second.setMaterial(new OBJMaterial("wood"));
         final var listener = mock(JsonWriterListener.class);
-        final var writer = new JsonWriter(createLoader(first, second), new ByteArrayOutputStream(), listener);
+        final var writer = new JsonWriter(createReader(first, second), new ByteArrayOutputStream(), listener);
 
         writer.write();
 
@@ -1165,7 +1165,7 @@ class JsonWriterTest {
      */
     @Test
     void write_whenChunkIsPlain_reportsNothing() throws Exception {
-        final var writer = new JsonWriter(createLoader(createTriangleChunk()), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(createTriangleChunk()), new ByteArrayOutputStream());
 
         writer.write();
 
@@ -1183,7 +1183,7 @@ class JsonWriterTest {
         chunk.setName(CHUNK_NAME);
         chunk.setSecondTextureCoordinatesData(new float[]{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f});
         chunk.setTransform(createTranslation());
-        final var writer = new JsonWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(chunk), new ByteArrayOutputStream());
 
         writer.write();
 
@@ -1199,15 +1199,15 @@ class JsonWriterTest {
     void write_whenStrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
         final var chunk = createTriangleChunk();
         chunk.setMaterial(new OBJMaterial("steel"));
-        final var loader = createLoader(chunk);
-        final var writer = new JsonWriter(loader, new ByteArrayOutputStream());
+        final var reader = createReader(chunk);
+        final var writer = new JsonWriter(reader, new ByteArrayOutputStream());
         writer.setStrict(true);
 
         final var ex = assertThrows(LostDataException.class, writer::write);
 
         assertEquals(GeometryFeature.MATERIAL_NAMES, ex.getFeature());
         assertFalse(writer.isLocked());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
     }
 
     /**
@@ -1266,7 +1266,7 @@ class JsonWriterTest {
     @Test
     void write_whenStrictAndTexturesNotStored_throwsLostDataException() throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(),
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(),
                 createListener(tempDir));
         writer.setEmbedTexturedEnabled(false);
         writer.setStrict(true);
@@ -1284,7 +1284,7 @@ class JsonWriterTest {
      */
     @Test
     void constructor_whenCreated_usesDefaultVersionAndArrays() throws Exception {
-        final var writer = new JsonWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(), new ByteArrayOutputStream());
 
         assertEquals(JsonWriter.DEFAULT_VERSION, writer.getVersion());
         assertEquals(JsonWriter.VERSION_2, writer.getVersion());
@@ -1299,7 +1299,7 @@ class JsonWriterTest {
      */
     @Test
     void setVersion_whenSupportedVersion_setsVersion() throws Exception {
-        final var writer = new JsonWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(), new ByteArrayOutputStream());
 
         writer.setVersion(JsonWriter.VERSION_1);
         assertEquals(JsonWriter.VERSION_1, writer.getVersion());
@@ -1314,7 +1314,7 @@ class JsonWriterTest {
      */
     @Test
     void setVersion_whenUnsupportedVersion_throwsIllegalArgumentException() throws Exception {
-        final var writer = new JsonWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(0));
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(JsonWriter.VERSION_2 + 1));
@@ -1328,7 +1328,7 @@ class JsonWriterTest {
      */
     @Test
     void setBase64ArraysEnabled_whenNotLocked_setsValue() throws Exception {
-        final var writer = new JsonWriter(createLoader(), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(), new ByteArrayOutputStream());
 
         writer.setBase64ArraysEnabled(true);
         assertTrue(writer.isBase64ArraysEnabled());
@@ -1374,7 +1374,7 @@ class JsonWriterTest {
     @Test
     void write_whenVersion1AndBase64Arrays_ignoresOption() throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(createLoader(createTriangleChunk()), out);
+        final var writer = new JsonWriter(createReader(createTriangleChunk()), out);
         writer.setVersion(JsonWriter.VERSION_1);
         writer.setBase64ArraysEnabled(true);
         writer.write();
@@ -1393,7 +1393,7 @@ class JsonWriterTest {
         final var chunk = new DataChunk();
         chunk.setName("caf\u00e9");
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(createLoader(chunk), out);
+        final var writer = new JsonWriter(createReader(chunk), out);
         writer.setCharset(StandardCharsets.UTF_8);
         writer.write();
 
@@ -1408,15 +1408,15 @@ class JsonWriterTest {
     @Test
     void write_whenVersion2AndCharsetIsNotUtf8_throwsGeometryDataExceptionWithoutWriting() throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var loader = createLoader(createTriangleChunk());
-        final var writer = new JsonWriter(loader, out);
+        final var reader = createReader(createTriangleChunk());
+        final var writer = new JsonWriter(reader, out);
         writer.setCharset(StandardCharsets.ISO_8859_1);
 
         assertThrows(GeometryDataException.class, writer::write);
 
         assertEquals(0, out.size());
         assertFalse(writer.isLocked());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
     }
 
     /**
@@ -1428,7 +1428,7 @@ class JsonWriterTest {
     void write_whenVersion2AndMaterialHasName_reportsMaterialNamesAsLost() throws Exception {
         final var chunk = createTriangleChunk();
         chunk.setMaterial(new OBJMaterial("steel"));
-        final var writer = new JsonWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(chunk), new ByteArrayOutputStream());
 
         writer.write();
 
@@ -1444,15 +1444,15 @@ class JsonWriterTest {
     void write_whenVersion2StrictAndFeatureLost_throwsLostDataExceptionAndUnlocks() throws Exception {
         final var chunk = createTriangleChunk();
         chunk.setMaterial(new OBJMaterial("steel"));
-        final var loader = createLoader(chunk);
-        final var writer = new JsonWriter(loader, new ByteArrayOutputStream());
+        final var reader = createReader(chunk);
+        final var writer = new JsonWriter(reader, new ByteArrayOutputStream());
         writer.setStrict(true);
 
         final var ex = assertThrows(LostDataException.class, writer::write);
 
         assertEquals(GeometryFeature.MATERIAL_NAMES, ex.getFeature());
         assertFalse(writer.isLocked());
-        verify(loader).abandonLoading();
+        verify(reader).abandonReading();
     }
 
     /**
@@ -1463,7 +1463,7 @@ class JsonWriterTest {
     @Test
     void write_whenVersion2StrictAndTexturesNotStored_throwsLostDataException() throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(),
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(),
                 createListener(tempDir));
         writer.setEmbedTexturedEnabled(false);
         writer.setStrict(true);
@@ -1543,7 +1543,7 @@ class JsonWriterTest {
         doReturn(null).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
         doReturn(null).when(listener).onRemoteTextureIdRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
         writer.write();
@@ -1563,7 +1563,7 @@ class JsonWriterTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var listener = createListener(tempDir);
         Files.delete(tempDir.resolve(TEXTURE_NAME));
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(), listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(), listener);
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -1577,19 +1577,19 @@ class JsonWriterTest {
      * @throws Exception if the test setup fails.
      */
     @Test
-    void write_whenVersion2StreamFails_unlocksWriterAndLoader() throws Exception {
+    void write_whenVersion2StreamFails_unlocksWriterAndReader() throws Exception {
         final var file = TwoTrianglesTestFiles.create(tempDir, "obj");
         final var failingStream = mock(OutputStream.class);
         doThrow(new IOException()).when(failingStream).write(any(byte[].class), anyInt(), anyInt());
 
-        try (final var loader = TwoTrianglesTestFiles.createLoader(file)) {
-            final var writer = new JsonWriter(loader, failingStream);
+        try (final var reader = TwoTrianglesTestFiles.createReader(file)) {
+            final var writer = new JsonWriter(reader, failingStream);
             assertThrows(IOException.class, writer::write);
             assertFalse(writer.isLocked());
-            assertFalse(loader.isLocked());
+            assertFalse(reader.isLocked());
 
             final var stream = new ByteArrayOutputStream();
-            new JsonWriter(loader, stream).write();
+            new JsonWriter(reader, stream).write();
 
             final var json = stream.toString(StandardCharsets.UTF_8);
             assertEquals(2, json.split("\"indices\"", -1).length - 1);
@@ -1606,7 +1606,7 @@ class JsonWriterTest {
     void write_whenVersion2AndChunkIsInconsistent_throwsGeometryDataExceptionAndUnlocks() throws Exception {
         final var chunk = createTriangleChunk();
         chunk.setColorData(new short[]{1, 2, 3, 4});
-        final var writer = new JsonWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new JsonWriter(createReader(chunk), new ByteArrayOutputStream());
 
         assertThrows(GeometryDataException.class, writer::write);
 
@@ -1649,7 +1649,7 @@ class JsonWriterTest {
     void write_whenVersion1AndImageIsLargerThanOneBlock_embedsWholeImage() throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, createListener(tempDir));
+        final var writer = new JsonWriter(new OBJReader(objFile), out, createListener(tempDir));
         writer.setVersion(JsonWriter.VERSION_1);
         writer.write();
 
@@ -1688,8 +1688,8 @@ class JsonWriterTest {
     void write_whenStrictAndJsonSourceHasRemoteTextures_doesNotLoseTextures() throws Exception {
         final var source = writeTexturedObjV2(false, true, false);
         final var out = new ByteArrayOutputStream();
-        try (final var loader = jsonLoader(source)) {
-            final var writer = new JsonWriter(loader, out);
+        try (final var reader = jsonReader(source)) {
+            final var writer = new JsonWriter(reader, out);
             writer.setStrict(true);
             writer.write();
 
@@ -1748,8 +1748,8 @@ class JsonWriterTest {
     void write_whenJsonSourceHasEmbeddedTexturesAndNoEmbedding_losesTextures(final boolean strict)
             throws Exception {
         final var source = writeTexturedObjV2(true, false, false);
-        try (final var loader = jsonLoader(source)) {
-            final var writer = new JsonWriter(loader, new ByteArrayOutputStream(), createListener(tempDir));
+        try (final var reader = jsonReader(source)) {
+            final var writer = new JsonWriter(reader, new ByteArrayOutputStream(), createListener(tempDir));
             writer.setEmbedTexturedEnabled(false);
             writer.setStrict(strict);
             if (strict) {
@@ -1779,8 +1779,8 @@ class JsonWriterTest {
                 + "\"data\":\"AAAA\"}],\"chunks\":[]}";
         final var listener = createListener(tempDir);
         final var out = new ByteArrayOutputStream();
-        try (final var loader = jsonLoader(source)) {
-            final var writer = new JsonWriter(loader, out, listener);
+        try (final var reader = jsonReader(source)) {
+            final var writer = new JsonWriter(reader, out, listener);
             writer.setVersion(version);
             writer.setEmbedTexturedEnabled(embed);
             writer.setStrict(true);
@@ -1813,7 +1813,7 @@ class JsonWriterTest {
         final var chunk = createTriangleChunk();
         chunk.setMaterial(material);
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(createLoader(chunk), out);
+        final var writer = new JsonWriter(createReader(chunk), out);
         writer.setVersion(version);
 
         writer.write();
@@ -1823,8 +1823,8 @@ class JsonWriterTest {
         assertTrue(json.contains("\"diffuseColor\":[1,255,2]"));
         assertTrue(json.contains("\"specularColor\":[1,2,255]"));
         assertTrue(json.contains("\"transparency\":255"));
-        try (final var loader = jsonLoader(json)) {
-            assertEquals(JsonText.MAX_UNSIGNED_BYTE, loader.load().next().getMaterial().getAmbientRedColor());
+        try (final var reader = jsonReader(json)) {
+            assertEquals(JsonText.MAX_UNSIGNED_BYTE, reader.read().next().getMaterial().getAmbientRedColor());
         }
     }
 
@@ -1838,7 +1838,7 @@ class JsonWriterTest {
      */
     private static String writeV2(final boolean base64, final DataChunk... chunks) throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(createLoader(chunks), out);
+        final var writer = new JsonWriter(createReader(chunks), out);
         writer.setBase64ArraysEnabled(base64);
         writer.write();
         return out.toString(StandardCharsets.UTF_8);
@@ -1857,7 +1857,7 @@ class JsonWriterTest {
             throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, createListener(tempDir));
+        final var writer = new JsonWriter(new OBJReader(objFile), out, createListener(tempDir));
         writer.setEmbedTexturedEnabled(embed);
         writer.setRemoteTextureUrlEnabled(remoteUrl);
         writer.setRemoteTextureIdEnabled(remoteId);
@@ -1878,7 +1878,7 @@ class JsonWriterTest {
         doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureUrlRequested(any(), any(), any());
         doReturn(RAW_REMOTE_VALUE).when(listener).onRemoteTextureIdRequested(any(), any(), any());
         final var out = new ByteArrayOutputStream();
-        final var writer = new JsonWriter(new OBJLoader(objFile), out, listener);
+        final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setVersion(version);
         writer.setRemoteTextureUrlEnabled(true);
         writer.setRemoteTextureIdEnabled(true);
@@ -1898,7 +1898,7 @@ class JsonWriterTest {
     private JsonWriter writeTexturedObj(final boolean embed, final boolean remoteUrl, final boolean remoteId)
             throws Exception {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
-        final var writer = new JsonWriter(new OBJLoader(objFile), new ByteArrayOutputStream(),
+        final var writer = new JsonWriter(new OBJReader(objFile), new ByteArrayOutputStream(),
                 createListener(tempDir));
         writer.setEmbedTexturedEnabled(embed);
         writer.setRemoteTextureUrlEnabled(remoteUrl);
@@ -1914,8 +1914,8 @@ class JsonWriterTest {
      * @return mocked loader.
      * @throws Exception if the loader cannot be stubbed.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class);
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         doReturn(new DataChunkIterator() {
             @Override
@@ -1927,8 +1927,8 @@ class JsonWriterTest {
             public DataChunk next() {
                 return iterator.next();
             }
-        }).when(loader).load();
-        return loader;
+        }).when(reader).read();
+        return reader;
     }
 
     /**
@@ -1938,14 +1938,14 @@ class JsonWriterTest {
      * @return created loader.
      * @throws IOException if an I/O error occurs.
      */
-    private static GeometryLoader createLoader(final File file) throws IOException {
+    private static GeometryReader createReader(final File file) throws IOException {
         final var name = file.getName();
         if (name.endsWith(".ply")) {
-            return new PLYLoader(file);
+            return new PLYReader(file);
         } else if (name.endsWith(".obj")) {
-            return new OBJLoader(file);
+            return new OBJReader(file);
         } else {
-            return new STLLoader(file);
+            return new STLReader(file);
         }
     }
 
@@ -1956,10 +1956,10 @@ class JsonWriterTest {
      * @return loader.
      * @throws IOException if the document cannot be stored.
      */
-    private JsonLoader jsonLoader(final String json) throws IOException {
+    private JsonReader jsonReader(final String json) throws IOException {
         final var file = Files.createTempFile(tempDir, "source", ".json");
         Files.writeString(file, json);
-        return new JsonLoader(file.toFile());
+        return new JsonReader(file.toFile());
     }
 
     /**
@@ -1975,9 +1975,9 @@ class JsonWriterTest {
     private String writeFromJson(final String source, final int version, final GeometryWriterListener listener,
                                  final boolean strict) throws Exception {
         final var out = new ByteArrayOutputStream();
-        try (final var loader = jsonLoader(source)) {
-            final var writer = listener != null ? new JsonWriter(loader, out, listener)
-                    : new JsonWriter(loader, out);
+        try (final var reader = jsonReader(source)) {
+            final var writer = listener != null ? new JsonWriter(reader, out, listener)
+                    : new JsonWriter(reader, out);
             writer.setVersion(version);
             writer.setStrict(strict);
             writer.write();
@@ -2010,7 +2010,7 @@ class JsonWriterTest {
      * @throws Exception if writing fails.
      */
     private static String write(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var iterator = chunks.length == 0 ? List.<DataChunk>of().iterator() : Arrays.asList(chunks).iterator();
         doReturn(new DataChunkIterator() {
             @Override
@@ -2022,10 +2022,10 @@ class JsonWriterTest {
             public DataChunk next() {
                 return iterator.next();
             }
-        }).when(loader).load();
+        }).when(reader).read();
         final var out = new ByteArrayOutputStream();
 
-        final var writer = new JsonWriter(loader, out);
+        final var writer = new JsonWriter(reader, out);
         writer.setVersion(JsonWriter.VERSION_1);
         writer.write();
 
@@ -2193,7 +2193,7 @@ class JsonWriterTest {
         final var objFile = createObjWithAllTextureMaps(OBJ_LINES);
         final var binaryFile = tempDir.resolve("mesh.bin").toFile();
         final var listener = createListener(tempDir);
-        new BinaryWriter(new OBJLoader(objFile), binaryFile, listener).write();
+        new BinaryWriter(new OBJReader(objFile), binaryFile, listener).write();
         return binaryFile;
     }
 

@@ -117,12 +117,12 @@ class VTKWriterTest {
     void constructor_whenFileOrStream_isReady() throws Exception {
         final var file = folder.resolve("output.vtk").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var loader = createLoader();
+        final var reader = createReader();
 
-        final var first = new VTKWriter(loader, file);
-        final var second = new VTKWriter(loader, file, listener);
-        final var third = new VTKWriter(loader, new ByteArrayOutputStream());
-        final var fourth = new VTKWriter(loader, new ByteArrayOutputStream(), listener);
+        final var first = new VTKWriter(reader, file);
+        final var second = new VTKWriter(reader, file, listener);
+        final var third = new VTKWriter(reader, new ByteArrayOutputStream());
+        final var fourth = new VTKWriter(reader, new ByteArrayOutputStream(), listener);
 
         assertTrue(first.isReady());
         assertEquals(file, first.getFile());
@@ -138,13 +138,13 @@ class VTKWriterTest {
      */
     @Test
     void getStorageMode_whenNotSet_dependsOnTheExtension() throws Exception {
-        final var loader = createLoader();
+        final var reader = createReader();
 
-        assertEquals(VTKStorageMode.LEGACY_BINARY, new VTKWriter(loader, new ByteArrayOutputStream())
+        assertEquals(VTKStorageMode.LEGACY_BINARY, new VTKWriter(reader, new ByteArrayOutputStream())
                 .getStorageMode());
-        assertEquals(VTKStorageMode.LEGACY_BINARY, new VTKWriter(loader, folder.resolve("a.vtk").toFile())
+        assertEquals(VTKStorageMode.LEGACY_BINARY, new VTKWriter(reader, folder.resolve("a.vtk").toFile())
                 .getStorageMode());
-        assertEquals(VTKStorageMode.XML_RAW, new VTKWriter(loader, folder.resolve("a.VTP").toFile())
+        assertEquals(VTKStorageMode.XML_RAW, new VTKWriter(reader, folder.resolve("a.VTP").toFile())
                 .getStorageMode());
     }
 
@@ -155,7 +155,7 @@ class VTKWriterTest {
      */
     @Test
     void setStorageMode_whenSetAndCleared_returnsModeThenDefault() throws Exception {
-        final var writer = new VTKWriter(createLoader(), folder.resolve("a.vtp").toFile());
+        final var writer = new VTKWriter(createReader(), folder.resolve("a.vtp").toFile());
 
         writer.setStorageMode(VTKStorageMode.LEGACY_ASCII);
         assertEquals(VTKStorageMode.LEGACY_ASCII, writer.getStorageMode());
@@ -170,7 +170,7 @@ class VTKWriterTest {
      */
     @Test
     void setStorageMode_whenLocked_throwsLockedException() throws Exception {
-        final var writer = mock(VTKWriter.class, withSettings().useConstructor(createLoader(),
+        final var writer = mock(VTKWriter.class, withSettings().useConstructor(createReader(),
                 new ByteArrayOutputStream()).defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(writer).isLocked();
 
@@ -184,7 +184,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenLegacyAscii_writesVersion3Text() throws Exception {
-        final var text = text(write(squareLoader(), VTKStorageMode.LEGACY_ASCII));
+        final var text = text(write(squareReader(), VTKStorageMode.LEGACY_ASCII));
 
         assertEquals(SQUARE_LEGACY_ASCII, text);
     }
@@ -196,7 +196,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenLegacyBinary_writesBigEndianValues() throws Exception {
-        final var bytes = write(squareLoader(), VTKStorageMode.LEGACY_BINARY);
+        final var bytes = write(squareReader(), VTKStorageMode.LEGACY_BINARY);
 
         final var header = "# vtk DataFile Version 3.0\nirurueta-geometry-io\nBINARY\nDATASET POLYDATA\n"
                 + "POINTS 4 float\n";
@@ -225,7 +225,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenXmlAscii_writesPolyData() throws Exception {
-        final var text = text(write(squareLoader(), VTKStorageMode.XML_ASCII));
+        final var text = text(write(squareReader(), VTKStorageMode.XML_ASCII));
 
         final var expected = "<?xml version=\"1.0\"?>\n"
                 + "<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
@@ -251,7 +251,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenXmlBase64_encodesHeaderAndData() throws Exception {
-        final var text = text(write(squareLoader(), VTKStorageMode.XML_BASE64));
+        final var text = text(write(squareReader(), VTKStorageMode.XML_BASE64));
 
         final var marker = "Name=\"Points\" NumberOfComponents=\"3\" format=\"binary\">\n";
         final var start = text.indexOf(marker) + marker.length();
@@ -273,7 +273,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenXmlRaw_appendsArraysAtTheirOffsets() throws Exception {
-        final var bytes = write(squareLoader(), VTKStorageMode.XML_RAW);
+        final var bytes = write(squareReader(), VTKStorageMode.XML_RAW);
 
         final var text = new String(bytes, StandardCharsets.ISO_8859_1);
         final var second = HEADER_BYTES + SQUARE_BYTES;
@@ -308,9 +308,9 @@ class VTKWriterTest {
         final var lines = chunk(PrimitiveType.LINES, SQUARE, new int[]{0, 1, 1, 2});
         final var triangles = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
 
-        final var writer = new VTKWriter(createLoader(points, lines, triangles), new ByteArrayOutputStream());
+        final var writer = new VTKWriter(createReader(points, lines, triangles), new ByteArrayOutputStream());
         final var output = new ByteArrayOutputStream();
-        final var tested = new VTKWriter(createLoader(points, lines, triangles), output);
+        final var tested = new VTKWriter(createReader(points, lines, triangles), output);
         tested.setStorageMode(VTKStorageMode.LEGACY_ASCII);
         tested.write();
 
@@ -332,7 +332,7 @@ class VTKWriterTest {
         final var lines = chunk(PrimitiveType.LINES, SQUARE, new int[]{0, 1, 1, 2});
         final var triangles = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
 
-        final var text = text(write(createLoader(points, lines, triangles), VTKStorageMode.XML_ASCII));
+        final var text = text(write(createReader(points, lines, triangles), VTKStorageMode.XML_ASCII));
 
         assertTrue(text.contains("NumberOfPoints=\"9\" NumberOfVerts=\"1\" NumberOfLines=\"2\" "
                 + "NumberOfStrips=\"0\" NumberOfPolys=\"2\""));
@@ -351,7 +351,7 @@ class VTKWriterTest {
      */
     @Test
     void write_whenPointCloud_writesVertices() throws Exception {
-        final var text = text(write(createLoader(chunk(PrimitiveType.POINTS, SQUARE, null)),
+        final var text = text(write(createReader(chunk(PrimitiveType.POINTS, SQUARE, null)),
                 VTKStorageMode.LEGACY_ASCII));
 
         assertTrue(text.contains("POINTS 4 float\n"));
@@ -376,7 +376,7 @@ class VTKWriterTest {
         Arrays.fill(big, 2);
         chunk.addVertexAttribute(new VertexAttribute("big", FIELD_COMPONENTS, big));
 
-        final var text = text(write(createLoader(chunk), VTKStorageMode.LEGACY_ASCII));
+        final var text = text(write(createReader(chunk), VTKStorageMode.LEGACY_ASCII));
 
         final var data = text.substring(text.indexOf("POINT_DATA"));
         assertTrue(data.startsWith("POINT_DATA 4\nNORMALS Normals float\n0.0 0.0 1.0\n"));
@@ -400,7 +400,7 @@ class VTKWriterTest {
         chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1});
         chunk.setTextureCoordinatesData(new float[]{0, 0, 1, 0, 1, 1, 0, 1});
 
-        final var text = text(write(createLoader(chunk), VTKStorageMode.XML_ASCII));
+        final var text = text(write(createReader(chunk), VTKStorageMode.XML_ASCII));
 
         assertTrue(text.contains("<PointData Normals=\"Normals\" TCoords=\"TextureCoordinates\">\n"));
         assertTrue(text.contains("<DataArray type=\"UInt8\" Name=\"RGBA\" NumberOfComponents=\"4\" "
@@ -420,7 +420,7 @@ class VTKWriterTest {
         first.setColorData(new short[]{1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3});
         final var second = chunk(PrimitiveType.TRIANGLES, new float[]{5, 5, 5, 6, 5, 5, 6, 6, 5}, null);
 
-        final var text = text(write(createLoader(first, second), VTKStorageMode.LEGACY_ASCII));
+        final var text = text(write(createReader(first, second), VTKStorageMode.LEGACY_ASCII));
 
         assertTrue(text.contains("POINTS 7 float\n"));
         assertTrue(text.contains("1 2 3\n255 255 255\n255 255 255\n255 255 255\n"));
@@ -437,7 +437,7 @@ class VTKWriterTest {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.addVertexAttribute(new VertexAttribute("a b<&\"\u00e9", 1, new float[]{1, 2, 3, 4}));
 
-        final var text = text(write(createLoader(chunk), VTKStorageMode.LEGACY_ASCII));
+        final var text = text(write(createReader(chunk), VTKStorageMode.LEGACY_ASCII));
 
         assertTrue(text.contains("SCALARS a%20b%3C%26%22%C3%A9 float 1\n"));
     }
@@ -452,7 +452,7 @@ class VTKWriterTest {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.addVertexAttribute(new VertexAttribute("a b<>&\"'\n\r\t", 1, new float[]{1, 2, 3, 4}));
 
-        final var text = text(write(createLoader(chunk), VTKStorageMode.XML_ASCII));
+        final var text = text(write(createReader(chunk), VTKStorageMode.XML_ASCII));
 
         assertTrue(text.contains("Name=\"a b&lt;&gt;&amp;&quot;&apos;&#10;&#13;&#9;\""));
     }
@@ -465,7 +465,7 @@ class VTKWriterTest {
     @Test
     void write_whenWideCellsInAscii_writesVersion51() throws Exception {
         final var output = new ByteArrayOutputStream();
-        final var writer = mock(VTKWriter.class, withSettings().useConstructor(squareLoader(), output)
+        final var writer = mock(VTKWriter.class, withSettings().useConstructor(squareReader(), output)
                 .defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(writer).usesWideCells(any());
         writer.setStorageMode(VTKStorageMode.LEGACY_ASCII);
@@ -486,7 +486,7 @@ class VTKWriterTest {
     @Test
     void write_whenWideCellsInBinary_writes64BitValues() throws Exception {
         final var output = new ByteArrayOutputStream();
-        final var writer = mock(VTKWriter.class, withSettings().useConstructor(squareLoader(), output)
+        final var writer = mock(VTKWriter.class, withSettings().useConstructor(squareReader(), output)
                 .defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(writer).usesWideCells(any());
 
@@ -527,7 +527,7 @@ class VTKWriterTest {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.setName("named");
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new VTKWriter(createLoader(chunk), new ByteArrayOutputStream(), listener);
+        final var writer = new VTKWriter(createReader(chunk), new ByteArrayOutputStream(), listener);
 
         writer.write();
 
@@ -544,7 +544,7 @@ class VTKWriterTest {
     void write_whenStrictAndName_throwsLostDataException() throws Exception {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.setName("named");
-        final var writer = new VTKWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new VTKWriter(createReader(chunk), new ByteArrayOutputStream());
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, writer::write);
@@ -559,7 +559,7 @@ class VTKWriterTest {
     void write_whenVtpFile_writesRawXmlAndNotifiesProgress() throws Exception {
         final var file = folder.resolve("output.vtp").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new VTKWriter(squareLoader(), file, listener);
+        final var writer = new VTKWriter(squareReader(), file, listener);
 
         writer.write();
 
@@ -575,7 +575,7 @@ class VTKWriterTest {
      */
     @Test
     void getHeldFeatures_whenCalled_containsEverythingVtkHolds() throws Exception {
-        final var held = new VTKWriter(createLoader(), new ByteArrayOutputStream()).getHeldFeatures();
+        final var held = new VTKWriter(createReader(), new ByteArrayOutputStream()).getHeldFeatures();
 
         assertTrue(held.contains(GeometryFeature.POINTS));
         assertTrue(held.contains(GeometryFeature.LINES));
@@ -590,14 +590,14 @@ class VTKWriterTest {
     /**
      * Writes a mesh to a stream.
      *
-     * @param loader loader of the mesh.
+     * @param reader loader of the mesh.
      * @param mode   storage mode.
      * @return written bytes.
      * @throws Exception if something fails.
      */
-    private static byte[] write(final GeometryLoader loader, final VTKStorageMode mode) throws Exception {
+    private static byte[] write(final GeometryReader reader, final VTKStorageMode mode) throws Exception {
         final var output = new ByteArrayOutputStream();
-        final var writer = new VTKWriter(loader, output);
+        final var writer = new VTKWriter(reader, output);
         writer.setStorageMode(mode);
         writer.write();
         return output.toByteArray();
@@ -634,8 +634,8 @@ class VTKWriterTest {
      * @return loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader squareLoader() throws Exception {
-        return createLoader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES));
+    private static GeometryReader squareReader() throws Exception {
+        return createReader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES));
     }
 
     /**
@@ -663,15 +663,15 @@ class VTKWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 }

@@ -320,7 +320,7 @@ final class USDATokenizer {
     /**
      * Indicates that the current token has been read and not consumed.
      */
-    private boolean loaded;
+    private boolean peeked;
 
     /**
      * Kind of the current token.
@@ -537,9 +537,9 @@ final class USDATokenizer {
      * @throws GeometryDataException if the text is malformed.
      */
     Token peek() throws IOException, GeometryDataException {
-        if (!loaded) {
+        if (!peeked) {
             readToken();
-            loaded = true;
+            peeked = true;
         }
         return token;
     }
@@ -549,7 +549,7 @@ final class USDATokenizer {
      * {@link #next()}.
      */
     void consume() {
-        loaded = false;
+        peeked = false;
     }
 
     /**

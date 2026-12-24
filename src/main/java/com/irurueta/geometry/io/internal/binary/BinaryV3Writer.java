@@ -18,7 +18,7 @@ package com.irurueta.geometry.io.internal.binary;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -122,7 +122,7 @@ public final class BinaryV3Writer implements Closeable {
     /**
      * Maximum number of vertices that use 16-bit indices.
      */
-    private static final int MAX_VERTICES_16_BIT = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+    private static final int MAX_VERTICES_16_BIT = GeometryReader.MAX_VERTICES_16_BIT_INDICES;
 
     /**
      * Channel of the output file.

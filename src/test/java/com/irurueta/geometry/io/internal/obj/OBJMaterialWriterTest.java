@@ -20,7 +20,7 @@ import com.irurueta.geometry.io.GeometryFeature;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.OBJMaterial;
-import com.irurueta.geometry.io.OBJMaterialLoader;
+import com.irurueta.geometry.io.OBJMaterialReader;
 import com.irurueta.geometry.io.Texture;
 import com.irurueta.geometry.io.TextureWrapMode;
 import com.irurueta.geometry.io.ThreeDSMaterial;
@@ -141,17 +141,17 @@ class OBJMaterialWriterTest {
             writer.register(material);
         }
 
-        final var loader = reload(writer);
+        final var reader = reread(writer);
 
         for (var i = 0; i < COLOR_VALUES; i++) {
-            final var loaded = loader.getMaterialByName("m" + i);
-            assertEquals(i, loaded.getAmbientRedColor());
-            assertEquals(COLOR_VALUES - 1 - i, loaded.getAmbientGreenColor());
-            assertEquals(i, loaded.getAmbientBlueColor());
-            assertEquals(COLOR_VALUES - 1 - i, loaded.getDiffuseRedColor());
-            assertEquals(i, loaded.getDiffuseGreenColor());
-            assertEquals(i, loaded.getSpecularRedColor());
-            assertEquals(COLOR_VALUES - 1 - i, loaded.getSpecularBlueColor());
+            final var read = reader.getMaterialByName("m" + i);
+            assertEquals(i, read.getAmbientRedColor());
+            assertEquals(COLOR_VALUES - 1 - i, read.getAmbientGreenColor());
+            assertEquals(i, read.getAmbientBlueColor());
+            assertEquals(COLOR_VALUES - 1 - i, read.getDiffuseRedColor());
+            assertEquals(i, read.getDiffuseGreenColor());
+            assertEquals(i, read.getSpecularRedColor());
+            assertEquals(COLOR_VALUES - 1 - i, read.getSpecularBlueColor());
         }
     }
 
@@ -184,28 +184,28 @@ class OBJMaterialWriterTest {
         final var writer = new OBJMaterialWriter();
         writer.register(material);
 
-        final var loaded = reload(writer).getMaterialByName(NAME);
+        final var read = reread(writer).getMaterialByName(NAME);
 
-        assertEquals(COLOR, loaded.getAmbientGreenColor());
-        assertEquals(OTHER_COLOR, loaded.getDiffuseRedColor());
-        assertEquals(OTHER_COLOR, loaded.getSpecularGreenColor());
-        assertEquals(SHININESS, loaded.getSpecularCoefficient());
-        assertEquals(TRANSPARENCY, loaded.getTransparency());
-        assertEquals(Illumination.HIGHLIGHT_ON, loaded.getIllumination());
-        assertEquals("a.png", loaded.getAmbientTextureMap().getFileName());
-        assertEquals("d.png", loaded.getDiffuseTextureMap().getFileName());
-        assertEquals("s.png", loaded.getSpecularTextureMap().getFileName());
-        assertEquals("al.png", loaded.getAlphaTextureMap().getFileName());
-        assertEquals("b.png", loaded.getBumpTextureMap().getFileName());
-        assertEquals(METALLIC, loaded.getMetallicFactor());
-        assertEquals(ROUGHNESS, loaded.getRoughnessFactor());
-        assertEquals(METALLIC, loaded.getEmissiveColorRed());
-        assertEquals(ROUGHNESS, loaded.getEmissiveColorGreen());
-        assertEquals(1.0f, loaded.getEmissiveColorBlue());
-        assertEquals("pm.png", loaded.getMetallicTextureMap().getFileName());
-        assertEquals("pr.png", loaded.getRoughnessTextureMap().getFileName());
-        assertEquals("ke.png", loaded.getEmissiveTextureMap().getFileName());
-        assertEquals("n.png", loaded.getNormalTextureMap().getFileName());
+        assertEquals(COLOR, read.getAmbientGreenColor());
+        assertEquals(OTHER_COLOR, read.getDiffuseRedColor());
+        assertEquals(OTHER_COLOR, read.getSpecularGreenColor());
+        assertEquals(SHININESS, read.getSpecularCoefficient());
+        assertEquals(TRANSPARENCY, read.getTransparency());
+        assertEquals(Illumination.HIGHLIGHT_ON, read.getIllumination());
+        assertEquals("a.png", read.getAmbientTextureMap().getFileName());
+        assertEquals("d.png", read.getDiffuseTextureMap().getFileName());
+        assertEquals("s.png", read.getSpecularTextureMap().getFileName());
+        assertEquals("al.png", read.getAlphaTextureMap().getFileName());
+        assertEquals("b.png", read.getBumpTextureMap().getFileName());
+        assertEquals(METALLIC, read.getMetallicFactor());
+        assertEquals(ROUGHNESS, read.getRoughnessFactor());
+        assertEquals(METALLIC, read.getEmissiveColorRed());
+        assertEquals(ROUGHNESS, read.getEmissiveColorGreen());
+        assertEquals(1.0f, read.getEmissiveColorBlue());
+        assertEquals("pm.png", read.getMetallicTextureMap().getFileName());
+        assertEquals("pr.png", read.getRoughnessTextureMap().getFileName());
+        assertEquals("ke.png", read.getEmissiveTextureMap().getFileName());
+        assertEquals("n.png", read.getNormalTextureMap().getFileName());
     }
 
     /**
@@ -227,15 +227,15 @@ class OBJMaterialWriterTest {
         final var writer = new OBJMaterialWriter();
         writer.register(material);
 
-        final var loaded = reload(writer).getMaterialByName(NAME).getDiffuseTextureMap();
+        final var read = reread(writer).getMaterialByName(NAME).getDiffuseTextureMap();
 
-        assertEquals(IMAGE, loaded.getFileName());
-        assertEquals(SCALE, loaded.getScaleU());
-        assertEquals(2.0f, loaded.getScaleV());
-        assertEquals(OFFSET, loaded.getOffsetU());
-        assertEquals(-OFFSET, loaded.getOffsetV());
-        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, loaded.getWrapModeU());
-        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, loaded.getWrapModeV());
+        assertEquals(IMAGE, read.getFileName());
+        assertEquals(SCALE, read.getScaleU());
+        assertEquals(2.0f, read.getScaleV());
+        assertEquals(OFFSET, read.getOffsetU());
+        assertEquals(-OFFSET, read.getOffsetV());
+        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, read.getWrapModeU());
+        assertEquals(TextureWrapMode.CLAMP_TO_EDGE, read.getWrapModeV());
     }
 
     /**
@@ -267,10 +267,10 @@ class OBJMaterialWriterTest {
         final var writer = new OBJMaterialWriter();
         assertEquals(name, writer.register(material));
 
-        final var loaded = reload(writer).getMaterialByName(name);
+        final var read = reread(writer).getMaterialByName(name);
 
-        assertNotNull(loaded);
-        assertEquals(image, loaded.getDiffuseTextureMap().getFileName());
+        assertNotNull(read);
+        assertEquals(image, read.getDiffuseTextureMap().getFileName());
     }
 
     /**
@@ -347,9 +347,9 @@ class OBJMaterialWriterTest {
         assertEquals("wood_1", writer.register(second));
         assertEquals("wood_2", writer.register(third));
         assertEquals("wood_1", writer.register(second));
-        final var loader = reload(writer);
-        assertEquals(OTHER_COLOR, loader.getMaterialByName("wood_1").getDiffuseRedColor());
-        assertEquals(OTHER_COLOR, loader.getMaterialByName("wood_2").getDiffuseGreenColor());
+        final var reader = reread(writer);
+        assertEquals(OTHER_COLOR, reader.getMaterialByName("wood_1").getDiffuseRedColor());
+        assertEquals(OTHER_COLOR, reader.getMaterialByName("wood_2").getDiffuseGreenColor());
     }
 
     /**
@@ -365,7 +365,7 @@ class OBJMaterialWriterTest {
 
         assertEquals(name, writer.emptyMaterial());
         assertEquals("newmtl " + name + "\n\n", text(writer));
-        assertNotNull(reload(writer).getMaterialByName(name));
+        assertNotNull(reread(writer).getMaterialByName(name));
     }
 
     /**
@@ -382,7 +382,7 @@ class OBJMaterialWriterTest {
         writer.register(material);
 
         assertTrue(material.isDiffuseColorAvailable());
-        assertEquals(OBJMaterialLoader.MAX_COLOR_VALUE, material.getDiffuseRedColor());
+        assertEquals(OBJMaterialReader.MAX_COLOR_VALUE, material.getDiffuseRedColor());
         assertEquals(EnumSet.of(GeometryFeature.PBR_MATERIALS), writer.lostFeatures(material));
     }
 
@@ -577,12 +577,12 @@ class OBJMaterialWriterTest {
      * @return loader with the materials read.
      * @throws Exception if writing or loading fails.
      */
-    private OBJMaterialLoader reload(final OBJMaterialWriter writer) throws Exception {
+    private OBJMaterialReader reread(final OBJMaterialWriter writer) throws Exception {
         final var file = new File(tempDir.toFile(), MTL_FILE);
         Files.write(file.toPath(), text(writer).getBytes(StandardCharsets.UTF_8));
-        final var loader = new OBJMaterialLoader(file);
-        loader.load();
-        loader.close();
-        return loader;
+        final var reader = new OBJMaterialReader(file);
+        reader.read();
+        reader.close();
+        return reader;
     }
 }

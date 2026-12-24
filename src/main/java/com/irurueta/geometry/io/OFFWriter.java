@@ -80,43 +80,43 @@ public class OFFWriter extends AbstractStagedMeshWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param file   file where the mesh is written.
      */
-    public OFFWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public OFFWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param file     file where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public OFFWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public OFFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader loader to load a 3D file.
      * @param stream stream where the mesh is written.
      */
-    public OFFWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public OFFWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   loader to load a 3D file.
      * @param stream   stream where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public OFFWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public OFFWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**
@@ -160,8 +160,8 @@ public class OFFWriter extends AbstractStagedMeshWriter {
         writer.write(EOL);
 
         var done = 0L;
-        try (var stagedLoader = openStaged(staged)) {
-            final var iterator = stagedLoader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iterator = stagedReader.read();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 if (skipPoints && chunk.getPrimitiveType() == PrimitiveType.POINTS) {
@@ -174,8 +174,8 @@ public class OFFWriter extends AbstractStagedMeshWriter {
         }
 
         var offset = 0L;
-        try (var stagedLoader = openStaged(staged)) {
-            final var iterator = stagedLoader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iterator = stagedReader.read();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 if (chunk.getPrimitiveType() == PrimitiveType.POINTS) {

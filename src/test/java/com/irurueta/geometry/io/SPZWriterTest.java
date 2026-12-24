@@ -56,7 +56,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link SPZWriter}: the bytes of known splats, and files read back with {@link SPZLoader}.
+ * Tests for {@link SPZWriter}: the bytes of known splats, and files read back with {@link SPZReader}.
  */
 class SPZWriterTest {
 
@@ -326,11 +326,11 @@ class SPZWriterTest {
      */
     @Test
     void constructor_whenFile_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var output = tempDir.resolve("out.spz").toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new SPZWriter(loader, output, listener);
+        final var writer = new SPZWriter(reader, output, listener);
 
         assertSame(output, writer.getFile());
         assertSame(listener, writer.getListener());
@@ -339,7 +339,7 @@ class SPZWriterTest {
         assertEquals(SPZWriter.DEFAULT_VERSION, writer.getVersion());
         assertEquals(SPZWriter.DEFAULT_ANTIALIASED, writer.isAntialiased());
         assertFalse(writer.isAntialiased());
-        assertNull(new SPZWriter(loader, output).getListener());
+        assertNull(new SPZWriter(reader, output).getListener());
     }
 
     /**
@@ -347,17 +347,17 @@ class SPZWriterTest {
      */
     @Test
     void constructor_whenStream_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var out = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new SPZWriter(loader, out, listener);
+        final var writer = new SPZWriter(reader, out, listener);
 
         assertNull(writer.getFile());
         assertSame(out, writer.getStream());
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
-        assertNull(new SPZWriter(loader, out).getListener());
+        assertNull(new SPZWriter(reader, out).getListener());
     }
 
     /**
@@ -378,7 +378,7 @@ class SPZWriterTest {
      */
     @Test
     void setVersion_whenValid_changesVersion() throws Exception {
-        final var writer = new SPZWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
+        final var writer = new SPZWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
 
         writer.setVersion(SPZWriter.SPZVersion.V2);
         writer.setAntialiased(true);
@@ -393,7 +393,7 @@ class SPZWriterTest {
      */
     @Test
     void setters_whenLocked_throwLockedException() {
-        final var writer = mock(SPZWriter.class, withSettings().useConstructor(mock(GeometryLoader.class),
+        final var writer = mock(SPZWriter.class, withSettings().useConstructor(mock(GeometryReader.class),
                 new ByteArrayOutputStream()).defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(writer).isLocked();
 
@@ -420,7 +420,7 @@ class SPZWriterTest {
         setAttribute(chunk, GaussianSplats.rotName(2), new float[]{0.0f, 0.0f});
         setAttribute(chunk, GaussianSplats.rotName(Z), new float[]{0.0f, 1.0f});
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setAntialiased(true);
 
         writer.write();
@@ -466,7 +466,7 @@ class SPZWriterTest {
             setAttribute(chunk, GaussianSplats.dcName(i), new float[]{0.0f});
         }
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setVersion(SPZWriter.SPZVersion.V2);
 
         writer.write();
@@ -506,7 +506,7 @@ class SPZWriterTest {
             chunk.getVertexAttribute(GaussianSplats.restName(2 * perChannel + 1)).getValues()[0] = -HALF;
         }
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setVersion(version);
 
         writer.write();
@@ -546,7 +546,7 @@ class SPZWriterTest {
             throws Exception {
         final var chunk = splats(new float[]{coordinate, 0.0f, 0.0f}, 0);
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setOrigin(origin, 0.0, 0.0);
 
         writer.write();
@@ -571,20 +571,20 @@ class SPZWriterTest {
             throws Exception {
         final var chunk = randomSplats(degree);
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setVersion(version);
         writer.setAntialiased(true);
 
         writer.write();
 
-        final var loader = new SPZLoader(file);
-        assertTrue(loader.isValidFile());
-        final var read = readAll(loader);
+        final var reader = new SPZReader(file);
+        assertTrue(reader.isValidFile());
+        final var read = readAll(reader);
         assertEquals(1, read.size());
         final var back = read.getFirst();
         assertEquals(RANDOM_COUNT, back.getVerticesCoordinatesData().length / AXES);
-        assertEquals(Math.min(degree, version.getMaxDegree()), loader.getHarmonicsDegree());
-        assertTrue(loader.isAntialiased());
+        assertEquals(Math.min(degree, version.getMaxDegree()), reader.getHarmonicsDegree());
+        assertTrue(reader.isAntialiased());
         assertArrayEquals(chunk.getVerticesCoordinatesData(), back.getVerticesCoordinatesData(), POSITION_ERROR);
         for (var i = 0; i < AXES; i++) {
             assertArrayEquals(values(chunk, GaussianSplats.dcName(i)), values(back, GaussianSplats.dcName(i)),
@@ -598,7 +598,7 @@ class SPZWriterTest {
             assertEquals(GaussianSplats.sigmoid(opacity[i]), GaussianSplats.sigmoid(opacityBack[i]), ALPHA_ERROR);
         }
         assertRotations(chunk, back, version == SPZWriter.SPZVersion.V2 ? V2_ROTATION_ERROR : ROTATION_ERROR);
-        assertHarmonics(chunk, back, degree, loader.getHarmonicsDegree());
+        assertHarmonics(chunk, back, degree, reader.getHarmonicsDegree());
     }
 
     /**
@@ -616,13 +616,13 @@ class SPZWriterTest {
         chunk.setColorComponents(AXES);
         chunk.setColorData(new short[]{255, 0, 0, 0, 51, 255});
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setDefaultScale(HALF);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var back = readAll(new SPZLoader(file)).getFirst();
+        final var back = readAll(new SPZReader(file)).getFirst();
         assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f}, back.getVerticesCoordinatesData(),
                 POSITION_ERROR);
         final var red = values(back, GaussianSplats.dcName(0));
@@ -652,7 +652,7 @@ class SPZWriterTest {
         chunk.setColorData(new short[]{10, 20, 30, ALPHA_BYTE});
         final var file = tempDir.resolve("out.spz").toFile();
 
-        new SPZWriter(createLoader(chunk), file).write();
+        new SPZWriter(createReader(chunk), file).write();
 
         final var bytes = gunzip(file);
         assertEquals(ALPHA_BYTE, bytes[ALPHA_START] & BYTE_MASK);
@@ -671,7 +671,7 @@ class SPZWriterTest {
         }
         final var file = tempDir.resolve("out.spz").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new SPZWriter(createLoader(chunk), file, listener);
+        final var writer = new SPZWriter(createReader(chunk), file, listener);
 
         writer.write();
 
@@ -692,7 +692,7 @@ class SPZWriterTest {
         final var chunk = splats(new float[]{0.0f, 0.0f, 0.0f}, 0);
         setAttribute(chunk, GaussianSplats.restName(0), new float[]{0.5f});
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
 
         writer.write();
 
@@ -711,7 +711,7 @@ class SPZWriterTest {
     void write_whenStrictAndHarmonicsLost_throwsLostDataException() throws Exception {
         final var chunk = splats(new float[]{0.0f, 0.0f, 0.0f}, MAX_DEGREE);
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setVersion(SPZWriter.SPZVersion.V2);
         writer.setStrict(true);
 
@@ -731,7 +731,7 @@ class SPZWriterTest {
     void write_whenStrictAndNothingLost_writes() throws Exception {
         final var chunk = splats(new float[]{0.0f, 0.0f, 0.0f}, V2_MAX_DEGREE);
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setVersion(SPZWriter.SPZVersion.V2);
         writer.setStrict(true);
 
@@ -752,7 +752,7 @@ class SPZWriterTest {
             chunk.removeVertexAttribute(attribute.getName());
         }
         chunk.setNormalsData(new float[]{0.0f, 0.0f, 1.0f});
-        final var writer = new SPZWriter(createLoader(chunk), tempDir.resolve("out.spz").toFile());
+        final var writer = new SPZWriter(createReader(chunk), tempDir.resolve("out.spz").toFile());
 
         writer.write();
 
@@ -777,10 +777,10 @@ class SPZWriterTest {
         final var file = tempDir.resolve("out.spz").toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        new SPZWriter(createLoader(chunks), file, listener).write();
+        new SPZWriter(createReader(chunks), file, listener).write();
 
         final var back = new ArrayList<Float>();
-        for (final var chunk : readAll(new SPZLoader(file))) {
+        for (final var chunk : readAll(new SPZReader(file))) {
             for (final var value : chunk.getVerticesCoordinatesData()) {
                 back.add(value);
             }
@@ -801,7 +801,7 @@ class SPZWriterTest {
     void write_whenNoPoints_writesEmptyFile() throws Exception {
         final var file = tempDir.resolve("out.spz").toFile();
 
-        new SPZWriter(createLoader(), file).write();
+        new SPZWriter(createReader(), file).write();
 
         final var bytes = gunzip(file);
         assertEquals(HEADER, bytes.length);
@@ -819,7 +819,7 @@ class SPZWriterTest {
         final var out = mock(OutputStream.class);
         final var chunk = splats(new float[]{0.0f, 0.0f, 0.0f}, 0);
 
-        new SPZWriter(createLoader(chunk), out).write();
+        new SPZWriter(createReader(chunk), out).write();
 
         verify(out, never()).close();
         verify(out, atLeastOnce()).flush();
@@ -834,7 +834,7 @@ class SPZWriterTest {
     void write_whenOriginSet_addsOrigin() throws Exception {
         final var chunk = splats(new float[]{1.0f, 2.0f, 3.0f}, 0);
         final var file = tempDir.resolve("out.spz").toFile();
-        final var writer = new SPZWriter(createLoader(chunk), file);
+        final var writer = new SPZWriter(createReader(chunk), file);
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
         writer.write();
@@ -852,7 +852,7 @@ class SPZWriterTest {
      */
     @Test
     void writeHeader_whenTooManySplats_throwsGeometryDataException() throws Exception {
-        final var writer = new SPZWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
+        final var writer = new SPZWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
         final var summary = mock(PointCloudWriter.Summary.class);
         when(summary.getPointCount()).thenReturn(Integer.MAX_VALUE + 1L);
 
@@ -865,10 +865,10 @@ class SPZWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenOutputIsLoaderFile_throwsIOException() throws Exception {
+    void write_whenOutputIsReaderFile_throwsIOException() throws Exception {
         final var file = tempDir.resolve("same.spz").toFile();
-        final var loader = new SPZLoader(touch(file));
-        final var writer = new SPZWriter(loader, file);
+        final var reader = new SPZReader(touch(file));
+        final var writer = new SPZWriter(reader, file);
 
         assertThrows(IOException.class, writer::write);
     }
@@ -1094,32 +1094,32 @@ class SPZWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 
     /**
      * Reads all the chunks of a loader and closes it.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return chunks.
      * @throws Exception if something fails.
      */
-    private static List<DataChunk> readAll(final SPZLoader loader) throws Exception {
+    private static List<DataChunk> readAll(final SPZReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             chunks.add(iterator.next());
         }
-        loader.close();
+        reader.close();
         return chunks;
     }
 }

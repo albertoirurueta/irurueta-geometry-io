@@ -76,8 +76,8 @@ final class TwoTrianglesTestFiles {
             case "ply" -> Files.write(path, Arrays.asList(PLY_LINES));
             case "stl" -> Files.write(path, Arrays.asList(STL_LINES));
             default -> {
-                try (final var loader = createLoader(create(folder, "obj"))) {
-                    new BinaryWriter(loader, path.toFile()).write();
+                try (final var reader = createReader(create(folder, "obj"))) {
+                    new BinaryWriter(reader, path.toFile()).write();
                 }
             }
         }
@@ -93,9 +93,9 @@ final class TwoTrianglesTestFiles {
      * @throws LockedException       never, as the loader is not locked.
      * @throws GeometryDataException if the format is not recognised.
      */
-    static GeometryLoader createLoader(final File file) throws IOException, LockedException, GeometryDataException {
-        final var loader = GeometryLoader.create(file);
-        loader.setMaxVerticesInChunk(ONE_TRIANGLE_LIMIT);
-        return loader;
+    static GeometryReader createReader(final File file) throws IOException, LockedException, GeometryDataException {
+        final var reader = GeometryReader.create(file);
+        reader.setMaxVerticesInChunk(ONE_TRIANGLE_LIMIT);
+        return reader;
     }
 }

@@ -92,12 +92,12 @@ class OFFWriterTest {
     void constructor_whenFileOrStream_isReady() throws Exception {
         final var file = folder.resolve(OUTPUT_NAME).toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var loader = createLoader();
+        final var reader = createReader();
 
-        final var first = new OFFWriter(loader, file);
-        final var second = new OFFWriter(loader, file, listener);
-        final var third = new OFFWriter(loader, new ByteArrayOutputStream());
-        final var fourth = new OFFWriter(loader, new ByteArrayOutputStream(), listener);
+        final var first = new OFFWriter(reader, file);
+        final var second = new OFFWriter(reader, file, listener);
+        final var third = new OFFWriter(reader, new ByteArrayOutputStream());
+        final var fourth = new OFFWriter(reader, new ByteArrayOutputStream(), listener);
 
         assertTrue(first.isReady());
         assertEquals(file, first.getFile());
@@ -113,7 +113,7 @@ class OFFWriterTest {
      */
     @Test
     void write_whenTriangles_writesOff() throws Exception {
-        final var text = write(createLoader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES)));
+        final var text = write(createReader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES)));
 
         assertEquals("OFF\n4 2 0\n0.0 0.0 0.0\n1.0 0.0 0.0\n1.0 1.0 0.0\n0.0 1.0 0.0\n3 0 1 2\n3 0 2 3\n", text);
     }
@@ -129,7 +129,7 @@ class OFFWriterTest {
         chunk.setColorComponents(RGB);
         chunk.setColorData(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255, 1, 2, 3});
 
-        final var text = write(createLoader(chunk));
+        final var text = write(createReader(chunk));
 
         assertTrue(text.startsWith("COFF\n4 2 0\n0.0 0.0 0.0 255 0 0\n1.0 0.0 0.0 0 255 0\n"));
         assertTrue(text.contains("0.0 1.0 0.0 1 2 3\n"));
@@ -146,7 +146,7 @@ class OFFWriterTest {
         chunk.setColorComponents(RGBA);
         chunk.setColorData(new short[]{255, 0, 0, 128, 0, 255, 0, OPAQUE, 0, 0, 255, OPAQUE, 1, 2, 3, OPAQUE});
 
-        final var text = write(createLoader(chunk));
+        final var text = write(createReader(chunk));
 
         assertTrue(text.startsWith("COFF\n4 2 0\n0.0 0.0 0.0 255 0 0 128\n1.0 0.0 0.0 0 255 0 255\n"));
     }
@@ -161,7 +161,7 @@ class OFFWriterTest {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1});
 
-        final var text = write(createLoader(chunk));
+        final var text = write(createReader(chunk));
 
         assertTrue(text.startsWith("NOFF\n4 2 0\n0.0 0.0 0.0 0.0 0.0 1.0\n"));
     }
@@ -178,7 +178,7 @@ class OFFWriterTest {
         chunk.setColorComponents(RGB);
         chunk.setColorData(new short[]{1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3});
 
-        final var text = write(createLoader(chunk));
+        final var text = write(createReader(chunk));
 
         assertTrue(text.startsWith("CNOFF\n4 2 0\n0.0 0.0 0.0 0.0 0.0 1.0 1 2 3\n"));
     }
@@ -197,7 +197,7 @@ class OFFWriterTest {
         first.setColorData(new short[]{1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3});
         final var second = chunk(PrimitiveType.TRIANGLES, new float[]{5, 5, 5, 6, 5, 5, 6, 6, 5}, null);
 
-        final var lines = write(createLoader(first, second)).split("\n");
+        final var lines = write(createReader(first, second)).split("\n");
 
         assertEquals("CNOFF", lines[0]);
         assertEquals("7 3 0", lines[1]);
@@ -215,7 +215,7 @@ class OFFWriterTest {
     void write_whenLines_writesFacesOfTwoVertices() throws Exception {
         final var chunk = chunk(PrimitiveType.LINES, SQUARE, new int[]{0, 1, 1, 2});
 
-        final var lines = write(createLoader(chunk)).split("\n");
+        final var lines = write(createReader(chunk)).split("\n");
 
         assertEquals("OFF", lines[0]);
         assertEquals("4 2 0", lines[1]);
@@ -233,7 +233,7 @@ class OFFWriterTest {
         final var chunk = chunk(PrimitiveType.POINTS, SQUARE, null);
 
         final var output = new ByteArrayOutputStream();
-        final var writer = new OFFWriter(createLoader(chunk), output);
+        final var writer = new OFFWriter(createReader(chunk), output);
         writer.write();
         final var text = output.toString(StandardCharsets.UTF_8);
 
@@ -251,7 +251,7 @@ class OFFWriterTest {
         final var mesh = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         final var points = chunk(PrimitiveType.POINTS, new float[]{7, 7, 7}, null);
         final var output = new ByteArrayOutputStream();
-        final var writer = new OFFWriter(createLoader(points, mesh), output);
+        final var writer = new OFFWriter(createReader(points, mesh), output);
 
         writer.write();
 
@@ -272,7 +272,7 @@ class OFFWriterTest {
         final var mesh = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         final var points = chunk(PrimitiveType.POINTS, new float[]{7, 7, 7}, null);
         final var file = folder.resolve(OUTPUT_NAME).toFile();
-        final var writer = new OFFWriter(createLoader(mesh, points), file);
+        final var writer = new OFFWriter(createReader(mesh, points), file);
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, writer::write);
@@ -292,7 +292,7 @@ class OFFWriterTest {
         chunk.addVertexAttribute(new VertexAttribute("scalar", 1, new float[]{1, 2, 3, 4}));
         final var listener = mock(GeometryWriterListener.class);
         final var output = new ByteArrayOutputStream();
-        final var writer = new OFFWriter(createLoader(chunk), output, listener);
+        final var writer = new OFFWriter(createReader(chunk), output, listener);
 
         writer.write();
 
@@ -311,7 +311,7 @@ class OFFWriterTest {
     void write_whenStrictAndTextureCoordinates_throwsLostDataException() throws Exception {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.setTextureCoordinatesData(new float[]{0, 0, 1, 0, 1, 1, 0, 1});
-        final var writer = new OFFWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new OFFWriter(createReader(chunk), new ByteArrayOutputStream());
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, writer::write);
@@ -326,7 +326,7 @@ class OFFWriterTest {
     void write_whenFile_writesFileAndNotifiesProgress() throws Exception {
         final var file = folder.resolve(OUTPUT_NAME).toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new OFFWriter(createLoader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES)),
+        final var writer = new OFFWriter(createReader(chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES)),
                 file, listener);
 
         writer.write();
@@ -341,16 +341,16 @@ class OFFWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenReadBackWithLoader_givesSameMesh() throws Exception {
+    void write_whenReadBackWithReader_givesSameMesh() throws Exception {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, SQUARE_TRIANGLES);
         chunk.setNormalsData(new float[]{0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1});
         chunk.setColorComponents(RGB);
         chunk.setColorData(new short[]{255, 0, 0, 0, 255, 0, 0, 0, 255, 1, 2, 3});
         final var file = folder.resolve(OUTPUT_NAME).toFile();
-        new OFFWriter(createLoader(chunk), file).write();
+        new OFFWriter(createReader(chunk), file).write();
 
-        try (var loader = new OFFLoader(file)) {
-            final var iterator = loader.load();
+        try (var reader = new OFFReader(file)) {
+            final var iterator = reader.read();
             assertTrue(iterator.hasNext());
             final var read = iterator.next();
             assertFalse(iterator.hasNext());
@@ -369,12 +369,12 @@ class OFFWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenPointCloudReadBackWithLoader_givesPoints() throws Exception {
+    void write_whenPointCloudReadBackWithReader_givesPoints() throws Exception {
         final var file = folder.resolve(OUTPUT_NAME).toFile();
-        new OFFWriter(createLoader(chunk(PrimitiveType.POINTS, SQUARE, null)), file).write();
+        new OFFWriter(createReader(chunk(PrimitiveType.POINTS, SQUARE, null)), file).write();
 
-        try (var loader = new OFFLoader(file)) {
-            final var read = loader.load().next();
+        try (var reader = new OFFReader(file)) {
+            final var read = reader.read().next();
 
             assertArrayEquals(SQUARE, read.getVerticesCoordinatesData());
             assertEquals(PrimitiveType.POINTS, read.getPrimitiveType());
@@ -388,7 +388,7 @@ class OFFWriterTest {
      */
     @Test
     void getHeldFeatures_whenCalled_containsLinesNormalsColorsAlphaAndPoints() throws Exception {
-        final var held = new OFFWriter(createLoader(), new ByteArrayOutputStream()).getHeldFeatures();
+        final var held = new OFFWriter(createReader(), new ByteArrayOutputStream()).getHeldFeatures();
 
         assertTrue(held.contains(GeometryFeature.LINES));
         assertTrue(held.contains(GeometryFeature.NORMALS));
@@ -401,13 +401,13 @@ class OFFWriterTest {
     /**
      * Writes a mesh to a stream.
      *
-     * @param loader loader of the mesh.
+     * @param reader loader of the mesh.
      * @return written text.
      * @throws Exception if something fails.
      */
-    private static String write(final GeometryLoader loader) throws Exception {
+    private static String write(final GeometryReader reader) throws Exception {
         final var output = new ByteArrayOutputStream();
-        new OFFWriter(loader, output).write();
+        new OFFWriter(reader, output).write();
         return output.toString(StandardCharsets.UTF_8);
     }
 
@@ -436,15 +436,15 @@ class OFFWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 }

@@ -730,7 +730,7 @@ class ThreeDSMeshReaderTest {
      * @throws GeometryDataException if the file is invalid.
      */
     private static ThreeDSChunk locate(final AbstractFileAccess fileAccess) throws IOException, GeometryDataException {
-        final var main = ThreeDSChunk.load(fileAccess);
+        final var main = ThreeDSChunk.read(fileAccess);
         var child = ThreeDSChunkReader.readChild(fileAccess, main.getEndStreamPosition());
         while (child.getChunkId() != ThreeDSChunk.MDATA) {
             ThreeDSChunkReader.skip(fileAccess, child);

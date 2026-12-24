@@ -61,7 +61,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link LASWriter}. Files are read back with {@link LASLoader}.
+ * Tests for {@link LASWriter}. Files are read back with {@link LASReader}.
  */
 class LASWriterTest {
 
@@ -344,7 +344,7 @@ class LASWriterTest {
      */
     @Test
     void constructor_whenFile_hasDefaults() throws Exception {
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         assertEquals(LASVersion.V1_2, writer.getVersion());
         assertEquals(LASWriter.DEFAULT_SCALE, writer.getScale(), DELTA);
@@ -362,9 +362,9 @@ class LASWriterTest {
         final var listener = mock(GeometryWriterListener.class);
         final var out = new ByteArrayOutputStream();
 
-        final var withFile = new LASWriter(createLoader(), output, listener);
-        final var withStream = new LASWriter(createLoader(), out);
-        final var withBoth = new LASWriter(createLoader(), out, listener);
+        final var withFile = new LASWriter(createReader(), output, listener);
+        final var withStream = new LASWriter(createReader(), out);
+        final var withBoth = new LASWriter(createReader(), out, listener);
 
         assertEquals(listener, withFile.getListener());
         assertEquals(output, withFile.getFile());
@@ -380,7 +380,7 @@ class LASWriterTest {
      */
     @Test
     void setters_whenValid_storeValues() throws Exception {
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         writer.setVersion(LASVersion.V1_4);
         writer.setScale(HALF_SCALE);
@@ -396,7 +396,7 @@ class LASWriterTest {
      */
     @Test
     void setters_whenInvalid_throwIllegalArgumentException() throws Exception {
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         assertThrows(IllegalArgumentException.class, () -> writer.setVersion(null));
         assertThrows(IllegalArgumentException.class, () -> writer.setScale(0.0));
@@ -416,7 +416,7 @@ class LASWriterTest {
     void setters_whenLocked_throwLockedException() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
         final var locked = new AtomicInteger();
-        final var writer = new LASWriter(createLoader(points(POINTS)), output, listener);
+        final var writer = new LASWriter(createReader(points(POINTS)), output, listener);
         doAnswer(invocation -> {
             try {
                 writer.setScale(1.0);
@@ -469,7 +469,7 @@ class LASWriterTest {
             chunk.setColorData(COLORS.clone());
             chunk.setColorComponents(POINT_COUNT);
         }
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setVersion(version);
 
         writer.write();
@@ -477,20 +477,20 @@ class LASWriterTest {
         assertTrue(writer.getLostFeatures().isEmpty());
         final var header = header(output);
         assertEquals(expected, header.get(FORMAT_OFFSET));
-        final var loaded = load(output);
-        assertArrayEquals(POINTS, loaded.getVerticesCoordinatesData(), COORDINATE_DELTA);
+        final var read = read(output);
+        assertArrayEquals(POINTS, read.getVerticesCoordinatesData(), COORDINATE_DELTA);
         if (colors) {
-            assertArrayEquals(COLORS, loaded.getColorData());
+            assertArrayEquals(COLORS, read.getColorData());
         } else if (!LASFormat.hasColor(expected)) {
-            assertFalse(loaded.isColorDataAvailable());
+            assertFalse(read.isColorDataAvailable());
         }
-        for (final var attribute : loaded.getVertexAttributes()) {
+        for (final var attribute : read.getVertexAttributes()) {
             final var source = chunk.getVertexAttribute(attribute.getName());
             final var expectedValues = source != null ? source.getValues() : new float[POINT_COUNT];
             assertArrayEquals(expectedValues, attribute.getValues(), ANGLE_DELTA, attribute.getName());
         }
-        assertEquals(gps || version == LASVersion.V1_4, loaded.getVertexAttribute("gps_time") != null);
-        assertEquals(nir, loaded.getVertexAttribute("nir") != null);
+        assertEquals(gps || version == LASVersion.V1_4, read.getVertexAttribute("gps_time") != null);
+        assertEquals(nir, read.getVertexAttribute("nir") != null);
     }
 
     /**
@@ -509,20 +509,20 @@ class LASWriterTest {
         chunk.addVertexAttribute(new VertexAttribute("return_number", 1, new float[]{40.0f, -1.0f, 2.4f}));
         chunk.addVertexAttribute(new VertexAttribute("user_data", 1, new float[]{300.0f, Float.NaN, 1.5f}));
         chunk.addVertexAttribute(new VertexAttribute("point_source_id", 1, new float[]{70000.0f, 3.0f, 4.0f}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setVersion(version);
 
         writer.write();
 
-        final var loaded = load(output);
+        final var read = read(output);
         assertArrayEquals(new float[]{65535.0f, 0.0f, 11.0f},
-                loaded.getVertexAttribute("intensity").getValues());
+                read.getVertexAttribute("intensity").getValues());
         assertArrayEquals(new float[]{maxReturn, 0.0f, 2.0f},
-                loaded.getVertexAttribute("return_number").getValues());
+                read.getVertexAttribute("return_number").getValues());
         assertArrayEquals(new float[]{255.0f, 0.0f, 2.0f},
-                loaded.getVertexAttribute("user_data").getValues());
+                read.getVertexAttribute("user_data").getValues());
         assertArrayEquals(new float[]{65535.0f, 3.0f, 4.0f},
-                loaded.getVertexAttribute("point_source_id").getValues());
+                read.getVertexAttribute("point_source_id").getValues());
     }
 
     /**
@@ -539,13 +539,13 @@ class LASWriterTest {
             throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("scan_angle", 1, new float[]{1000.0f, -1000.0f, 0.0f}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setVersion(version);
 
         writer.write();
 
         assertArrayEquals(new float[]{limit, lowLimit, 0.0f},
-                load(output).getVertexAttribute("scan_angle").getValues(), ANGLE_DELTA * 2);
+                read(output).getVertexAttribute("scan_angle").getValues(), ANGLE_DELTA * 2);
     }
 
     /**
@@ -558,7 +558,7 @@ class LASWriterTest {
         final var chunk = points(POINTS);
         chunk.setColorData(COLORS.clone());
         chunk.setColorComponents(POINT_COUNT);
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         writer.write();
 
@@ -577,7 +577,7 @@ class LASWriterTest {
      */
     @Test
     void write_whenScaleIsSet_storesItAndRoundsCoordinates() throws Exception {
-        final var writer = new LASWriter(createLoader(points(POINTS)), output);
+        final var writer = new LASWriter(createReader(points(POINTS)), output);
         writer.setScale(HALF_SCALE);
 
         writer.write();
@@ -586,7 +586,7 @@ class LASWriterTest {
         for (var axis = 0; axis < AXES; axis++) {
             assertEquals(HALF_SCALE, header.getDouble(SCALE_OFFSET + axis * Double.BYTES), DELTA);
         }
-        final var coords = load(output).getVerticesCoordinatesData();
+        final var coords = read(output).getVerticesCoordinatesData();
         assertArrayEquals(new float[]{1.5f, -2.0f, 3.0f, 4.0f, 5.0f, 6.0f, -7.5f, 8.5f, 10.0f}, coords, EXACT_DELTA);
     }
 
@@ -597,7 +597,7 @@ class LASWriterTest {
      */
     @Test
     void write_whenUtmCoordinates_usesOriginAsOffset() throws Exception {
-        final var writer = new LASWriter(createLoader(points(UTM_POINTS)), output);
+        final var writer = new LASWriter(createReader(points(UTM_POINTS)), output);
         writer.setOrigin(UTM_ORIGIN[0], UTM_ORIGIN[1], UTM_ORIGIN[2]);
 
         writer.write();
@@ -608,13 +608,13 @@ class LASWriterTest {
         }
         assertEquals(UTM_ORIGIN[0] + UTM_POINTS[3], header.getDouble(BOUNDS_OFFSET), UTM_DELTA);
         assertEquals(UTM_ORIGIN[0] + UTM_POINTS[0], header.getDouble(BOUNDS_OFFSET + Double.BYTES), UTM_DELTA);
-        final var reader = new LASLoader(output);
+        final var reader = new LASReader(output);
         reader.setOrigin(UTM_ORIGIN[0], UTM_ORIGIN[1], UTM_ORIGIN[2]);
-        final var coords = loadAll(reader).getVerticesCoordinatesData();
+        final var coords = readAll(reader).getVerticesCoordinatesData();
         assertArrayEquals(UTM_POINTS, coords, COORDINATE_DELTA);
-        final var global = new LASLoader(output);
+        final var global = new LASReader(output);
         global.setOriginSubtracted(false);
-        assertEquals(UTM_ORIGIN[1] + UTM_POINTS[1], loadAll(global).getVerticesCoordinatesData()[1], HALF_SCALE);
+        assertEquals(UTM_ORIGIN[1] + UTM_POINTS[1], readAll(global).getVerticesCoordinatesData()[1], HALF_SCALE);
     }
 
     /**
@@ -623,14 +623,14 @@ class LASWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenSourceIsPointCloudLoader_usesItsOrigin() throws Exception {
-        final var source = mock(PointCloudLoader.class,
+    void write_whenSourceIsPointCloudReader_usesItsOrigin() throws Exception {
+        final var source = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(source).isReady();
         doAnswer(invocation -> {
             source.resolveOrigin(UTM_ORIGIN[0], UTM_ORIGIN[1], UTM_ORIGIN[2]);
             return iteratorOf(points(UTM_POINTS));
-        }).when(source).load();
+        }).when(source).read();
         final var writer = new LASWriter(source, output);
 
         writer.write();
@@ -649,7 +649,7 @@ class LASWriterTest {
     void write_whenVersion12_writesHeaderValues() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("return_number", 1, new float[]{1.0f, 2.0f, 1.0f}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setClock(Clock.fixed(Instant.parse(CLOCK_INSTANT), ZoneOffset.UTC));
 
         writer.write();
@@ -681,7 +681,7 @@ class LASWriterTest {
     void write_whenVersion14_writesExtendedHeaderValues() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("return_number", 1, new float[]{1.0f, 15.0f, 15.0f}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setVersion(LASVersion.V1_4);
         writer.setClock(Clock.fixed(Instant.parse(CLOCK_INSTANT), ZoneOffset.UTC));
 
@@ -705,7 +705,7 @@ class LASWriterTest {
      */
     @Test
     void write_whenNoPoints_writesOnlyHeader() throws Exception {
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         writer.write();
 
@@ -725,12 +725,12 @@ class LASWriterTest {
         final var first = points(POINTS);
         first.addVertexAttribute(new VertexAttribute("intensity", 1, new float[]{1.0f, 2.0f, 3.0f}));
         final var second = points(UTM_POINTS);
-        final var writer = new LASWriter(createLoader(first, second), output);
+        final var writer = new LASWriter(createReader(first, second), output);
 
         writer.write();
 
-        final var loaded = load(output);
-        assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f, 0.0f, 0.0f}, loaded.getVertexAttribute("intensity")
+        final var read = read(output);
+        assertArrayEquals(new float[]{1.0f, 2.0f, 3.0f, 0.0f, 0.0f}, read.getVertexAttribute("intensity")
                 .getValues());
     }
 
@@ -744,12 +744,12 @@ class LASWriterTest {
         final var chunk = points(POINTS);
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setIndicesData(new int[]{0, 1, 2});
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.TRIANGLES), writer.getLostFeatures());
-        assertArrayEquals(POINTS, load(output).getVerticesCoordinatesData(), COORDINATE_DELTA);
+        assertArrayEquals(POINTS, read(output).getVerticesCoordinatesData(), COORDINATE_DELTA);
     }
 
     /**
@@ -765,18 +765,18 @@ class LASWriterTest {
         chunk.setColorComponents(RGBA);
         chunk.addVertexAttribute(new VertexAttribute("other", 1, new float[]{1, 2, 3}));
         chunk.addVertexAttribute(new VertexAttribute("intensity", 1, new float[]{1, 2, 3}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.NORMALS, GeometryFeature.COLOR_ALPHA,
                 GeometryFeature.EXTRA_ATTRIBUTES), writer.getLostFeatures());
-        final var loaded = load(output);
-        assertFalse(loaded.isNormalsDataAvailable());
-        assertNull(loaded.getVertexAttribute("other"));
-        assertArrayEquals(new float[]{1, 2, 3}, loaded.getVertexAttribute("intensity").getValues());
+        final var read = read(output);
+        assertFalse(read.isNormalsDataAvailable());
+        assertNull(read.getVertexAttribute("other"));
+        assertArrayEquals(new float[]{1, 2, 3}, read.getVertexAttribute("intensity").getValues());
 
-        final var strict = new LASWriter(createLoader(chunk), new File(folder, "strict.las"));
+        final var strict = new LASWriter(createReader(chunk), new File(folder, "strict.las"));
         strict.setStrict(true);
         assertThrows(LostDataException.class, strict::write);
     }
@@ -788,7 +788,7 @@ class LASWriterTest {
      */
     @Test
     void holdsAttribute_whenNameAndVersion_returnsExpected() throws Exception {
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         assertTrue(writer.holdsAttribute("intensity"));
         assertTrue(writer.holdsAttribute("nir"));
@@ -811,7 +811,7 @@ class LASWriterTest {
     void write_whenVersion12AndExtendedOnlyAttribute_reportsLost() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("scanner_channel", 1, new float[]{1, 2, 3}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         writer.write();
 
@@ -827,7 +827,7 @@ class LASWriterTest {
     void write_whenVersion12AndNir_throwsGeometryDataExceptionThatSaysV14() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("nir", 1, new float[]{1, 2, 3}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         final var e = assertThrows(GeometryDataException.class, writer::write);
 
@@ -845,7 +845,7 @@ class LASWriterTest {
     void write_whenVersion12AndClassificationAbove31_throwsGeometryDataExceptionThatSaysV14() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("classification", 1, new float[]{1, 32, 3}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
 
         final var e = assertThrows(GeometryDataException.class, writer::write);
 
@@ -863,12 +863,12 @@ class LASWriterTest {
     void write_whenVersion14AndClassificationAbove31_writesIt() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("classification", 1, new float[]{1, 32, 200}));
-        final var writer = new LASWriter(createLoader(chunk), output);
+        final var writer = new LASWriter(createReader(chunk), output);
         writer.setVersion(LASVersion.V1_4);
 
         writer.write();
 
-        assertArrayEquals(new float[]{1, 32, 200}, load(output).getVertexAttribute("classification").getValues());
+        assertArrayEquals(new float[]{1, 32, 200}, read(output).getVertexAttribute("classification").getValues());
     }
 
     /**
@@ -881,7 +881,7 @@ class LASWriterTest {
         final var summary = mock(PointCloudWriter.Summary.class);
         when(summary.getPointCount()).thenReturn(0xFFFFFFFFL + 1);
         when(summary.getAttributes()).thenReturn(new HashMap<>());
-        final var writer = new LASWriter(createLoader(), output);
+        final var writer = new LASWriter(createReader(), output);
 
         final var e = assertThrows(GeometryDataException.class,
                 () -> writer.writeHeader(new ByteArrayOutputStream(), summary));
@@ -896,7 +896,7 @@ class LASWriterTest {
      */
     @Test
     void write_whenCoordinateDoesNotFit_throwsGeometryDataExceptionThatSaysLargerScale() throws Exception {
-        final var writer = new LASWriter(createLoader(points(new float[]{LARGE_COORDINATE, 0.0f, 0.0f})), output);
+        final var writer = new LASWriter(createReader(points(new float[]{LARGE_COORDINATE, 0.0f, 0.0f})), output);
 
         final var e = assertThrows(GeometryDataException.class, writer::write);
 
@@ -912,15 +912,15 @@ class LASWriterTest {
      */
     @Test
     void write_whenLargerScale_writesLargeCoordinate() throws Exception {
-        final var writer = new LASWriter(createLoader(points(new float[]{LARGE_COORDINATE, 0.0f, 0.0f})), output);
+        final var writer = new LASWriter(createReader(points(new float[]{LARGE_COORDINATE, 0.0f, 0.0f})), output);
         writer.setScale(LARGE_SCALE);
 
         writer.write();
 
         assertEquals(LARGE_COORDINATE, header(output).getDouble(BOUNDS_OFFSET), LARGE_SCALE);
-        final var reader = new LASLoader(output);
+        final var reader = new LASReader(output);
         reader.setOriginSubtracted(false);
-        assertEquals(LARGE_COORDINATE, loadAll(reader).getVerticesCoordinatesData()[0], 1.0f);
+        assertEquals(LARGE_COORDINATE, readAll(reader).getVerticesCoordinatesData()[0], 1.0f);
     }
 
     /**
@@ -933,11 +933,11 @@ class LASWriterTest {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("gps_time", 1, new float[]{1, 2, 3}));
         final var clock = Clock.fixed(Instant.parse(CLOCK_INSTANT), ZoneOffset.UTC);
-        final var fileWriter = new LASWriter(createLoader(chunk), output);
+        final var fileWriter = new LASWriter(createReader(chunk), output);
         fileWriter.setClock(clock);
         fileWriter.write();
         final var out = spy(new ByteArrayOutputStream());
-        final var streamWriter = new LASWriter(createLoader(chunk), out);
+        final var streamWriter = new LASWriter(createReader(chunk), out);
         streamWriter.setClock(clock);
 
         streamWriter.write();
@@ -956,8 +956,8 @@ class LASWriterTest {
     void write_whenWrittenTwice_resetsCounts() throws Exception {
         final var chunk = points(POINTS);
         chunk.addVertexAttribute(new VertexAttribute("return_number", 1, new float[]{1.0f, 1.0f, 1.0f}));
-        final var loader = createLoader(chunk);
-        final var writer = new LASWriter(loader, output);
+        final var reader = createReader(chunk);
+        final var writer = new LASWriter(reader, output);
 
         writer.write();
         writer.write();
@@ -973,7 +973,7 @@ class LASWriterTest {
     @Test
     void write_whenListener_isNotified() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new LASWriter(createLoader(points(POINTS)), output, listener);
+        final var writer = new LASWriter(createReader(points(POINTS)), output, listener);
 
         writer.write();
 
@@ -992,7 +992,7 @@ class LASWriterTest {
     void write_whenTemporaryFolderIsSet_leavesNothingBehind() throws Exception {
         final var temporary = new File(folder, "tmp");
         assertTrue(temporary.mkdir());
-        final var writer = new LASWriter(createLoader(points(POINTS)), output);
+        final var writer = new LASWriter(createReader(points(POINTS)), output);
         writer.setTemporaryFolder(temporary);
 
         writer.write();
@@ -1014,12 +1014,12 @@ class LASWriterTest {
         for (var i = 0; i < coords.length; i++) {
             coords[i] = i * 0.01f;
         }
-        final var writer = new LASWriter(createLoader(points(coords)), output);
+        final var writer = new LASWriter(createReader(points(coords)), output);
 
         writer.write();
 
         assertEquals(count, header(output).getInt(LEGACY_COUNT_OFFSET));
-        assertArrayEquals(coords, load(output).getVerticesCoordinatesData(), BLOCK_DELTA);
+        assertArrayEquals(coords, read(output).getVerticesCoordinatesData(), BLOCK_DELTA);
     }
 
     /**
@@ -1095,20 +1095,20 @@ class LASWriterTest {
      * @return chunk, with the coordinates relative to the automatic origin of the loader.
      * @throws Exception if loading fails.
      */
-    private static DataChunk load(final File file) throws Exception {
-        return loadAll(new LASLoader(file));
+    private static DataChunk read(final File file) throws Exception {
+        return readAll(new LASReader(file));
     }
 
     /**
      * Loads every chunk of a loader with every attribute and merges them in one chunk.
      *
-     * @param loader loader.
+     * @param reader loader.
      * @return merged chunk.
      * @throws Exception if loading fails.
      */
-    private static DataChunk loadAll(final LASLoader loader) throws Exception {
-        loader.setAttributes(EnumSet.allOf(LASAttribute.class));
-        final var iterator = loader.load();
+    private static DataChunk readAll(final LASReader reader) throws Exception {
+        reader.setAttributes(EnumSet.allOf(LASAttribute.class));
+        final var iterator = reader.read();
         final var chunks = new ArrayList<DataChunk>();
         while (iterator.hasNext()) {
             chunks.add(iterator.next());
@@ -1173,12 +1173,12 @@ class LASWriterTest {
      * @return mocked loader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        doAnswer(invocation -> iteratorOf(chunks)).when(loader).load();
-        return loader;
+        doReturn(true).when(reader).isReady();
+        doAnswer(invocation -> iteratorOf(chunks)).when(reader).read();
+        return reader;
     }
 
     /**

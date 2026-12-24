@@ -1647,7 +1647,7 @@ class FormatConversionTest {
         THREE_DS,
 
         /**
-         * USDZ package with a USDA layer, written from the binary version 3 source and read by {@link USDZLoader}.
+         * USDZ package with a USDA layer, written from the binary version 3 source and read by {@link USDZReader}.
          */
         USDZ,
 
@@ -1965,8 +1965,8 @@ class FormatConversionTest {
     void write_whenStrictAndSourceToAsciiStl_throwsOnlyIfSomethingIsLost(final Source source) throws Exception {
         final var file = createSource(folder, source);
         final var expected = EXPECTED_LOST.get(source).get(Target.STL_ASCII.ordinal());
-        try (var loader = openSource(file, true)) {
-            final var writer = new STLWriter(loader, folder.resolve("strict.stl").toFile());
+        try (var reader = openSource(file, true)) {
+            final var writer = new STLWriter(reader, folder.resolve("strict.stl").toFile());
             writer.setAsciiEnabled(true);
             writer.setStrict(true);
 
@@ -2009,7 +2009,7 @@ class FormatConversionTest {
      * @throws Exception if any unexpected error occurs.
      */
     @ParameterizedTest
-    @MethodSource("loadablePairs")
+    @MethodSource("readablePairs")
     void write_whenSourceAndTarget_readsBackTheGeometry(final Source source, final Target target) throws Exception {
         final var file = createSource(folder, source);
         if (isPointCloud(source) || isPointCloud(target)) {
@@ -2121,8 +2121,8 @@ class FormatConversionTest {
     void write_whenBinaryWithUtmOriginToPointCloud_readsBackValuePlusOrigin(final Target target) throws Exception {
         final var source = createPointsV3(folder);
         final var utm = folder.resolve("utm.las").toFile();
-        try (var loader = openSource(source, true)) {
-            final var writer = new LASWriter(loader, utm);
+        try (var reader = openSource(source, true)) {
+            final var writer = new LASWriter(reader, utm);
             writer.setOrigin(UTM_ORIGIN[0], UTM_ORIGIN[1], UTM_ORIGIN[2]);
             writer.write();
         }
@@ -2146,20 +2146,20 @@ class FormatConversionTest {
      * @throws Exception if any unexpected error occurs.
      */
     @Test
-    void load_whenUtmPointCloud_hasNonZeroOrigin() throws Exception {
+    void read_whenUtmPointCloud_hasNonZeroOrigin() throws Exception {
         final var source = createPointsV3(folder);
         final var utm = folder.resolve("utm.las").toFile();
-        try (var loader = openSource(source, true)) {
-            final var writer = new LASWriter(loader, utm);
+        try (var reader = openSource(source, true)) {
+            final var writer = new LASWriter(reader, utm);
             writer.setOrigin(UTM_ORIGIN[0], UTM_ORIGIN[1], UTM_ORIGIN[2]);
             writer.write();
         }
 
-        try (var loader = (PointCloudLoader) openSource(utm, true)) {
-            final var iterator = loader.load();
+        try (var reader = (PointCloudReader) openSource(utm, true)) {
+            final var iterator = reader.read();
             assertTrue(iterator.hasNext());
             iterator.next();
-            final var origin = loader.getOrigin();
+            final var origin = reader.getOrigin();
             assertEquals(UTM_ORIGIN[0], origin[0], 1.0);
             assertEquals(UTM_ORIGIN[1], origin[1], 1.0);
             // the height is below 10 000 m, where a float still resolves 1 mm, so it is not shifted
@@ -2185,8 +2185,8 @@ class FormatConversionTest {
         final var listener = listener(folder.toFile());
 
         writeBinary(source, direct, listener);
-        try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
-            final var writer = new JsonWriter(loader, stream, listener);
+        try (var reader = openSource(source, true); var stream = new FileOutputStream(json)) {
+            final var writer = new JsonWriter(reader, stream, listener);
             writer.setBase64ArraysEnabled(base64);
             writer.write();
             assertTrue(writer.getLostFeatures().isEmpty());
@@ -2211,8 +2211,8 @@ class FormatConversionTest {
         final var listener = listener(folder.toFile());
 
         writeBinary(source, direct, listener);
-        try (var loader = openSource(source, true); var stream = new FileOutputStream(json)) {
-            final var writer = new JsonWriter(loader, stream, listener);
+        try (var reader = openSource(source, true); var stream = new FileOutputStream(json)) {
+            final var writer = new JsonWriter(reader, stream, listener);
             writer.setBase64ArraysEnabled(true);
             writer.write();
         }
@@ -2239,8 +2239,8 @@ class FormatConversionTest {
         final var back = folder.resolve("back.bin").toFile();
         final var listener = listener(folder.toFile());
 
-        try (var loader = openSource(source, true)) {
-            final var writer = new GLTFWriter(loader, gltf, listener);
+        try (var reader = openSource(source, true)) {
+            final var writer = new GLTFWriter(reader, gltf, listener);
             writer.setStorageMode(mode);
             writer.write();
             assertEquals(lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.VERTEX_COLORS),
@@ -2248,8 +2248,8 @@ class FormatConversionTest {
         }
         writeBinary(gltf, back, listener);
 
-        final var expected = loadChunks(source);
-        final var actual = loadChunks(back);
+        final var expected = readChunks(source);
+        final var actual = readChunks(back);
         assertEquals(expected.size(), actual.size());
         for (var i = 0; i < expected.size(); i++) {
             assertChunkKeptThroughGltf(expected.get(i), actual.get(i));
@@ -2272,8 +2272,8 @@ class FormatConversionTest {
         final var back = folder.resolve("back.bin").toFile();
         final var listener = listener(folder.toFile());
 
-        try (var loader = openSource(source, true)) {
-            final var writer = new ThreeMFWriter(loader, threeMf, listener);
+        try (var reader = openSource(source, true)) {
+            final var writer = new ThreeMFWriter(reader, threeMf, listener);
             writer.write();
             assertEquals(lost(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                             GeometryFeature.SECOND_TEXTURE_COORDINATES, GeometryFeature.FLOAT_COLORS,
@@ -2283,9 +2283,9 @@ class FormatConversionTest {
         }
         writeBinary(threeMf, back, listener);
 
-        final var expected = loadChunks(source).stream()
+        final var expected = readChunks(source).stream()
                 .filter(chunk -> chunk.getPrimitiveType() == PrimitiveType.TRIANGLES).toList();
-        final var actual = loadChunks(back);
+        final var actual = readChunks(back);
         assertFalse(actual.isEmpty());
         for (final var chunk : actual) {
             assertEquals(PrimitiveType.TRIANGLES, chunk.getPrimitiveType());
@@ -2322,8 +2322,8 @@ class FormatConversionTest {
         final var back = folder.resolve("back.bin").toFile();
         final var listener = listener(folder.toFile());
 
-        try (var loader = openSource(source, true)) {
-            final var writer = new USDZWriter(loader, usdz, listener);
+        try (var reader = openSource(source, true)) {
+            final var writer = new USDZWriter(reader, usdz, listener);
             writer.setLayerEncoding(USDLayerEncoding.USDA);
             writer.write();
             assertEquals(lost(GeometryFeature.MATERIALS, GeometryFeature.TEXTURES, GeometryFeature.VERTEX_COLORS),
@@ -2331,8 +2331,8 @@ class FormatConversionTest {
         }
         writeBinary(usdz, back, listener);
 
-        final var expected = loadChunks(source);
-        final var actual = loadChunks(back);
+        final var expected = readChunks(source);
+        final var actual = readChunks(back);
         final var wideExpected = expected.stream().filter(chunk -> "wide".equals(nameOf(chunk))).toList();
         final var wideActual = actual.stream().filter(chunk -> "wide".equals(nameOf(chunk))).toList();
         final var otherExpected = expected.stream().filter(chunk -> !"wide".equals(nameOf(chunk))).toList();
@@ -2411,11 +2411,11 @@ class FormatConversionTest {
 
         final var result = convertToColmap(file, mode);
 
-        try (var loader = new COLMAPLoader(new File(result.output(), "cameras" + mode.getExtension()))) {
-            assertEquals(SFM_COUNT, loader.getImageCount());
-            assertEquals(SFM_COUNT, loader.getPointCount());
-            assertFalse(loader.getCameras().isEmpty());
-            try (var images = loader.images()) {
+        try (var reader = new COLMAPReader(new File(result.output(), "cameras" + mode.getExtension()))) {
+            assertEquals(SFM_COUNT, reader.getImageCount());
+            assertEquals(SFM_COUNT, reader.getPointCount());
+            assertFalse(reader.getCameras().isEmpty());
+            try (var images = reader.images()) {
                 assertEquals(SFM_FIRST_IMAGE, new File(images.next().getName()).getName());
             }
         }
@@ -2433,8 +2433,8 @@ class FormatConversionTest {
     void write_whenStrictSfMSourceToColmap_throwsOnlyIfSomethingIsLost(final SfMSource source) throws Exception {
         final var file = createSfMSource(folder.resolve(SFM_FOLDER), source);
 
-        try (var loader = GeometryLoader.create(file)) {
-            final var writer = new COLMAPWriter((SfMLoader) loader, folder.resolve(COLMAP_OUTPUT_FOLDER).toFile());
+        try (var reader = GeometryReader.create(file)) {
+            final var writer = new COLMAPWriter((SfMReader) reader, folder.resolve(COLMAP_OUTPUT_FOLDER).toFile());
             writer.setStrict(true);
             if (EXPECTED_LOST_TO_COLMAP.get(source).isEmpty()) {
                 writer.write();
@@ -2458,8 +2458,8 @@ class FormatConversionTest {
         final var listener = listener(sourceFolder);
         final var gltf = folder.resolve("out.gltf").toFile();
 
-        try (var loader = GeometryLoader.create(source)) {
-            final var writer = new GLTFWriter(loader, gltf, listener);
+        try (var reader = GeometryReader.create(source)) {
+            final var writer = new GLTFWriter(reader, gltf, listener);
             writer.write();
 
             assertFalse(writer.getLostFeatures().contains(GeometryFeature.TEXTURES));
@@ -2524,10 +2524,10 @@ class FormatConversionTest {
      * @return chunks of the file.
      * @throws Exception if any unexpected error occurs.
      */
-    private static List<DataChunk> loadChunks(final File file) throws Exception {
+    private static List<DataChunk> readChunks(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        try (var loader = openSource(file, true)) {
-            final var iterator = loader.load();
+        try (var reader = openSource(file, true)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 result.add(iterator.next());
             }
@@ -2674,8 +2674,8 @@ class FormatConversionTest {
      */
     private static void writeBinary(final File file, final File out, final GeometryWriterListener listener)
             throws Exception {
-        try (var loader = openSource(file, true)) {
-            new BinaryWriter(loader, out, listener).write();
+        try (var reader = openSource(file, true)) {
+            new BinaryWriter(reader, out, listener).write();
         }
     }
 
@@ -2795,8 +2795,8 @@ class FormatConversionTest {
      */
     private static List<CloudPoint> readPoints(final File file) throws Exception {
         final var result = new ArrayList<CloudPoint>();
-        try (var loader = openSource(file, true)) {
-            final var iterator = loader.load();
+        try (var reader = openSource(file, true)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 final var original = iterator.next();
                 final var chunk = original.isTransformAvailable() ? original.withTransformApplied() : original;
@@ -2862,11 +2862,11 @@ class FormatConversionTest {
      */
     private static List<double[]> readGlobalPoints(final File file, final double[] origin) throws Exception {
         final var result = new ArrayList<double[]>();
-        try (var loader = openSource(file, true)) {
-            final var iterator = loader.load();
+        try (var reader = openSource(file, true)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
-                final var offset = origin != null ? origin : ((PointCloudLoader) loader).getOrigin();
+                final var offset = origin != null ? origin : ((PointCloudReader) reader).getOrigin();
                 final var values = chunk.getVerticesCoordinatesData();
                 for (var i = 0; i < values.length; i += XYZ) {
                     result.add(new double[]{(double) values[i] + offset[0], (double) values[i + 1] + offset[1],
@@ -2920,12 +2920,12 @@ class FormatConversionTest {
             case E57 -> "e57";
             default -> "pcd";
         }).toFile();
-        try (var loader = openSource(binary, true)) {
+        try (var reader = openSource(binary, true)) {
             final GeometryWriter writer = switch (target) {
-                case XYZ -> new XYZWriter(loader, file);
-                case LAS -> new LASWriter(loader, file);
-                case E57 -> new E57Writer(loader, file);
-                default -> new PCDWriter(loader, file);
+                case XYZ -> new XYZWriter(reader, file);
+                case LAS -> new LASWriter(reader, file);
+                case E57 -> new E57Writer(reader, file);
+                default -> new PCDWriter(reader, file);
             };
             writer.write();
         }
@@ -2944,11 +2944,11 @@ class FormatConversionTest {
 
     /**
      * Provides every source and target that can be converted and loaded back. The USDC package is not loadable, as
-     * {@link USDZLoader} reads only USDA.
+     * {@link USDZReader} reads only USDA.
      *
      * @return pairs of source and target.
      */
-    private static Stream<Arguments> loadablePairs() {
+    private static Stream<Arguments> readablePairs() {
         return pairs().filter(arguments -> {
             final var source = (Source) arguments.get()[0];
             final var target = (Target) arguments.get()[1];
@@ -3005,16 +3005,16 @@ class FormatConversionTest {
      * @return loader.
      * @throws Exception if any unexpected error occurs.
      */
-    private static GeometryLoader openSource(final File file, final boolean lines) throws Exception {
-        final var loader = GeometryLoader.create(file);
-        if (loader instanceof OBJLoader obj) {
+    private static GeometryReader openSource(final File file, final boolean lines) throws Exception {
+        final var reader = GeometryReader.create(file);
+        if (reader instanceof OBJReader obj) {
             obj.setSplitByNameEnabled(true);
             obj.setLinesAndPointsEnabled(lines);
-        } else if (loader instanceof PLYLoader ply) {
+        } else if (reader instanceof PLYReader ply) {
             ply.setEdgesEnabled(lines);
             ply.setExtraAttributesEnabled(true);
         }
-        return loader;
+        return reader;
     }
 
     /**
@@ -3048,51 +3048,51 @@ class FormatConversionTest {
         }).toFile();
         final var listener = listener(file.getParentFile());
         final var isJson = target == Target.JSON || target == Target.JSON_V1;
-        try (var loader = openSource(file, lines); OutputStream stream = isJson ? new FileOutputStream(out) : null) {
+        try (var reader = openSource(file, lines); OutputStream stream = isJson ? new FileOutputStream(out) : null) {
             final GeometryWriter writer;
             switch (target) {
-                case OBJ -> writer = new OBJWriter(loader, out);
-                case PLY -> writer = new PLYWriter(loader, out);
+                case OBJ -> writer = new OBJWriter(reader, out);
+                case PLY -> writer = new PLYWriter(reader, out);
                 case STL_ASCII -> {
-                    final var stl = new STLWriter(loader, out);
+                    final var stl = new STLWriter(reader, out);
                     stl.setAsciiEnabled(true);
                     writer = stl;
                 }
-                case STL_BINARY -> writer = new STLWriter(loader, out);
-                case BINARY_V3 -> writer = new BinaryWriter(loader, out, listener);
+                case STL_BINARY -> writer = new STLWriter(reader, out);
+                case BINARY_V3 -> writer = new BinaryWriter(reader, out, listener);
                 case BINARY_V2 -> {
-                    final var binary = new BinaryWriter(loader, out, listener);
+                    final var binary = new BinaryWriter(reader, out, listener);
                     binary.setVersion(BinaryWriter.VERSION_2);
                     writer = binary;
                 }
-                case JSON -> writer = new JsonWriter(loader, stream, listener);
-                case GLTF -> writer = new GLTFWriter(loader, out, listener);
-                case THREE_MF -> writer = new ThreeMFWriter(loader, out, listener);
+                case JSON -> writer = new JsonWriter(reader, stream, listener);
+                case GLTF -> writer = new GLTFWriter(reader, out, listener);
+                case THREE_MF -> writer = new ThreeMFWriter(reader, out, listener);
                 case USDZ_USDC, USDZ_USDA -> {
-                    final var usdz = new USDZWriter(loader, out, listener);
+                    final var usdz = new USDZWriter(reader, out, listener);
                     usdz.setPackaged(true);
                     usdz.setLayerEncoding(target == Target.USDZ_USDA ? USDLayerEncoding.USDA : USDLayerEncoding.USDC);
                     writer = usdz;
                 }
-                case XYZ -> writer = new XYZWriter(loader, out, listener);
+                case XYZ -> writer = new XYZWriter(reader, out, listener);
                 case PCD_ASCII, PCD_BINARY -> {
-                    final var pcd = new PCDWriter(loader, out, listener);
+                    final var pcd = new PCDWriter(reader, out, listener);
                     pcd.setStorageMode(target == Target.PCD_ASCII ? PCDStorageMode.ASCII : PCDStorageMode.BINARY);
                     writer = pcd;
                 }
-                case LAS -> writer = new LASWriter(loader, out, listener);
-                case E57 -> writer = new E57Writer(loader, out, listener);
-                case OFF -> writer = new OFFWriter(loader, out, listener);
+                case LAS -> writer = new LASWriter(reader, out, listener);
+                case E57 -> writer = new E57Writer(reader, out, listener);
+                case OFF -> writer = new OFFWriter(reader, out, listener);
                 case VTK_LEGACY, VTK_XML -> {
-                    final var vtk = new VTKWriter(loader, out, listener);
+                    final var vtk = new VTKWriter(reader, out, listener);
                     vtk.setStorageMode(target == Target.VTK_XML ? VTKStorageMode.XML_RAW
                             : VTKStorageMode.LEGACY_BINARY);
                     writer = vtk;
                 }
-                case SPLAT -> writer = new SPLATWriter(loader, out, listener);
-                case SPZ -> writer = new SPZWriter(loader, out, listener);
+                case SPLAT -> writer = new SPLATWriter(reader, out, listener);
+                case SPZ -> writer = new SPZWriter(reader, out, listener);
                 default -> {
-                    final var json = new JsonWriter(loader, stream, listener);
+                    final var json = new JsonWriter(reader, stream, listener);
                     json.setVersion(JsonWriter.VERSION_1);
                     writer = json;
                 }
@@ -3129,8 +3129,8 @@ class FormatConversionTest {
      */
     private static List<Corner> corners(final File file) throws Exception {
         final var result = new ArrayList<Corner>();
-        try (var loader = openSource(file, true)) {
-            final var iterator = loader.load();
+        try (var reader = openSource(file, true)) {
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
                 if (chunk.getPrimitiveType() != PrimitiveType.TRIANGLES) {
@@ -3414,8 +3414,8 @@ class FormatConversionTest {
     private static File createV2(final Path dir) throws Exception {
         final var obj = createObj(dir);
         final var file = dir.resolve("source-v2.bin").toFile();
-        try (var loader = openSource(obj, false)) {
-            final var writer = new BinaryWriter(loader, file, listener(dir.toFile()));
+        try (var reader = openSource(obj, false)) {
+            final var writer = new BinaryWriter(reader, file, listener(dir.toFile()));
             writer.setVersion(BinaryWriter.VERSION_2);
             writer.write();
         }
@@ -3433,8 +3433,8 @@ class FormatConversionTest {
     private static File createJson(final Path dir, final int version) throws Exception {
         final var binary = createV3(dir, true);
         final var file = dir.resolve("source-v" + version + ".json").toFile();
-        try (var loader = openSource(binary, true); var stream = new FileOutputStream(file)) {
-            final var writer = new JsonWriter(loader, stream, listener(dir.toFile()));
+        try (var reader = openSource(binary, true); var stream = new FileOutputStream(file)) {
+            final var writer = new JsonWriter(reader, stream, listener(dir.toFile()));
             writer.setVersion(version);
             writer.write();
         }
@@ -3451,8 +3451,8 @@ class FormatConversionTest {
     private static File createGltf(final Path dir) throws Exception {
         final var binary = createV3(dir, true);
         final var file = dir.resolve("source.glb").toFile();
-        try (var loader = openSource(binary, true)) {
-            new GLTFWriter(loader, file, listener(dir.toFile())).write();
+        try (var reader = openSource(binary, true)) {
+            new GLTFWriter(reader, file, listener(dir.toFile())).write();
         }
         return file;
     }
@@ -3467,8 +3467,8 @@ class FormatConversionTest {
     private static File createThreeMf(final Path dir) throws Exception {
         final var binary = createV3(dir, true);
         final var file = dir.resolve("source.3mf").toFile();
-        try (var loader = openSource(binary, true)) {
-            new ThreeMFWriter(loader, file, listener(dir.toFile())).write();
+        try (var reader = openSource(binary, true)) {
+            new ThreeMFWriter(reader, file, listener(dir.toFile())).write();
         }
         return file;
     }
@@ -3483,8 +3483,8 @@ class FormatConversionTest {
     private static File createUsdz(final Path dir) throws Exception {
         final var binary = createV3(dir, true);
         final var file = dir.resolve("source.usdz").toFile();
-        try (var loader = openSource(binary, true)) {
-            final var writer = new USDZWriter(loader, file, listener(dir.toFile()));
+        try (var reader = openSource(binary, true)) {
+            final var writer = new USDZWriter(reader, file, listener(dir.toFile()));
             writer.setPackaged(true);
             writer.setLayerEncoding(USDLayerEncoding.USDA);
             writer.write();
@@ -3502,8 +3502,8 @@ class FormatConversionTest {
     private static File createXmlVtk(final Path dir) throws Exception {
         final var legacy = writeText(dir, "source-legacy.vtk", VTK_SOURCE);
         final var file = dir.resolve("source.vtp").toFile();
-        try (var loader = openSource(legacy, true)) {
-            final var writer = new VTKWriter(loader, file);
+        try (var reader = openSource(legacy, true)) {
+            final var writer = new VTKWriter(reader, file);
             writer.setStorageMode(VTKStorageMode.XML_RAW);
             writer.write();
         }
@@ -3579,8 +3579,8 @@ class FormatConversionTest {
      */
     private Result convertToColmap(final File file, final COLMAPStorageMode mode) throws Exception {
         final var out = folder.resolve(COLMAP_OUTPUT_FOLDER).toFile();
-        try (var loader = GeometryLoader.create(file)) {
-            final var writer = new COLMAPWriter((SfMLoader) loader, out);
+        try (var reader = GeometryReader.create(file)) {
+            final var writer = new COLMAPWriter((SfMReader) reader, out);
             writer.setStorageMode(mode);
             writer.write();
             return new Result(writer.getLostFeatures(), out);
@@ -3848,8 +3848,8 @@ class FormatConversionTest {
         static Summary of(final File file) throws Exception {
             assertNotNull(file);
             final var summary = new Summary();
-            try (var loader = openSource(file, true)) {
-                final var iterator = loader.load();
+            try (var reader = openSource(file, true)) {
+                final var iterator = reader.read();
                 while (iterator.hasNext()) {
                     final var chunk = iterator.next();
                     final var positions = chunk.getVerticesCoordinatesData();

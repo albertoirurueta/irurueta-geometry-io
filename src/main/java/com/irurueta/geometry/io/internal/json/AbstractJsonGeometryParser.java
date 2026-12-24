@@ -22,7 +22,7 @@ import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
 import com.irurueta.geometry.io.GeometryDataException;
-import com.irurueta.geometry.io.GeometryLoader;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Illumination;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
@@ -507,7 +507,7 @@ public abstract class AbstractJsonGeometryParser implements JsonGeometryParser {
      */
     @Override
     public DataChunk readChunk() throws IOException, GeometryDataException {
-        return readChunk(GeometryLoader.UNLIMITED_VERTICES, null).chunk();
+        return readChunk(GeometryReader.UNLIMITED_VERTICES, null).chunk();
     }
 
     /**

@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.binary;
 
 import com.irurueta.geometry.io.AbstractFileAccess;
-import com.irurueta.geometry.io.BinaryLoader;
-import com.irurueta.geometry.io.BinaryLoaderTest;
+import com.irurueta.geometry.io.BinaryReader;
+import com.irurueta.geometry.io.BinaryReaderTest;
 import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
@@ -42,7 +42,7 @@ import static org.mockito.Mockito.mock;
 
 /**
  * Unit tests for {@link BinaryV3Decoder}. The behaviour with real files is also checked through
- * {@link BinaryLoaderTest}, so these tests cover the cases that {@link BinaryLoader} filters before using the
+ * {@link BinaryReaderTest}, so these tests cover the cases that {@link BinaryReader} filters before using the
  * decoder.
  */
 class BinaryV3DecoderTest {

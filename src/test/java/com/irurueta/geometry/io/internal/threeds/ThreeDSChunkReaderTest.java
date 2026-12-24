@@ -320,7 +320,7 @@ class ThreeDSChunkReaderTest {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
-            final var chunk = ThreeDSChunk.load(fileAccess);
+            final var chunk = ThreeDSChunk.read(fileAccess);
 
             ThreeDSChunkReader.skip(fileAccess, chunk);
 
@@ -342,7 +342,7 @@ class ThreeDSChunkReaderTest {
         final var file = write(ThreeDSTestFileBuilder.chunk(CHUNK_ID, new byte[CONTENT_LENGTH]));
 
         try (final var fileAccess = open(file, mapped)) {
-            final var chunk = ThreeDSChunk.load(fileAccess);
+            final var chunk = ThreeDSChunk.read(fileAccess);
 
             ThreeDSChunkReader.require(fileAccess, chunk, CONTENT_LENGTH);
             assertThrows(GeometryDataException.class,
