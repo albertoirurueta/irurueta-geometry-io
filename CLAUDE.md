@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Java 21 library (Maven, single module) to load and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written, USDA read, and 3DS, COLLADA, DXF and VRML/X3D, read only, and OFF and VTK, with loader and writer) and Gaussian splats (3DGS PLY, `.splat` and SPZ, with loader and writer) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with loader and writer) and structure-from-motion reconstructions (COLMAP text and binary with loader and writer, VisualSfM NVM, Bundler and Meshroom with loader, and the `images2D` of E57). Package:
+Java 21 library (Maven, single module) to read and write 3D meshes (OBJ, PLY, STL, binary, JSON, glTF/GLB, 3MF, USD: USDZ package, USDA and USDC layers written, USDA read, and 3DS, COLLADA, DXF and VRML/X3D, read only, and OFF and VTK, with reader and writer) and Gaussian splats (3DGS PLY, `.splat` and SPZ, with reader and writer) and point clouds (XYZ/PTS, PCD, LAS 1.0 to 1.4 without LAZ, and E57, all with reader and writer) and structure-from-motion reconstructions (COLMAP text and binary with reader and writer, VisualSfM NVM, Bundler and Meshroom with reader, and the `images2D` of E57). Package:
 `com.irurueta.geometry.io`.
 
 ## Packages
@@ -13,7 +13,7 @@ several formats use. `internal` is not part of the public API. Where a new class
 - A public type goes in `io`.
 - A helper goes in `internal.<format>`, or in `internal.core` if several formats use it.
 - A helper stays in `io` only if it needs a non-public member of a public type or is a superclass of one. Today:
-  `AbstractFileLoader`, `AbstractStagedLoader`, `AbstractStagedMeshWriter` and `AbstractSplatWriter` (superclasses), and
+  `AbstractFileReader`, `AbstractStagedReader`, `AbstractStagedMeshWriter` and `AbstractSplatWriter` (superclasses), and
   `GLTFChunkWriter`, `ThreeMFChunkWriter` and `USDChunkWriter` (they use `DataChunk.withTransformApplied`).
 - A helper type or member is `public` only if another package (main or tests) uses it.
 
@@ -83,7 +83,7 @@ algorithm, geometric type or utility, read the sources of those dependencies for
   in numerical; sorting; randomisers and distributions in statistics), call it or extend it instead of reimplementing
   it.
 - **A local implementation needs a reason**: write one only when the dependency lacks the feature, its behaviour
-  does not fit, or it is measurably slower in a hot path (e.g. the loaders stream primitive `float` data). State the
+  does not fit, or it is measurably slower in a hot path (e.g. the readers stream primitive `float` data). State the
   reason in its Javadoc. Example: `BoundingBox` (`internal.core`) is kept instead of `Box3D` because it accumulates
   the `float` bounds of each `DataChunk` in place, while `Box3D` stores `double` `Point3D` corners (stated in its Javadoc).
 - **Report missing features**: when something had to be written here or worked around, tell the user which change
@@ -114,9 +114,9 @@ Versions are in `pom.xml` (see also `mvn dependency:tree -Dincludes=com.irurueta
 
 | Artifact | Arrives | Scope | Packages | Used today |
 |---|---|---|---|---|
-| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJLoader`, `PLYLoader`, `PolygonTriangulator`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Reader`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Loader`, `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `COLLADASceneReader`, `X3DSceneReader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPReader`, `NVMLoader`, `BundlerLoader`, `MeshroomLoader`, `E57Loader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomLoader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerLoader`, `MeshroomLoader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMLoader`, `MeshroomLoader`), `InverseDistortion` (`NVMLoader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomLoader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
+| `irurueta-geometry` | direct | compile | `com.irurueta.geometry` (+ `.estimators`, `.refiners`) | main: `Point3D`, `InhomogeneousPoint3D`, `Polygon3D`, `Triangle3D`, `Triangulator3D`, `TriangulatorMethod`, `TriangulatorException`, `NotEnoughVerticesException` (`FaceTriangulator`, `OBJReader`, `PLYReader`, `PolygonTriangulator`); `ProjectiveTransformation3D` (`DataChunk`, `ChunkTransformer`, `BinaryV3Decoder`, `BinaryV3Writer`, `GLTFChunkWriter`, `GLTFPrimitiveReader`, `GLTFScene`, `JsonWriter`, `ThreeMFChunkWriter`, `ChunkTransforms`), `Quaternion` (`GLTFScene`, `E57Reader`, `SfMImage`, `COLMAPParser`, `NVMReader`, `BundlerReader`, `MeshroomReader`, `COLLADASceneReader`, `X3DSceneReader`); `PinholeCamera` (`SfMImage`); `PinholeCameraIntrinsicParameters` (`SfMCamera`, `COLMAPCameraModel`, `NVMReader`, `BundlerReader`, `MeshroomReader`, `E57Reader`); `Point2D` and `InhomogeneousPoint2D` (`SfMImage`, `COLMAPCameraModel`); `InhomogeneousPoint3D` also in `SfMImage`, `COLMAPParser`, `NVMReader`, `BundlerReader`, `MeshroomReader`, `E57Reader`; `com.irurueta.geometry.distortion`: `Distortion` (`SfMCamera`, `COLMAPCameraModel`, `MeshroomReader`), `RadialDistortion` (`COLMAPCameraModel`, `BundlerReader`, `MeshroomReader`), `BrownConradyDistortion` (`COLMAPCameraModel`, `NVMReader`, `MeshroomReader`), `InverseDistortion` (`NVMReader`), `RationalDistortion`, `FieldOfViewDistortion` and `ThinPrismFisheyeDistortion` (`COLMAPCameraModel`), `KannalaBrandtDistortion` (`COLMAPCameraModel`, `MeshroomReader`) and `estimators.LMSERadialDistortionEstimator` (`COLMAPCameraModel`, which fits an NVM inverse distortion as `RADIAL`; `LMSEDistortionEstimator` rejects `BROWN_RADIAL_DISTORTION`); test: `Point3D` |
 | `irurueta-numerical` | via geometry | compile | `com.irurueta.numerical` (+ `fitting`, `integration`, `interpolation`, `optimization`, `polynomials`, `robust`, `roots`, `signal.processing`) | not used directly |
-| `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, readers and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, readers) |
+| `irurueta-algebra` | direct | compile | `com.irurueta.algebra`, plus `MultivariateNormalDist` and `MultivariateGaussianRandomizer` in `com.irurueta.statistics` | main: `Matrix` (`ChunkTransformer`, `GLTFScene`, readers, parsers, decoders and `JsonV2Writer`), `Utils`, `AlgebraException` (`ChunkTransformer`), `WrongSizeException` (`GLTFScene`, readers, parsers and decoders) |
 | `irurueta-sorting` | via geometry | compile | `com.irurueta.sorting` | not used directly |
 | `irurueta-statistics` | direct | test (overrides the compile scope it gets through geometry) | `com.irurueta.statistics` | test only: `UniformRandomizer` |
 
@@ -127,12 +127,17 @@ Update this table when an irurueta dependency is added, removed or rescoped.
 Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandatory-rules.md`, `code-style.md`,
 `class-member-ordering.md`, `testing.md`, `javadoc.md`). Summary:
 
-- **Type names**: the file format is always a prefix (`PLYLoader`, `JsonWriterListener`, `BinaryV3Reader`, never
-  `LoaderPLY`); `Abstract` goes before the format. It applies to nested types and tests too. A format that starts with a
-  digit is spelled out, because an identifier cannot start with one (`ThreeDSChunk`, `ThreeMFLoader`). The types shared by
-  all formats start with `Geometry` (`GeometryLoader`, `GeometryFormat`), not `Mesh`: the library also handles point clouds
-  and lines. Those of a format do not repeat it (`PLYLoader`, not `PLYGeometryLoader`). Exceptions: `Material`,
-  `MaterialLoader`, `MaterialLoaderListener` and `LoaderException`, whose names are already clear.
+- **Type names**: the file format is always a prefix (`PLYReader`, `JsonWriterListener`, `BinaryV3Decoder`, never
+  `ReaderPLY`); `Abstract` goes before the format. It applies to nested types and tests too. A format that starts with a
+  digit is spelled out, because an identifier cannot start with one (`ThreeDSChunk`, `ThreeMFReader`). The types shared by
+  all formats start with `Geometry` (`GeometryReader`, `GeometryFormat`), not `Mesh`: the library also handles point clouds
+  and lines. Those of a format do not repeat it (`PLYReader`, not `PLYGeometryReader`). Exceptions: `Material`,
+  `MaterialReader`, `MaterialReaderListener`, `DataChunkIterator` and `DataChunkIteratorListener`, whose names are already
+  clear.
+- **Readers, parsers and file access**: `Reader` is a format reader of the public API (`PLYReader`). An internal helper is
+  a `*Parser` (text and structured documents) or a `*Decoder` (binary sections and materials), or the reader of a part of
+  a file (e.g. `DXFEntityReader`, `ThreeDSChunkReader`). Variables and members that hold a file access object
+  (`AbstractFileAccess`) are named `fileAccess`, not `reader`.
 - **Member order**: every type body goes from public to private: constants and fields first (static constants, static
   fields, instance fields), then constructors, then methods, nested types last; inside each kind `public`, then
   `protected`, package-private and `private`. A private helper goes in the private band, not next to the method it
@@ -165,7 +170,7 @@ Full rules live in `.claude/skills/iru-java-code-one-task/reference/` (`mandator
 ## Very large files
 
 The library is meant for very large 3D files obtained from high quality 3D reconstructions, with several GB and millions
-of vertices and faces (`pilar*.ply` in the tests is a good large example). Loaders and writers must handle them, even if
+of vertices and faces (`pilar*.ply` in the tests is a good large example). Readers and writers must handle them, even if
 they are slightly slower, but with the best performance that can be achieved. Take it into account in every change:
 
 - **Bounded memory**: never keep data in the heap in proportion to the number of vertices, faces or bytes of the file.
@@ -173,22 +178,23 @@ they are slightly slower, but with the best performance that can be achieved. Ta
 - **No quadratic time**: faces can refer to vertices in any order, so reaching a vertex must not require reading the file
   from the start.
 - **Files over 2 GB**: positions, lengths and counts are `long`; check any cast to `int`.
-- **In-memory readers**: files of any size are read with `MappedFileReaderAndWriter`, which maps them in sections out of
-  the heap. `FileReaderAndWriter` makes a system call for each value, so it is only used when the user sets a limit. Avoid
+- **In-memory file access**: files of any size are read with `MappedFileAccess`, which maps them in sections out of
+  the heap. `FileAccess` makes a system call for each value, so it is only used when the user sets a limit. Avoid
   system calls (e.g. the length of the file) in methods called for each value.
-- **Measure**: when a reader, a loader or a writer changes, compare times and memory with `develop` using generated files
-  (over 2 GB for readers), with a small heap (e.g. `-Xmx200m`) and also with faces in random order.
+- **Measure**: when a file access class, a reader or a writer changes, compare times and memory with `develop` using
+  generated files (over 2 GB for reading), with a small heap (e.g. `-Xmx200m`) and also with faces in random order.
 
 ## Text encoding
 
-Both readers (`FileReaderAndWriter`, `MappedFileReaderAndWriter`) decode text as UTF-8; malformed bytes become
-`U+FFFD`. Stop characters passed to `readUntilAnyOfTheseCharactersIsFound` must be ASCII. Both readers must return the
-same text and the same `getPosition()` (loaders seek back to stored positions). Lines end in LF, CRLF or a lone CR.
-Other encodings are not supported.
+Both file access classes (`FileAccess`, `MappedFileAccess`) decode text as UTF-8; malformed bytes become `U+FFFD`. Stop
+characters passed to `readUntilAnyOfTheseCharactersIsFound` must be ASCII. Both classes must return the same text and the
+same `getPosition()` (readers seek back to stored positions). Lines end in LF, CRLF or a lone CR. Other encodings are not
+supported.
 
-The exception is `JsonParser` (used by `JsonLoader`), which is strict (RFC 8259): malformed UTF-8 is a `LoaderException`
-with the byte position, not `U+FFFD`; only an unpaired surrogate escape (`\ud800`) becomes `U+FFFD`. JSON version 2 is
-always UTF-8 (`JsonWriter` throws `LoaderException` for another charset); version 1 keeps `setCharset`.
+The exception is `JsonParser` (used by `JsonReader`), which is strict (RFC 8259): malformed UTF-8 is a
+`GeometryDataException` with the byte position, not `U+FFFD`; only an unpaired surrogate escape (`\ud800`) becomes
+`U+FFFD`. JSON version 2 is always UTF-8 (`JsonWriter` throws `GeometryDataException` for another charset); version 1
+keeps `setCharset`.
 
 ## Conventions
 

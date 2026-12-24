@@ -19,7 +19,7 @@ package com.irurueta.geometry.io.internal.splat;
  * Names of the attributes and conversions of Gaussian splats between the encodings of the formats (3DGS PLY, {@code .splat}
  * and SPZ). The convention of the library is that of the 3DGS PLY: log scales, {@code f_dc} colours, logit opacities,
  * quaternions as {@code w, x, y, z} and harmonics as {@code f_rest} (all of red, then green, then blue).
- * All the methods work over primitives, because loaders and writers call them for every splat.
+ * All the methods work over primitives, because readers and writers call them for every splat.
  * <p>
  * The quaternion helpers are written here instead of using {@code Quaternion} (irurueta-geometry): that class holds
  * {@code double} values, so each splat would need an object and conversions from and to {@code float} in a hot path,

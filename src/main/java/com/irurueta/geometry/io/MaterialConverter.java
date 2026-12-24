@@ -20,7 +20,7 @@ import com.irurueta.geometry.io.internal.core.SRGBColors;
 /**
  * Converts between Phong and physically based rendering (PBR) materials.
  * <p>
- * No loader or writer converts materials by itself; writers of formats that
+ * No reader or writer converts materials by itself; writers of formats that
  * only support one model can use this class. Both methods only fill the
  * fields of the other model that are not available, and never overwrite a
  * value that is already available. Colors of Phong materials are sRGB values

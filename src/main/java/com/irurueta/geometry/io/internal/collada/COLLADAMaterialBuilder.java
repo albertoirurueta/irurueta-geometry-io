@@ -31,7 +31,7 @@ import java.util.Map;
  *     <li>Ambient, diffuse and specular colors (0 to 1) are stored as colors of 0 to 255, and the emission as the
  *     emissive color.</li>
  *     <li>The shininess is the specular coefficient.</li>
- *     <li>The transparency is stored as the percentage of transparency, as the 3DS loader does. With
+ *     <li>The transparency is stored as the percentage of transparency, as the 3DS reader does. With
  *     {@code opaque="A_ONE"} (the default) the opacity is the alpha of {@code transparent} times
  *     {@code transparency}; with {@code RGB_ZERO} it is one minus the luminance of {@code transparent} times
  *     {@code transparency}.</li>

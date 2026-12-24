@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Writes the meshes provided by a loader as a Wavefront OBJ file.
+ * Writes the meshes provided by a reader as a Wavefront OBJ file.
  * <p>
  * Each chunk is written as: <code>g</code> (when the name changes; a bare <code>g</code> for a chunk without name),
  * <code>v</code>, <code>vt</code> and <code>vn</code> lines, <code>usemtl</code> (when the material changes) and
@@ -216,47 +216,47 @@ public class OBJWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param file   file where the OBJ is written. The material library and the textures are written to its folder.
      */
-    public OBJWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public OBJWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param file     file where the OBJ is written. The material library and the textures are written to its folder.
      * @param listener listener notified of the writing process.
      */
-    public OBJWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public OBJWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param stream stream where the OBJ is written. It is flushed but not closed.
      */
-    public OBJWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public OBJWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param stream   stream where the OBJ is written. It is flushed but not closed.
      * @param listener listener notified of the writing process. To write the material library and the textures it
      *                 must be an {@link OBJWriterListener}.
      */
-    public OBJWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public OBJWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -272,11 +272,11 @@ public class OBJWriter extends GeometryWriter {
     /**
      * Indicates whether this writer is ready to write.
      *
-     * @return true if there is a loader and an output.
+     * @return true if there is a reader and an output.
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -357,19 +357,19 @@ public class OBJWriter extends GeometryWriter {
      * Writes the OBJ and, if there are materials, the material library and the textures.
      * Chunks are written one by one, so memory does not depend on the size of the mesh.
      *
-     * @throws LoaderException  if the mesh cannot be loaded or is not valid, or a feature is lost and this writer is
-     *                          strict ({@link LostDataException}).
-     * @throws IOException      if an I/O error occurs, the output is the file read by the loader, or the material
-     *                          library would overwrite the output, the file read by the loader or a material library
-     *                          of the source.
+     * @throws GeometryDataException  if the mesh cannot be read or is not valid, or a feature is lost and this writer
+     *                                is strict ({@link LostDataException}).
+     * @throws IOException            if an I/O error occurs, the output is the file read by the reader, or the material
+     *                                library would overwrite the output, the file read by the reader or a material
+     *                                library of the source.
      * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException  if this writer or the loader is locked.
+     * @throws LockedException        if this writer or the reader is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+        if (file != null && isReaderFile(file)) {
+            throw new IOException("The output file is the file read by the reader");
         }
 
         try {
@@ -413,18 +413,18 @@ public class OBJWriter extends GeometryWriter {
     }
 
     /**
-     * Gets the loader of the material library of the source, which is searched in its folder.
+     * Gets the reader of the material library of the source, which is searched in its folder.
      *
-     * @param sourceLoader loader of the source OBJ.
+     * @param sourceReader reader of the source OBJ.
      * @param path         path of the library, as written in the source.
-     * @return loader of the library, or null if it cannot be read.
+     * @return reader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        final var library = WriterHooks.resolveMaterialLibrary(sourceLoader.file, path);
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        final var library = WriterHooks.resolveMaterialLibrary(sourceReader.file, path);
         sourceLibraries.add(library);
         try {
-            return new OBJMaterialLoader(library, (MaterialLoaderListener) getInternalListeners());
+            return new OBJMaterialReader(library, (MaterialReaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;
         }
@@ -449,7 +449,7 @@ public class OBJWriter extends GeometryWriter {
      */
     @Override
     File defaultReceivedTextureFile() {
-        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+        return reader instanceof ThreeMFReader && file != null && textureCopyEnabled
                 ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
@@ -476,9 +476,9 @@ public class OBJWriter extends GeometryWriter {
     /**
      * Writes everything. This is the operation run by {@link #write()}.
      *
-     * @throws GeometryIOException   if the mesh cannot be loaded or is not valid.
+     * @throws GeometryIOException   if the mesh cannot be read or is not valid.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if some data is not available.
      */
     private void writeObj() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -494,8 +494,8 @@ public class OBJWriter extends GeometryWriter {
         }
         materialWriter = new OBJMaterialWriter(textureOutput::nameOf);
 
-        // textures are provided while loading
-        final var iter = loader.load();
+        // textures are provided while reading
+        final var iter = reader.read();
         writeDeclaredTextures();
         checkLibraryTarget();
 
@@ -511,15 +511,15 @@ public class OBJWriter extends GeometryWriter {
     }
 
     /**
-     * Writes all the chunks of the loader.
+     * Writes all the chunks of the reader.
      *
      * @param iter iterator of the chunks.
      * @param text where text is written.
-     * @throws GeometryIOException   if the mesh cannot be loaded or is not valid.
+     * @throws GeometryIOException   if the mesh cannot be read or is not valid.
      * @throws IOException           if an I/O error occurs.
      * @throws NotAvailableException if some data is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter, final TextBuffer text)
+    private void writeChunks(final DataChunkIterator iter, final TextBuffer text)
             throws GeometryIOException, IOException, NotAvailableException {
         final var state = new ChunkState();
         while (iter.hasNext()) {
@@ -813,8 +813,8 @@ public class OBJWriter extends GeometryWriter {
     }
 
     /**
-     * Checks that the material library overwrites neither the OBJ being written nor the file read by the loader. Case is
-     * ignored when comparing names, because some file systems ignore it.
+     * Checks that the material library overwrites neither the OBJ being written nor the file read by the reader. Case
+     * is ignored when comparing names, because some file systems ignore it.
      *
      * @throws IOException if it would.
      */
@@ -825,8 +825,8 @@ public class OBJWriter extends GeometryWriter {
         if (file.getName().equalsIgnoreCase(getMaterialLibraryName())) {
             throw new IOException("The material library would overwrite the output file");
         }
-        if (isLoaderFile(libraryFile())) {
-            throw new IOException("The material library would overwrite the file read by the loader");
+        if (isReaderFile(libraryFile())) {
+            throw new IOException("The material library would overwrite the file read by the reader");
         }
     }
 

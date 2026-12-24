@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveType;
 import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
@@ -225,11 +225,11 @@ class MeshStagerTest {
     /**
      * Checks that a mesh without primitives is valid.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenNoPrimitives_returnsMeshWithPositionsAndNoGroups() throws IOException, LoaderException {
+    void endMesh_whenNoPrimitives_returnsMeshWithPositionsAndNoGroups() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             for (var i = 0; i < POSITIONS.length; i += POSITION_COMPONENTS) {
@@ -253,11 +253,11 @@ class MeshStagerTest {
     /**
      * Checks that a mesh without positions nor primitives is valid.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenEmpty_returnsEmptyMesh() throws IOException, LoaderException {
+    void endMesh_whenEmpty_returnsEmptyMesh() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(null, 1);
             try (var mesh = stager.endMesh()) {
@@ -271,11 +271,11 @@ class MeshStagerTest {
     /**
      * Checks triangles with corners of one index, with the positions before the triangles.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenTrianglesAfterPositions_keepsTheirIndices() throws IOException, LoaderException {
+    void endMesh_whenTrianglesAfterPositions_keepsTheirIndices() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -294,11 +294,11 @@ class MeshStagerTest {
     /**
      * Checks that the arrays can arrive after the polygons that use them.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenArraysAfterPolygons_isValid() throws IOException, LoaderException {
+    void endMesh_whenArraysAfterPolygons_isValid() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 2);
             stager.useNormals(1);
@@ -318,11 +318,11 @@ class MeshStagerTest {
     /**
      * Checks corners of 1 to 4 indices, with every optional array, indexed by corner.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenCornersOfOneToFourIndices_keepsAllIndicesAndArrays() throws IOException, LoaderException {
+    void endMesh_whenCornersOfOneToFourIndices_keepsAllIndicesAndArrays() throws IOException, GeometryDataException {
         for (var cornerInts = 1; cornerInts <= MeshStager.MAX_CORNER_INTS; cornerInts++) {
             try (var stager = new MeshStager<String>(LIMIT)) {
                 stager.beginMesh(NAME, cornerInts);
@@ -382,11 +382,11 @@ class MeshStagerTest {
     /**
      * Checks that colors of 3 components take 3 bytes.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenColorsHaveThreeComponents_stagesThreeBytes() throws IOException, LoaderException {
+    void endMesh_whenColorsHaveThreeComponents_stagesThreeBytes() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             stager.useColors(RGB_COMPONENTS, StagedMesh.BY_VERTEX);
@@ -402,11 +402,11 @@ class MeshStagerTest {
     /**
      * Checks that polygons of several keys are separated, in order of appearance.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenSeveralKeysInterleaved_groupsByKey() throws IOException, LoaderException {
+    void endMesh_whenSeveralKeysInterleaved_groupsByKey() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -429,11 +429,11 @@ class MeshStagerTest {
     /**
      * Checks that a quad is split into two triangles with all its corners.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenQuad_returnsTwoTriangles() throws IOException, LoaderException {
+    void endMesh_whenQuad_returnsTwoTriangles() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -449,12 +449,12 @@ class MeshStagerTest {
     /**
      * Checks that a concave polygon is triangulated using its coordinates, and the indices of all the slots follow.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
     void endMesh_whenConcaveQuadWithTwoIndices_usesCoordinatesAndKeepsSecondIndex()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 2);
             stager.useTextureCoordinates(1);
@@ -477,11 +477,11 @@ class MeshStagerTest {
     /**
      * Checks lines and points, with the groups of triangles first.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenLinesAndPoints_returnsGroupsOfEveryType() throws IOException, LoaderException {
+    void endMesh_whenLinesAndPoints_returnsGroupsOfEveryType() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -509,11 +509,11 @@ class MeshStagerTest {
     /**
      * Checks that a point cloud (only points, many of them) is kept.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void endMesh_whenOnlyPoints_returnsPointGroup() throws IOException, LoaderException {
+    void endMesh_whenOnlyPoints_returnsPointGroup() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -534,12 +534,12 @@ class MeshStagerTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void endMesh_whenIndexNegative_throwsLoaderException() throws IOException {
+    void endMesh_whenIndexNegative_throwsGeometryDataException() throws IOException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
             stager.addPolygon("a", new int[]{0, -1, 2}, TRIANGLE_CORNERS);
-            assertThrows(LoaderException.class, stager::endMesh);
+            assertThrows(GeometryDataException.class, stager::endMesh);
         }
     }
 
@@ -549,12 +549,12 @@ class MeshStagerTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void endMesh_whenPositionIndexOutOfRange_throwsLoaderException() throws IOException {
+    void endMesh_whenPositionIndexOutOfRange_throwsGeometryDataException() throws IOException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
             stager.addPolygon("a", new int[]{0, 1, 4}, TRIANGLE_CORNERS);
-            assertThrows(LoaderException.class, stager::endMesh);
+            assertThrows(GeometryDataException.class, stager::endMesh);
         }
     }
 
@@ -564,11 +564,11 @@ class MeshStagerTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void endMesh_whenNoPositionsAndPolygon_throwsLoaderException() throws IOException {
+    void endMesh_whenNoPositionsAndPolygon_throwsGeometryDataException() throws IOException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             stager.addPolygon("a", new int[]{0, 0, 0}, TRIANGLE_CORNERS);
-            assertThrows(LoaderException.class, stager::endMesh);
+            assertThrows(GeometryDataException.class, stager::endMesh);
         }
     }
 
@@ -578,7 +578,7 @@ class MeshStagerTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void endMesh_whenIndexOfOtherArrayOutOfRange_throwsLoaderException() throws IOException {
+    void endMesh_whenIndexOfOtherArrayOutOfRange_throwsGeometryDataException() throws IOException {
         for (var kind = 0; kind < ARRAY_KINDS; kind++) {
             try (var stager = new MeshStager<String>(LIMIT)) {
                 stager.beginMesh(NAME, 2);
@@ -602,7 +602,7 @@ class MeshStagerTest {
                     }
                 }
                 stager.addPolygon("a", new int[]{0, 0, 1, 0, 2, 1}, TRIANGLE_CORNERS);
-                assertThrows(LoaderException.class, stager::endMesh);
+                assertThrows(GeometryDataException.class, stager::endMesh);
             }
         }
     }
@@ -613,29 +613,29 @@ class MeshStagerTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void endMesh_whenArrayByVertexHasFewerElementsThanUsedPositions_throwsLoaderException() throws IOException {
+    void endMesh_whenArrayByVertexHasFewerElementsThanUsedPositions_throwsGeometryDataException() throws IOException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
             stager.useNormals(StagedMesh.BY_VERTEX);
             stager.addNormal(0, 0, 1);
             stager.addPolygon("a", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
-            assertThrows(LoaderException.class, stager::endMesh);
+            assertThrows(GeometryDataException.class, stager::endMesh);
         }
     }
 
     /**
      * Checks that the stager can be used again after an error.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void beginMesh_whenPreviousMeshFailed_canBeUsedAgain() throws IOException, LoaderException {
+    void beginMesh_whenPreviousMeshFailed_canBeUsedAgain() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             stager.addPolygon("a", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
-            assertThrows(LoaderException.class, stager::endMesh);
+            assertThrows(GeometryDataException.class, stager::endMesh);
             stager.beginMesh(NAME, 1);
             addSquare(stager);
             stager.addPolygon("a", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
@@ -648,11 +648,11 @@ class MeshStagerTest {
     /**
      * Checks that a mesh that is still being filled is discarded by starting another.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void beginMesh_whenMeshInProgress_discardsIt() throws IOException, LoaderException {
+    void beginMesh_whenMeshInProgress_discardsIt() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh("first", 1);
             stager.addPosition(1, 1, 1);
@@ -667,12 +667,12 @@ class MeshStagerTest {
     /**
      * Checks polygons whose coordinates are spread over many more blocks than the cache holds, in random order.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
     void endMesh_whenMoreVerticesThanCacheInRandomOrder_triangulatesWithTheRightCoordinates()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         assertTrue(4 * QUADS > MeshStager.CACHE_BLOCK_VERTICES * MeshStager.CACHE_MAX_BLOCKS);
         final var random = new Random(SEED);
         final var order = new ArrayList<Integer>();
@@ -705,11 +705,11 @@ class MeshStagerTest {
     /**
      * Checks that closing a mesh deletes all its temporary files.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void close_whenMeshFinished_deletesTemporaryFiles() throws IOException, LoaderException {
+    void close_whenMeshFinished_deletesTemporaryFiles() throws IOException, GeometryDataException {
         final var paths = new ArrayList<Path>();
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, THREE_CORNER_INTS);
@@ -795,11 +795,11 @@ class MeshStagerTest {
     /**
      * Checks that the group of a mesh is the same instance that the mesh returns each time.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void getGroups_whenCalledTwice_returnsSameList() throws IOException, LoaderException {
+    void getGroups_whenCalledTwice_returnsSameList() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addSquare(stager);
@@ -879,11 +879,11 @@ class MeshStagerTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static float[] floats(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+    private static float[] floats(final StagedArray array) throws IOException, GeometryDataException {
+        array.staging().openFileAccess();
         return array.staging().readFloats(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -892,11 +892,11 @@ class MeshStagerTest {
      *
      * @param array array.
      * @return values.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
-    private static short[] bytes(final StagedArray array) throws IOException, LoaderException {
-        array.staging().openReader();
+    private static short[] bytes(final StagedArray array) throws IOException, GeometryDataException {
+        array.staging().openFileAccess();
         return array.staging().readBytes(array.offset(), (int) (array.count() * array.components()));
     }
 
@@ -906,13 +906,13 @@ class MeshStagerTest {
      * @param mesh  mesh.
      * @param group group.
      * @return integers, in order.
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     private static int[] ints(final StagedMesh<String> mesh, final PrimitiveGroup<String> group)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var ints = group.type().getCorners() * mesh.getCornerInts();
-        mesh.getPrimitives().openReader();
+        mesh.getPrimitives().openFileAccess();
         final var result = new ArrayList<Integer>();
         for (var b = 0; b < group.positions().length; b++) {
             for (final var value : mesh.getPrimitives().readInts(group.positions()[b], Integer.BYTES,

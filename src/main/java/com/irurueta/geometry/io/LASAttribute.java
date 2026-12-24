@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.util.Locale;
 
 /**
- * Per point values of a LAS file that a loader can expose as extra vertex attributes (and that a writer can store).
+ * Per point values of a LAS file that a reader can expose as extra vertex attributes (and that a writer can store).
  * <p>
  * The name of each attribute is the name of the value in lower case, see {@link #getAttributeName()}. The values are
  * stored as {@code float}, so {@link #GPS_TIME} loses precision.

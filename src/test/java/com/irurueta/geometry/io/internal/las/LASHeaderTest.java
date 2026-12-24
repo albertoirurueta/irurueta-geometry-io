@@ -15,11 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.las;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.LASAttribute;
 import com.irurueta.geometry.io.LASColorDepth;
 import com.irurueta.geometry.io.LASVersion;
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -375,8 +375,8 @@ class LASHeaderTest {
         final var file = new File(tempDir, "unsigned2.las");
         Files.write(file.toPath(), data);
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var header = LASHeader.read(reader, 3_000_000_000L * RECORD_LENGTHS[0] + data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var header = LASHeader.read(fileAccess, 3_000_000_000L * RECORD_LENGTHS[0] + data.length);
 
             assertEquals(UNSIGNED_COUNT, header.getNumberOfPoints());
         }
@@ -425,44 +425,44 @@ class LASHeaderTest {
      * Checks that a wrong signature is rejected.
      */
     @Test
-    void read_whenSignatureIsWrong_throwsLoaderException() {
+    void read_whenSignatureIsWrong_throwsGeometryDataException() {
         final var data = bytes(2, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         data[0] = 'X';
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that unknown versions are rejected.
      */
     @Test
-    void read_whenVersionIsUnknown_throwsLoaderException() {
+    void read_whenVersionIsUnknown_throwsGeometryDataException() {
         final var minor = bytes(5, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         final var major = bytes(2, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         major[MINOR_OFFSET - 1] = 2;
 
-        assertThrows(LoaderException.class, () -> read(minor));
-        assertThrows(LoaderException.class, () -> read(major));
+        assertThrows(GeometryDataException.class, () -> read(minor));
+        assertThrows(GeometryDataException.class, () -> read(major));
     }
 
     /**
      * Checks that an unknown record format is rejected.
      */
     @Test
-    void read_whenRecordFormatIsUnknown_throwsLoaderException() {
+    void read_whenRecordFormatIsUnknown_throwsGeometryDataException() {
         final var data = bytes(2, 11, RECORD_LENGTHS[10], POINTS, 0L, POINTS);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that a record shorter than its format is rejected.
      */
     @Test
-    void read_whenRecordIsShorterThanItsFormat_throwsLoaderException() {
+    void read_whenRecordIsShorterThanItsFormat_throwsGeometryDataException() {
         final var data = bytes(2, 3, RECORD_LENGTHS[3] - 1, POINTS, 0L, POINTS);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
@@ -472,7 +472,7 @@ class LASHeaderTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 2})
-    void read_whenScaleIsInvalid_throwsLoaderException(final int value) {
+    void read_whenScaleIsInvalid_throwsGeometryDataException(final int value) {
         final var data = bytes(2, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         final var invalid = switch (value) {
             case 0 -> 0.0;
@@ -481,28 +481,28 @@ class LASHeaderTest {
         };
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putDouble(SCALE_FIELD + Double.BYTES, invalid);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that points that end after the file are rejected.
      */
     @Test
-    void read_whenPointsEndAfterTheFile_throwsLoaderException() {
+    void read_whenPointsEndAfterTheFile_throwsGeometryDataException() {
         final var data = bytes(2, 0, RECORD_LENGTHS[0], POINTS + 1, 0L, POINTS);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that an offset to the points after the file is rejected.
      */
     @Test
-    void read_whenOffsetToPointsIsAfterTheFile_throwsLoaderException() {
+    void read_whenOffsetToPointsIsAfterTheFile_throwsGeometryDataException() {
         final var data = bytes(2, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(POINTS_FIELD, data.length + 1);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
@@ -522,35 +522,35 @@ class LASHeaderTest {
      * Checks that an offset to the points inside the header is rejected.
      */
     @Test
-    void read_whenOffsetToPointsIsInsideHeader_throwsLoaderException() {
+    void read_whenOffsetToPointsIsInsideHeader_throwsGeometryDataException() {
         final var data = bytes(2, 0, RECORD_LENGTHS[0], 0, 0L, 0);
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(POINTS_FIELD, OFFSET_INSIDE_HEADER);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that a header size shorter than the version needs is rejected.
      */
     @Test
-    void read_whenHeaderSizeIsTooShort_throwsLoaderException() {
+    void read_whenHeaderSizeIsTooShort_throwsGeometryDataException() {
         final var data = bytes(4, 0, RECORD_LENGTHS[0], POINTS, 0L, POINTS);
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putShort(HEADER_SIZE_FIELD, (short) SHORT_HEADER_SIZE);
 
-        assertThrows(LoaderException.class, () -> read(data));
+        assertThrows(GeometryDataException.class, () -> read(data));
     }
 
     /**
      * Checks that a truncated header is rejected.
      */
     @Test
-    void read_whenFileIsTruncated_throwsLoaderException() {
+    void read_whenFileIsTruncated_throwsGeometryDataException() {
         final var data = bytes(4, 0, RECORD_LENGTHS[0], 0, 0L, 0);
         final var shortData = Arrays.copyOf(data, 100);
         final var shorter = Arrays.copyOf(data, 300);
 
-        assertThrows(LoaderException.class, () -> read(shortData));
-        assertThrows(LoaderException.class, () -> read(shorter));
+        assertThrows(GeometryDataException.class, () -> read(shortData));
+        assertThrows(GeometryDataException.class, () -> read(shorter));
     }
 
     /**
@@ -596,8 +596,8 @@ class LASHeaderTest {
 
         final var file = new File(tempDir, "v14.las");
         Files.write(file.toPath(), data);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var read = LASHeader.read(reader, HUGE_COUNT * RECORD_LENGTHS[7] + data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var read = LASHeader.read(fileAccess, HUGE_COUNT * RECORD_LENGTHS[7] + data.length);
             assertEquals(MINOR_4, read.getVersionMinor());
             assertEquals(FORMAT_7, read.getRecordFormat());
             assertEquals(HUGE_COUNT, read.getNumberOfPoints());
@@ -707,14 +707,14 @@ class LASHeaderTest {
      *
      * @param data bytes of the whole file.
      * @return the header.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the header is invalid.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the header is invalid.
      */
-    private LASHeader read(final byte[] data) throws IOException, LoaderException {
+    private LASHeader read(final byte[] data) throws IOException, GeometryDataException {
         final var file = new File(tempDir, "file" + System.nanoTime() + ".las");
         Files.write(file.toPath(), data);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            return LASHeader.read(reader, data.length);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            return LASHeader.read(fileAccess, data.length);
         }
     }
 
@@ -724,10 +724,10 @@ class LASHeaderTest {
      * @param header header to write.
      * @param points number of points to leave room for.
      * @return the header read.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the header is invalid.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the header is invalid.
      */
-    private LASHeader writeAndRead(final LASHeader header, final int points) throws IOException, LoaderException {
+    private LASHeader writeAndRead(final LASHeader header, final int points) throws IOException, GeometryDataException {
         final var buffer = ByteBuffer.allocate(header.getHeaderSize() + points * header.getRecordLength());
         header.write(buffer);
         return read(buffer.array());

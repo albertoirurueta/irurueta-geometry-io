@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -160,11 +160,11 @@ class USDALayerWriterTest {
     /**
      * Checks the text of an empty layer and its metadata.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void begin_whenUpAxisZAndSmallUnit_writesMetadata() throws IOException, LoaderException {
+    void begin_whenUpAxisZAndSmallUnit_writesMetadata() throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         final var writer = new USDALayerWriter(out);
 
@@ -184,11 +184,11 @@ class USDALayerWriterTest {
     /**
      * Checks the header of a layer with a unit of one meter.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void begin_whenUnitIsOne_writesIntegerWithoutFraction() throws IOException, LoaderException {
+    void begin_whenUnitIsOne_writesIntegerWithoutFraction() throws IOException, GeometryDataException {
         assertEquals(HEADER, layer(writer -> {
         }));
     }
@@ -197,10 +197,10 @@ class USDALayerWriterTest {
      * Checks that a unit that is not finite is rejected.
      */
     @Test
-    void begin_whenUnitIsNotFinite_throwsLoaderException() {
+    void begin_whenUnitIsNotFinite_throwsGeometryDataException() {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, () -> writer.begin("Root", Double.NaN, USDUpAxis.Y));
+        assertThrows(GeometryDataException.class, () -> writer.begin("Root", Double.NaN, USDUpAxis.Y));
     }
 
     /**
@@ -226,11 +226,11 @@ class USDALayerWriterTest {
     /**
      * Checks that a layer cannot be started twice.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void begin_whenCalledTwice_throwsIllegalStateException() throws IOException, LoaderException {
+    void begin_whenCalledTwice_throwsIllegalStateException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -251,11 +251,11 @@ class USDALayerWriterTest {
     /**
      * Checks that nothing can be written after the layer is ended.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void relationship_whenLayerIsEnded_throwsIllegalStateException() throws IOException, LoaderException {
+    void relationship_whenLayerIsEnded_throwsIllegalStateException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
         writer.end();
@@ -266,11 +266,11 @@ class USDALayerWriterTest {
     /**
      * Checks a prim without metadata.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenNoOptions_writesDefAndBraces() throws IOException, LoaderException {
+    void beginPrim_whenNoOptions_writesDefAndBraces() throws IOException, GeometryDataException {
         final var text = layer(writer -> {
             writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
             writer.endPrim();
@@ -282,11 +282,11 @@ class USDALayerWriterTest {
     /**
      * Checks that null options are the same as no options.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenOptionsAreNull_writesDefAndBraces() throws IOException, LoaderException {
+    void beginPrim_whenOptionsAreNull_writesDefAndBraces() throws IOException, GeometryDataException {
         final var text = layer(writer -> {
             writer.beginPrim("Mesh", "m", null);
             writer.endPrim();
@@ -298,11 +298,11 @@ class USDALayerWriterTest {
     /**
      * Checks the metadata of a prim.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenAllOptions_writesMetadata() throws IOException, LoaderException {
+    void beginPrim_whenAllOptions_writesMetadata() throws IOException, GeometryDataException {
         final var options = new USDLayerWriter.PrimOptions("component", "My \"Root\"",
                 List.of("MaterialBindingAPI", "Other"));
 
@@ -326,11 +326,11 @@ class USDALayerWriterTest {
     /**
      * Checks a prim that only has a display name.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenOnlyDisplayName_writesOnlyThatMetadata() throws IOException, LoaderException {
+    void beginPrim_whenOnlyDisplayName_writesOnlyThatMetadata() throws IOException, GeometryDataException {
         final var options = new USDLayerWriter.PrimOptions(null, "n", null);
 
         final var text = layer(writer -> {
@@ -351,11 +351,11 @@ class USDALayerWriterTest {
     /**
      * Checks nested prims, their indentation and their paths.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenNested_indentsAndTracksPaths() throws IOException, LoaderException {
+    void beginPrim_whenNested_indentsAndTracksPaths() throws IOException, GeometryDataException {
         final var paths = new String[PATHS];
         final var text = layer(writer -> {
             paths[0] = writer.getCurrentPath();
@@ -396,11 +396,11 @@ class USDALayerWriterTest {
     /**
      * Checks that a prim name must be an identifier.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void beginPrim_whenNameIsInvalid_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void beginPrim_whenNameIsInvalid_throwsIllegalArgumentException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -419,11 +419,11 @@ class USDALayerWriterTest {
     /**
      * Checks that closing a prim that is not open is rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void endPrim_whenNoPrimIsOpen_throwsIllegalStateException() throws IOException, LoaderException {
+    void endPrim_whenNoPrimIsOpen_throwsIllegalStateException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -433,11 +433,11 @@ class USDALayerWriterTest {
     /**
      * Checks the scalars.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenScalars_writesLiterals() throws IOException, LoaderException {
+    void attribute_whenScalars_writesLiterals() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> {
             writer.attribute("bool", "flag", false, true);
             writer.attribute("bool", "off", false, false);
@@ -470,11 +470,11 @@ class USDALayerWriterTest {
     /**
      * Checks the escapes of strings and asset paths.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenStringsAndAssets_escapesThem() throws IOException, LoaderException {
+    void attribute_whenStringsAndAssets_escapesThem() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> {
             writer.attribute("string", "s", false, "a\"b\\c\nd\te\u0001");
             writer.attribute("string", "unicode", false, "caf\u00e9 \u20ac \ud83d\ude00");
@@ -497,11 +497,11 @@ class USDALayerWriterTest {
     /**
      * Checks the encoding of the output as UTF-8.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenNonAsciiText_writesUtf8() throws IOException, LoaderException {
+    void attribute_whenNonAsciiText_writesUtf8() throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         final var writer = new USDALayerWriter(out);
         writer.begin("Root", 1.0, USDUpAxis.Y);
@@ -518,11 +518,11 @@ class USDALayerWriterTest {
     /**
      * Checks tuples and matrices.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenTuples_writesParentheses() throws IOException, LoaderException {
+    void attribute_whenTuples_writesParentheses() throws IOException, GeometryDataException {
         final var matrix = new double[MATRIX_SIZE];
         matrix[0] = 1.0;
         matrix[5] = 1.0;
@@ -550,11 +550,11 @@ class USDALayerWriterTest {
     /**
      * Checks small arrays.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenSmallArrays_writesBrackets() throws IOException, LoaderException {
+    void attribute_whenSmallArrays_writesBrackets() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> {
             writer.attribute("token[]", "xformOpOrder", true, new String[]{"xformOp:transform"});
             writer.attribute("int[]", "i", false, new int[]{1, -2, 3});
@@ -579,11 +579,11 @@ class USDALayerWriterTest {
     /**
      * Checks that wrong values are rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenValueDoesNotFit_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void attribute_whenValueDoesNotFit_throwsIllegalArgumentException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -605,31 +605,31 @@ class USDALayerWriterTest {
     /**
      * Checks that values that are not finite are rejected, in every kind of number.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void attribute_whenNumberIsNotFinite_throwsLoaderException() throws IOException, LoaderException {
+    void attribute_whenNumberIsNotFinite_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
-        assertThrows(LoaderException.class, () -> writer.attribute("float", "x", false, Float.NaN));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class, () -> writer.attribute("float", "x", false, Float.NaN));
+        assertThrows(GeometryDataException.class,
                 () -> writer.attribute("float", "x", false, Float.POSITIVE_INFINITY));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> writer.attribute("double", "x", false, Double.NEGATIVE_INFINITY));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> writer.attribute("double3", "x", false, new double[]{0.0, Double.NaN, 0.0}));
     }
 
     /**
      * Checks an array of floats with tuples and interpolation.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void floatArray_whenTuplesAndInterpolation_writesGroupsAndMetadata() throws IOException, LoaderException {
+    void floatArray_whenTuplesAndInterpolation_writesGroupsAndMetadata() throws IOException, GeometryDataException {
         final var values = new float[]{0.0f, 0.0f, 0.0f, 1.0f, 2.5f, -1.0f, 99.0f};
 
         final var text = inPrim(writer -> {
@@ -650,11 +650,11 @@ class USDALayerWriterTest {
     /**
      * Checks that the count and the tuple size of an array of floats are validated.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void floatArray_whenCountIsInvalid_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void floatArray_whenCountIsInvalid_throwsIllegalArgumentException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
         final var values = new float[]{1.0f, 2.0f, 3.0f};
@@ -672,26 +672,26 @@ class USDALayerWriterTest {
     /**
      * Checks that an array of floats with a value that is not finite is rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void floatArray_whenValueIsNotFinite_throwsLoaderException() throws IOException, LoaderException {
+    void floatArray_whenValueIsNotFinite_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
         final var values = new float[]{1.0f, Float.NaN, 3.0f};
 
-        assertThrows(LoaderException.class, () -> writer.floatArray("float[]", "w", 1, values, TUPLE, null));
+        assertThrows(GeometryDataException.class, () -> writer.floatArray("float[]", "w", 1, values, TUPLE, null));
     }
 
     /**
      * Checks an array of {@code int}.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void intArray_whenCountIsLessThanLength_writesOnlyCount() throws IOException, LoaderException {
+    void intArray_whenCountIsLessThanLength_writesOnlyCount() throws IOException, GeometryDataException {
         final var values = new int[]{0, 1, 2, -3, 4};
 
         final var text = inPrim(writer -> {
@@ -708,11 +708,11 @@ class USDALayerWriterTest {
     /**
      * Checks that the count of an array of {@code int} is validated.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void intArray_whenCountIsInvalid_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void intArray_whenCountIsInvalid_throwsIllegalArgumentException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
         final var values = new int[]{1};
@@ -724,11 +724,11 @@ class USDALayerWriterTest {
     /**
      * Checks an array of equal values.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void constantIntArray_whenCountIsPositive_repeatsValue() throws IOException, LoaderException {
+    void constantIntArray_whenCountIsPositive_repeatsValue() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> {
             writer.constantIntArray("faceVertexCounts", FACE_SIZE, CONSTANT_COUNT);
             writer.constantIntArray("curveVertexCounts", 2, 1);
@@ -745,11 +745,12 @@ class USDALayerWriterTest {
     /**
      * Checks that a negative count of equal values is rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void constantIntArray_whenCountIsNegative_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void constantIntArray_whenCountIsNegative_throwsIllegalArgumentException()
+            throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -759,11 +760,11 @@ class USDALayerWriterTest {
     /**
      * Checks connections and relationships.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void connectionAndRelationship_whenValidPaths_writeTargets() throws IOException, LoaderException {
+    void connectionAndRelationship_whenValidPaths_writeTargets() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> {
             writer.connection("token", "outputs:surface", "/Root/Mat/Shader.outputs:surface");
             writer.relationship("material:binding", "/Root/Mat");
@@ -778,11 +779,11 @@ class USDALayerWriterTest {
     /**
      * Checks that an attribute without value is declared, and that invalid names are rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void declaration_whenTypeAndName_writesAttributeWithoutValue() throws IOException, LoaderException {
+    void declaration_whenTypeAndName_writesAttributeWithoutValue() throws IOException, GeometryDataException {
         final var text = inPrim(writer -> writer.declaration("float3", "outputs:rgb"));
 
         assertEquals("""
@@ -798,11 +799,11 @@ class USDALayerWriterTest {
     /**
      * Checks that a path with characters that cannot be written is rejected.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void relationship_whenPathIsInvalid_throwsIllegalArgumentException() throws IOException, LoaderException {
+    void relationship_whenPathIsInvalid_throwsIllegalArgumentException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
 
@@ -816,11 +817,11 @@ class USDALayerWriterTest {
     /**
      * Checks that the layer cannot be ended while a prim is open.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void end_whenPrimIsOpen_throwsIllegalStateException() throws IOException, LoaderException {
+    void end_whenPrimIsOpen_throwsIllegalStateException() throws IOException, GeometryDataException {
         final var writer = new USDALayerWriter(new ByteArrayOutputStream());
         writer.begin("Root", 1.0, USDUpAxis.Y);
         writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
@@ -831,11 +832,11 @@ class USDALayerWriterTest {
     /**
      * Checks that the length counts buffered bytes, and equals the bytes written at the end.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void getLength_whenWriting_countsBufferedAndFlushedBytes() throws IOException, LoaderException {
+    void getLength_whenWriting_countsBufferedAndFlushedBytes() throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         final var writer = new USDALayerWriter(out, SMALL_BUFFER);
         assertEquals(0L, writer.getLength());
@@ -854,11 +855,11 @@ class USDALayerWriterTest {
     /**
      * Checks that the output is never closed and that closing flushes what is buffered.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void close_whenBytesAreBuffered_flushesWithoutClosingOutput() throws IOException, LoaderException {
+    void close_whenBytesAreBuffered_flushesWithoutClosingOutput() throws IOException, GeometryDataException {
         final var out = spy(new ByteArrayOutputStream());
         final var writer = new USDALayerWriter(out);
         writer.begin("Root", 1.0, USDUpAxis.Y);
@@ -885,11 +886,11 @@ class USDALayerWriterTest {
      * Checks an array of one million values through a very small buffer, which is flushed many times and never
      * written in blocks larger than itself.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void floatArray_whenOneMillionValuesAndSmallBuffer_streamsWholeArray() throws IOException, LoaderException {
+    void floatArray_whenOneMillionValuesAndSmallBuffer_streamsWholeArray() throws IOException, GeometryDataException {
         final var values = new float[LARGE_COUNT];
         final var expected = new StringBuilder("float[] big = [");
         for (var i = 0; i < LARGE_COUNT; i++) {
@@ -916,11 +917,12 @@ class USDALayerWriterTest {
     /**
      * Checks a large array of equal values through a small buffer.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
     @Test
-    void constantIntArray_whenOneMillionValuesAndSmallBuffer_streamsWholeArray() throws IOException, LoaderException {
+    void constantIntArray_whenOneMillionValuesAndSmallBuffer_streamsWholeArray()
+            throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         final var writer = new USDALayerWriter(out, SMALL_BUFFER);
 
@@ -939,10 +941,10 @@ class USDALayerWriterTest {
      *
      * @param scene scene written between {@code begin} and {@code end}.
      * @return text of the layer.
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
-    private static String layer(final Scene scene) throws IOException, LoaderException {
+    private static String layer(final Scene scene) throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         final var writer = new USDALayerWriter(out);
         writer.begin("Root", 1.0, USDUpAxis.Y);
@@ -957,10 +959,10 @@ class USDALayerWriterTest {
      *
      * @param scene scene written inside a {@code Mesh} named {@code m}.
      * @return text of the properties of the prim.
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
-    private static String inPrim(final Scene scene) throws IOException, LoaderException {
+    private static String inPrim(final Scene scene) throws IOException, GeometryDataException {
         final var text = layer(writer -> {
             writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
             scene.write(writer);
@@ -982,8 +984,8 @@ class USDALayerWriterTest {
          *
          * @param writer writer of the layer.
          * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws GeometryDataException if a value is not finite.
          */
-        void write(USDALayerWriter writer) throws IOException, LoaderException;
+        void write(USDALayerWriter writer) throws IOException, GeometryDataException;
     }
 }

@@ -20,8 +20,8 @@ import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Illumination;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -250,11 +250,11 @@ class JsonV2WriterTest {
      * Checks that {@code footerOffset} is the byte position of the key of the materials, also with non-ASCII text
      * before it.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void finish_whenNonAsciiName_footerOffsetIsTheBytePositionOfMaterials() throws IOException, LoaderException {
+    void finish_whenNonAsciiName_footerOffsetIsTheBytePositionOfMaterials() throws IOException, GeometryDataException {
         final var chunk = triangle();
         chunk.setName("caf\u00e9 \"\u65e5\u672c\" \\ \n");
         writer.beginChunks();
@@ -271,11 +271,11 @@ class JsonV2WriterTest {
     /**
      * Checks the exact text of a triangle written with numbers.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenTriangleWithNumbers_writesExactText() throws IOException, LoaderException {
+    void writeChunk_whenTriangleWithNumbers_writesExactText() throws IOException, GeometryDataException {
         writer.beginChunks();
         writer.writeChunk(triangle());
         writer.finish();
@@ -290,11 +290,11 @@ class JsonV2WriterTest {
     /**
      * Checks the exact text of a triangle written as base64.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenTriangleWithBase64_writesExactText() throws IOException, LoaderException {
+    void writeChunk_whenTriangleWithBase64_writesExactText() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         final var chunk = triangle();
         writer.beginChunks();
@@ -312,11 +312,11 @@ class JsonV2WriterTest {
     /**
      * Checks that non-finite values are written as null with numbers.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenNonFiniteValuesWithNumbers_writesNull() throws IOException, LoaderException {
+    void writeChunk_whenNonFiniteValuesWithNumbers_writesNull() throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY});
         chunk.setMinX(0.0f);
@@ -335,11 +335,11 @@ class JsonV2WriterTest {
     /**
      * Checks that non-finite values are kept exactly with base64.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenNonFiniteValuesWithBase64_keepsThem() throws IOException, LoaderException {
+    void writeChunk_whenNonFiniteValuesWithBase64_keepsThem() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         final var values = new float[]{Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY};
         final var chunk = new DataChunk();
@@ -354,11 +354,11 @@ class JsonV2WriterTest {
     /**
      * Checks that 65535 vertices use 16-bit indices in base64.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenMaximumVerticesOf16BitIndices_uses16BitIndices() throws IOException, LoaderException {
+    void writeChunk_whenMaximumVerticesOf16BitIndices_uses16BitIndices() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         writer.beginChunks();
         writer.writeChunk(chunkWithVertices(MAX_16_BIT_VERTICES));
@@ -372,11 +372,11 @@ class JsonV2WriterTest {
     /**
      * Checks that 65536 vertices use 32-bit indices in base64.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenOneMoreVertexThan16BitIndices_uses32BitIndices() throws IOException, LoaderException {
+    void writeChunk_whenOneMoreVertexThan16BitIndices_uses32BitIndices() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         writer.beginChunks();
         writer.writeChunk(chunkWithVertices(MIN_32_BIT_VERTICES));
@@ -390,11 +390,11 @@ class JsonV2WriterTest {
     /**
      * Checks that arrays bigger than a block of base64 are encoded exactly as a whole.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenLargeArraysWithBase64_equalsEncodingOfWholeArrays() throws IOException, LoaderException {
+    void writeChunk_whenLargeArraysWithBase64_equalsEncodingOfWholeArrays() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         final var random = new Random(SEED);
         final var vertices = MIN_32_BIT_VERTICES;
@@ -426,11 +426,11 @@ class JsonV2WriterTest {
     /**
      * Checks the exact text of a chunk with every field and numbers.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenEveryFieldWithNumbers_writesExactText() throws IOException, LoaderException {
+    void writeChunk_whenEveryFieldWithNumbers_writesExactText() throws IOException, GeometryDataException {
         final var chunk = fullChunk();
         writer.beginChunks();
         writer.writeChunk(chunk);
@@ -451,11 +451,11 @@ class JsonV2WriterTest {
     /**
      * Checks the text of a chunk with every field and base64.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenEveryFieldWithBase64_writesBase64OfEveryArray() throws IOException, LoaderException {
+    void writeChunk_whenEveryFieldWithBase64_writesBase64OfEveryArray() throws IOException, GeometryDataException {
         writer = new JsonV2Writer(output, true);
         final var chunk = fullChunk();
         writer.beginChunks();
@@ -478,11 +478,11 @@ class JsonV2WriterTest {
     /**
      * Checks that colour components are written before float colours when there are no byte colours.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenOnlyFloatColors_writesColorComponentsBeforeThem() throws IOException, LoaderException {
+    void writeChunk_whenOnlyFloatColors_writesColorComponentsBeforeThem() throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f});
         chunk.setColorComponents(RGBA_COMPONENTS);
@@ -497,11 +497,11 @@ class JsonV2WriterTest {
     /**
      * Checks that points are derived without indices and that the explicit type wins.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenPrimitiveTypeNotAvailable_derivesItFromIndices() throws IOException, LoaderException {
+    void writeChunk_whenPrimitiveTypeNotAvailable_derivesItFromIndices() throws IOException, GeometryDataException {
         final var points = new DataChunk();
         points.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f});
         writer.beginChunks();
@@ -522,11 +522,11 @@ class JsonV2WriterTest {
     /**
      * Checks that a chunk without vertices has no corners and does not give corners to the document.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenNoVertices_writesNoCorners() throws IOException, LoaderException {
+    void writeChunk_whenNoVertices_writesNoCorners() throws IOException, GeometryDataException {
         writer.beginChunks();
         writer.writeChunk(new DataChunk());
         writer.finish();
@@ -537,11 +537,11 @@ class JsonV2WriterTest {
     /**
      * Checks that the global bounding box covers every chunk.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void finish_whenSeveralChunks_writesGlobalBoundingBox() throws IOException, LoaderException {
+    void finish_whenSeveralChunks_writesGlobalBoundingBox() throws IOException, GeometryDataException {
         final var other = triangle();
         other.setMinX(-1.0f);
         other.setMaxZ(OTHER_MAX_Z);
@@ -556,11 +556,11 @@ class JsonV2WriterTest {
     /**
      * Checks that a material shared by chunks is stored once.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenMaterialSharedByChunks_storesItOnce() throws IOException, LoaderException {
+    void writeChunk_whenMaterialSharedByChunks_storesItOnce() throws IOException, GeometryDataException {
         final var first = triangle();
         first.setMaterial(simpleMaterial());
         final var second = triangle();
@@ -579,11 +579,11 @@ class JsonV2WriterTest {
     /**
      * Checks that a material that differs only in the size of a texture is stored twice.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenMaterialsDifferInTextureSize_storesBoth() throws IOException, LoaderException {
+    void writeChunk_whenMaterialsDifferInTextureSize_storesBoth() throws IOException, GeometryDataException {
         final var first = triangle();
         first.setMaterial(textureMaterial(TEXTURE_WIDTH));
         final var second = triangle();
@@ -602,11 +602,11 @@ class JsonV2WriterTest {
     /**
      * Checks the exact text of a material with every property.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenFullMaterial_writesExactMaterial() throws IOException, LoaderException {
+    void writeChunk_whenFullMaterial_writesExactMaterial() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setId(MATERIAL_ID);
         material.setAmbientColor(AMBIENT_COLOR[0], AMBIENT_COLOR[1], AMBIENT_COLOR[2]);
@@ -666,11 +666,11 @@ class JsonV2WriterTest {
     /**
      * Checks that wrap modes are written when only the coordinates set is not the default.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenOnlyCoordinatesSetDiffers_writesWrapAndSet() throws IOException, LoaderException {
+    void writeChunk_whenOnlyCoordinatesSetDiffers_writesWrapAndSet() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setId(MATERIAL_ID);
         final var sampled = texture(TEXTURE_ID);
@@ -772,17 +772,17 @@ class JsonV2WriterTest {
     /**
      * Checks that an inconsistent chunk is rejected and nothing of it is written.
      *
-     * @throws IOException     if the test fails.
-     * @throws LoaderException if the test fails.
+     * @throws IOException           if the test fails.
+     * @throws GeometryDataException if the test fails.
      */
     @Test
-    void writeChunk_whenInconsistentChunk_throwsLoaderExceptionAndWritesNothing()
-            throws IOException, LoaderException {
+    void writeChunk_whenInconsistentChunk_throwsGeometryDataExceptionAndWritesNothing()
+            throws IOException, GeometryDataException {
         final var chunk = triangle();
         chunk.setNormalsData(new float[]{0.0f, 0.0f, 1.0f});
         writer.beginChunks();
 
-        assertThrows(LoaderException.class, () -> writer.writeChunk(chunk));
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
         writer.writeChunk(triangle());
         writer.finish();
 
@@ -795,13 +795,13 @@ class JsonV2WriterTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void writeChunk_whenColorOutOfRange_throwsLoaderException() throws IOException {
+    void writeChunk_whenColorOutOfRange_throwsGeometryDataException() throws IOException {
         writer.beginChunks();
         final var high = colored((short) 256);
         final var low = colored((short) -1);
 
-        assertThrows(LoaderException.class, () -> writer.writeChunk(high));
-        assertThrows(LoaderException.class, () -> writer.writeChunk(low));
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(high));
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(low));
     }
 
     /**
@@ -810,14 +810,14 @@ class JsonV2WriterTest {
      * @throws IOException if the test fails.
      */
     @Test
-    void writeChunk_whenTransformNotFinite_throwsLoaderException() throws IOException {
+    void writeChunk_whenTransformNotFinite_throwsGeometryDataException() throws IOException {
         final var matrix = identity();
         matrix.setElementAt(0, 0, Double.NaN);
         final var chunk = triangle();
         chunk.setTransform(spyTransform(matrix));
         writer.beginChunks();
 
-        assertThrows(LoaderException.class, () -> writer.writeChunk(chunk));
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
     }
 
     /**
@@ -855,26 +855,26 @@ class JsonV2WriterTest {
     }
 
     /**
-     * Checks that a name that the loader would reject is not written, and nothing of its chunk is.
+     * Checks that a name that the reader would reject is not written, and nothing of its chunk is.
      *
      * @param attribute true to use the long name in an attribute, false to use it in the chunk.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void writeChunk_whenNameIsTooLong_throwsLoaderExceptionAndWritesNothing(final boolean attribute)
+    void writeChunk_whenNameIsTooLong_throwsGeometryDataExceptionAndWritesNothing(final boolean attribute)
             throws Exception {
         writer.beginChunks();
         final var name = "n".repeat(BinaryV3Format.MAX_NAME_LENGTH + 1);
         final var chunk = triangle();
         if (attribute) {
-            chunk.addVertexAttribute(new VertexAttribute(name, AbstractJsonGeometryReader.XYZ,
+            chunk.addVertexAttribute(new VertexAttribute(name, AbstractJsonGeometryParser.XYZ,
                     chunk.getVerticesCoordinatesData()));
         } else {
             chunk.setName(name);
         }
 
-        assertThrows(LoaderException.class, () -> writer.writeChunk(chunk));
+        assertThrows(GeometryDataException.class, () -> writer.writeChunk(chunk));
 
         writer.finish();
         assertTrue(text().contains("\"chunks\":[]"));

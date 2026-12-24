@@ -24,7 +24,7 @@ import java.nio.ByteOrder;
 
 /**
  * Writes Gaussian splats to {@code .splat} files (the format of antimatter15/splat): raw records of 32 bytes in
- * little endian, see {@link SPLATLoader}.
+ * little endian, see {@link SPLATReader}.
  * <p>
  * Splats are written in the order of the source. Other tools sort them by decreasing size and opacity, which only
  * helps progressive viewers to draw the important ones first, and does not change the splats, so this writer does not
@@ -56,44 +56,44 @@ public class SPLATWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the splats are written.
      */
-    public SPLATWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public SPLATWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public SPLATWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public SPLATWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the splats are written.
      */
-    public SPLATWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public SPLATWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public SPLATWriter(final GeometryLoader loader, final OutputStream stream,
+    public SPLATWriter(final GeometryReader reader, final OutputStream stream,
                        final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
     }
 
     /**
@@ -123,7 +123,7 @@ public class SPLATWriter extends AbstractSplatWriter {
         final var total = splat.getCount();
         final var origin = getOrigin();
         final var q = new float[QUATERNION];
-        final var buffer = ByteBuffer.allocate(Math.min(total, BLOCK_SPLATS) * SPLATLoader.RECORD_BYTES)
+        final var buffer = ByteBuffer.allocate(Math.min(total, BLOCK_SPLATS) * SPLATReader.RECORD_BYTES)
                 .order(ByteOrder.LITTLE_ENDIAN);
         for (var start = 0; start < total; start += BLOCK_SPLATS) {
             final var end = Math.min(total, start + BLOCK_SPLATS);

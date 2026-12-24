@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.x3d;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -208,11 +208,11 @@ class X3DSceneReaderTest {
      * Checks that the same scene in VRML, X3D text and X3D XML gives the same chunks, with the transform applied, the
      * name of the {@code DEF}, the color and the transparency.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenSameSceneInThreeEncodings_givesTheSameChunks() throws IOException, LoaderException {
+    void read_whenSameSceneInThreeEncodings_givesTheSameChunks() throws IOException, GeometryDataException {
         final var vrml = VRML + "DEF Root Group { children [ DEF Tri Shape { appearance Appearance { "
                 + "material Material { diffuseColor 1 0 0 transparency 0.5 } } geometry IndexedFaceSet { "
                 + "coordIndex [ 0 1 2 -1 ] " + TRIANGLE_COORD + " } } Transform { translation 2 0 0 "
@@ -241,11 +241,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the indices that come before the coordinates give the same mesh as the ones that come after.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenIndicesBeforeCoordinates_givesTheSameMesh() throws IOException, LoaderException {
+    void read_whenIndicesBeforeCoordinates_givesTheSameMesh() throws IOException, GeometryDataException {
         final var coord = "coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0, 1 1 0 ] }";
         final var before = VRML + "Shape { geometry IndexedFaceSet { coordIndex [ 0 1 3 2 -1 ] " + coord + " } }";
         final var after = VRML + "Shape { geometry IndexedFaceSet { " + coord + " coordIndex [ 0 1 3 2 -1 ] } }";
@@ -258,11 +258,11 @@ class X3DSceneReaderTest {
     /**
      * Checks the committed samples: two instances of a cube of 6 quads in each encoding.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenCubeSamples_givesTwoInstancesOf12Triangles() throws IOException, LoaderException {
+    void read_whenCubeSamples_givesTwoInstancesOf12Triangles() throws IOException, GeometryDataException {
         final var wrl = readClassic(X3DEvents.read("x3d/authored-cube.wrl")).chunks();
         final var x3d = readXml(X3DEvents.read("x3d/authored-cube.x3d")).chunks();
         assertEquals(summaries(wrl), summaries(x3d));
@@ -279,13 +279,13 @@ class X3DSceneReaderTest {
      * samples and that the result does not change.
      *
      * @param name name of the sample.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @ParameterizedTest
     @ValueSource(strings = {"x3d/authored-cube.x3d", "x3d/assimp-IndexedLineSet.x3d"})
     void read_whenUnknownNodesAreInContainers_givesTheSameResult(final String name)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var original = X3DEvents.read(name);
         final var modified = original.replaceAll(
                 "<(Scene|Shape|Transform|Appearance|IndexedFaceSet|IndexedLineSet)(\\s[^<>]*[^/<>])?>",
@@ -295,7 +295,7 @@ class X3DSceneReaderTest {
     }
 
     /**
-     * Checks that a sample cut at any character is either read or a {@link LoaderException}, never another
+     * Checks that a sample cut at any character is either read or a {@link GeometryDataException}, never another
      * exception.
      *
      * @param name name of the sample.
@@ -303,7 +303,7 @@ class X3DSceneReaderTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"x3d/authored-cube.x3d", "x3d/authored-cube.wrl", "x3d/assimp-IndexedLineSet.x3d"})
-    void read_whenSampleIsCutAtAnyCharacter_readsItOrThrowsLoaderException(final String name) throws IOException {
+    void read_whenSampleIsCutAtAnyCharacter_readsItOrThrowsGeometryDataException(final String name) throws IOException {
         final var text = X3DEvents.read(name);
         var failures = 0;
         for (var length = 0; length < text.length(); length++) {
@@ -313,7 +313,7 @@ class X3DSceneReaderTest {
                 } else {
                     readXml(text.substring(0, length));
                 }
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -321,24 +321,24 @@ class X3DSceneReaderTest {
     }
 
     /**
-     * Checks that a polygon with more corners than the limit is a {@link LoaderException}.
+     * Checks that a polygon with more corners than the limit is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenPolygonHasTooManyCorners_throwsLoaderException() {
+    void read_whenPolygonHasTooManyCorners_throwsGeometryDataException() {
         final var text = VRML + "Shape { geometry IndexedFaceSet { coord Coordinate { point [ 0 0 0 1 0 0 0 1 0 ] } "
                 + "coordIndex [ " + "0 1 2 ".repeat(TOO_MANY_CORNERS / CORNERS) + "] } }";
 
-        assertThrows(LoaderException.class, () -> readClassic(text));
+        assertThrows(GeometryDataException.class, () -> readClassic(text));
     }
 
     /**
      * Checks the sample with an {@code IndexedLineSet} and a DOCTYPE.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenLineSetSample_givesLines() throws IOException, LoaderException {
+    void read_whenLineSetSample_givesLines() throws IOException, GeometryDataException {
         final var chunks = readXml(X3DEvents.read("x3d/assimp-IndexedLineSet.x3d")).chunks();
         assertEquals(1, chunks.size());
         assertEquals(PrimitiveType.LINES, chunks.get(0).getPrimitiveType());
@@ -350,11 +350,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that a convex quad and a concave polygon are triangulated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenPolygons_triangulatesThem() throws IOException, LoaderException {
+    void read_whenPolygons_triangulatesThem() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { geometry IndexedFaceSet { coord Coordinate { point [ 0 0 0, 4 0 0, 4 4 0, "
                 + "2 1 0, 0 4 0 ] } coordIndex [ 0 1 2 3 4 -1 ] } }";
         final var chunks = readClassic(text).chunks();
@@ -366,11 +366,11 @@ class X3DSceneReaderTest {
      * Checks that faces with fewer than 3 corners and empty faces are dropped, and that a face without its last
      * separator is kept.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenDegenerateFaces_dropsThem() throws IOException, LoaderException {
+    void read_whenDegenerateFaces_dropsThem() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { geometry IndexedFaceSet { " + TRIANGLE_COORD
                 + " coordIndex [ 0 1 -1 -1 0 1 2 ] } }";
         final var chunks = readClassic(text).chunks();
@@ -381,11 +381,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the faces are reversed when {@code ccw} is false.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenNotCounterClockwise_reversesTheFaces() throws IOException, LoaderException {
+    void read_whenNotCounterClockwise_reversesTheFaces() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { geometry IndexedFaceSet { ccw FALSE " + TRIANGLE_COORD
                 + " coordIndex [ 0 1 2 -1 ] } }";
         final var chunk = readClassic(text).chunks().get(0);
@@ -395,11 +395,11 @@ class X3DSceneReaderTest {
     /**
      * Checks normals per vertex without index, per vertex with index, and per face.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenNormals_mapsThemToVerticesAndFaces() throws IOException, LoaderException {
+    void read_whenNormals_mapsThemToVerticesAndFaces() throws IOException, GeometryDataException {
         final var points = "coord Coordinate { point [ 0 0 0, 1 0 0, 1 1 0, 0 1 0 ] } ";
         final var faces = "coordIndex [ 0 1 2 -1 0 2 3 -1 ] ";
         final var normals = "normal Normal { vector [ 0 0 1, 0 1 0 ] } ";
@@ -427,11 +427,11 @@ class X3DSceneReaderTest {
     /**
      * Checks texture coordinates with and without index.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenTextureCoordinates_mapsThem() throws IOException, LoaderException {
+    void read_whenTextureCoordinates_mapsThem() throws IOException, GeometryDataException {
         final var points = "coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0 ] } coordIndex [ 0 1 2 -1 ] ";
         final var plain = readClassic(VRML + "Shape { geometry IndexedFaceSet { " + points
                 + "texCoord TextureCoordinate { point [ 0 0, 1 0, 0 1 ] } } }").chunks().get(0);
@@ -445,11 +445,11 @@ class X3DSceneReaderTest {
     /**
      * Checks colors per vertex, per face with and without index, and with alpha.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenColors_mapsThem() throws IOException, LoaderException {
+    void read_whenColors_mapsThem() throws IOException, GeometryDataException {
         final var points = "coord Coordinate { point [ 0 0 0, 1 0 0, 1 1 0, 0 1 0 ] } "
                 + "coordIndex [ 0 1 2 -1 0 2 3 -1 ] ";
         final var perFace = readClassic(VRML + "Shape { geometry IndexedFaceSet { colorPerVertex FALSE " + points
@@ -473,11 +473,11 @@ class X3DSceneReaderTest {
     /**
      * Checks a {@code PointSet} with colors.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenPointSet_givesPoints() throws IOException, LoaderException {
+    void read_whenPointSet_givesPoints() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0, 1 1 1 ] } "
                 + "color Color { color [ 1 0 0, 0 1 0 ] } } }";
         final var chunk = readClassic(text).chunks().get(0);
@@ -489,11 +489,11 @@ class X3DSceneReaderTest {
     /**
      * Checks a {@code PointSet} without color and an {@code IndexedLineSet} with colors per vertex and per polyline.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenLineSets_giveSegmentsWithColors() throws IOException, LoaderException {
+    void read_whenLineSets_giveSegmentsWithColors() throws IOException, GeometryDataException {
         final var points = "coord Coordinate { point [ 0 0 0, 1 0 0, 1 1 0 ] } coordIndex [ 0 1 2 -1 ] ";
         final var perVertex = readClassic(VRML + "Shape { geometry IndexedLineSet { " + points
                 + "color Color { color [ 1 0 0, 0 1 0, 0 0 1 ] } } }").chunks().get(0);
@@ -510,11 +510,11 @@ class X3DSceneReaderTest {
     /**
      * Checks {@code TriangleSet} and {@code IndexedTriangleSet}, with normals per vertex and per triangle.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenTriangleSets_giveTriangles() throws IOException, LoaderException {
+    void read_whenTriangleSets_giveTriangles() throws IOException, GeometryDataException {
         final var points = "coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0, 1 1 0, 5 5 5 ] } ";
         final var plain = readClassic(VRML + "Shape { geometry TriangleSet { " + points + " } }").chunks().get(0);
         assertEquals(TRIANGLE_INDICES, plain.getIndicesData().length);
@@ -537,11 +537,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that a geometry without points or without primitives gives no chunk.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenGeometryIsEmpty_givesNoChunk() throws IOException, LoaderException {
+    void read_whenGeometryIsEmpty_givesNoChunk() throws IOException, GeometryDataException {
         for (final var geometry : List.of("IndexedFaceSet { coordIndex [ 0 1 2 -1 ] }", "IndexedFaceSet { "
                 + TRIANGLE_COORD + " }", "PointSet { }", "TriangleSet { }", "IndexedTriangleSet { " + TRIANGLE_COORD
                 + " }", "IndexedFaceSet { coord Coordinate { point [ 0 ] } coordIndex [ 0 -1 ] }")) {
@@ -554,19 +554,19 @@ class X3DSceneReaderTest {
      * Checks that an index that is out of range is rejected.
      */
     @Test
-    void read_whenIndexIsOutOfRange_throwsLoaderException() {
+    void read_whenIndexIsOutOfRange_throwsGeometryDataException() {
         final var text = VRML + "Shape { geometry IndexedFaceSet { " + TRIANGLE_COORD + " coordIndex [ 0 1 5 -1 ] } }";
-        assertThrows(LoaderException.class, () -> readClassic(text));
+        assertThrows(GeometryDataException.class, () -> readClassic(text));
     }
 
     /**
      * Checks the composition of the fields of a transform: translation, rotation, scale and center.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenTransformFields_composesThem() throws IOException, LoaderException {
+    void read_whenTransformFields_composesThem() throws IOException, GeometryDataException {
         final var shape = "Shape { geometry PointSet { coord Coordinate { point [ 1 0 0 ] } } }";
         assertArrayEquals(new float[]{1, 1, 0}, firstVertex(VRML + "Transform { rotation 0 0 2 " + RIGHT_ANGLE
                 + " translation 1 0 0 children " + shape + " }"), ERROR);
@@ -584,11 +584,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the transforms of nested nodes are composed from the outside in.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenNestedTransforms_composesThem() throws IOException, LoaderException {
+    void read_whenNestedTransforms_composesThem() throws IOException, GeometryDataException {
         final var text = VRML + "Transform { translation 1 0 0 children [ Transform { scale 2 2 2 children "
                 + "Shape { geometry PointSet { coord Coordinate { point [ 1 0 0 ] } } } } ] }";
         assertArrayEquals(new float[]{3, 0, 0}, firstVertex(text), ERROR);
@@ -598,11 +598,11 @@ class X3DSceneReaderTest {
      * Checks that a {@code Switch} gives only its chosen child, wherever {@code whichChoice} is, and that a
      * {@code LOD} gives its first level.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenSwitchAndLod_givesTheChosenChild() throws IOException, LoaderException {
+    void read_whenSwitchAndLod_givesTheChosenChild() throws IOException, GeometryDataException {
         final var a = "DEF A Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } ";
         final var b = "DEF B Shape { geometry PointSet { coord Coordinate { point [ 1 1 1 ] } } } ";
         assertEquals("B", readClassic(VRML + "Switch { choice [ " + a + b + " ] whichChoice 1 }").chunks().get(0)
@@ -620,11 +620,11 @@ class X3DSceneReaderTest {
      * Checks that the nodes that are not in the mapping are skipped with everything they contain, and that the
      * {@code proxy} of a {@code Collision} is not drawn.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenUnknownNodes_skipsThem() throws IOException, LoaderException {
+    void read_whenUnknownNodes_skipsThem() throws IOException, GeometryDataException {
         final var shape = "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } ";
         final var text = VRML + "PROTO P [ ] { " + shape + "} Inline { url \"a.wrl\" } Viewpoint { position 0 0 1 } "
                 + "Script { url \"x\" field SFFloat f 1 } Collision { collide FALSE proxy " + shape + " children [ "
@@ -636,11 +636,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the name of the chunks is the {@code DEF} of the shape or of its nearest named group.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenShapesInNamedGroups_namesTheChunks() throws IOException, LoaderException {
+    void read_whenShapesInNamedGroups_namesTheChunks() throws IOException, GeometryDataException {
         final var shape = "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } ";
         final var text = VRML + "DEF Outer Group { children [ DEF Inner Transform { children " + shape
                 + " } Group { children DEF Own " + shape + " } Group { children " + shape + " } ] } " + shape;
@@ -655,11 +655,11 @@ class X3DSceneReaderTest {
     /**
      * Checks the fields of a material.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenMaterialFields_mapsThemToTheMaterial() throws IOException, LoaderException {
+    void read_whenMaterialFields_mapsThemToTheMaterial() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance Appearance { material Material { diffuseColor 0.5 0.25 1 "
                 + "ambientIntensity 0.5 specularColor 1 0 0 emissiveColor 0 0.5 0 shininess 0.5 transparency 0.25 } } "
                 + "geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }";
@@ -677,11 +677,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that a material that has only default values gets the defaults of the specification.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenMaterialHasNoFields_usesDefaults() throws IOException, LoaderException {
+    void read_whenMaterialHasNoFields_usesDefaults() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance Appearance { material Material { } } "
                 + "geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }";
         final var material = readClassic(text).chunks().get(0).getMaterial();
@@ -692,11 +692,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that a black emissive colour (the default) is not stored, so the material is not a PBR one.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenEmissiveColorIsBlack_materialIsNotPbr() throws IOException, LoaderException {
+    void read_whenEmissiveColorIsBlack_materialIsNotPbr() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance Appearance { material Material { diffuseColor 1 0 0 } } "
                 + "geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }";
         final var material = readClassic(text).chunks().get(0).getMaterial();
@@ -706,11 +706,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that an emissive colour that is not black is stored.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenEmissiveColorIsNotBlack_materialIsPbr() throws IOException, LoaderException {
+    void read_whenEmissiveColorIsNotBlack_materialIsPbr() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance Appearance { material Material { emissiveColor 0 0 0.5 } } "
                 + "geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }";
         final var material = readClassic(text).chunks().get(0).getMaterial();
@@ -722,11 +722,11 @@ class X3DSceneReaderTest {
      * Checks the texture: the first url that is a file, the wrap modes and the texture transform, and that the
      * material is reported as having a texture by name.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenImageTexture_mapsItToTheDiffuseTexture() throws IOException, LoaderException {
+    void read_whenImageTexture_mapsItToTheDiffuseTexture() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance Appearance { texture ImageTexture { url [ \"http://x/a.png\" "
                 + "\"data:image/png;base64,AA\" \"\" \"file:///dir/tex.png\" \"other.png\" ] repeatS FALSE } "
                 + "textureTransform TextureTransform { scale 2 3 translation 0.5 0.25 rotation 1 } } "
@@ -756,11 +756,11 @@ class X3DSceneReaderTest {
      * Checks that a {@code DEF} coordinate is shared by two geometries and appearances and geometries are reused
      * with a {@code USE}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenNodesAreUsed_sharesThem() throws IOException, LoaderException {
+    void read_whenNodesAreUsed_sharesThem() throws IOException, GeometryDataException {
         final var text = VRML + "Shape { appearance DEF Ap Appearance { material Material { diffuseColor 1 0 0 } } "
                 + "geometry DEF Geo IndexedFaceSet { coordIndex [ 0 1 2 -1 ] coord DEF Co Coordinate { "
                 + "point [ 0 0 0, 1 0 0, 0 1 0 ] } } } Shape { appearance USE Ap geometry IndexedLineSet { "
@@ -779,11 +779,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that a used group gives again its instances, with the transform of the place where it is used.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenGroupIsUsed_repeatsItsInstances() throws IOException, LoaderException {
+    void read_whenGroupIsUsed_repeatsItsInstances() throws IOException, GeometryDataException {
         final var text = VRML + "DEF G Transform { scale 2 2 2 children Shape { geometry PointSet { coord Coordinate "
                 + "{ point [ 1 0 0 ] } } } } Transform { translation 10 0 0 children USE G } USE G";
         final var chunks = readClassic(text).chunks();
@@ -797,38 +797,38 @@ class X3DSceneReaderTest {
      * Checks that a node that uses itself is rejected.
      */
     @Test
-    void read_whenNodeUsesItself_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> readClassic(VRML + "DEF A Group { children USE A }"));
+    void read_whenNodeUsesItself_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> readClassic(VRML + "DEF A Group { children USE A }"));
     }
 
     /**
      * Checks that nodes nested too deep are rejected.
      */
     @Test
-    void read_whenNestedTooDeep_throwsLoaderException() {
+    void read_whenNestedTooDeep_throwsGeometryDataException() {
         final var text = VRML + "Group { children ".repeat(X3DSceneReader.MAX_DEPTH + 1)
                 + "}".repeat(X3DSceneReader.MAX_DEPTH + 1);
-        assertThrows(LoaderException.class, () -> readClassic(text));
+        assertThrows(GeometryDataException.class, () -> readClassic(text));
     }
 
     /**
      * Checks that too many instances are rejected.
      */
     @Test
-    void read_whenTooManyInstances_throwsLoaderException() {
+    void read_whenTooManyInstances_throwsGeometryDataException() {
         final var text = VRML + "DEF S Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } "
                 + "DEF G Group { children [ " + "USE S ".repeat(USES) + "] } " + "USE G ".repeat(USES);
-        assertThrows(LoaderException.class, () -> readClassic(text));
+        assertThrows(GeometryDataException.class, () -> readClassic(text));
     }
 
     /**
      * Checks that nodes in a wrong place, such as a normal inside a group, are ignored.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenNodesInWrongPlace_ignoresThem() throws IOException, LoaderException {
+    void read_whenNodesInWrongPlace_ignoresThem() throws IOException, GeometryDataException {
         final var text = VRML + "Group { children [ Normal { vector [ 0 0 1 ] } Material { } Appearance { } "
                 + "Shape { appearance Coordinate { } geometry PointSet { coord Coordinate { point [ 0 0 0 ] } "
                 + "color Material { } } } ] }";
@@ -838,11 +838,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the XML encoding reads fields in any order, and numbers, strings and booleans as the mapping needs.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void read_whenXmlWithAttributesInAnyOrder_readsTheMesh() throws IOException, LoaderException {
+    void read_whenXmlWithAttributesInAnyOrder_readsTheMesh() throws IOException, GeometryDataException {
         final var text = "<X3D><Scene><Shape><IndexedFaceSet ccw='false' coordIndex='0 1 2 -1'><Coordinate "
                 + "point='0 0 0 1 0 0 0 1 0'/></IndexedFaceSet><Appearance><ImageTexture url='\"t.png\"' "
                 + "repeatT='false'/></Appearance></Shape></Scene></X3D>";
@@ -854,11 +854,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that closing the reader after the document ended keeps the scene, and that closing it before deletes it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void close_whenDocumentEnded_keepsTheScene() throws IOException, LoaderException {
+    void close_whenDocumentEnded_keepsTheScene() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT)) {
             final var reader = new X3DSceneReader(stager);
             parseClassic(VRML + "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }", reader);
@@ -875,16 +875,16 @@ class X3DSceneReaderTest {
     /**
      * Checks that closing the reader before the document ended deletes the meshes that were built.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void close_whenDocumentDidNotEnd_deletesEverything() throws IOException, LoaderException {
+    void close_whenDocumentDidNotEnd_deletesEverything() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT)) {
             final var reader = new X3DSceneReader(stager);
             final var text = VRML + "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } "
                     + "DEF C Coordinate { point [ 1 2 3 ] } Shape { geometry PointSet { coord";
-            assertThrows(LoaderException.class, () -> parseClassic(text, reader));
+            assertThrows(GeometryDataException.class, () -> parseClassic(text, reader));
             reader.close();
             assertTrue(reader.getScene().getInstances().isEmpty());
         }
@@ -893,11 +893,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the shapes that are not placed (a {@code Switch} that does not choose them) do not leave meshes.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void endDocument_whenShapeIsNotPlaced_closesItsMesh() throws IOException, LoaderException {
+    void endDocument_whenShapeIsNotPlaced_closesItsMesh() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT)) {
             final var reader = new X3DSceneReader(stager);
             parseClassic(VRML + "Switch { choice Shape { geometry PointSet { coord Coordinate "
@@ -910,11 +910,11 @@ class X3DSceneReaderTest {
     /**
      * Checks that the instance of a scene is the one of the mesh, and that a mesh has the same file for two instances.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
     @Test
-    void getScene_whenShapeIsUsed_sharesTheMeshBetweenInstances() throws IOException, LoaderException {
+    void getScene_whenShapeIsUsed_sharesTheMeshBetweenInstances() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT)) {
             final var reader = new X3DSceneReader(stager);
             parseClassic(VRML + "DEF S Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } } USE S",
@@ -932,10 +932,10 @@ class X3DSceneReaderTest {
      *
      * @param text text.
      * @return result.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
-    private static Result readClassic(final String text) throws IOException, LoaderException {
+    private static Result readClassic(final String text) throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT); var reader = new X3DSceneReader(stager)) {
             parseClassic(text, reader);
             return chunksOf(reader.getScene());
@@ -947,10 +947,10 @@ class X3DSceneReaderTest {
      *
      * @param text text.
      * @return result.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
-    private static Result readXml(final String text) throws IOException, LoaderException {
+    private static Result readXml(final String text) throws IOException, GeometryDataException {
         try (var stager = new MeshStager<Integer>(STAGER_LIMIT); var reader = new X3DSceneReader(stager)) {
             new X3DXmlParser(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), reader).parse();
             return chunksOf(reader.getScene());
@@ -962,11 +962,11 @@ class X3DSceneReaderTest {
      *
      * @param text   text.
      * @param reader reader.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     private static void parseClassic(final String text, final X3DSceneReader reader)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         new X3DClassicParser(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), reader).parse();
     }
 
@@ -975,22 +975,22 @@ class X3DSceneReaderTest {
      *
      * @param text text.
      * @return coordinates of the vertex.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the scene cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene cannot be read.
      */
-    private static float[] firstVertex(final String text) throws IOException, LoaderException {
+    private static float[] firstVertex(final String text) throws IOException, GeometryDataException {
         return Arrays.copyOf(readClassic(text).chunks().get(0).getVerticesCoordinatesData(), COORDS);
     }
 
     /**
-     * Builds the chunks of the instances of a scene, as the staged loaders do, and closes the scene.
+     * Builds the chunks of the instances of a scene, as the staged readers do, and closes the scene.
      *
      * @param scene scene.
      * @return result.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunks cannot be built.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunks cannot be built.
      */
-    private static Result chunksOf(final StagedScene scene) throws IOException, LoaderException {
+    private static Result chunksOf(final StagedScene scene) throws IOException, GeometryDataException {
         try {
             final var chunks = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
@@ -1008,11 +1008,11 @@ class X3DSceneReaderTest {
      * @param instance instance.
      * @param chunks   list where the chunks are added.
      * @param <K>      type of the keys of the groups.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the chunks cannot be built.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunks cannot be built.
      */
     private static <K> void collect(final StagedScene.Instance<K> instance, final List<DataChunk> chunks)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(), MAX_VERTICES);
         while (builder.hasNext()) {
             final var chunk = builder.next();

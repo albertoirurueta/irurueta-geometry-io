@@ -57,8 +57,8 @@ import java.util.Set;
  * columns of its 3x3 block are orthogonal (so it can be decomposed into translation, rotation and scale, with
  * possibly a reflection); it is omitted when it is the identity, and otherwise it is applied to the coordinates.</li>
  * </ul>
- * glTF cannot hold non-finite values: in the coordinates they are an error, because the geometry would change, and in the
- * other attributes they are written as zero and the feature is lost. The matrix is written with the precision of
+ * glTF cannot hold non-finite values: in the coordinates they are an error, because the geometry would change, and in
+ * the other attributes they are written as zero and the feature is lost. The matrix is written with the precision of
  * {@code double}. Chunks without vertices or without primitives are skipped.
  */
 class GLTFChunkWriter {
@@ -273,10 +273,10 @@ class GLTFChunkWriter {
      *
      * @param chunk chunk to write.
      * @return features of the chunk that glTF cannot hold, which is empty if nothing is lost or the chunk is skipped.
-     * @throws LoaderException if the arrays of the chunk are not consistent or a coordinate is not finite.
-     * @throws IOException     if the data cannot be written.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
      */
-    Set<GeometryFeature> writeChunk(final DataChunk chunk) throws LoaderException, IOException {
+    Set<GeometryFeature> writeChunk(final DataChunk chunk) throws GeometryDataException, IOException {
         final var vertexCount = ChunkChecks.check(chunk);
         final var lost = EnumSet.noneOf(GeometryFeature.class);
         final var indices = chunk.getIndicesData();
@@ -427,12 +427,12 @@ class GLTFChunkWriter {
      * @param vertexCount number of vertices.
      * @param attributes  receives the accessor of each attribute.
      * @param lost        receives the features that cannot be written.
-     * @throws LoaderException if a coordinate is not finite.
-     * @throws IOException     if the data cannot be written.
+     * @throws GeometryDataException if a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
      */
     private void writeAttributes(final DataChunk chunk, final int vertexCount,
                                  final Map<String, Integer> attributes, final Set<GeometryFeature> lost)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         final var min = new float[XYZ];
         final var max = new float[XYZ];
         Arrays.fill(min, Float.POSITIVE_INFINITY);
@@ -488,14 +488,14 @@ class GLTFChunkWriter {
      * @param min    receives the minimum of each coordinate.
      * @param max    receives the maximum of each coordinate.
      * @return location of the data.
-     * @throws LoaderException if a coordinate is not finite.
-     * @throws IOException     if the data cannot be written.
+     * @throws GeometryDataException if a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
      */
     private GLTFBufferOutput.Location writePositions(final float[] values, final float[] min, final float[] max)
-            throws LoaderException, IOException {
+            throws GeometryDataException, IOException {
         for (var i = 0; i < values.length; i++) {
             if (!Float.isFinite(values[i])) {
-                throw new LoaderException("The coordinates of the vertex " + i / XYZ
+                throw new GeometryDataException("The coordinates of the vertex " + i / XYZ
                         + " of a chunk are not finite, and glTF cannot hold them");
             }
             min[i % XYZ] = Math.min(min[i % XYZ], values[i]);

@@ -38,10 +38,10 @@ class LostDataExceptionTest {
     }
 
     /**
-     * Verifies that it is a loader exception, so that writers declare nothing new.
+     * Verifies that it is a geometry data exception, so that writers declare nothing new.
      */
     @Test
-    void constructor_whenCreated_isLoaderException() {
-        assertInstanceOf(LoaderException.class, new LostDataException(GeometryFeature.NAMES));
+    void constructor_whenCreated_isGeometryDataException() {
+        assertInstanceOf(GeometryDataException.class, new LostDataException(GeometryFeature.NAMES));
     }
 }

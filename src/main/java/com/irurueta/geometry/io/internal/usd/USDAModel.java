@@ -151,7 +151,8 @@ public final class USDAModel implements AutoCloseable {
     }
 
     /**
-     * Gets the staging that holds the arrays. It has been finished, so {@link ChunkStaging#openReader()} can read it.
+     * Gets the staging that holds the arrays. It has been finished, so {@link ChunkStaging#openFileAccess()} can read
+     * it.
      *
      * @return the staging.
      */

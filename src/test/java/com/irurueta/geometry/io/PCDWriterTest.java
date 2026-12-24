@@ -51,7 +51,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link PCDWriter}: files are read back with {@link PCDLoader}.
+ * Tests for {@link PCDWriter}: files are read back with {@link PCDReader}.
  */
 class PCDWriterTest {
 
@@ -141,11 +141,11 @@ class PCDWriterTest {
      */
     @Test
     void constructor_whenFile_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var output = tempDir.resolve("out.pcd").toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new PCDWriter(loader, output, listener);
+        final var writer = new PCDWriter(reader, output, listener);
 
         assertSame(output, writer.getFile());
         assertNull(writer.getStream());
@@ -153,7 +153,7 @@ class PCDWriterTest {
         assertTrue(writer.isReady());
         assertEquals(PCDStorageMode.BINARY, writer.getStorageMode());
         assertEquals(PCDStorageMode.BINARY, PCDWriter.DEFAULT_STORAGE_MODE);
-        assertNull(new PCDWriter(loader, output).getListener());
+        assertNull(new PCDWriter(reader, output).getListener());
     }
 
     /**
@@ -161,17 +161,17 @@ class PCDWriterTest {
      */
     @Test
     void constructor_whenStream_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var out = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new PCDWriter(loader, out, listener);
+        final var writer = new PCDWriter(reader, out, listener);
 
         assertNull(writer.getFile());
         assertSame(out, writer.getStream());
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
-        assertNull(new PCDWriter(loader, out).getListener());
+        assertNull(new PCDWriter(reader, out).getListener());
     }
 
     /**
@@ -181,7 +181,7 @@ class PCDWriterTest {
      */
     @Test
     void setStorageMode_whenValid_changesMode() throws Exception {
-        final var writer = new PCDWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
+        final var writer = new PCDWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
 
         writer.setStorageMode(PCDStorageMode.ASCII);
 
@@ -216,7 +216,7 @@ class PCDWriterTest {
             chunk.addVertexAttribute(new VertexAttribute("pair", 2, PAIRS.clone()));
         }
         final var file = tempDir.resolve("out.pcd").toFile();
-        final var writer = new PCDWriter(createLoader(chunk), file);
+        final var writer = new PCDWriter(createReader(chunk), file);
         writer.setStorageMode(mode);
 
         writer.write();
@@ -255,7 +255,7 @@ class PCDWriterTest {
         chunk.setColorData(RGB.clone());
         chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 1, SCALARS.clone()));
         final var out = new ByteArrayOutputStream();
-        final var writer = new PCDWriter(createLoader(chunk), out);
+        final var writer = new PCDWriter(createReader(chunk), out);
         writer.setStorageMode(PCDStorageMode.ASCII);
 
         writer.write();
@@ -287,7 +287,7 @@ class PCDWriterTest {
         chunk.setColorData(RGBA.clone());
         final var out = new ByteArrayOutputStream();
 
-        new PCDWriter(createLoader(chunk), out).write();
+        new PCDWriter(createReader(chunk), out).write();
 
         final var text = new String(out.toByteArray(), StandardCharsets.ISO_8859_1);
         assertTrue(text.contains("FIELDS x y z rgba\n"));
@@ -307,7 +307,7 @@ class PCDWriterTest {
         chunk.setColorData(new short[]{1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255});
         final var out = new ByteArrayOutputStream();
 
-        new PCDWriter(createLoader(chunk), out).write();
+        new PCDWriter(createReader(chunk), out).write();
 
         assertTrue(new String(out.toByteArray(), StandardCharsets.ISO_8859_1).contains("FIELDS x y z rgb\n"));
     }
@@ -322,7 +322,7 @@ class PCDWriterTest {
     @EnumSource(PCDStorageMode.class)
     void write_whenOriginIsNotZero_writesEightByteCoordinates(final PCDStorageMode mode) throws Exception {
         final var file = tempDir.resolve("origin.pcd").toFile();
-        final var writer = new PCDWriter(createLoader(cloud(COORDINATES)), file);
+        final var writer = new PCDWriter(createReader(cloud(COORDINATES)), file);
         writer.setStorageMode(mode);
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
@@ -331,11 +331,11 @@ class PCDWriterTest {
         final var text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.ISO_8859_1);
         assertTrue(text.contains("SIZE 8 8 8\n"));
         assertTrue(text.contains("TYPE F F F\n"));
-        final var loader = new PCDLoader(file);
-        loader.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
-        final var chunks = readAll(loader);
+        final var reader = new PCDReader(file);
+        reader.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
+        final var chunks = readAll(reader);
         assertArrayEquals(COORDINATES, chunks.getFirst().getVerticesCoordinatesData(), ABSOLUTE_ERROR);
-        final var unshifted = new PCDLoader(file);
+        final var unshifted = new PCDReader(file);
         unshifted.setOriginSubtracted(false);
         final var global = readAll(unshifted).getFirst().getVerticesCoordinatesData();
         assertEquals((float) (COORDINATES[0] + ORIGIN_X), global[0], 1.0f);
@@ -349,13 +349,13 @@ class PCDWriterTest {
      */
     @Test
     void write_whenSourceHasOrigin_usesIt() throws Exception {
-        final var source = mock(PointCloudLoader.class,
+        final var source = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(source).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var iterator = mock(DataChunkIterator.class);
         when(iterator.hasNext()).thenReturn(true, false);
         when(iterator.next()).thenReturn(cloud(COORDINATES));
-        when(source.load()).thenAnswer(invocation -> {
+        when(source.read()).thenAnswer(invocation -> {
             source.resolveOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
             return iterator;
         });
@@ -377,7 +377,7 @@ class PCDWriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setIndicesData(new int[]{0, 1, 2});
         final var file = tempDir.resolve("mesh.pcd").toFile();
-        final var writer = new PCDWriter(createLoader(chunk), file);
+        final var writer = new PCDWriter(createReader(chunk), file);
 
         writer.write();
 
@@ -397,13 +397,13 @@ class PCDWriterTest {
         final var lines = cloud(COORDINATES);
         lines.setPrimitiveType(PrimitiveType.LINES);
         lines.setIndicesData(new int[]{0, 1});
-        final var writer = new PCDWriter(createLoader(lines), tempDir.resolve("lines.pcd").toFile());
+        final var writer = new PCDWriter(createReader(lines), tempDir.resolve("lines.pcd").toFile());
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.LINES), writer.getLostFeatures());
 
-        final var strict = new PCDWriter(createLoader(lines), tempDir.resolve("strict.pcd").toFile());
+        final var strict = new PCDWriter(createReader(lines), tempDir.resolve("strict.pcd").toFile());
         strict.setStrict(true);
         assertThrows(LostDataException.class, strict::write);
     }
@@ -419,7 +419,7 @@ class PCDWriterTest {
         chunk.addVertexAttribute(new VertexAttribute("scan angle\trank", 1, SCALARS.clone()));
         final var file = tempDir.resolve("names.pcd").toFile();
 
-        new PCDWriter(createLoader(chunk), file).write();
+        new PCDWriter(createReader(chunk), file).write();
 
         final var read = read(file).getFirst();
         assertNotNull(read.getVertexAttribute("scan_angle_rank"));
@@ -432,14 +432,14 @@ class PCDWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenNamesRepeatAfterReplacement_throwsLoaderException() throws Exception {
+    void write_whenNamesRepeatAfterReplacement_throwsGeometryDataException() throws Exception {
         final var chunk = cloud(COORDINATES);
         chunk.addVertexAttribute(new VertexAttribute("a b", 1, SCALARS.clone()));
         chunk.addVertexAttribute(new VertexAttribute("a_b", 1, SCALARS.clone()));
         final var file = tempDir.resolve("repeated.pcd").toFile();
-        final var writer = new PCDWriter(createLoader(chunk), file);
+        final var writer = new PCDWriter(createReader(chunk), file);
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(file.exists());
     }
 
@@ -449,12 +449,12 @@ class PCDWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenAttributeIsNamedX_throwsLoaderException() throws Exception {
+    void write_whenAttributeIsNamedX_throwsGeometryDataException() throws Exception {
         final var chunk = cloud(COORDINATES);
         chunk.addVertexAttribute(new VertexAttribute("x", 1, SCALARS.clone()));
-        final var writer = new PCDWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new PCDWriter(createReader(chunk), new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
     }
 
     /**
@@ -474,7 +474,7 @@ class PCDWriterTest {
         second.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{Float.NaN}));
         final var file = tempDir.resolve("chunks.pcd").toFile();
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new PCDWriter(createLoader(first, second), file, listener);
+        final var writer = new PCDWriter(createReader(first, second), file, listener);
         writer.setStorageMode(mode);
 
         writer.write();
@@ -511,7 +511,7 @@ class PCDWriterTest {
             coordinates[i] = i * 0.25f;
         }
         final var file = tempDir.resolve("large.pcd").toFile();
-        final var writer = new PCDWriter(createLoader(cloud(coordinates)), file);
+        final var writer = new PCDWriter(createReader(cloud(coordinates)), file);
         writer.setStorageMode(mode);
 
         writer.write();
@@ -556,51 +556,51 @@ class PCDWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        doReturn(true).when(reader).isReady();
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 
     /**
-     * Reads a PCD file with a loader that keeps the coordinates of the file.
+     * Reads a PCD file with a reader that keeps the coordinates of the file.
      *
      * @param file file to read.
      * @return chunks.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> read(final File file) throws Exception {
-        final var loader = new PCDLoader(file);
-        loader.setOriginSubtracted(false);
-        return readAll(loader);
+        final var reader = new PCDReader(file);
+        reader.setOriginSubtracted(false);
+        return readAll(reader);
     }
 
     /**
-     * Reads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param loader loader.
+     * @param reader reader.
      * @return chunks.
      * @throws Exception if something fails.
      */
-    private static List<DataChunk> readAll(final PCDLoader loader) throws Exception {
+    private static List<DataChunk> readAll(final PCDReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
-        final var iterator = loader.load();
+        final var iterator = reader.read();
         while (iterator.hasNext()) {
             chunks.add(iterator.next());
         }
-        loader.close();
+        reader.close();
         return chunks;
     }
 }

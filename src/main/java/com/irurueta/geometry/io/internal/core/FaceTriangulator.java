@@ -26,14 +26,14 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Triangulates the vertices of a face read by a loader.
+ * Triangulates the vertices of a face read by a reader.
  * <p>
- * This class exists to adapt the face vertices of a loader to
- * {@link Triangulator3D#triangulate(Polygon3D, List)}, so both loaders keep the face boundary and share one
+ * This class exists to adapt the face vertices of a reader to
+ * {@link Triangulator3D#triangulate(Polygon3D, List)}, so both readers keep the face boundary and share one
  * implementation. It does not reimplement triangulation: the work is delegated to the triangulators of the
  * geometry library, except for huge faces.
  * <p>
- * The number of vertices of a face is bounded so that a single face cannot make a load appear to hang:
+ * The number of vertices of a face is bounded so that a single face cannot make reading appear to hang:
  * <ul>
  *     <li>{@link TriangulatorMethod#VAN_GOGH_TRIANGULATOR} takes a time that grows with the cube of the number of
  *     vertices (about 50 ms for 512 vertices, 3 s for 2048 and more than 20 s for 4096). Faces with more than
@@ -64,7 +64,7 @@ public final class FaceTriangulator {
     private static final String DEGENERATE_FACE = "face is degenerate";
 
     /**
-     * Triangulator kept for the whole load.
+     * Triangulator kept for the whole reading.
      */
     private final Triangulator3D triangulator;
 

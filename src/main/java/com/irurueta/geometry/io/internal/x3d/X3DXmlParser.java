@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -35,12 +35,13 @@ import java.util.Set;
  * give their text whole when it is not quoted.
  * <p>
  * The predefined entities ({@code &amp;amp; &amp;lt; &amp;gt; &amp;quot; &amp;apos;}) and the character references are
- * accepted; any other entity is a {@link LoaderException}. The DOCTYPE is skipped, with its internal subset, without
- * loading anything it names, so no entity can be declared, and comments, processing instructions and CDATA sections
- * are skipped. The {@code head} element, {@code ProtoDeclare}, {@code ExternProtoDeclare}, {@code ROUTE}, {@code IS},
- * {@code field} and {@code fieldValue} are skipped whole, and the attributes {@code containerField}, {@code class} and
- * those with a namespace prefix are ignored. The children of a node that is a {@code USE} are skipped. The elements
- * {@code X3D} and {@code Scene} give no events: the nodes of the scene are the top level nodes. Only UTF-8 is read.
+ * accepted; any other entity is a {@link GeometryDataException}. The DOCTYPE is skipped, with its internal subset,
+ * without reading anything it names, so no entity can be declared, and comments, processing instructions and CDATA
+ * sections are skipped. The {@code head} element, {@code ProtoDeclare}, {@code ExternProtoDeclare}, {@code ROUTE},
+ * {@code IS}, {@code field} and {@code fieldValue} are skipped whole, and the attributes {@code containerField},
+ * {@code class} and those with a namespace prefix are ignored. The children of a node that is a {@code USE} are
+ * skipped. The elements {@code X3D} and {@code Scene} give no events: the nodes of the scene are the top level nodes.
+ * Only UTF-8 is read.
  * <p>
  * Instances are not thread safe.
  */
@@ -209,11 +210,11 @@ public final class X3DXmlParser {
     /**
      * Reads the whole stream.
      *
-     * @throws IOException     if an I/O error occurs, or the handler fails with one.
-     * @throws LoaderException if the document is malformed, is not X3D, uses an entity that is not predefined, or the
-     *                         handler rejects an event.
+     * @throws IOException           if an I/O error occurs, or the handler fails with one.
+     * @throws GeometryDataException if the document is malformed, is not X3D, uses an entity that is not predefined, or
+     *                               the handler rejects an event.
      */
-    public void parse() throws IOException, LoaderException {
+    public void parse() throws IOException, GeometryDataException {
         while (true) {
             var c = in.read();
             if (c == X3DCharReader.END) {
@@ -240,10 +241,10 @@ public final class X3DXmlParser {
     /**
      * Reads what follows {@code <!}: a comment, a CDATA section or the DOCTYPE.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private void declaration() throws IOException, LoaderException {
+    private void declaration() throws IOException, GeometryDataException {
         final var c = in.peek();
         if (c == '-') {
             skipUntil(COMMENT_END);
@@ -257,10 +258,10 @@ public final class X3DXmlParser {
     /**
      * Skips a DOCTYPE, with its internal subset, without interpreting it.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private void skipDoctype() throws IOException, LoaderException {
+    private void skipDoctype() throws IOException, GeometryDataException {
         var brackets = 0;
         while (true) {
             final var c = required();
@@ -289,10 +290,10 @@ public final class X3DXmlParser {
      * Skips quoted text, whose opening quote has been read.
      *
      * @param quote the quote.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private void skipQuoted(final int quote) throws IOException, LoaderException {
+    private void skipQuoted(final int quote) throws IOException, GeometryDataException {
         var c = required();
         while (c != quote) {
             c = required();
@@ -303,10 +304,10 @@ public final class X3DXmlParser {
      * Skips characters up to and including a terminator.
      *
      * @param terminator terminator.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends first.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends first.
      */
-    private void skipUntil(final String terminator) throws IOException, LoaderException {
+    private void skipUntil(final String terminator) throws IOException, GeometryDataException {
         final var n = terminator.length();
         final var window = new char[n];
         var total = 0;
@@ -325,19 +326,19 @@ public final class X3DXmlParser {
      * Reads a start tag, whose first character has been read.
      *
      * @param first first character of the name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the tag is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the tag is malformed.
      */
-    private void startTag(final int first) throws IOException, LoaderException {
+    private void startTag(final int first) throws IOException, GeometryDataException {
         final var name = localName(readName(first));
         if (names.isEmpty()) {
             if (rootFound || !ROOT.equals(name)) {
-                throw new LoaderException("The root element is not " + ROOT);
+                throw new GeometryDataException("The root element is not " + ROOT);
             }
             rootFound = true;
         }
         if (names.size() >= MAX_DEPTH) {
-            throw new LoaderException("Elements are nested deeper than " + MAX_DEPTH + " levels");
+            throw new GeometryDataException("Elements are nested deeper than " + MAX_DEPTH + " levels");
         }
         final var depth = names.size();
         var kind = KIND_STRUCTURE;
@@ -359,7 +360,7 @@ public final class X3DXmlParser {
             }
             if (c == '/') {
                 if (required() != '>') {
-                    throw new LoaderException("Malformed start tag of " + name);
+                    throw new GeometryDataException("Malformed start tag of " + name);
                 }
                 empty = true;
                 break;
@@ -387,19 +388,19 @@ public final class X3DXmlParser {
      *
      * @param first first character of the name.
      * @param tag   tag that is being read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the attribute is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attribute is malformed.
      */
-    private void attribute(final int first, final Tag tag) throws IOException, LoaderException {
+    private void attribute(final int first, final Tag tag) throws IOException, GeometryDataException {
         final var name = readName(first);
         skipSpaces();
         if (required() != '=') {
-            throw new LoaderException("Attribute without value: " + name);
+            throw new GeometryDataException("Attribute without value: " + name);
         }
         skipSpaces();
         final var quote = required();
         if (quote != '"' && quote != '\'') {
-            throw new LoaderException("Attribute value without quotes: " + name);
+            throw new GeometryDataException("Attribute value without quotes: " + name);
         }
         final var special = name.indexOf(':') >= 0 || "containerField".equals(name) || "class".equals(name);
         if (!tag.node || special) {
@@ -413,7 +414,7 @@ public final class X3DXmlParser {
             }
         } else if ("USE".equals(name)) {
             if (tag.begun) {
-                throw new LoaderException("USE with other attributes in " + tag.type);
+                throw new GeometryDataException("USE with other attributes in " + tag.type);
             }
             tag.use = readWhole(quote);
         } else if (tag.use != null) {
@@ -431,10 +432,10 @@ public final class X3DXmlParser {
      *
      * @param quote the quote.
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
      */
-    private String readWhole(final int quote) throws IOException, LoaderException {
+    private String readWhole(final int quote) throws IOException, GeometryDataException {
         final var writer = new ValueWriter(null, URL);
         feedValue(quote, writer);
         return writer.whole();
@@ -446,11 +447,11 @@ public final class X3DXmlParser {
      * @param quote    the quote.
      * @param receiver receiver of the values, or {@code null} to skip them.
      * @param name     name of the attribute.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
      */
     private void readValue(final int quote, final X3DHandler receiver, final String name)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var writer = new ValueWriter(receiver, name);
         feedValue(quote, writer);
         writer.finish();
@@ -461,10 +462,10 @@ public final class X3DXmlParser {
      *
      * @param quote  closing quote.
      * @param writer writer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
      */
-    private void feedValue(final int quote, final ValueWriter writer) throws IOException, LoaderException {
+    private void feedValue(final int quote, final ValueWriter writer) throws IOException, GeometryDataException {
         while (true) {
             final var c = required();
             if (c == quote) {
@@ -484,10 +485,10 @@ public final class X3DXmlParser {
      * Reads an entity or character reference, whose ampersand has been read.
      *
      * @return code point.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if it is not one of the five predefined entities or a valid reference.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not one of the five predefined entities or a valid reference.
      */
-    private int entity() throws IOException, LoaderException {
+    private int entity() throws IOException, GeometryDataException {
         final var name = new StringBuilder();
         while (true) {
             final var c = required();
@@ -495,7 +496,7 @@ public final class X3DXmlParser {
                 break;
             }
             if (name.length() >= MAX_ENTITY_LENGTH) {
-                throw new LoaderException("Malformed entity reference");
+                throw new GeometryDataException("Malformed entity reference");
             }
             name.append((char) c);
         }
@@ -508,7 +509,7 @@ public final class X3DXmlParser {
                 return checkCodePoint(Integer.parseInt(text.substring(1), DEC_RADIX), text);
             }
         } catch (final NumberFormatException e) {
-            throw new LoaderException(MALFORMED_REFERENCE + text + ';', e);
+            throw new GeometryDataException(MALFORMED_REFERENCE + text + ';', e);
         }
         return switch (text) {
             case "amp" -> '&';
@@ -516,7 +517,7 @@ public final class X3DXmlParser {
             case "gt" -> '>';
             case "quot" -> '"';
             case "apos" -> '\'';
-            default -> throw new LoaderException("Entities other than the predefined ones are not supported: &"
+            default -> throw new GeometryDataException("Entities other than the predefined ones are not supported: &"
                     + text + ';');
         };
     }
@@ -527,11 +528,11 @@ public final class X3DXmlParser {
      * @param codePoint code point.
      * @param text      text of the reference, for messages.
      * @return the same code point.
-     * @throws LoaderException if it is not a valid character.
+     * @throws GeometryDataException if it is not a valid character.
      */
-    private static int checkCodePoint(final int codePoint, final String text) throws LoaderException {
+    private static int checkCodePoint(final int codePoint, final String text) throws GeometryDataException {
         if (!Character.isValidCodePoint(codePoint) || codePoint == 0) {
-            throw new LoaderException(MALFORMED_REFERENCE + text + ';');
+            throw new GeometryDataException(MALFORMED_REFERENCE + text + ';');
         }
         return codePoint;
     }
@@ -539,17 +540,17 @@ public final class X3DXmlParser {
     /**
      * Reads an end tag, whose opening characters have been read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if it does not close the element that is open.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it does not close the element that is open.
      */
-    private void endTag() throws IOException, LoaderException {
+    private void endTag() throws IOException, GeometryDataException {
         final var name = localName(readName(required()));
         var c = required();
         while (c != '>') {
             c = required();
         }
         if (names.isEmpty() || !names.get(names.size() - 1).equals(name)) {
-            throw new LoaderException("Unexpected end tag " + name);
+            throw new GeometryDataException("Unexpected end tag " + name);
         }
         close();
     }
@@ -557,10 +558,10 @@ public final class X3DXmlParser {
     /**
      * Closes the last open element.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the handler rejects the event.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the handler rejects the event.
      */
-    private void close() throws IOException, LoaderException {
+    private void close() throws IOException, GeometryDataException {
         final var last = names.size() - 1;
         names.remove(last);
         final var kind = kinds.remove(last);
@@ -577,10 +578,10 @@ public final class X3DXmlParser {
      *
      * @param first first character.
      * @return the name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is too long.
      */
-    private String readName(final int first) throws IOException, LoaderException {
+    private String readName(final int first) throws IOException, GeometryDataException {
         final var name = new StringBuilder();
         name.append((char) first);
         while (true) {
@@ -589,7 +590,7 @@ public final class X3DXmlParser {
                 return name.toString();
             }
             if (name.length() >= MAX_NAME_LENGTH) {
-                throw new LoaderException("A name is longer than " + MAX_NAME_LENGTH + CHARACTERS);
+                throw new GeometryDataException("A name is longer than " + MAX_NAME_LENGTH + CHARACTERS);
             }
             in.read();
             name.append((char) c);
@@ -611,10 +612,10 @@ public final class X3DXmlParser {
      * Reads a character that must exist.
      *
      * @return the character.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
      */
-    private int required() throws IOException, LoaderException {
+    private int required() throws IOException, GeometryDataException {
         final var c = in.read();
         if (c == X3DCharReader.END) {
             throw unexpectedEnd();
@@ -627,8 +628,8 @@ public final class X3DXmlParser {
      *
      * @return the exception.
      */
-    private static LoaderException unexpectedEnd() {
-        return new LoaderException("Unexpected end of the file");
+    private static GeometryDataException unexpectedEnd() {
+        return new GeometryDataException("Unexpected end of the file");
     }
 
     /**
@@ -685,10 +686,10 @@ public final class X3DXmlParser {
         /**
          * Begins the node if it has not begun.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the handler rejects the event.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects the event.
          */
-        private void begin() throws IOException, LoaderException {
+        private void begin() throws IOException, GeometryDataException {
             if (begun) {
                 return;
             }
@@ -750,10 +751,10 @@ public final class X3DXmlParser {
          * Accepts a character.
          *
          * @param c character.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if a token is too long or the handler rejects it.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a token is too long or the handler rejects it.
          */
-        private void accept(final char c) throws IOException, LoaderException {
+        private void accept(final char c) throws IOException, GeometryDataException {
             if (mode == MODE_START) {
                 if (c <= ' ') {
                     return;
@@ -770,10 +771,10 @@ public final class X3DXmlParser {
         /**
          * Ends the value, giving the last token.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the handler rejects it.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects it.
          */
-        private void finish() throws IOException, LoaderException {
+        private void finish() throws IOException, GeometryDataException {
             if (mode == MODE_TOKENS) {
                 flush();
             } else if (mode == MODE_WHOLE) {
@@ -797,10 +798,10 @@ public final class X3DXmlParser {
          * Accepts a character of a list of tokens.
          *
          * @param c character.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the token is too long or the handler rejects it.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the token is too long or the handler rejects it.
          */
-        private void tokens(final char c) throws IOException, LoaderException {
+        private void tokens(final char c) throws IOException, GeometryDataException {
             if (c <= ' ' || c == ',') {
                 flush();
             } else {
@@ -812,10 +813,10 @@ public final class X3DXmlParser {
          * Accepts a character of a list of quoted strings.
          *
          * @param c character.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the handler rejects the string.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects the string.
          */
-        private void quoted(final char c) throws IOException, LoaderException {
+        private void quoted(final char c) throws IOException, GeometryDataException {
             if (!inString) {
                 if (c == '"') {
                     inString = true;
@@ -858,23 +859,23 @@ public final class X3DXmlParser {
          *
          * @param c   character.
          * @param max maximum length: longer tokens are an error for numbers and truncated for text.
-         * @throws LoaderException if a token of a list is too long.
+         * @throws GeometryDataException if a token of a list is too long.
          */
-        private void append(final char c, final int max) throws LoaderException {
+        private void append(final char c, final int max) throws GeometryDataException {
             if (token.length() < max) {
                 token.append(c);
             } else if (mode == MODE_TOKENS) {
-                throw new LoaderException("A value is longer than " + max + CHARACTERS);
+                throw new GeometryDataException("A value is longer than " + max + CHARACTERS);
             }
         }
 
         /**
          * Gives the token that is pending to the receiver.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the receiver rejects it.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the receiver rejects it.
          */
-        private void flush() throws IOException, LoaderException {
+        private void flush() throws IOException, GeometryDataException {
             if (token.length() == 0) {
                 return;
             }

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
  * <p>
  * Well formed text that is not recognised is skipped, except for the constructs that change what the layer means and
  * are not supported: {@code .timeSamples}, {@code variantSet}, {@code references}, {@code payload}, {@code inherits},
- * {@code specializes}, {@code subLayers} and variants, which raise a {@link LoaderException} that names them.
+ * {@code specializes}, {@code subLayers} and variants, which raise a {@link GeometryDataException} that names them.
  */
 final class USDAParser {
 
@@ -213,10 +213,10 @@ final class USDAParser {
     /**
      * Parses the layer.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is not a USDA layer, is malformed, or uses an unsupported construct.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is not a USDA layer, is malformed, or uses an unsupported construct.
      */
-    void parse() throws IOException, LoaderException {
+    void parse() throws IOException, GeometryDataException {
         checkHeader(tokenizer.readFirstLine());
         if (isPunctuation('(')) {
             final var metadata = parseMetadata();
@@ -257,9 +257,9 @@ final class USDAParser {
      * Checks the first line.
      *
      * @param header first line.
-     * @throws LoaderException if it is not the header of a supported layer.
+     * @throws GeometryDataException if it is not the header of a supported layer.
      */
-    private void checkHeader(final String header) throws LoaderException {
+    private void checkHeader(final String header) throws GeometryDataException {
         final var parts = header.trim().split("\\s+");
         if (!parts[0].equals(USDFormat.USDA_MAGIC)) {
             throw tokenizer.errorAtToken("Not a USDA layer: the first line must be " + QUOTE + USDFormat.USDA_HEADER
@@ -275,10 +275,10 @@ final class USDAParser {
      *
      * @param specifier specifier.
      * @param depth     depth of the prim.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void parsePrim(final String specifier, final int depth) throws IOException, LoaderException {
+    private void parsePrim(final String specifier, final int depth) throws IOException, GeometryDataException {
         if (depth >= MAX_PRIM_DEPTH) {
             throw tokenizer.errorAtToken("Prims nested over the limit of " + MAX_PRIM_DEPTH);
         }
@@ -299,10 +299,10 @@ final class USDAParser {
      * Parses what is inside a prim until its closing brace.
      *
      * @param depth depth of the prim.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void parseBody(final int depth) throws IOException, LoaderException {
+    private void parseBody(final int depth) throws IOException, GeometryDataException {
         while (true) {
             final var kind = tokenizer.peek();
             if (kind == USDATokenizer.Token.PUNCTUATION && tokenizer.getPunctuation() == '}') {
@@ -327,10 +327,10 @@ final class USDAParser {
     /**
      * Parses a relationship or an attribute.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void parseProperty() throws IOException, LoaderException {
+    private void parseProperty() throws IOException, GeometryDataException {
         var uniform = false;
         var word = expectIdentifier("a property");
         while (true) {
@@ -361,10 +361,10 @@ final class USDAParser {
     /**
      * Parses a relationship after the keyword {@code rel}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void parseRelationship() throws IOException, LoaderException {
+    private void parseRelationship() throws IOException, GeometryDataException {
         var name = expectIdentifier("the name of the relationship");
         final var dot = name.lastIndexOf('.');
         if (dot >= 0) {
@@ -388,11 +388,11 @@ final class USDAParser {
      * @param type    type.
      * @param name    name, possibly with a suffix such as {@code .connect}.
      * @param uniform true if it is uniform.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     private void parseAttribute(final String type, final String name, final boolean uniform)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var dot = name.lastIndexOf('.');
         if (dot >= 0) {
             final var suffix = name.substring(dot + 1);
@@ -425,10 +425,10 @@ final class USDAParser {
      * Parses the targets of a connection.
      *
      * @param name name of the attribute.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void parseConnection(final String name) throws IOException, LoaderException {
+    private void parseConnection(final String name) throws IOException, GeometryDataException {
         final var targets = new ArrayList<String>();
         if (isPunctuation('=')) {
             tokenizer.consume();
@@ -446,9 +446,9 @@ final class USDAParser {
      * Checks the suffix of a property name.
      *
      * @param suffix text after the dot.
-     * @throws LoaderException if it is not {@code connect}.
+     * @throws GeometryDataException if it is not {@code connect}.
      */
-    private void checkSuffix(final String suffix) throws LoaderException {
+    private void checkSuffix(final String suffix) throws GeometryDataException {
         if (TIME_SAMPLES_SUFFIX.equals(suffix)) {
             throw tokenizer.errorAtToken(UNSUPPORTED_CONSTRUCT + TIME_SAMPLES_SUFFIX);
         }
@@ -461,10 +461,10 @@ final class USDAParser {
      * Reads {@code None}, a path or an array of paths.
      *
      * @param targets list where the paths are added.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void collectPaths(final List<String> targets) throws IOException, LoaderException {
+    private void collectPaths(final List<String> targets) throws IOException, GeometryDataException {
         final var value = parseValue(0);
         if (value instanceof PrimPath path) {
             targets.add(path.path());
@@ -483,10 +483,10 @@ final class USDAParser {
     /**
      * Skips the rest of a {@code reorder} statement.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void skipReorder() throws IOException, LoaderException {
+    private void skipReorder() throws IOException, GeometryDataException {
         expectIdentifier("what to reorder");
         expectPunctuation('=');
         parseValue(0);
@@ -496,10 +496,10 @@ final class USDAParser {
      * Parses metadata between parentheses.
      *
      * @return the entries, in order.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed or the metadata is not supported.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the metadata is not supported.
      */
-    private Map<String, Object> parseMetadata() throws IOException, LoaderException {
+    private Map<String, Object> parseMetadata() throws IOException, GeometryDataException {
         expectPunctuation('(');
         final var result = new LinkedHashMap<String, Object>();
         while (true) {
@@ -531,10 +531,10 @@ final class USDAParser {
      *
      * @param depth depth of the value.
      * @return the value.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed or the value is over the limits.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the value is over the limits.
      */
-    private Object parseValue(final int depth) throws IOException, LoaderException {
+    private Object parseValue(final int depth) throws IOException, GeometryDataException {
         if (depth >= MAX_VALUE_DEPTH) {
             throw tokenizer.errorAtToken(NESTED_OVER_LIMIT + MAX_VALUE_DEPTH);
         }
@@ -568,10 +568,10 @@ final class USDAParser {
      * @param close character that closes the list.
      * @param depth depth of the list.
      * @return elements.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed or the list is over the limit.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed or the list is over the limit.
      */
-    private List<Object> parseList(final char close, final int depth) throws IOException, LoaderException {
+    private List<Object> parseList(final char close, final int depth) throws IOException, GeometryDataException {
         final var result = new ArrayList<Object>();
         while (true) {
             if (isPunctuation(close)) {
@@ -595,10 +595,10 @@ final class USDAParser {
      *
      * @param depth depth of the dictionary.
      * @return entries, in order.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private Map<String, Object> parseDictionary(final int depth) throws IOException, LoaderException {
+    private Map<String, Object> parseDictionary(final int depth) throws IOException, GeometryDataException {
         final var result = new LinkedHashMap<String, Object>();
         while (true) {
             if (isPunctuation('}')) {
@@ -631,10 +631,10 @@ final class USDAParser {
      *
      * @param sink  sink, or null to skip the values.
      * @param depth depth of the tuple being read, 0 for the array.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private void streamArray(final ArraySink sink, final int depth) throws IOException, LoaderException {
+    private void streamArray(final ArraySink sink, final int depth) throws IOException, GeometryDataException {
         if (depth >= MAX_VALUE_DEPTH) {
             throw tokenizer.errorAtToken(NESTED_OVER_LIMIT + MAX_VALUE_DEPTH);
         }
@@ -669,10 +669,10 @@ final class USDAParser {
      *
      * @param what description of what is expected.
      * @return the identifier.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the next token is not an identifier.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not an identifier.
      */
-    private String expectIdentifier(final String what) throws IOException, LoaderException {
+    private String expectIdentifier(final String what) throws IOException, GeometryDataException {
         if (tokenizer.peek() != USDATokenizer.Token.IDENTIFIER) {
             throw unexpected(what);
         }
@@ -686,10 +686,10 @@ final class USDAParser {
      *
      * @param what description of what is expected.
      * @return the string.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the next token is not a string.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not a string.
      */
-    private String expectString(final String what) throws IOException, LoaderException {
+    private String expectString(final String what) throws IOException, GeometryDataException {
         if (tokenizer.peek() != USDATokenizer.Token.STRING) {
             throw unexpected(what);
         }
@@ -702,10 +702,10 @@ final class USDAParser {
      * Consumes a punctuation character that must be next.
      *
      * @param c the character.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the next token is not that character.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the next token is not that character.
      */
-    private void expectPunctuation(final char c) throws IOException, LoaderException {
+    private void expectPunctuation(final char c) throws IOException, GeometryDataException {
         if (!isPunctuation(c)) {
             throw unexpected(QUOTE + c + QUOTE);
         }
@@ -717,10 +717,10 @@ final class USDAParser {
      *
      * @param c the character.
      * @return true if it is.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private boolean isPunctuation(final char c) throws IOException, LoaderException {
+    private boolean isPunctuation(final char c) throws IOException, GeometryDataException {
         return tokenizer.peek() == USDATokenizer.Token.PUNCTUATION && tokenizer.getPunctuation() == c;
     }
 
@@ -730,7 +730,7 @@ final class USDAParser {
      * @param expected description of what was expected.
      * @return exception to throw.
      */
-    private LoaderException unexpected(final String expected) {
+    private GeometryDataException unexpected(final String expected) {
         final var found = switch (tokenizer.currentToken()) {
             case END -> "the end of the layer";
             case PUNCTUATION -> QUOTE + tokenizer.getPunctuation() + QUOTE;
@@ -788,25 +788,25 @@ final class USDAParser {
          * Receives an integer value.
          *
          * @param value value.
-         * @throws LoaderException if the value is not acceptable.
+         * @throws GeometryDataException if the value is not acceptable.
          */
-        void integer(long value) throws LoaderException;
+        void integer(long value) throws GeometryDataException;
 
         /**
          * Receives a value that is not an integer ({@code inf}, {@code -inf} and {@code nan} included).
          *
          * @param value value.
-         * @throws LoaderException if the value is not acceptable.
+         * @throws GeometryDataException if the value is not acceptable.
          */
-        void number(double value) throws LoaderException;
+        void number(double value) throws GeometryDataException;
 
         /**
          * Called when the array and its metadata have been read. The values of tuples arrive flattened.
          *
          * @param metadata metadata of the attribute, which comes after its value in USDA.
-         * @throws LoaderException if the array is not acceptable.
+         * @throws GeometryDataException if the array is not acceptable.
          */
-        void end(Map<String, Object> metadata) throws LoaderException;
+        void end(Map<String, Object> metadata) throws GeometryDataException;
     }
 
     /**
@@ -819,9 +819,9 @@ final class USDAParser {
          *
          * @param name  name.
          * @param value value.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
-        void layerMetadata(String name, Object value) throws LoaderException;
+        void layerMetadata(String name, Object value) throws GeometryDataException;
 
         /**
          * Called when a prim starts.
@@ -830,10 +830,10 @@ final class USDAParser {
          * @param typeName  type of the prim, or null if it has none.
          * @param name      name of the prim.
          * @param metadata  metadata of the prim.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
         void beginPrim(String specifier, String typeName, String name, Map<String, Object> metadata)
-                throws LoaderException;
+                throws GeometryDataException;
 
         /**
          * Called for an attribute that is not a numeric array.
@@ -843,10 +843,10 @@ final class USDAParser {
          * @param uniform  true if it is declared {@code uniform}.
          * @param value    value, or null if it has none.
          * @param metadata metadata.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
         void attribute(String type, String name, boolean uniform, Object value, Map<String, Object> metadata)
-                throws LoaderException;
+                throws GeometryDataException;
 
         /**
          * Called when a numeric array starts.
@@ -855,33 +855,33 @@ final class USDAParser {
          * @param name    name.
          * @param uniform true if it is declared {@code uniform}.
          * @return receiver of the values, or null to skip the array.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
-        ArraySink arrayAttribute(String type, String name, boolean uniform) throws LoaderException;
+        ArraySink arrayAttribute(String type, String name, boolean uniform) throws GeometryDataException;
 
         /**
          * Called for each target of a connection.
          *
          * @param name       name of the attribute.
          * @param targetPath path of the target.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
-        void connection(String name, String targetPath) throws LoaderException;
+        void connection(String name, String targetPath) throws GeometryDataException;
 
         /**
          * Called for a relationship.
          *
          * @param name    name.
          * @param targets paths of the targets, possibly empty.
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
-        void relationship(String name, List<String> targets) throws LoaderException;
+        void relationship(String name, List<String> targets) throws GeometryDataException;
 
         /**
          * Called when a prim ends.
          *
-         * @throws LoaderException if it is not acceptable.
+         * @throws GeometryDataException if it is not acceptable.
          */
-        void endPrim() throws LoaderException;
+        void endPrim() throws GeometryDataException;
     }
 }

@@ -27,7 +27,7 @@ import java.util.List;
  * the index of its position, and the others are the indices that arrays with that slot (see
  * {@link StagedArray#slot()}) use. An array with the slot {@link #BY_VERTEX} is indexed by the index of the position.
  * All the indices have been checked to be in the range of their array. The stagings have been finished: use
- * {@link ChunkStaging#openReader()} to read them. Instances own the temporary files, which are deleted by
+ * {@link ChunkStaging#openFileAccess()} to read them. Instances own the temporary files, which are deleted by
  * {@link #close()}.
  *
  * @param <K> type of the key of the groups of primitives.

@@ -44,7 +44,7 @@ public final class JsonText {
 
     /**
      * Limits a component of a colour or a transparency to the range that the format accepts. The materials of an OBJ
-     * file can have colours over 1, which are loaded as values over 255.
+     * file can have colours over 1, which are read as values over 255.
      *
      * @param value value of the component.
      * @return value between 0 and {@link #MAX_UNSIGNED_BYTE}.

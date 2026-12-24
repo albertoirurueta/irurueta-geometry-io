@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 
 /**
@@ -38,86 +38,86 @@ interface X3DHandler {
      * Starts a node.
      *
      * @param type type of the node, such as {@code Shape}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the node cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the node cannot be accepted.
      */
-    void beginNode(String type) throws IOException, LoaderException;
+    void beginNode(String type) throws IOException, GeometryDataException;
 
     /**
      * Gives the {@code DEF} name of the node that has begun.
      *
      * @param name name.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the name cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name cannot be accepted.
      */
-    void nodeName(String name) throws IOException, LoaderException;
+    void nodeName(String name) throws IOException, GeometryDataException;
 
     /**
      * Uses a node that was defined before ({@code USE}). It is a whole node: there is no end event.
      *
      * @param name name given to the node by its {@code DEF}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the use cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the use cannot be accepted.
      */
-    void useNode(String name) throws IOException, LoaderException;
+    void useNode(String name) throws IOException, GeometryDataException;
 
     /**
      * Ends the node that has begun last.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the node cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the node cannot be accepted.
      */
-    void endNode() throws IOException, LoaderException;
+    void endNode() throws IOException, GeometryDataException;
 
     /**
      * Starts a field of the node that has begun last.
      *
      * @param name name of the field.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the field cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the field cannot be accepted.
      */
-    void beginField(String name) throws IOException, LoaderException;
+    void beginField(String name) throws IOException, GeometryDataException;
 
     /**
      * Gives a number of the current field.
      *
      * @param value value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value cannot be accepted.
      */
-    void number(double value) throws IOException, LoaderException;
+    void number(double value) throws IOException, GeometryDataException;
 
     /**
      * Gives a string of the current field.
      *
      * @param value value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value cannot be accepted.
      */
-    void string(String value) throws IOException, LoaderException;
+    void string(String value) throws IOException, GeometryDataException;
 
     /**
      * Gives a boolean of the current field.
      *
      * @param value value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the value cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value cannot be accepted.
      */
-    void bool(boolean value) throws IOException, LoaderException;
+    void bool(boolean value) throws IOException, GeometryDataException;
 
     /**
      * Ends the current field.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the field cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the field cannot be accepted.
      */
-    void endField() throws IOException, LoaderException;
+    void endField() throws IOException, GeometryDataException;
 
     /**
      * Ends the document: no more events follow.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document cannot be accepted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be accepted.
      */
-    void endDocument() throws IOException, LoaderException;
+    void endDocument() throws IOException, GeometryDataException;
 }

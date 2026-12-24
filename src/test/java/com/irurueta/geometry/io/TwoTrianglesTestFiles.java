@@ -22,8 +22,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Creates files of every format with two triangles, and loaders that return each triangle in its own chunk, so tests can
- * interrupt a loading that has chunks left to read.
+ * Creates files of every format with two triangles, and readers that return each triangle in its own chunk, so tests
+ * can interrupt a reading that has chunks left to read.
  */
 final class TwoTrianglesTestFiles {
 
@@ -63,21 +63,21 @@ final class TwoTrianglesTestFiles {
      * @param folder    folder where the file is created.
      * @param extension extension of the file, which is also its format: obj, ply, stl or bin.
      * @return created file.
-     * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   never, as nothing is locked.
-     * @throws LoaderException   if the mesh cannot be loaded.
-     * @throws NotReadyException never, as the writer is ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as nothing is locked.
+     * @throws GeometryDataException if the mesh cannot be read.
+     * @throws NotReadyException     never, as the writer is ready.
      */
     static File create(final Path folder, final String extension) throws IOException, LockedException,
-            LoaderException, NotReadyException {
+            GeometryDataException, NotReadyException {
         final var path = folder.resolve("triangles." + extension);
         switch (extension) {
             case "obj" -> Files.write(path, Arrays.asList(OBJ_LINES));
             case "ply" -> Files.write(path, Arrays.asList(PLY_LINES));
             case "stl" -> Files.write(path, Arrays.asList(STL_LINES));
             default -> {
-                try (final var loader = createLoader(create(folder, "obj"))) {
-                    new BinaryWriter(loader, path.toFile()).write();
+                try (final var reader = createReader(create(folder, "obj"))) {
+                    new BinaryWriter(reader, path.toFile()).write();
                 }
             }
         }
@@ -85,17 +85,17 @@ final class TwoTrianglesTestFiles {
     }
 
     /**
-     * Creates a loader that returns each triangle in its own chunk.
+     * Creates a reader that returns each triangle in its own chunk.
      *
-     * @param file file to be loaded.
-     * @return created loader.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LockedException never, as the loader is not locked.
-     * @throws LoaderException if the format is not recognised.
+     * @param file file to be read.
+     * @return created reader.
+     * @throws IOException           if an I/O error occurs.
+     * @throws LockedException       never, as the reader is not locked.
+     * @throws GeometryDataException if the format is not recognised.
      */
-    static GeometryLoader createLoader(final File file) throws IOException, LockedException, LoaderException {
-        final var loader = GeometryLoader.create(file);
-        loader.setMaxVerticesInChunk(ONE_TRIANGLE_LIMIT);
-        return loader;
+    static GeometryReader createReader(final File file) throws IOException, LockedException, GeometryDataException {
+        final var reader = GeometryReader.create(file);
+        reader.setMaxVerticesInChunk(ONE_TRIANGLE_LIMIT);
+        return reader;
     }
 }

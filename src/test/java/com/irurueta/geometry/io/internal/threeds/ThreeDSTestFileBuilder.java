@@ -85,7 +85,7 @@ public final class ThreeDSTestFileBuilder {
     }
 
     /**
-     * Adds a camera object, which loaders must skip.
+     * Adds a camera object, which readers must skip.
      *
      * @param name name of the camera.
      * @return this instance.
@@ -97,7 +97,7 @@ public final class ThreeDSTestFileBuilder {
     }
 
     /**
-     * Adds a keyframer chunk with some content, which loaders must skip.
+     * Adds a keyframer chunk with some content, which readers must skip.
      *
      * @return this instance.
      */

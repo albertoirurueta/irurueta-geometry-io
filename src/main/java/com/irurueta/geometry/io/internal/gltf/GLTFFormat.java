@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.GLTFLoader;
+import com.irurueta.geometry.io.GLTFReader;
 import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
 
 /**
@@ -71,7 +71,7 @@ public final class GLTFFormat {
     public static final byte JSON_PADDING = ' ';
 
     /**
-     * Maximum size in bytes of a {@code .bin} file written in the separate mode, because viewers cannot load
+     * Maximum size in bytes of a {@code .bin} file written in the separate mode, because viewers cannot read
      * larger buffers.
      */
     public static final long MAX_BUFFER_BYTES = 1_073_741_824L;
@@ -725,7 +725,7 @@ public final class GLTFFormat {
     /**
      * Indicates whether the leading bytes of a file are the start of the JSON of a glTF file: after white space and an
      * optional byte order mark there is an object with the member {@code asset}, which has a {@code version} that is a
-     * string. See {@link GLTFLoader#isValidFile()}.
+     * string. See {@link GLTFReader#isValidFile()}.
      *
      * @param head   leading bytes of a file.
      * @param length number of valid bytes of {@code head}.

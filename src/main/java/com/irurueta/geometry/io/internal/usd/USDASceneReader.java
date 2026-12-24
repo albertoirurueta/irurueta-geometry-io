@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.USDUpAxis;
@@ -45,8 +45,8 @@ import java.util.function.Consumer;
  * {@code BasisCurves} prims ({@code points}, {@code normals}, {@code primvars:st}, {@code primvars:st1},
  * {@code primvars:displayColor}, {@code primvars:displayOpacity}, any other float primvar and
  * {@code faceVertexIndices}) are staged, value by value, in one {@link ChunkStaging}; {@code faceVertexCounts} and
- * {@code curveVertexCounts} are checked while they are read and never kept. The heap only holds the structure: one small
- * record for each prim.
+ * {@code curveVertexCounts} are checked while they are read and never kept. The heap only holds the structure: one
+ * small record for each prim.
  * <p>
  * {@code Xform}, {@code Scope} and typeless prims are traversed, and the {@code xformOp:transform} of each of them is
  * composed with the one of its ancestors (matrices with row vectors in the file, as {@code USDChunkWriter} writes them)
@@ -55,13 +55,14 @@ import java.util.function.Consumer;
  * as a network, and {@link USDAMaterialBuilder} turns the networks that geometry prims are bound to into
  * {@link Material}s, one for each network, shared by its prims.
  * <p>
- * The reader fails with a {@link LoaderException} that tells the path of the prim and the line, and that names what is
- * not supported, on: USDC layers, {@code faceVarying} and {@code uniform} primvars, indexed primvars, faces that are not
- * triangles, curves that are not linear or whose segments have more than two points, transform operations other than
- * {@code xformOp:transform}, and (through {@link USDAParser}) references, payloads, variants, time samples and the other
- * composition arcs. {@code interpolation = "constant"} is accepted: the array has one element and is flagged
- * {@linkplain USDAModel.StagedArray#constant() constant}, to be expanded when the chunk is built. The units and the up
- * axis that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and {@code Y}).
+ * The reader fails with a {@link GeometryDataException} that tells the path of the prim and the line, and that names
+ * what is not supported, on: USDC layers, {@code faceVarying} and {@code uniform} primvars, indexed primvars, faces
+ * that are not triangles, curves that are not linear or whose segments have more than two points, transform operations
+ * other than {@code xformOp:transform}, and (through {@link USDAParser}) references, payloads, variants, time samples
+ * and the other composition arcs. {@code interpolation = "constant"} is accepted: the array has one element and is
+ * flagged {@linkplain USDAModel.StagedArray#constant() constant}, to be expanded when the chunk is built. The units and
+ * the up axis that the layer does not declare are the fallbacks of USD ({@value #FALLBACK_METERS_PER_UNIT} and
+ * {@code Y}).
  * <p>
  * Instances read one layer: {@link #read(InputStream)} is called once.
  */
@@ -250,10 +251,10 @@ public final class USDASceneReader implements USDAParser.Handler {
     /**
      * Exception created by this reader, which already tells the path and the line.
      */
-    private LoaderException own;
+    private GeometryDataException own;
 
     @Override
-    public void layerMetadata(final String name, final Object value) throws LoaderException {
+    public void layerMetadata(final String name, final Object value) throws GeometryDataException {
         if (USDFormat.META_METERS_PER_UNIT.equals(name)) {
             if (!(value instanceof Number number) || !(number.doubleValue() > 0.0)
                     || !Double.isFinite(number.doubleValue())) {
@@ -273,7 +274,7 @@ public final class USDASceneReader implements USDAParser.Handler {
 
     @Override
     public void beginPrim(final String specifier, final String typeName, final String name,
-                          final Map<String, Object> metadata) throws LoaderException {
+                          final Map<String, Object> metadata) throws GeometryDataException {
         final var parent = stack.peek();
         final var kind = USDFormat.SPECIFIER_DEF.equals(specifier) && skipped == 0 ? kindOf(typeName, parent) : null;
         if (kind == null) {
@@ -302,7 +303,7 @@ public final class USDASceneReader implements USDAParser.Handler {
 
     @Override
     public void attribute(final String type, final String name, final boolean uniform, final Object value,
-                          final Map<String, Object> metadata) throws LoaderException {
+                          final Map<String, Object> metadata) throws GeometryDataException {
         final var node = stack.peek();
         if (skipped > 0 || node == null || node.kind == Kind.MATERIAL) {
             return;
@@ -331,7 +332,7 @@ public final class USDASceneReader implements USDAParser.Handler {
 
     @Override
     public USDAParser.ArraySink arrayAttribute(final String type, final String name, final boolean uniform)
-            throws LoaderException {
+            throws GeometryDataException {
         final var node = stack.peek();
         if (skipped > 0 || node == null || node.kind != Kind.GEOMETRY) {
             return null;
@@ -384,7 +385,7 @@ public final class USDASceneReader implements USDAParser.Handler {
     }
 
     @Override
-    public void endPrim() throws LoaderException {
+    public void endPrim() throws GeometryDataException {
         if (skipped > 0) {
             skipped--;
             return;
@@ -406,11 +407,11 @@ public final class USDASceneReader implements USDAParser.Handler {
      *
      * @param input text of the layer, which is not closed.
      * @return model of the layer, which owns the temporary file with the arrays and must be closed.
-     * @throws IOException     if reading or staging fails.
-     * @throws LoaderException if the layer is a USDC layer, is malformed or uses something that is not supported. The
-     *                         message tells the path of the prim and the line.
+     * @throws IOException           if reading or staging fails.
+     * @throws GeometryDataException if the layer is a USDC layer, is malformed or uses something that is not supported.
+     *                               The message tells the path of the prim and the line.
      */
-    public USDAModel read(final InputStream input) throws IOException, LoaderException {
+    public USDAModel read(final InputStream input) throws IOException, GeometryDataException {
         var done = false;
         try {
             final var pushback = new PushbackInputStream(input, USDFormat.USDC_MAGIC.length());
@@ -434,18 +435,18 @@ public final class USDASceneReader implements USDAParser.Handler {
     /**
      * Parses the layer, adding the path of the open prim to the errors of the parser.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the layer is not valid.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the layer is not valid.
      */
-    private void parse() throws IOException, LoaderException {
+    private void parse() throws IOException, GeometryDataException {
         try {
             parser.parse();
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             final var open = stack.peek();
             if (e == own || open == null) {
                 throw e;
             }
-            throw new LoaderException(e.getMessage() + " (inside the prim " + open.path + CLOSE, e);
+            throw new GeometryDataException(e.getMessage() + " (inside the prim " + open.path + CLOSE, e);
         }
     }
 
@@ -455,10 +456,10 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param message what is wrong.
      * @return the exception to throw.
      */
-    private LoaderException error(final String message) {
+    private GeometryDataException error(final String message) {
         final var open = stack.peek();
         final var where = open != null ? PRIM_INFIX + open.path : "";
-        own = new LoaderException(LINE_PREFIX + parser.getLine() + where + MESSAGE_SEPARATOR + message);
+        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + where + MESSAGE_SEPARATOR + message);
         return own;
     }
 
@@ -469,8 +470,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param message  what is wrong.
      * @return the exception to throw.
      */
-    private LoaderException error(final Geometry geometry, final String message) {
-        own = new LoaderException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + geometry.node.path + MESSAGE_SEPARATOR
+    private GeometryDataException error(final Geometry geometry, final String message) {
+        own = new GeometryDataException(LINE_PREFIX + parser.getLine() + PRIM_INFIX + geometry.node.path
+                + MESSAGE_SEPARATOR
                 + message);
         return own;
     }
@@ -482,7 +484,7 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param value its value.
      * @return the exception to throw.
      */
-    private LoaderException invalid(final String name, final Object value) {
+    private GeometryDataException invalid(final String name, final Object value) {
         return error("Invalid " + name + MESSAGE_SEPARATOR + value);
     }
 
@@ -490,9 +492,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Checks that an attribute is not the indices of a primvar.
      *
      * @param name name of the attribute.
-     * @throws LoaderException if it is.
+     * @throws GeometryDataException if it is.
      */
-    private void checkNotIndexed(final String name) throws LoaderException {
+    private void checkNotIndexed(final String name) throws GeometryDataException {
         if (name.startsWith(USDFormat.PRIMVAR_PREFIX) && name.endsWith(INDICES_SUFFIX)) {
             throw error("Indexed primvars are not supported: " + name);
         }
@@ -502,16 +504,16 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Rejects layers in the binary (crate) encoding.
      *
      * @param input stream where the first bytes can be pushed back.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the layer is a USDC layer.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the layer is a USDC layer.
      */
-    private static void checkNotCrate(final PushbackInputStream input) throws IOException, LoaderException {
+    private static void checkNotCrate(final PushbackInputStream input) throws IOException, GeometryDataException {
         final var magic = USDFormat.USDC_MAGIC.getBytes(StandardCharsets.US_ASCII);
         final var buffer = new byte[magic.length];
         final var read = input.readNBytes(buffer, 0, buffer.length);
         input.unread(buffer, 0, read);
         if (read == magic.length && Arrays.equals(buffer, magic)) {
-            throw new LoaderException("USDC layers cannot be read: only USDA text layers are supported");
+            throw new GeometryDataException("USDC layers cannot be read: only USDA text layers are supported");
         }
     }
 
@@ -546,10 +548,10 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param node  open prim.
      * @param name  name of the attribute, which starts with {@code xformOp}.
      * @param value value, or null.
-     * @throws LoaderException if it is any other transform operation or the matrix is not valid.
+     * @throws GeometryDataException if it is any other transform operation or the matrix is not valid.
      */
     private void readTransformAttribute(final Node node, final String name, final Object value)
-            throws LoaderException {
+            throws GeometryDataException {
         if (USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(name)) {
             if (value != null) {
                 node.local = matrixOf(value);
@@ -570,9 +572,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Checks an element of {@code xformOpOrder}.
      *
      * @param operation element.
-     * @throws LoaderException if it is not {@code xformOp:transform}.
+     * @throws GeometryDataException if it is not {@code xformOp:transform}.
      */
-    private void checkOperation(final Object operation) throws LoaderException {
+    private void checkOperation(final Object operation) throws GeometryDataException {
         if (!USDFormat.ATTR_XFORM_OP_TRANSFORM.equals(operation)) {
             throw unsupportedOperation(String.valueOf(operation));
         }
@@ -584,7 +586,7 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param operation operation.
      * @return the exception to throw.
      */
-    private LoaderException unsupportedOperation(final String operation) {
+    private GeometryDataException unsupportedOperation(final String operation) {
         return error("Unsupported transform operation '" + operation + "': only " + USDFormat.ATTR_XFORM_OP_TRANSFORM
                 + " is supported");
     }
@@ -595,9 +597,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param value rows of the matrix, as given by the parser.
      * @return the numbers in the order of the file (row by row), which for row vectors is the column-major order of
      * the matrix with column vectors.
-     * @throws LoaderException if it does not have 16 finite numbers.
+     * @throws GeometryDataException if it does not have 16 finite numbers.
      */
-    private double[] matrixOf(final Object value) throws LoaderException {
+    private double[] matrixOf(final Object value) throws GeometryDataException {
         final var numbers = new ArrayList<Double>(MATRIX_VALUES);
         flatten(value, numbers);
         if (numbers.size() != MATRIX_VALUES) {
@@ -618,9 +620,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      *
      * @param value   number or list.
      * @param numbers list where the numbers are added.
-     * @throws LoaderException if there is something that is not a number.
+     * @throws GeometryDataException if there is something that is not a number.
      */
-    private void flatten(final Object value, final List<Double> numbers) throws LoaderException {
+    private void flatten(final Object value, final List<Double> numbers) throws GeometryDataException {
         if (value instanceof Number number) {
             if (numbers.size() > MATRIX_VALUES) {
                 return;
@@ -657,11 +659,11 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param defaultInterpolation  interpolation when the array has none, or null if it has no interpolation.
      * @param target                receives the position of the staged array.
      * @return the sink.
-     * @throws LoaderException if the type is not supported for the attribute.
+     * @throws GeometryDataException if the type is not supported for the attribute.
      */
     private USDAParser.ArraySink floats(final String type, final String name, final int components,
                                         final String defaultInterpolation, final Consumer<USDAModel.StagedArray> target)
-            throws LoaderException {
+            throws GeometryDataException {
         final var actual = FLOAT_TYPES.get(type);
         if (actual == null || actual != components) {
             throw error(ARRAY_PREFIX + name + "' has the type " + type + " and must have " + components
@@ -695,9 +697,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param type     type of the attribute.
      * @param geometry prim.
      * @return the sink.
-     * @throws LoaderException if the type is not {@code int[]}.
+     * @throws GeometryDataException if the type is not {@code int[]}.
      */
-    private USDAParser.ArraySink indices(final String type, final Geometry geometry) throws LoaderException {
+    private USDAParser.ArraySink indices(final String type, final Geometry geometry) throws GeometryDataException {
         if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {
             throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + MUST_BE_OF_TYPE
                     + USDFormat.TYPE_INT_ARRAY);
@@ -713,10 +715,10 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param expected the only count that is accepted.
      * @param geometry prim.
      * @return the sink.
-     * @throws LoaderException if the type is not {@code int[]}.
+     * @throws GeometryDataException if the type is not {@code int[]}.
      */
     private USDAParser.ArraySink counts(final String type, final String name, final int expected,
-                                        final Geometry geometry) throws LoaderException {
+                                        final Geometry geometry) throws GeometryDataException {
         if (!USDFormat.TYPE_INT_ARRAY.equals(type)) {
             throw error(ARRAY_PREFIX + name + MUST_BE_OF_TYPE + USDFormat.TYPE_INT_ARRAY);
         }
@@ -727,9 +729,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Checks a prim that has been read and keeps it.
      *
      * @param geometry prim that ends.
-     * @throws LoaderException if the prim is not consistent.
+     * @throws GeometryDataException if the prim is not consistent.
      */
-    private void endGeometry(final Geometry geometry) throws LoaderException {
+    private void endGeometry(final Geometry geometry) throws GeometryDataException {
         final var points = geometry.points;
         final var type = geometry.type;
         final var hasTopology = type != PrimitiveType.POINTS && (geometry.counted >= 0 || geometry.indices != null);
@@ -763,9 +765,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      *
      * @param geometry prim.
      * @param points   its points.
-     * @throws LoaderException if it is missing or inconsistent.
+     * @throws GeometryDataException if it is missing or inconsistent.
      */
-    private void checkMesh(final Geometry geometry, final USDAModel.StagedArray points) throws LoaderException {
+    private void checkMesh(final Geometry geometry, final USDAModel.StagedArray points) throws GeometryDataException {
         if (geometry.counted < 0) {
             throw error(geometry, MISSING + USDFormat.ATTR_FACE_VERTEX_COUNTS);
         }
@@ -787,9 +789,9 @@ public final class USDASceneReader implements USDAParser.Handler {
      *
      * @param geometry prim.
      * @param points   its points.
-     * @throws LoaderException if it is missing, not linear or inconsistent.
+     * @throws GeometryDataException if it is missing, not linear or inconsistent.
      */
-    private void checkCurves(final Geometry geometry, final USDAModel.StagedArray points) throws LoaderException {
+    private void checkCurves(final Geometry geometry, final USDAModel.StagedArray points) throws GeometryDataException {
         if (!USDFormat.CURVE_LINEAR.equals(geometry.curveType)) {
             throw error(geometry, "Only linear curves are supported, and " + USDFormat.ATTR_CURVE_TYPE + " is "
                     + geometry.curveType);
@@ -810,10 +812,10 @@ public final class USDASceneReader implements USDAParser.Handler {
      * @param name     name of the attribute.
      * @param array    staged array, or null.
      * @param vertices number of vertices.
-     * @throws LoaderException if the number of elements is not the expected one.
+     * @throws GeometryDataException if the number of elements is not the expected one.
      */
     private void checkElements(final Geometry geometry, final String name, final USDAModel.StagedArray array,
-                               final long vertices) throws LoaderException {
+                               final long vertices) throws GeometryDataException {
         if (array == null) {
             return;
         }
@@ -828,9 +830,10 @@ public final class USDASceneReader implements USDAParser.Handler {
      * Builds the model when the layer has been read.
      *
      * @return the model.
-     * @throws LoaderException if a prim is bound to a material that does not exist, or a texture is not supported.
+     * @throws GeometryDataException if a prim is bound to a material that does not exist, or a texture is not
+     *                               supported.
      */
-    private USDAModel buildModel() throws LoaderException {
+    private USDAModel buildModel() throws GeometryDataException {
         final var byPath = new HashMap<String, USDAModel.Network>();
         for (final var network : networks) {
             byPath.putIfAbsent(network.path(), network);
@@ -844,7 +847,8 @@ public final class USDASceneReader implements USDAParser.Handler {
             if (bound != null && !materials.containsKey(bound) && !vertexColorsOnly.contains(bound)) {
                 final var network = byPath.get(bound);
                 if (network == null) {
-                    throw new LoaderException(LINE_PREFIX + geometry.materialLine + PRIM_INFIX + geometry.node.path
+                    throw new GeometryDataException(LINE_PREFIX + geometry.materialLine + PRIM_INFIX
+                            + geometry.node.path
                             + MESSAGE_SEPARATOR + "the material " + bound + " is not a Material prim of the layer");
                 }
                 final var material = builder.build(network);
@@ -1160,17 +1164,17 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
-        public void integer(final long value) throws LoaderException {
+        public void integer(final long value) throws GeometryDataException {
             put(value);
         }
 
         @Override
-        public void number(final double value) throws LoaderException {
+        public void number(final double value) throws GeometryDataException {
             put(value);
         }
 
         @Override
-        public void end(final Map<String, Object> metadata) throws LoaderException {
+        public void end(final Map<String, Object> metadata) throws GeometryDataException {
             if (count % components != 0) {
                 throw error(ARRAY_PREFIX + name + HAS + count + " values, which are not whole elements of "
                         + components);
@@ -1192,9 +1196,9 @@ public final class USDASceneReader implements USDAParser.Handler {
          * Stages a value.
          *
          * @param value value.
-         * @throws LoaderException if it is not finite as a float.
+         * @throws GeometryDataException if it is not finite as a float.
          */
-        private void put(final double value) throws LoaderException {
+        private void put(final double value) throws GeometryDataException {
             final var converted = (float) value;
             if (!Float.isFinite(converted)) {
                 throw error(ARRAY_PREFIX + name + "' has a value that is not finite: " + value);
@@ -1243,7 +1247,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
-        public void integer(final long value) throws LoaderException {
+        public void integer(final long value) throws GeometryDataException {
             if (value < 0 || value > Integer.MAX_VALUE) {
                 throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + "' has an invalid index: " + value);
             }
@@ -1257,7 +1261,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
-        public void number(final double value) throws LoaderException {
+        public void number(final double value) throws GeometryDataException {
             throw error(ARRAY_PREFIX + USDFormat.ATTR_FACE_VERTEX_INDICES + NOT_INTEGER + value);
         }
 
@@ -1307,7 +1311,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
-        public void integer(final long value) throws LoaderException {
+        public void integer(final long value) throws GeometryDataException {
             if (value != expected) {
                 throw error(ARRAY_PREFIX + name + "' has the count " + value + " at the position " + count
                         + " and only " + expected + " is supported (" + (expected == TRIANGLE_SIZE ? "triangles"
@@ -1317,7 +1321,7 @@ public final class USDASceneReader implements USDAParser.Handler {
         }
 
         @Override
-        public void number(final double value) throws LoaderException {
+        public void number(final double value) throws GeometryDataException {
             throw error(ARRAY_PREFIX + name + NOT_INTEGER + value);
         }
 

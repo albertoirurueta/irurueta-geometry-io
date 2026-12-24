@@ -38,10 +38,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Writes a mesh as a PLY file, either to a file or to a stream. The mesh is read once from the loader and can be stored
+ * Writes a mesh as a PLY file, either to a file or to a stream. The mesh is read once from the reader and can be stored
  * as binary (little or big endian) or ASCII.
  * <p>
- * The PLY file stores a single list of vertices, followed by faces and edges that refer to them, while a loader returns
+ * The PLY file stores a single list of vertices, followed by faces and edges that refer to them, while a reader returns
  * the mesh in chunks. To keep memory bounded by the size of a chunk, the mesh is staged in a temporary binary (version
  * 3) file made of the data that PLY can hold, and then read back to write each element. The temporary file needs about
  * the same free disk space as the mesh and is deleted when writing ends, also after a failure.
@@ -49,8 +49,8 @@ import java.util.Set;
  * Positions, normals, colors (with alpha if any chunk has it), texture coordinates, extra vertex attributes, triangles,
  * lines (as edges) and points are written, with the transform of each chunk applied. The image of a texture is
  * referenced by a {@code comment TextureFile} line of the header and, when writing to a file, it is copied next to the
- * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when only some
- * of the faces have a texture (-1 for the faces without it).
+ * output. A face refers to its texture through the property {@code texnumber} when there are several textures, or when
+ * only some of the faces have a texture (-1 for the faces without it).
  * Features that PLY cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}).
  * <p>
  * Chunks that lack a property that other chunks have get 0 in normals, texture coordinates and attributes, and 255 in
@@ -101,7 +101,7 @@ public class PLYWriter extends GeometryWriter {
     private static final String TEXTURE_PREFIX = "ply-texture-";
 
     /**
-     * Prefix added to the name of attributes that a loader would interpret as something else.
+     * Prefix added to the name of attributes that a reader would interpret as something else.
      */
     private static final String ATTRIBUTE_PREFIX = "attribute_";
 
@@ -131,7 +131,7 @@ public class PLYWriter extends GeometryWriter {
     private static final String ALPHA_NAME = "alpha";
 
     /**
-     * Names of vertex properties that loaders interpret.
+     * Names of vertex properties that readers interpret.
      */
     private static final Set<String> RESERVED_NAMES = reservedNames();
 
@@ -283,46 +283,46 @@ public class PLYWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the PLY is written. The images of textures are copied to its folder.
      */
-    public PLYWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public PLYWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the PLY is written. The images of textures are copied to its folder.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PLYWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public PLYWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the PLY is written.
      */
-    public PLYWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public PLYWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         file = null;
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed. Images of textures are not written.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the PLY is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PLYWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public PLYWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         file = null;
     }
 
@@ -336,13 +336,13 @@ public class PLYWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates if this writer is ready because a loader and an output have been provided.
+     * Indicates if this writer is ready because a reader and an output have been provided.
      *
      * @return true if ready, false otherwise.
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -446,19 +446,19 @@ public class PLYWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes it as a PLY file.
+     * Reads the mesh and writes it as a PLY file.
      *
-     * @throws LoaderException   if loading fails, the mesh cannot be written (more than 2^32 - 1 vertices) or a lost
-     *                           feature is found and this writer is strict.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if reading fails, the mesh cannot be written (more than 2^32 - 1 vertices) or a
+     *                               lost feature is found and this writer is strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+        if (file != null && isReaderFile(file)) {
+            throw new IOException("The output file is the file read by the reader");
         }
 
         try {
@@ -503,22 +503,22 @@ public class PLYWriter extends GeometryWriter {
      */
     @Override
     File defaultReceivedTextureFile() {
-        return loader instanceof ThreeMFLoader && file != null && textureCopyEnabled
+        return reader instanceof ThreeMFReader && file != null && textureCopyEnabled
                 ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;
     }
 
     /**
      * Gets the material library of an OBJ file from the folder of the source file when there is no listener.
      *
-     * @param sourceLoader OBJ loader requesting the material library.
+     * @param sourceReader OBJ reader requesting the material library.
      * @param path         path of the material library as found in the OBJ file.
-     * @return material loader, or null if the library does not exist.
+     * @return material reader, or null if the library does not exist.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
         try {
-            return new OBJMaterialLoader(WriterHooks.resolveMaterialLibrary(sourceLoader.file, path),
-                    (MaterialLoaderListener) getInternalListeners());
+            return new OBJMaterialReader(WriterHooks.resolveMaterialLibrary(sourceReader.file, path),
+                    (MaterialReaderListener) getInternalListeners());
         } catch (final IOException ex) {
             return null;
         }
@@ -535,11 +535,11 @@ public class PLYWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh into the temporary file and writes the PLY file from it.
+     * Reads the mesh into the temporary file and writes the PLY file from it.
      *
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -585,16 +585,16 @@ public class PLYWriter extends GeometryWriter {
      *
      * @param staged temporary file.
      * @return totals and properties found.
-     * @throws GeometryIOException   if loading fails or a feature is lost in strict mode.
+     * @throws GeometryIOException   if reading fails or a feature is lost in strict mode.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private Summary stage(final File staged) throws GeometryIOException, IOException, NotReadyException,
             NotAvailableException {
         final var summary = new Summary();
         try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
 
             while (iter.hasNext()) {
@@ -617,7 +617,8 @@ public class PLYWriter extends GeometryWriter {
                     summary.untexturedPoints |= textureNumber == NO_TEXTURE
                             && applied.getPrimitiveType() == PrimitiveType.POINTS;
                     if (summary.vertexCount > MAX_VERTICES) {
-                        throw new LoaderException("PLY files cannot have more than " + MAX_VERTICES + " vertices");
+                        throw new GeometryDataException("PLY files cannot have more than " + MAX_VERTICES
+                                + " vertices");
                     }
                     writer.writeChunk(reduce(applied, textureNumber));
                 }
@@ -630,7 +631,7 @@ public class PLYWriter extends GeometryWriter {
             reportLost(GeometryFeature.POINTS);
         }
         if (summary.hasPointsWithDifferentTextures()) {
-            // points cannot refer to a texture, and loaders give the first one to all of them
+            // points cannot refer to a texture, and readers give the first one to all of them
             summary.textureNames.clear();
             reportLost(GeometryFeature.TEXTURES);
         }
@@ -726,7 +727,7 @@ public class PLYWriter extends GeometryWriter {
      * @param summary totals and properties found.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeFile(final OutputStream out, final File staged, final Summary summary)
@@ -749,13 +750,13 @@ public class PLYWriter extends GeometryWriter {
      * Opens the temporary file.
      *
      * @param staged temporary file.
-     * @return loader of the temporary file.
+     * @return reader of the temporary file.
      * @throws IOException     if the file cannot be opened.
-     * @throws LockedException never, as the loader is new.
+     * @throws LockedException never, as the reader is new.
      */
-    private static BinaryLoader openStaged(final File staged) throws IOException, LockedException {
-        final var result = new BinaryLoader(staged);
-        result.setMaxVerticesInChunk(GeometryLoader.UNLIMITED_VERTICES);
+    private static BinaryReader openStaged(final File staged) throws IOException, LockedException {
+        final var result = new BinaryReader(staged);
+        result.setMaxVerticesInChunk(GeometryReader.UNLIMITED_VERTICES);
         return result;
     }
 
@@ -767,13 +768,13 @@ public class PLYWriter extends GeometryWriter {
      * @param sink   destination of the data.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private static void writeVertices(final File staged, final Layout layout, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 layout.writeVertices(iter.next(), sink);
             }
@@ -788,15 +789,15 @@ public class PLYWriter extends GeometryWriter {
      * @param sink    destination of the data.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private static void writeFaces(final File staged, final Summary summary, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         final var withTexture = summary.needsTextureNumbers();
         var offset = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);
@@ -829,14 +830,14 @@ public class PLYWriter extends GeometryWriter {
      * @param sink   destination of the data.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private static void writeEdges(final File staged, final Sink sink)
             throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         var offset = 0L;
-        try (var reader = openStaged(staged)) {
-            final var iter = reader.load();
+        try (var stagedReader = openStaged(staged)) {
+            final var iter = stagedReader.read();
             while (iter.hasNext()) {
                 final var chunk = iter.next();
                 final var vertexCount = vertexCountOf(chunk);
@@ -858,7 +859,7 @@ public class PLYWriter extends GeometryWriter {
     }
 
     /**
-     * Gets the names of vertex properties that loaders interpret: positions, normals, colors, diffuse colors and any
+     * Gets the names of vertex properties that readers interpret: positions, normals, colors, diffuse colors and any
      * name of texture coordinates.
      *
      * @return reserved names.
@@ -990,7 +991,7 @@ public class PLYWriter extends GeometryWriter {
         }
 
         /**
-         * Indicates whether faces need the number of their texture: loaders give the only texture of a file to the
+         * Indicates whether faces need the number of their texture: readers give the only texture of a file to the
          * faces without number.
          *
          * @return true if there are several textures, or one that some faces do not have.
@@ -1225,7 +1226,7 @@ public class PLYWriter extends GeometryWriter {
         }
 
         /**
-         * Gets the base name of the properties of an attribute: whitespace becomes underscore, and names that loaders
+         * Gets the base name of the properties of an attribute: whitespace becomes underscore, and names that readers
          * interpret get a prefix.
          *
          * @param name name of the attribute.

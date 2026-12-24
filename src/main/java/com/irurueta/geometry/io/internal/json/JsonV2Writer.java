@@ -17,8 +17,8 @@ package com.irurueta.geometry.io.internal.json;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -244,11 +244,11 @@ public final class JsonV2Writer {
      *
      * @param chunk chunk to write.
      * @throws IOException           if an I/O error occurs.
-     * @throws LoaderException       if the chunk is not consistent, has colours out of 0 to 255, a name that is too
+     * @throws GeometryDataException if the chunk is not consistent, has colours out of 0 to 255, a name that is too
      *                               long or a transform with non-finite values.
      * @throws IllegalStateException if chunks cannot be written now.
      */
-    public void writeChunk(final DataChunk chunk) throws IOException, LoaderException {
+    public void writeChunk(final DataChunk chunk) throws IOException, GeometryDataException {
         requireState(STATE_CHUNKS);
         final var vertexCount = ChunkChecks.check(chunk);
         final var colors = chunk.getColorData();
@@ -386,26 +386,26 @@ public final class JsonV2Writer {
      * Checks that colours are between 0 and 255.
      *
      * @param colors colours to check, or null.
-     * @throws LoaderException if a colour is out of range.
+     * @throws GeometryDataException if a colour is out of range.
      */
-    private static void checkColors(final short[] colors) throws LoaderException {
+    private static void checkColors(final short[] colors) throws GeometryDataException {
         if (colors == null) {
             return;
         }
         for (final var color : colors) {
             if (color < 0 || color > MAX_COLOR) {
-                throw new LoaderException("Colour " + color + " is not between 0 and " + MAX_COLOR);
+                throw new GeometryDataException("Colour " + color + " is not between 0 and " + MAX_COLOR);
             }
         }
     }
 
     /**
-     * Checks that the names of a chunk and of its extra attributes are not longer than what the loader accepts.
+     * Checks that the names of a chunk and of its extra attributes are not longer than what the reader accepts.
      *
      * @param chunk chunk to check.
-     * @throws LoaderException if a name is too long.
+     * @throws GeometryDataException if a name is too long.
      */
-    private static void checkNames(final DataChunk chunk) throws LoaderException {
+    private static void checkNames(final DataChunk chunk) throws GeometryDataException {
         if (chunk.isNameAvailable()) {
             checkNameLength(chunk.getName(), "name of the chunk");
         }
@@ -417,15 +417,15 @@ public final class JsonV2Writer {
     }
 
     /**
-     * Checks that a name is not longer than what the loader accepts.
+     * Checks that a name is not longer than what the reader accepts.
      *
      * @param name name to check.
      * @param what description of the name, used in the message.
-     * @throws LoaderException if the name is too long.
+     * @throws GeometryDataException if the name is too long.
      */
-    private static void checkNameLength(final String name, final String what) throws LoaderException {
+    private static void checkNameLength(final String name, final String what) throws GeometryDataException {
         if (name.length() > BinaryV3Format.MAX_NAME_LENGTH) {
-            throw new LoaderException("The " + what + " has " + name.length() + " characters, more than "
+            throw new GeometryDataException("The " + what + " has " + name.length() + " characters, more than "
                     + BinaryV3Format.MAX_NAME_LENGTH);
         }
     }
@@ -434,13 +434,13 @@ public final class JsonV2Writer {
      * Checks that all values of a transform are finite.
      *
      * @param matrix matrix of the transform.
-     * @throws LoaderException if a value is NaN or infinite.
+     * @throws GeometryDataException if a value is NaN or infinite.
      */
-    private static void checkTransform(final Matrix matrix) throws LoaderException {
+    private static void checkTransform(final Matrix matrix) throws GeometryDataException {
         for (var column = 0; column < MATRIX_SIZE; column++) {
             for (var row = 0; row < MATRIX_SIZE; row++) {
                 if (!Double.isFinite(matrix.getElementAt(row, column))) {
-                    throw new LoaderException("The transform has a value that is not finite");
+                    throw new GeometryDataException("The transform has a value that is not finite");
                 }
             }
         }
@@ -700,7 +700,7 @@ public final class JsonV2Writer {
      */
     private void writeIndices(final int[] indices, final int vertexCount) throws IOException {
         if (base64Arrays) {
-            final var wide = vertexCount > GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+            final var wide = vertexCount > GeometryReader.MAX_VERTICES_16_BIT_INDICES;
             writeText(nextKey(JsonV2Format.KEY_INDEX_COMPONENT_TYPE)
                     + (wide ? JsonV2Format.COMPONENT_TYPE_UNSIGNED_INT : JsonV2Format.COMPONENT_TYPE_UNSIGNED_SHORT));
             writeText(nextKey(JsonV2Format.KEY_INDICES) + '"');

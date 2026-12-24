@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -74,22 +74,22 @@ class X3DClassicParserTest {
     /**
      * Checks that nodes, fields, numbers, booleans, comments and commas give the expected events.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenShape_givesEvents() throws IOException, LoaderException {
+    void parse_whenShape_givesEvents() throws IOException, GeometryDataException {
         assertEquals(SHAPE_EVENTS, classic(SHAPE, X3DCharReader.DEFAULT_BUFFER_SIZE));
     }
 
     /**
      * Checks that the events do not depend on where the buffer of the stream ends.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, LoaderException {
+    void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, GeometryDataException {
         final var text = X3DEvents.read("x3d/authored-cube.wrl");
         final var expected = classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE);
         for (var size = 1; size <= MAX_BUFFER; size++) {
@@ -101,22 +101,22 @@ class X3DClassicParserTest {
     /**
      * Checks that a byte order mark at the start of the file is skipped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenByteOrderMark_skipsIt() throws IOException, LoaderException {
+    void parse_whenByteOrderMark_skipsIt() throws IOException, GeometryDataException {
         assertEquals(events("beginNode(Group)", "endNode", "endDocument"), classic("\uFEFFGroup { }", 1));
     }
 
     /**
      * Checks strings, with their escapes.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenStringsHaveEscapes_unescapesQuotesAndBackslashes() throws IOException, LoaderException {
+    void parse_whenStringsHaveEscapes_unescapesQuotesAndBackslashes() throws IOException, GeometryDataException {
         final var text = "Group { url [ \"a b.png\" \"c\\\"d\" \"e\\\\f\" \"g\\nh\" ] }";
         assertEquals(events("beginNode(Group)", "beginField(url)", "string(a b.png)", "string(c\"d)",
                 "string(e\\f)", "string(g\\nh)", "endField", "endNode", "endDocument"), classic(text, SMALL_BUFFER));
@@ -125,11 +125,11 @@ class X3DClassicParserTest {
     /**
      * Checks that a string longer than the maximum is truncated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenStringIsTooLong_truncatesIt() throws IOException, LoaderException {
+    void parse_whenStringIsTooLong_truncatesIt() throws IOException, GeometryDataException {
         final var text = "Group { info \"" + "a".repeat(LONG_STRING) + "\" }";
         final var log = classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE);
         assertEquals("string(" + "a".repeat(X3DClassicParser.MAX_STRING_LENGTH) + ")", log.get(2));
@@ -138,11 +138,11 @@ class X3DClassicParserTest {
     /**
      * Checks hexadecimal, signed and exponent numbers and the words that are not numbers.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenNumbersAndWords_givesNumbersAndStrings() throws IOException, LoaderException {
+    void parse_whenNumbersAndWords_givesNumbersAndStrings() throws IOException, GeometryDataException {
         final var text = "Group { x 0x1F -0x10 +.5e1 y FOO z FALSE w NULL }";
         assertEquals(events("beginNode(Group)", "beginField(x)", "number(31.0)", "number(-16.0)", "number(5.0)",
                 "endField", "beginField(y)", "string(FOO)", "endField", "beginField(z)", "bool(false)", "endField",
@@ -153,11 +153,11 @@ class X3DClassicParserTest {
     /**
      * Checks that {@code DEF}, {@code USE} and nodes inside fields are reported.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenDefAndUseInsideFields_givesNodeEvents() throws IOException, LoaderException {
+    void parse_whenDefAndUseInsideFields_givesNodeEvents() throws IOException, GeometryDataException {
         final var text = "Group { children [ DEF a Shape { } USE a ] other DEF b Group { } }\nUSE a";
         assertEquals(events("beginNode(Group)", "beginField(children)", "beginNode(Shape)", "nodeName(a)", "endNode",
                 "useNode(a)", "endField", "beginField(other)", "beginNode(Group)", "nodeName(b)", "endNode",
@@ -168,11 +168,11 @@ class X3DClassicParserTest {
     /**
      * Checks that the statements that do not describe the scene are skipped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenStatementsOfTheHeader_skipsThem() throws IOException, LoaderException {
+    void parse_whenStatementsOfTheHeader_skipsThem() throws IOException, GeometryDataException {
         final var text = "#X3D V3.3 utf8\nPROFILE Immersive COMPONENT Core:2 META \"a\" \"b\" UNIT length mm 0.001\n"
                 + "PROTO P [ field SFFloat f 1 exposedField MFNode c [ ] ] { Shape { geometry Box { } } }\n"
                 + "EXTERNPROTO E [ ] \"http://x\" EXTERNPROTO F [ ] [ \"a\" \"b\" ]\n"
@@ -184,11 +184,11 @@ class X3DClassicParserTest {
     /**
      * Checks the declarations of a script and the fields assigned with {@code IS}.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenScriptDeclaresFields_givesOnlyTheInitialValues() throws IOException, LoaderException {
+    void parse_whenScriptDeclaresFields_givesOnlyTheInitialValues() throws IOException, GeometryDataException {
         final var text = "Script { url \"x\" field SFFloat f 1.5 eventIn SFBool b exposedField SFInt32 g IS h "
                 + "eventOut SFBool o inputOnly SFBool i outputOnly SFBool u initializeOnly SFBool v TRUE "
                 + "inputOutput SFBool w FALSE size IS q }";
@@ -202,32 +202,32 @@ class X3DClassicParserTest {
      * Checks that VRML 1.0 is rejected.
      */
     @Test
-    void parse_whenVrml1_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> classic("#VRML V1.0 ascii\nSeparator { }", 1));
+    void parse_whenVrml1_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> classic("#VRML V1.0 ascii\nSeparator { }", 1));
     }
 
     /**
      * Checks that a comment that is not the first line is not taken for a VRML 1.0 header.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenLaterCommentMentionsVrml1_isAComment() throws IOException, LoaderException {
+    void parse_whenLaterCommentMentionsVrml1_isAComment() throws IOException, GeometryDataException {
         assertEquals(events("endDocument"), classic("\n#VRML V1.0 ascii", X3DCharReader.DEFAULT_BUFFER_SIZE));
     }
 
     /**
-     * Checks that malformed text is a {@link LoaderException}.
+     * Checks that malformed text is a {@link GeometryDataException}.
      */
     @Test
-    void parse_whenMalformed_throwsLoaderException() {
+    void parse_whenMalformed_throwsGeometryDataException() {
         final var malformed = List.of("Group { x \"abc", "Group [ ]", "Group", "Group { x 1.2.3 }", "Group { x",
                 "\"text\"", "Group { ] }", "DEF", "PROTO P [ ", "PROTO P [ ] { ", "EXTERNPROTO E [ ] 3",
                 "Group { x ] }", "Group { x " + "a".repeat(X3DClassicParser.MAX_WORD_LENGTH + 1) + " }",
                 "Group { x - }", "}");
         for (final var text : malformed) {
-            assertThrows(LoaderException.class, () -> classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE), text);
+            assertThrows(GeometryDataException.class, () -> classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE), text);
         }
     }
 
@@ -235,21 +235,21 @@ class X3DClassicParserTest {
      * Checks that nodes nested too deep are rejected.
      */
     @Test
-    void parse_whenNestedTooDeep_throwsLoaderException() {
+    void parse_whenNestedTooDeep_throwsGeometryDataException() {
         final var text = "Group { c ".repeat(X3DClassicParser.MAX_DEPTH + TOO_DEEP) + "}".repeat(TOO_DEEP);
-        assertThrows(LoaderException.class, () -> classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE));
+        assertThrows(GeometryDataException.class, () -> classic(text, X3DCharReader.DEFAULT_BUFFER_SIZE));
     }
 
     /**
      * Checks that the handler can reject an event.
      */
     @Test
-    void parse_whenHandlerFails_propagatesTheException() throws IOException, LoaderException {
+    void parse_whenHandlerFails_propagatesTheException() throws IOException, GeometryDataException {
         final var handler = mock(X3DHandler.class);
         final var stream = new ByteArrayInputStream("Group { }".getBytes(StandardCharsets.UTF_8));
-        doThrow(new LoaderException("rejected")).when(handler).endDocument();
+        doThrow(new GeometryDataException("rejected")).when(handler).endDocument();
         final var parser = new X3DClassicParser(stream, handler);
-        assertThrows(LoaderException.class, parser::parse);
+        assertThrows(GeometryDataException.class, parser::parse);
     }
 
     /**

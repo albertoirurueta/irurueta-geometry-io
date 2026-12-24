@@ -31,7 +31,7 @@ import java.util.Set;
  * Writer of XYZ / PTS / ASC / TXT text files: one point per line with its coordinates and, optionally, intensity,
  * colors and normals.
  * <p>
- * By default the columns are those that {@link XYZLoader} detects for the data found, so that a file written here is
+ * By default the columns are those that {@link XYZReader} detects for the data found, so that a file written here is
  * read back with the same layout: {@code x y z}, {@code x y z intensity}, {@code x y z r g b}, {@code x y z nx ny nz},
  * {@code x y z intensity r g b} (PTS), {@code x y z r g b nx ny nz} and {@code x y z intensity r g b nx ny nz}. The
  * last one is also used for intensity and normals without colors, where colors are written as 255. Columns can be set
@@ -159,43 +159,43 @@ public class XYZWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the points are written.
      */
-    public XYZWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public XYZWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public XYZWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public XYZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the points are written.
      */
-    public XYZWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public XYZWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public XYZWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public XYZWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**
@@ -350,7 +350,7 @@ public class XYZWriter extends PointCloudWriter {
      */
     @Override
     protected boolean holdsAttribute(final String name) {
-        return PointCloudLoader.ATTRIBUTE_INTENSITY.equals(name);
+        return PointCloudReader.ATTRIBUTE_INTENSITY.equals(name);
     }
 
     /**
@@ -359,11 +359,12 @@ public class XYZWriter extends PointCloudWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if data is left out and this writer is strict.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if data is left out and this writer is strict.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         reportOmittedColumns(summary);
         if (pointCountHeader) {
             out.write((summary.getPointCount() + lineSeparator).getBytes(StandardCharsets.US_ASCII));
@@ -386,7 +387,7 @@ public class XYZWriter extends PointCloudWriter {
         final var normals = chunk.isNormalsDataAvailable() ? chunk.getNormalsData() : null;
         final var colors = chunk.isColorDataAvailable() ? chunk.getColorData() : null;
         final var colorComponents = chunk.getColorComponents();
-        final var intensity = chunk.getVertexAttribute(PointCloudLoader.ATTRIBUTE_INTENSITY);
+        final var intensity = chunk.getVertexAttribute(PointCloudReader.ATTRIBUTE_INTENSITY);
         final var intensityValues = intensity != null ? intensity.getValues() : null;
         final var intensityComponents = intensity != null ? intensity.getComponents() : 1;
         final var origin = summary.getOrigin();
@@ -441,7 +442,7 @@ public class XYZWriter extends PointCloudWriter {
         if (columns != null) {
             return columns;
         }
-        final var hasIntensity = summary.getAttributes().containsKey(PointCloudLoader.ATTRIBUTE_INTENSITY);
+        final var hasIntensity = summary.getAttributes().containsKey(PointCloudReader.ATTRIBUTE_INTENSITY);
         final var hasColors = summary.hasColors();
         final var hasNormals = summary.hasNormals();
         final var x = XYZColumn.X;
@@ -526,7 +527,7 @@ public class XYZWriter extends PointCloudWriter {
         if (summary.hasNormals() && !set.contains(XYZColumn.NORMAL_X)) {
             reportLost(GeometryFeature.NORMALS);
         }
-        if (summary.getAttributes().containsKey(PointCloudLoader.ATTRIBUTE_INTENSITY)
+        if (summary.getAttributes().containsKey(PointCloudReader.ATTRIBUTE_INTENSITY)
                 && !set.contains(XYZColumn.INTENSITY)) {
             reportLost(GeometryFeature.EXTRA_ATTRIBUTES);
         }

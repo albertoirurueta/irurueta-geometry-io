@@ -15,13 +15,13 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
 
 /**
  * Computes the capacity of the buffers used to build chunks, so that they start
  * small and grow as needed. This way a very high limit of vertices per chunk
- * costs nothing when loading a small mesh.
+ * costs nothing when reading a small mesh.
  */
 public final class ChunkArrays {
 
@@ -33,7 +33,7 @@ public final class ChunkArrays {
     /**
      * Initial capacity used when the limit is higher.
      */
-    private static final int INITIAL_CAPACITY = GeometryLoader.MAX_VERTICES_16_BIT_INDICES;
+    private static final int INITIAL_CAPACITY = GeometryReader.MAX_VERTICES_16_BIT_INDICES;
 
     /**
      * Growth factor numerator (1.5 times the capacity).
@@ -70,11 +70,11 @@ public final class ChunkArrays {
      * @param max      maximum capacity allowed.
      * @return new capacity: at least {@code required}, otherwise 1.5 times
      * {@code capacity}, never over {@code max}.
-     * @throws LoaderException if {@code required} is over {@code max}.
+     * @throws GeometryDataException if {@code required} is over {@code max}.
      */
-    public static int grow(final int capacity, final long required, final int max) throws LoaderException {
+    public static int grow(final int capacity, final long required, final int max) throws GeometryDataException {
         if (required > max) {
-            throw new LoaderException("Required capacity " + required + " exceeds maximum " + max);
+            throw new GeometryDataException("Required capacity " + required + " exceeds maximum " + max);
         }
         final var grown = capacity * GROWTH_NUMERATOR / GROWTH_DENOMINATOR;
         return (int) Math.min(Math.max(required, grown), max);

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -122,10 +122,10 @@ public final class E57VectorDecoder {
      * @param reader reader of the E57 file.
      * @param scan   scan whose points are read.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if the header of the section is not valid.
+     * @throws GeometryDataException    if the header of the section is not valid.
      * @throws IllegalArgumentException if the scan has no fields.
      */
-    public E57VectorDecoder(final E57PagedReader reader, final E57Scan scan) throws IOException, LoaderException {
+    public E57VectorDecoder(final E57PagedReader reader, final E57Scan scan) throws IOException, GeometryDataException {
         if (scan.fields().isEmpty()) {
             throw new IllegalArgumentException("The scan has no fields");
         }
@@ -140,18 +140,19 @@ public final class E57VectorDecoder {
         final var header = new byte[E57Format.SECTION_HEADER_LENGTH];
         reader.read(start, header, 0, header.length);
         if ((header[0] & BYTE_MASK) != E57Format.SECTION_COMPRESSED_VECTOR) {
-            throw new LoaderException("Invalid E57 binary section: unknown section id " + (header[0] & BYTE_MASK));
+            throw new GeometryDataException("Invalid E57 binary section: unknown section id "
+                    + (header[0] & BYTE_MASK));
         }
         final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
         final var length = buffer.getLong(SECTION_LENGTH_OFFSET);
         final var dataOffset = buffer.getLong(SECTION_DATA_OFFSET);
         if (length < E57Format.SECTION_HEADER_LENGTH || dataOffset < 0) {
-            throw new LoaderException("Invalid E57 binary section: wrong lengths");
+            throw new GeometryDataException("Invalid E57 binary section: wrong lengths");
         }
         sectionEnd = start + length;
         position = reader.toLogical(dataOffset);
         if (position < start + E57Format.SECTION_HEADER_LENGTH || position > sectionEnd) {
-            throw new LoaderException("Invalid E57 binary section: data offset outside of the section");
+            throw new GeometryDataException("Invalid E57 binary section: data offset outside of the section");
         }
     }
 
@@ -162,11 +163,11 @@ public final class E57VectorDecoder {
      * @param max    maximum number of records to read.
      * @return number of records read, 0 when all the records of the scan have been read.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if a packet is not valid, the section ends before all the records, or a field
+     * @throws GeometryDataException    if a packet is not valid, the section ends before all the records, or a field
      *                                  has too many pending values.
      * @throws IllegalArgumentException if there are fewer arrays than fields.
      */
-    public int read(final double[][] values, final int max) throws IOException, LoaderException {
+    public int read(final double[][] values, final int max) throws IOException, GeometryDataException {
         if (values.length < states.length) {
             throw new IllegalArgumentException("Expected an array of values per field");
         }
@@ -202,23 +203,23 @@ public final class E57VectorDecoder {
     /**
      * Reads the next packet and decodes it when it is a data packet.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the packet is not valid or the section has no more packets.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the packet is not valid or the section has no more packets.
      */
-    private void readPacket() throws IOException, LoaderException {
+    private void readPacket() throws IOException, GeometryDataException {
         if (position + PACKET_PREFIX_LENGTH > sectionEnd) {
-            throw new LoaderException("E57 binary section ends before all the records are read");
+            throw new GeometryDataException("E57 binary section ends before all the records are read");
         }
         final var prefix = new byte[PACKET_PREFIX_LENGTH];
         reader.read(position, prefix, 0, prefix.length);
         final var type = prefix[0] & BYTE_MASK;
         if (type != E57Format.PACKET_DATA && type != E57Format.PACKET_INDEX && type != E57Format.PACKET_EMPTY) {
-            throw new LoaderException("Unknown E57 packet type " + type);
+            throw new GeometryDataException("Unknown E57 packet type " + type);
         }
         final var length = ((prefix[PACKET_LENGTH_OFFSET] & BYTE_MASK)
                 | ((prefix[PACKET_LENGTH_OFFSET + 1] & BYTE_MASK) << BYTE_BITS)) + 1;
         if (position + length > sectionEnd || length < PACKET_PREFIX_LENGTH) {
-            throw new LoaderException("E57 packet exceeds the binary section");
+            throw new GeometryDataException("E57 packet exceeds the binary section");
         }
         if (type == E57Format.PACKET_DATA) {
             final var packet = new byte[length];
@@ -232,27 +233,27 @@ public final class E57VectorDecoder {
      * Decodes a data packet.
      *
      * @param packet bytes of the packet.
-     * @throws LoaderException if the streams do not match the prototype or a field has too many pending values.
+     * @throws GeometryDataException if the streams do not match the prototype or a field has too many pending values.
      */
-    private void decodePacket(final byte[] packet) throws LoaderException {
+    private void decodePacket(final byte[] packet) throws GeometryDataException {
         if (packet.length < DATA_HEADER_LENGTH) {
-            throw new LoaderException(TOO_SHORT);
+            throw new GeometryDataException(TOO_SHORT);
         }
         final var buffer = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN);
         final var count = buffer.getShort(STREAM_COUNT_OFFSET) & SHORT_MASK;
         if (count != states.length) {
-            throw new LoaderException("E57 data packet has " + count + " streams but the prototype has "
+            throw new GeometryDataException("E57 data packet has " + count + " streams but the prototype has "
                     + states.length + " fields");
         }
         var offset = DATA_HEADER_LENGTH + 2L * count;
         if (offset > packet.length) {
-            throw new LoaderException(TOO_SHORT);
+            throw new GeometryDataException(TOO_SHORT);
         }
         var streamStart = (int) offset;
         for (var i = 0; i < count; i++) {
             final var streamLength = buffer.getShort(DATA_HEADER_LENGTH + 2 * i) & SHORT_MASK;
             if (streamStart + streamLength > packet.length) {
-                throw new LoaderException("E57 data packet stream exceeds the packet");
+                throw new GeometryDataException("E57 data packet stream exceeds the packet");
             }
             states[i].append(packet, streamStart, streamLength);
             streamStart += streamLength;
@@ -343,12 +344,12 @@ public final class E57VectorDecoder {
          * @param data   bytes of the packet.
          * @param offset offset of the stream.
          * @param length length of the stream.
-         * @throws LoaderException if a field of 0 bits has data or there are too many pending values.
+         * @throws GeometryDataException if a field of 0 bits has data or there are too many pending values.
          */
-        void append(final byte[] data, final int offset, final int length) throws LoaderException {
+        void append(final byte[] data, final int offset, final int length) throws GeometryDataException {
             if (bits == 0) {
                 if (length != 0) {
-                    throw new LoaderException("E57 data packet has data for the field " + field.name()
+                    throw new GeometryDataException("E57 data packet has data for the field " + field.name()
                             + " which holds no bits");
                 }
                 return;
@@ -359,7 +360,7 @@ public final class E57VectorDecoder {
             final var totalBits = (long) combined.length * BYTE_BITS - bitOffset;
             final var count = (int) (totalBits / bits);
             if ((long) pending() + count > MAX_PENDING_VALUES) {
-                throw new LoaderException("Too many pending values of the E57 field " + field.name());
+                throw new GeometryDataException("Too many pending values of the E57 field " + field.name());
             }
             reserve(count);
             var bitPosition = (long) bitOffset;

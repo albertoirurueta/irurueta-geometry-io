@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.pcd;
 
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -259,8 +259,8 @@ class PCDHeaderTest {
         content[bytes.length + 1] = '\r';
         Files.write(file.toPath(), content);
 
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            final var header = PCDHeader.read(reader);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            final var header = PCDHeader.read(fileAccess);
 
             assertEquals(bytes.length, header.getDataPosition());
         }
@@ -270,8 +270,8 @@ class PCDHeaderTest {
      * Checks that a field with a count of 0 is rejected.
      */
     @Test
-    void read_whenCountIsZero_throwsLoaderException() {
-        assertThrows(LoaderException.class,
+    void read_whenCountIsZero_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class,
                 () -> read("FIELDS x y z e\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 0\nWIDTH 1\nDATA ascii\n"));
     }
 
@@ -279,8 +279,8 @@ class PCDHeaderTest {
      * Checks that a field with a count larger than the largest record is rejected.
      */
     @Test
-    void read_whenCountIsTooLarge_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 "
+    void read_whenCountIsTooLarge_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 "
                 + HUGE_FIELD_COUNT + "\nWIDTH 1\nDATA ascii\n"));
     }
 
@@ -288,8 +288,8 @@ class PCDHeaderTest {
      * Checks that a record larger than the largest one allowed is rejected.
      */
     @Test
-    void read_whenRecordIsTooLarge_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 8\nTYPE F F F F\nCOUNT 1 1 1 "
+    void read_whenRecordIsTooLarge_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x y z e\nSIZE 4 4 4 8\nTYPE F F F F\nCOUNT 1 1 1 "
                 + PCDHeader.MAX_RECORD_SIZE + "\nWIDTH 1\nDATA ascii\n"));
     }
 
@@ -297,34 +297,34 @@ class PCDHeaderTest {
      * Checks that a header without {@code FIELDS} fails.
      */
     @Test
-    void read_whenFieldsIsMissing_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("SIZE 4\nTYPE F\nWIDTH 1\nDATA ascii\n"));
+    void read_whenFieldsIsMissing_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("SIZE 4\nTYPE F\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**
      * Checks that a header without {@code SIZE} fails.
      */
     @Test
-    void read_whenSizeIsMissing_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nTYPE F\nWIDTH 1\nDATA ascii\n"));
+    void read_whenSizeIsMissing_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nTYPE F\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**
      * Checks that a {@code FIELDS} line without names fails.
      */
     @Test
-    void read_whenFieldsIsEmpty_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS\nSIZE\nTYPE\nWIDTH 1\nDATA ascii\n"));
+    void read_whenFieldsIsEmpty_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS\nSIZE\nTYPE\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**
      * Checks that lists of different lengths fail.
      */
     @Test
-    void read_whenListsHaveDifferentLengths_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x y\nSIZE 4\nTYPE F F\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x y\nSIZE 4 4\nTYPE F\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class,
+    void read_whenListsHaveDifferentLengths_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x y\nSIZE 4\nTYPE F F\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x y\nSIZE 4 4\nTYPE F\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class,
                 () -> read("FIELDS x y\nSIZE 4 4\nTYPE F F\nCOUNT 1\nWIDTH 1\nDATA ascii\n"));
     }
 
@@ -332,27 +332,27 @@ class PCDHeaderTest {
      * Checks that a size that the type does not allow fails.
      */
     @Test
-    void read_whenSizeIsNotAllowedByType_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 2\nTYPE F\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 3\nTYPE U\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 16\nTYPE I\nWIDTH 1\nDATA ascii\n"));
+    void read_whenSizeIsNotAllowedByType_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 2\nTYPE F\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 3\nTYPE U\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 16\nTYPE I\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**
      * Checks that an unknown type fails.
      */
     @Test
-    void read_whenTypeIsUnknown_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE Q\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE FF\nWIDTH 1\nDATA ascii\n"));
+    void read_whenTypeIsUnknown_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE Q\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE FF\nWIDTH 1\nDATA ascii\n"));
     }
 
     /**
      * Checks that a negative count fails.
      */
     @Test
-    void read_whenCountIsNegative_throwsLoaderException() {
-        assertThrows(LoaderException.class,
+    void read_whenCountIsNegative_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class,
                 () -> read("FIELDS x\nSIZE 4\nTYPE F\nCOUNT -1\nWIDTH 1\nDATA ascii\n"));
     }
 
@@ -360,29 +360,29 @@ class PCDHeaderTest {
      * Checks that numbers that cannot be read or are out of range fail.
      */
     @Test
-    void read_whenNumberIsNotValid_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE four\nTYPE F\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class,
+    void read_whenNumberIsNotValid_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE four\nTYPE F\nWIDTH 1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class,
                 () -> read("FIELDS x\nSIZE 4\nTYPE F\nCOUNT 99999999999\nWIDTH 1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nWIDTH -1\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nWIDTH\nDATA ascii\n"));
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nPOINTS x\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nWIDTH -1\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nWIDTH\nDATA ascii\n"));
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nPOINTS x\nDATA ascii\n"));
     }
 
     /**
      * Checks that a header without width, height and points fails.
      */
     @Test
-    void read_whenNoSizeOfCloud_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nDATA ascii\n"));
+    void read_whenNoSizeOfCloud_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read("FIELDS x\nSIZE 4\nTYPE F\nDATA ascii\n"));
     }
 
     /**
      * Checks that a width times height that overflows fails.
      */
     @Test
-    void read_whenWidthTimesHeightOverflows_throwsLoaderException() {
-        assertThrows(LoaderException.class,
+    void read_whenWidthTimesHeightOverflows_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class,
                 () -> read("FIELDS x\nSIZE 4\nTYPE F\nWIDTH 9223372036854775807\nHEIGHT 2\nDATA ascii\n"));
     }
 
@@ -390,32 +390,32 @@ class PCDHeaderTest {
      * Checks that an unknown {@code DATA} fails.
      */
     @Test
-    void read_whenDataIsUnknown_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(BASE.replace("DATA ascii", "DATA zip")));
+    void read_whenDataIsUnknown_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(BASE.replace("DATA ascii", "DATA zip")));
     }
 
     /**
      * Checks that a {@code DATA} line without a value fails.
      */
     @Test
-    void read_whenDataHasNoValue_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(BASE.replace("DATA ascii", "DATA")));
+    void read_whenDataHasNoValue_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(BASE.replace("DATA ascii", "DATA")));
     }
 
     /**
      * Checks that a file without {@code DATA} fails.
      */
     @Test
-    void read_whenThereIsNoDataLine_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> read(BASE.replace("DATA ascii\n", "")));
+    void read_whenThereIsNoDataLine_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> read(BASE.replace("DATA ascii\n", "")));
     }
 
     /**
      * Checks that an empty list of fields cannot be written.
      */
     @Test
-    void constructor_whenNoFields_throwsLoaderException() {
-        assertThrows(LoaderException.class,
+    void constructor_whenNoFields_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class,
                 () -> new PCDHeader(List.of(), 1L, 1L, 1L, PCDDataKind.ASCII));
     }
 
@@ -423,28 +423,28 @@ class PCDHeaderTest {
      * Checks that negative values cannot be written.
      */
     @Test
-    void constructor_whenNegativeValue_throwsLoaderException() {
+    void constructor_whenNegativeValue_throwsGeometryDataException() {
         final var fields = List.of(new PCDField("x", FLOAT_SIZE, 'F', 1, 0));
 
-        assertThrows(LoaderException.class, () -> new PCDHeader(fields, -1L, 1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(fields, 1L, -1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(fields, 1L, 1L, -1L, PCDDataKind.ASCII));
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(fields, -1L, 1L, 1L, PCDDataKind.ASCII));
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(fields, 1L, -1L, 1L, PCDDataKind.ASCII));
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(fields, 1L, 1L, -1L, PCDDataKind.ASCII));
     }
 
     /**
      * Checks that invalid fields cannot be written.
      */
     @Test
-    void constructor_whenFieldIsInvalid_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> new PCDHeader(
+    void constructor_whenFieldIsInvalid_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(
                 List.of(new PCDField("", FLOAT_SIZE, 'F', 1, 0)), 1L, 1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(
                 List.of(new PCDField(null, FLOAT_SIZE, 'F', 1, 0)), 1L, 1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(
                 List.of(new PCDField("x", 2, 'F', 1, 0)), 1L, 1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(
                 List.of(new PCDField("x", FLOAT_SIZE, 'F', -1, 0)), 1L, 1L, 1L, PCDDataKind.ASCII));
-        assertThrows(LoaderException.class, () -> new PCDHeader(
+        assertThrows(GeometryDataException.class, () -> new PCDHeader(
                 List.of(new PCDField("x", FLOAT_SIZE, 'Z', 1, 0)), 1L, 1L, 1L, PCDDataKind.ASCII));
     }
 
@@ -500,14 +500,14 @@ class PCDHeaderTest {
      *
      * @param text text of the header.
      * @return the header.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the header is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid.
      */
-    private PCDHeader read(final String text) throws IOException, LoaderException {
+    private PCDHeader read(final String text) throws IOException, GeometryDataException {
         final File file = Files.createTempFile(tempDir, "header", ".pcd").toFile();
         Files.writeString(file.toPath(), text, StandardCharsets.US_ASCII);
-        try (var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            return PCDHeader.read(reader);
+        try (var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            return PCDHeader.read(fileAccess);
         }
     }
 }

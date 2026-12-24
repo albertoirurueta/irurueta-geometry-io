@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.EndianType;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.json.JsonParser;
 import java.io.IOException;
@@ -30,13 +30,13 @@ import java.util.Set;
 import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
 
 /**
- * Parsed JSON of a glTF 2.0 file, either a {@code .gltf} (a JSON text) or a {@code .glb} (a binary container whose first
- * chunk is the JSON and whose optional second chunk is the binary buffer).
+ * Parsed JSON of a glTF 2.0 file, either a {@code .gltf} (a JSON text) or a {@code .glb} (a binary container whose
+ * first chunk is the JSON and whose optional second chunk is the binary buffer).
  * <p>
  * The document only holds the structure (buffers, buffer views, accessors, images, samplers, textures, materials,
  * meshes, nodes and scenes) as the immutable records declared here, which are read in any order of keys and ignoring
  * the keys that are unknown. The binary data is never read nor kept: the contents of the BIN chunk are given as a
- * range of the reader ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
+ * range of the file access ({@link #getBinaryChunkStart()}, {@link #getBinaryChunkLength()}), external files are only
  * named, and the position of a {@code data:} URI is kept ({@link Buffer#dataUriPosition()},
  * {@link Image#dataUriPosition()}) so that it can be decoded later, by blocks, with
  * {@link #dataUriParser(long)}. The memory held is proportional to the size of the JSON structure, not to the one of
@@ -49,11 +49,11 @@ import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
  * The structure is validated when it is opened: version 1 or a {@code minVersion} over 2.0, a required extension that
  * is not supported (the compressions {@code KHR_draco_mesh_compression} and {@code EXT_meshopt_compression} say so),
  * compressed data without an uncompressed fallback, missing required values and every index that is out of range are
- * errors reported as {@link LoaderException}. {@code KHR_mesh_quantization} and the {@code KHR_materials_*} extensions
- * are supported (the latter ones are optional and the ones that are not modelled are ignored).
+ * errors reported as {@link GeometryDataException}. {@code KHR_mesh_quantization} and the {@code KHR_materials_*}
+ * extensions are supported (the latter ones are optional and the ones that are not modelled are ignored).
  * <p>
  * A local parser of glTF is needed because no library of this project reads it and no new runtime dependency is
- * allowed. The reader is not closed by the document, and instances are not thread safe.
+ * allowed. The file access is not closed by the document, and instances are not thread safe.
  */
 public final class GLTFDocument {
 
@@ -183,9 +183,9 @@ public final class GLTFDocument {
             EXT_MATERIALS_DIFFUSE_TRANSMISSION, EXT_MATERIALS_PBR_SPECULAR_GLOSSINESS);
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Position of the first byte of the JSON.
@@ -285,10 +285,10 @@ public final class GLTFDocument {
     /**
      * Constructor.
      *
-     * @param reader reader of the file.
+     * @param fileAccess file access to the file.
      */
-    private GLTFDocument(final AbstractFileReaderAndWriter reader) {
-        this.reader = reader;
+    private GLTFDocument(final AbstractFileAccess fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /**
@@ -299,24 +299,24 @@ public final class GLTFDocument {
      * chunks and the type of the first chunk (JSON) are checked, the first BIN chunk is located, unknown chunks are
      * skipped, and zeros after the JSON are accepted as padding.
      *
-     * @param reader reader of the file, which is moved by this method and is not closed by it. It must stay open
-     *               while the document is used.
+     * @param fileAccess file access to the file, which is moved by this method and is not closed by it.
+     *               It must stay open while the document is used.
      * @param length length in bytes of the file.
      * @return document.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if the container or the JSON are malformed or truncated, the version is not
+     * @throws GeometryDataException    if the container or the JSON are malformed or truncated, the version is not
      *                                  supported, a required extension is not supported, or the structure is not
      *                                  valid (see the description of this class).
-     * @throws IllegalArgumentException if the reader is null or the length is negative.
+     * @throws IllegalArgumentException if the file access is null or the length is negative.
      */
-    public static GLTFDocument open(final AbstractFileReaderAndWriter reader, final long length)
-            throws IOException, LoaderException {
-        if (reader == null || length < 0) {
+    public static GLTFDocument open(final AbstractFileAccess fileAccess, final long length)
+            throws IOException, GeometryDataException {
+        if (fileAccess == null || length < 0) {
             throw new IllegalArgumentException();
         }
-        final var document = new GLTFDocument(reader);
-        reader.seek(0);
-        if (length >= MAGIC_SIZE && reader.readInt(EndianType.LITTLE_ENDIAN_TYPE) == GLB_MAGIC) {
+        final var document = new GLTFDocument(fileAccess);
+        fileAccess.seek(0);
+        if (length >= MAGIC_SIZE && fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE) == GLB_MAGIC) {
             document.locateGlbChunks(length);
         } else {
             document.jsonStart = 0;
@@ -400,12 +400,12 @@ public final class GLTFDocument {
     }
 
     /**
-     * Gets the reader of the file.
+     * Gets the file access to the file.
      *
-     * @return reader, which is not closed by the document.
+     * @return file access, which is not closed by the document.
      */
-    AbstractFileReaderAndWriter getReader() {
-        return reader;
+    AbstractFileAccess getFileAccess() {
+        return fileAccess;
     }
 
     /**
@@ -446,7 +446,7 @@ public final class GLTFDocument {
      * @throws IllegalArgumentException if the position is not in the JSON.
      */
     JsonParser dataUriParser(final long position) {
-        final var parser = new JsonParser(reader, jsonStart, jsonEnd);
+        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
         parser.seek(position, ELEMENT_DEPTH);
         return parser;
     }
@@ -482,40 +482,40 @@ public final class GLTFDocument {
      * Locates the chunks of a GLB. The magic has already been read.
      *
      * @param length length in bytes of the file.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the container is malformed or truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the container is malformed or truncated.
      */
-    private void locateGlbChunks(final long length) throws IOException, LoaderException {
+    private void locateGlbChunks(final long length) throws IOException, GeometryDataException {
         glb = true;
         if (length < GLB_HEADER_SIZE) {
-            throw new LoaderException("GLB header is truncated");
+            throw new GeometryDataException("GLB header is truncated");
         }
-        final var containerVersion = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var containerVersion = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         if (containerVersion != GLB_VERSION) {
-            throw new LoaderException("Unsupported GLB container version " + containerVersion);
+            throw new GeometryDataException("Unsupported GLB container version " + containerVersion);
         }
-        final var total = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        final var total = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         if (total > length) {
-            throw new LoaderException("GLB is truncated: it declares " + total + " bytes but has " + length);
+            throw new GeometryDataException("GLB is truncated: it declares " + total + " bytes but has " + length);
         }
         if (total < GLB_HEADER_SIZE + GLB_CHUNK_HEADER_SIZE) {
-            throw new LoaderException("GLB declares an invalid length of " + total + " bytes");
+            throw new GeometryDataException("GLB declares an invalid length of " + total + " bytes");
         }
         var position = (long) GLB_HEADER_SIZE;
         var first = true;
         while (position < total) {
             if (position + GLB_CHUNK_HEADER_SIZE > total) {
-                throw new LoaderException("GLB chunk header at " + position + " is truncated");
+                throw new GeometryDataException("GLB chunk header at " + position + " is truncated");
             }
-            reader.seek(position);
-            final var chunkLength = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
-            final var chunkType = reader.readInt(EndianType.LITTLE_ENDIAN_TYPE);
+            fileAccess.seek(position);
+            final var chunkLength = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+            final var chunkType = fileAccess.readInt(EndianType.LITTLE_ENDIAN_TYPE);
             final var dataStart = position + GLB_CHUNK_HEADER_SIZE;
             if (dataStart + chunkLength > total) {
-                throw new LoaderException("GLB chunk at " + position + " exceeds the length of the file");
+                throw new GeometryDataException("GLB chunk at " + position + " exceeds the length of the file");
             }
             if (first && chunkType != GLB_CHUNK_TYPE_JSON) {
-                throw new LoaderException("The first chunk of a GLB must be the JSON");
+                throw new GeometryDataException("The first chunk of a GLB must be the JSON");
             }
             if (chunkType == GLB_CHUNK_TYPE_JSON && first) {
                 jsonStart = dataStart;
@@ -528,7 +528,7 @@ public final class GLTFDocument {
             position = dataStart + chunkLength;
         }
         if (first) {
-            throw new LoaderException("GLB has no JSON chunk");
+            throw new GeometryDataException("GLB has no JSON chunk");
         }
         trimJsonPadding();
     }
@@ -541,8 +541,8 @@ public final class GLTFDocument {
     private void trimJsonPadding() throws IOException {
         var trimmed = 0;
         while (trimmed < MAX_JSON_PADDING && jsonEnd > jsonStart) {
-            reader.seek(jsonEnd - 1);
-            if (reader.readByte() != 0) {
+            fileAccess.seek(jsonEnd - 1);
+            if (fileAccess.readByte() != 0) {
                 return;
             }
             jsonEnd--;
@@ -553,11 +553,11 @@ public final class GLTFDocument {
     /**
      * Parses the JSON.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or does not follow the specification.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or does not follow the specification.
      */
-    private void parse() throws IOException, LoaderException {
-        final var parser = new JsonParser(reader, jsonStart, jsonEnd);
+    private void parse() throws IOException, GeometryDataException {
+        final var parser = new JsonParser(fileAccess, jsonStart, jsonEnd);
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -585,10 +585,10 @@ public final class GLTFDocument {
      * Parses the asset.
      *
      * @param parser parser positioned at the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private void parseAsset(final JsonParser parser) throws IOException, LoaderException {
+    private void parseAsset(final JsonParser parser) throws IOException, GeometryDataException {
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -605,11 +605,11 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @param target list where the strings are added.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private static void parseStrings(final JsonParser parser, final List<String> target)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         parser.beginArray();
         while (parser.hasNext()) {
             target.add(parser.nextString());
@@ -624,11 +624,11 @@ public final class GLTFDocument {
      * @param target list where the elements are added.
      * @param reader function that parses an element.
      * @param <T>    type of the elements.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private static <T> void parseArray(final JsonParser parser, final List<T> target,
-                                       final ElementReader<T> reader) throws IOException, LoaderException {
+                                       final ElementReader<T> reader) throws IOException, GeometryDataException {
         parser.beginArray();
         while (parser.hasNext()) {
             target.add(reader.read(parser, target.size()));
@@ -642,10 +642,10 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the element.
      * @return buffer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the buffer is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the buffer is not valid.
      */
-    private Buffer parseBuffer(final JsonParser parser, final int index) throws IOException, LoaderException {
+    private Buffer parseBuffer(final JsonParser parser, final int index) throws IOException, GeometryDataException {
         var byteLength = -1L;
         String uri = null;
         var dataUriPosition = -1L;
@@ -670,7 +670,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (byteLength < 0) {
-            throw new LoaderException(at(KEY_BUFFERS, index) + " has no valid byteLength");
+            throw new GeometryDataException(at(KEY_BUFFERS, index) + " has no valid byteLength");
         }
         return new Buffer(byteLength, uri, dataUriPosition, fallback, name);
     }
@@ -680,10 +680,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return true if it is the fallback of a meshopt compression, which has no data.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private static boolean parseBufferExtensions(final JsonParser parser) throws IOException, LoaderException {
+    private static boolean parseBufferExtensions(final JsonParser parser) throws IOException, GeometryDataException {
         var fallback = false;
         parser.beginObject();
         while (parser.hasNext()) {
@@ -711,11 +711,11 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the element.
      * @return buffer view.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the buffer view is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the buffer view is not valid.
      */
     private BufferView parseBufferView(final JsonParser parser, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var buffer = -1;
         var byteOffset = 0L;
         var byteLength = -1L;
@@ -736,7 +736,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (buffer < 0 || byteLength < 0 || byteOffset < 0 || byteStride < 0) {
-            throw new LoaderException(at(KEY_BUFFER_VIEWS, index) + " has no valid buffer, byteOffset, byteLength"
+            throw new GeometryDataException(at(KEY_BUFFER_VIEWS, index) + " has no valid buffer, byteOffset, byteLength"
                     + " or byteStride");
         }
         return new BufferView(buffer, byteOffset, byteLength, byteStride, target, name);
@@ -748,10 +748,10 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the element.
      * @return accessor.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the accessor is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the accessor is not valid.
      */
-    private Accessor parseAccessor(final JsonParser parser, final int index) throws IOException, LoaderException {
+    private Accessor parseAccessor(final JsonParser parser, final int index) throws IOException, GeometryDataException {
         var bufferView = -1;
         var byteOffset = 0L;
         var componentType = -1;
@@ -780,7 +780,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (componentType < 0 || count < 0 || type == null || byteOffset < 0) {
-            throw new LoaderException(at(KEY_ACCESSORS, index) + " has no valid componentType, count, type"
+            throw new GeometryDataException(at(KEY_ACCESSORS, index) + " has no valid componentType, count, type"
                     + " or byteOffset");
         }
         return new Accessor(bufferView, byteOffset, componentType, normalized, count, type, min, max, sparse, name);
@@ -792,10 +792,11 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the accessor.
      * @return sparse substitution.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the substitution is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the substitution is not valid.
      */
-    private static Sparse parseSparse(final JsonParser parser, final int index) throws IOException, LoaderException {
+    private static Sparse parseSparse(final JsonParser parser, final int index)
+            throws IOException, GeometryDataException {
         var count = -1;
         var indices = new long[]{-1, 0, -1};
         var values = new long[]{-1, 0, -1};
@@ -810,7 +811,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (count < 0 || indices[0] < 0 || indices[2] < 0 || values[0] < 0) {
-            throw new LoaderException(at(KEY_ACCESSORS, index) + " has a sparse substitution that is not valid");
+            throw new GeometryDataException(at(KEY_ACCESSORS, index) + " has a sparse substitution that is not valid");
         }
         return new Sparse(count, (int) indices[0], indices[1], (int) indices[2], (int) values[0], values[1]);
     }
@@ -820,10 +821,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return array with the buffer view (-1 if absent), the byte offset and the component type (-1 if absent).
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private static long[] parseSparseView(final JsonParser parser) throws IOException, LoaderException {
+    private static long[] parseSparseView(final JsonParser parser) throws IOException, GeometryDataException {
         final var result = new long[]{-1, 0, -1};
         parser.beginObject();
         while (parser.hasNext()) {
@@ -843,10 +844,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return image.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private Image parseImage(final JsonParser parser) throws IOException, LoaderException {
+    private Image parseImage(final JsonParser parser) throws IOException, GeometryDataException {
         String uri = null;
         var dataUriPosition = -1L;
         String mimeType = null;
@@ -878,10 +879,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return sampler.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private Sampler parseSampler(final JsonParser parser) throws IOException, LoaderException {
+    private Sampler parseSampler(final JsonParser parser) throws IOException, GeometryDataException {
         var magFilter = 0;
         var minFilter = 0;
         var wrapS = WRAP_REPEAT;
@@ -907,10 +908,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return texture.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private Texture parseTexture(final JsonParser parser) throws IOException, LoaderException {
+    private Texture parseTexture(final JsonParser parser) throws IOException, GeometryDataException {
         var sampler = -1;
         var source = -1;
         String name = null;
@@ -933,10 +934,10 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the element.
      * @return material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the material is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the material is not valid.
      */
-    private Material parseMaterial(final JsonParser parser, final int index) throws IOException, LoaderException {
+    private Material parseMaterial(final JsonParser parser, final int index) throws IOException, GeometryDataException {
         final var builder = new MaterialBuilder();
         parser.beginObject();
         while (parser.hasNext()) {
@@ -964,11 +965,11 @@ public final class GLTFDocument {
      * @param parser  parser positioned at the value.
      * @param builder builder of the material.
      * @param index   index of the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private void parsePbr(final JsonParser parser, final MaterialBuilder builder, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -990,11 +991,11 @@ public final class GLTFDocument {
      * @param parser  parser positioned at the value.
      * @param builder builder of the material.
      * @param index   index of the material.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private void parseMaterialExtensions(final JsonParser parser, final MaterialBuilder builder, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         parser.beginObject();
         while (parser.hasNext()) {
             switch (parser.nextName()) {
@@ -1027,11 +1028,11 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the material.
      * @return model.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private SpecularGlossiness parseSpecularGlossiness(final JsonParser parser, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var diffuseFactor = new float[]{1, 1, 1, 1};
         TextureInfo diffuseTexture = null;
         var specularFactor = new float[]{1, 1, 1};
@@ -1060,11 +1061,11 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the material.
      * @return texture info.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or has no index of texture.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or has no index of texture.
      */
     private static TextureInfo parseTextureInfo(final JsonParser parser, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var textureIndex = -1;
         var texCoord = 0;
         var scale = 1.0f;
@@ -1083,7 +1084,8 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (textureIndex < 0) {
-            throw new LoaderException(at(KEY_MATERIALS, index) + " has a texture reference without a valid index");
+            throw new GeometryDataException(at(KEY_MATERIALS, index)
+                    + " has a texture reference without a valid index");
         }
         return new TextureInfo(textureIndex, texCoord, scale, strength, transform);
     }
@@ -1093,11 +1095,11 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return transform, or null if there is none.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private static TextureTransform parseTextureExtensions(final JsonParser parser)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         TextureTransform transform = null;
         parser.beginObject();
         while (parser.hasNext()) {
@@ -1116,11 +1118,11 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return transform.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
     private static TextureTransform parseTextureTransform(final JsonParser parser)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var offset = new float[]{0, 0};
         var rotation = 0.0f;
         var scale = new float[]{1, 1};
@@ -1145,10 +1147,10 @@ public final class GLTFDocument {
      * @param parser parser positioned at the value.
      * @param index  index of the element.
      * @return mesh.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the mesh is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the mesh is not valid.
      */
-    private Mesh parseMesh(final JsonParser parser, final int index) throws IOException, LoaderException {
+    private Mesh parseMesh(final JsonParser parser, final int index) throws IOException, GeometryDataException {
         final var primitives = new ArrayList<Primitive>();
         String name = null;
         var found = false;
@@ -1165,7 +1167,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (!found) {
-            throw new LoaderException(at(KEY_MESHES, index) + " has no primitives");
+            throw new GeometryDataException(at(KEY_MESHES, index) + " has no primitives");
         }
         return new Mesh(name, primitives);
     }
@@ -1177,11 +1179,11 @@ public final class GLTFDocument {
      * @param mesh   index of the mesh.
      * @param index  index of the primitive in the mesh.
      * @return primitive.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed or the primitive is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed or the primitive is not valid.
      */
     private static Primitive parsePrimitive(final JsonParser parser, final int mesh, final int index)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var attributes = new HashMap<String, Integer>();
         var indices = -1;
         var material = -1;
@@ -1207,7 +1209,7 @@ public final class GLTFDocument {
         }
         parser.endObject();
         if (attributes.isEmpty()) {
-            throw new LoaderException(primitiveAt(mesh, index) + " has no attributes");
+            throw new GeometryDataException(primitiveAt(mesh, index) + " has no attributes");
         }
         return new Primitive(attributes, indices, material, mode, draco);
     }
@@ -1217,10 +1219,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return true if the primitive has Draco compressed data.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private static boolean parsePrimitiveExtensions(final JsonParser parser) throws IOException, LoaderException {
+    private static boolean parsePrimitiveExtensions(final JsonParser parser) throws IOException, GeometryDataException {
         var draco = false;
         parser.beginObject();
         while (parser.hasNext()) {
@@ -1238,10 +1240,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return node.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private Node parseNode(final JsonParser parser) throws IOException, LoaderException {
+    private Node parseNode(final JsonParser parser) throws IOException, GeometryDataException {
         String name = null;
         var mesh = -1;
         var children = new int[0];
@@ -1273,11 +1275,11 @@ public final class GLTFDocument {
      * @param parser parser of the JSON.
      * @param length number of values that the array must have.
      * @return values of the array.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the array is not valid or has another length.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid or has another length.
      */
     private static double[] parseDoubles(final JsonParser parser, final int length)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new double[length];
         var count = 0;
         parser.beginArray();
@@ -1290,7 +1292,7 @@ public final class GLTFDocument {
         }
         parser.endArray();
         if (count != length) {
-            throw new LoaderException("An array of a node has " + count + " values instead of " + length);
+            throw new GeometryDataException("An array of a node has " + count + " values instead of " + length);
         }
         return result;
     }
@@ -1300,10 +1302,10 @@ public final class GLTFDocument {
      *
      * @param parser parser positioned at the value.
      * @return scene.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the JSON is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the JSON is malformed.
      */
-    private Scene parseScene(final JsonParser parser) throws IOException, LoaderException {
+    private Scene parseScene(final JsonParser parser) throws IOException, GeometryDataException {
         String name = null;
         var sceneNodes = new int[0];
         parser.beginObject();
@@ -1321,9 +1323,9 @@ public final class GLTFDocument {
     /**
      * Validates the version, the required extensions and every index.
      *
-     * @throws LoaderException if the document is not valid or not supported.
+     * @throws GeometryDataException if the document is not valid or not supported.
      */
-    private void validate() throws LoaderException {
+    private void validate() throws GeometryDataException {
         validateVersion();
         for (final var extension : extensionsRequired) {
             if (EXT_DRACO.equals(extension)) {
@@ -1333,7 +1335,7 @@ public final class GLTFDocument {
                 throw compressionError("The file requires meshopt compressed data", EXT_MESHOPT);
             }
             if (!SUPPORTED_EXTENSIONS.contains(extension)) {
-                throw new LoaderException("Required extension " + extension + " is not supported");
+                throw new GeometryDataException("Required extension " + extension + " is not supported");
             }
         }
         validateBufferViews();
@@ -1347,20 +1349,20 @@ public final class GLTFDocument {
     /**
      * Validates the version of the asset.
      *
-     * @throws LoaderException if it is missing, malformed, or not supported.
+     * @throws GeometryDataException if it is missing, malformed, or not supported.
      */
-    private void validateVersion() throws LoaderException {
+    private void validateVersion() throws GeometryDataException {
         if (version == null) {
-            throw new LoaderException("The asset has no version");
+            throw new GeometryDataException("The asset has no version");
         }
         final var parsed = parseVersion(version);
         if (parsed[0] != SUPPORTED_MAJOR) {
-            throw new LoaderException("glTF version " + version + " is not supported, only 2.0 is");
+            throw new GeometryDataException("glTF version " + version + " is not supported, only 2.0 is");
         }
         if (minVersion != null) {
             final var minimum = parseVersion(minVersion);
             if (minimum[0] > SUPPORTED_MAJOR || minimum[0] == SUPPORTED_MAJOR && minimum[1] > SUPPORTED_MINOR) {
-                throw new LoaderException("glTF minVersion " + minVersion + " is over 2.0");
+                throw new GeometryDataException("glTF minVersion " + minVersion + " is over 2.0");
             }
         }
     }
@@ -1370,25 +1372,25 @@ public final class GLTFDocument {
      *
      * @param text version such as {@code 2.0}.
      * @return major and minor numbers.
-     * @throws LoaderException if the text is not a version.
+     * @throws GeometryDataException if the text is not a version.
      */
-    private static int[] parseVersion(final String text) throws LoaderException {
+    private static int[] parseVersion(final String text) throws GeometryDataException {
         final var parts = text.split("\\.", -1);
         try {
             final var major = Integer.parseInt(parts[0]);
             final var minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
             return new int[]{major, minor};
         } catch (final NumberFormatException e) {
-            throw new LoaderException("Malformed glTF version " + text, e);
+            throw new GeometryDataException("Malformed glTF version " + text, e);
         }
     }
 
     /**
      * Validates the indices of the buffer views.
      *
-     * @throws LoaderException if one is out of range.
+     * @throws GeometryDataException if one is out of range.
      */
-    private void validateBufferViews() throws LoaderException {
+    private void validateBufferViews() throws GeometryDataException {
         for (var i = 0; i < bufferViews.size(); i++) {
             checkIndex(at(KEY_BUFFER_VIEWS, i) + ".buffer", bufferViews.get(i).buffer(), buffers.size());
         }
@@ -1397,9 +1399,9 @@ public final class GLTFDocument {
     /**
      * Validates the accessors.
      *
-     * @throws LoaderException if an index is out of range or the data is compressed without fallback.
+     * @throws GeometryDataException if an index is out of range or the data is compressed without fallback.
      */
-    private void validateAccessors() throws LoaderException {
+    private void validateAccessors() throws GeometryDataException {
         for (var i = 0; i < accessors.size(); i++) {
             final var accessor = accessors.get(i);
             final var owner = at(KEY_ACCESSORS, i) + "";
@@ -1420,9 +1422,9 @@ public final class GLTFDocument {
     /**
      * Validates the indices of the textures.
      *
-     * @throws LoaderException if one is out of range.
+     * @throws GeometryDataException if one is out of range.
      */
-    private void validateTextures() throws LoaderException {
+    private void validateTextures() throws GeometryDataException {
         for (var i = 0; i < textures.size(); i++) {
             final var texture = textures.get(i);
             checkOptionalIndex(at(KEY_TEXTURES, i) + ".sampler", texture.sampler(), samplers.size());
@@ -1437,9 +1439,9 @@ public final class GLTFDocument {
     /**
      * Validates the textures that the materials refer to.
      *
-     * @throws LoaderException if one is out of range.
+     * @throws GeometryDataException if one is out of range.
      */
-    private void validateMaterials() throws LoaderException {
+    private void validateMaterials() throws GeometryDataException {
         for (var i = 0; i < materials.size(); i++) {
             final var material = materials.get(i);
             final var owner = at(KEY_MATERIALS, i) + "";
@@ -1461,9 +1463,9 @@ public final class GLTFDocument {
      *
      * @param owner description of the material.
      * @param info  texture info, which can be null.
-     * @throws LoaderException if the index is out of range.
+     * @throws GeometryDataException if the index is out of range.
      */
-    private void checkTexture(final String owner, final TextureInfo info) throws LoaderException {
+    private void checkTexture(final String owner, final TextureInfo info) throws GeometryDataException {
         if (info != null) {
             checkIndex(owner + " texture", info.index(), textures.size());
         }
@@ -1472,9 +1474,9 @@ public final class GLTFDocument {
     /**
      * Validates the primitives of the meshes.
      *
-     * @throws LoaderException if an index is out of range or the data is compressed without fallback.
+     * @throws GeometryDataException if an index is out of range or the data is compressed without fallback.
      */
-    private void validateMeshes() throws LoaderException {
+    private void validateMeshes() throws GeometryDataException {
         for (var i = 0; i < meshes.size(); i++) {
             final var primitives = meshes.get(i).primitives();
             for (var j = 0; j < primitives.size(); j++) {
@@ -1499,10 +1501,10 @@ public final class GLTFDocument {
      * @param owner     description of the primitive.
      * @param primitive primitive.
      * @param accessor  index of the accessor, which is valid.
-     * @throws LoaderException if the primitive is compressed and the accessor has no data.
+     * @throws GeometryDataException if the primitive is compressed and the accessor has no data.
      */
     private void checkCompressed(final String owner, final Primitive primitive, final int accessor)
-            throws LoaderException {
+            throws GeometryDataException {
         final var data = accessors.get(accessor);
         if (primitive.dracoCompressed() && data.bufferView() < 0 && data.sparse() == null) {
             throw compressionError(owner + " is Draco compressed and its accessor " + accessor
@@ -1513,9 +1515,9 @@ public final class GLTFDocument {
     /**
      * Validates the indices of the nodes and the scenes.
      *
-     * @throws LoaderException if one is out of range.
+     * @throws GeometryDataException if one is out of range.
      */
-    private void validateNodes() throws LoaderException {
+    private void validateNodes() throws GeometryDataException {
         for (var i = 0; i < nodes.size(); i++) {
             final var node = nodes.get(i);
             checkOptionalIndex(at(KEY_NODES, i) + ".mesh", node.mesh(), meshes.size());
@@ -1529,7 +1531,7 @@ public final class GLTFDocument {
             }
         }
         if (defaultScene < -1) {
-            throw new LoaderException("scene " + defaultScene + " is out of range");
+            throw new GeometryDataException("scene " + defaultScene + " is out of range");
         }
         checkOptionalIndex("scene", defaultScene, scenes.size());
     }
@@ -1574,8 +1576,8 @@ public final class GLTFDocument {
      * @param extension name of the extension of the compression.
      * @return exception.
      */
-    private static LoaderException compressionError(final String detail, final String extension) {
-        return new LoaderException(detail + ": " + extension + " compression is not supported");
+    private static GeometryDataException compressionError(final String detail, final String extension) {
+        return new GeometryDataException(detail + ": " + extension + " compression is not supported");
     }
 
     /**
@@ -1584,10 +1586,10 @@ public final class GLTFDocument {
      * @param description description of the index.
      * @param value       value, or -1 if absent.
      * @param size        number of elements that can be referred to.
-     * @throws LoaderException if the value is out of range.
+     * @throws GeometryDataException if the value is out of range.
      */
     private static void checkOptionalIndex(final String description, final int value, final int size)
-            throws LoaderException {
+            throws GeometryDataException {
         if (value != -1) {
             checkIndex(description, value, size);
         }
@@ -1599,12 +1601,12 @@ public final class GLTFDocument {
      * @param description description of the index.
      * @param value       value.
      * @param size        number of elements that can be referred to.
-     * @throws LoaderException if the value is out of range.
+     * @throws GeometryDataException if the value is out of range.
      */
     private static void checkIndex(final String description, final int value, final int size)
-            throws LoaderException {
+            throws GeometryDataException {
         if (value < 0 || value >= size) {
-            throw new LoaderException(description + " " + value + " is out of range (" + size + " elements)");
+            throw new GeometryDataException(description + " " + value + " is out of range (" + size + " elements)");
         }
     }
 
@@ -1874,10 +1876,10 @@ public final class GLTFDocument {
          * @param parser parser positioned at the element.
          * @param index  index of the element.
          * @return element.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the JSON is malformed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the JSON is malformed.
          */
-        T read(JsonParser parser, int index) throws IOException, LoaderException;
+        T read(JsonParser parser, int index) throws IOException, GeometryDataException;
     }
 
     /**

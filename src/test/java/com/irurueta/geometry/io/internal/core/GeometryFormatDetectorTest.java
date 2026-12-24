@@ -17,10 +17,10 @@ package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.BinaryWriter;
 import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.DataChunkIterator;
 import com.irurueta.geometry.io.GeometryFormat;
-import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.GeometryLoaderIterator;
-import com.irurueta.geometry.io.OBJLoader;
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.OBJReader;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.ThreeMFWriter;
@@ -352,8 +352,8 @@ class GeometryFormatDetectorTest {
         }
         final var source = write("flat.obj", obj.toString().getBytes(StandardCharsets.US_ASCII));
         final var f = new File(tempDir.toFile(), "flat.dat");
-        try (var loader = new OBJLoader(source)) {
-            final var writer = new BinaryWriter(loader, f);
+        try (var reader = new OBJReader(source)) {
+            final var writer = new BinaryWriter(reader, f);
             writer.setVersion(BinaryWriter.VERSION_2);
             writer.write();
         }
@@ -1054,7 +1054,7 @@ class GeometryFormatDetectorTest {
     }
 
     /**
-     * Checks that a SPZ file that is not compressed is detected, so that the loader reports version 4 clearly.
+     * Checks that a SPZ file that is not compressed is detected, so that the reader reports version 4 clearly.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1261,11 +1261,11 @@ class GeometryFormatDetectorTest {
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0});
         chunk.setIndicesData(new int[]{0, 1, 2});
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
-        final var source = mock(GeometryLoader.class);
-        final var iterator = mock(GeometryLoaderIterator.class);
+        final var source = mock(GeometryReader.class);
+        final var iterator = mock(DataChunkIterator.class);
         doReturn(true, false).when(iterator).hasNext();
         doReturn(chunk).when(iterator).next();
-        doReturn(iterator).when(source).load();
+        doReturn(iterator).when(source).read();
 
         new ThreeMFWriter(source, target).write();
     }

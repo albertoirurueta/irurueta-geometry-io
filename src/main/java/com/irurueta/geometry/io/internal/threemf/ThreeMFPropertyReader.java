@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.BaseMaterial;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
@@ -175,10 +175,10 @@ final class ThreeMFPropertyReader {
      * @param xml cursor, at the start of a child of {@code resources}.
      * @return true if it was a resource, which has been consumed, or false if it is not one (and has not been
      * consumed).
-     * @throws IOException     if the staged data cannot be written.
-     * @throws LoaderException if the resource is invalid.
+     * @throws IOException           if the staged data cannot be written.
+     * @throws GeometryDataException if the resource is invalid.
      */
-    boolean parse(final ThreeMFXml xml) throws IOException, LoaderException {
+    boolean parse(final ThreeMFXml xml) throws IOException, GeometryDataException {
         if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_BASE_MATERIALS)
                 || xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_BASE_MATERIALS)) {
             parseBaseMaterials(xml);
@@ -204,10 +204,10 @@ final class ThreeMFPropertyReader {
      * @param multi multiproperties.
      * @param index index of the entry, which must be valid.
      * @return index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
-     * @throws IOException     if the staged entries cannot be read.
-     * @throws LoaderException if the staged entries are truncated.
+     * @throws IOException           if the staged entries cannot be read.
+     * @throws GeometryDataException if the staged entries are truncated.
      */
-    int getBaseIndex(final MultiProperties multi, final int index) throws IOException, LoaderException {
+    int getBaseIndex(final MultiProperties multi, final int index) throws IOException, GeometryDataException {
         final var key = multi.baseMaterials();
         if (key == null) {
             return ThreeMFModel.NO_PROPERTY;
@@ -216,7 +216,7 @@ final class ThreeMFPropertyReader {
         if (window == null || index < window.start || index >= window.start + window.count) {
             final var start = index / MULTI_WINDOW * MULTI_WINDOW;
             final var count = (int) Math.min(MULTI_WINDOW, multi.count() - start);
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             final var values = multi.staging().readInts((long) start * ThreeMFStagedModel.MULTI_BYTES,
                     Integer.BYTES, count * ThreeMFStagedModel.MULTI_INTS);
             window = new Window(start, count, values);
@@ -229,9 +229,9 @@ final class ThreeMFPropertyReader {
      * Reads a group of base materials.
      *
      * @param xml cursor, at the start of the element.
-     * @throws LoaderException if it is invalid.
+     * @throws GeometryDataException if it is invalid.
      */
-    private void parseBaseMaterials(final ThreeMFXml xml) throws LoaderException {
+    private void parseBaseMaterials(final ThreeMFXml xml) throws GeometryDataException {
         final var key = register(xml);
         final var materials = new ArrayList<BaseMaterial>();
         while (xml.nextChild()) {
@@ -251,10 +251,10 @@ final class ThreeMFPropertyReader {
      * Reads a group of colors.
      *
      * @param xml cursor, at the start of the element.
-     * @throws IOException     if the colors cannot be staged.
-     * @throws LoaderException if it is invalid.
+     * @throws IOException           if the colors cannot be staged.
+     * @throws GeometryDataException if it is invalid.
      */
-    private void parseColorGroup(final ThreeMFXml xml) throws IOException, LoaderException {
+    private void parseColorGroup(final ThreeMFXml xml) throws IOException, GeometryDataException {
         final var key = register(xml);
         final var position = colors.position();
         var count = 0L;
@@ -275,9 +275,9 @@ final class ThreeMFPropertyReader {
      * Reads an image.
      *
      * @param xml cursor, at the start of the element.
-     * @throws LoaderException if it is invalid or the image is not in the package.
+     * @throws GeometryDataException if it is invalid or the image is not in the package.
      */
-    private void parseTexture(final ThreeMFXml xml) throws LoaderException {
+    private void parseTexture(final ThreeMFXml xml) throws GeometryDataException {
         final var key = register(xml);
         final var path = pkg.resolve(xml.getEntryName(), xml.required(ThreeMFFormat.ATTR_PATH));
         if (!pkg.hasPart(path)) {
@@ -295,10 +295,10 @@ final class ThreeMFPropertyReader {
      * Reads a group of texture coordinates.
      *
      * @param xml cursor, at the start of the element.
-     * @throws IOException     if the coordinates cannot be staged.
-     * @throws LoaderException if it is invalid.
+     * @throws IOException           if the coordinates cannot be staged.
+     * @throws GeometryDataException if it is invalid.
      */
-    private void parseTextureGroup(final ThreeMFXml xml) throws IOException, LoaderException {
+    private void parseTextureGroup(final ThreeMFXml xml) throws IOException, GeometryDataException {
         final var key = register(xml);
         final var textureKey = new ObjectKey(xml.getPartKey(), xml.requiredId(ThreeMFFormat.ATTR_TEX_ID));
         if (!(properties.get(textureKey) instanceof Texture)) {
@@ -321,9 +321,9 @@ final class ThreeMFPropertyReader {
      * Reads composite materials, which are read as the first of their base materials.
      *
      * @param xml cursor, at the start of the element.
-     * @throws LoaderException if it is invalid.
+     * @throws GeometryDataException if it is invalid.
      */
-    private void parseComposite(final ThreeMFXml xml) throws LoaderException {
+    private void parseComposite(final ThreeMFXml xml) throws GeometryDataException {
         final var key = register(xml);
         final var baseKey = new ObjectKey(xml.getPartKey(), xml.requiredId(ThreeMFFormat.ATTR_MATID));
         final var indices = xml.intList(ThreeMFFormat.ATTR_MATINDICES);
@@ -347,10 +347,10 @@ final class ThreeMFPropertyReader {
      * Reads multiproperties, staging one entry (base material, texture coordinates and color) for each of them.
      *
      * @param xml cursor, at the start of the element.
-     * @throws IOException     if the entries cannot be staged.
-     * @throws LoaderException if it is invalid.
+     * @throws IOException           if the entries cannot be staged.
+     * @throws GeometryDataException if it is invalid.
      */
-    private void parseMultiProperties(final ThreeMFXml xml) throws IOException, LoaderException {
+    private void parseMultiProperties(final ThreeMFXml xml) throws IOException, GeometryDataException {
         final var key = register(xml);
         final var layers = readLayers(xml);
         final var staging = new ChunkStaging();
@@ -370,7 +370,7 @@ final class ThreeMFPropertyReader {
             staging.end();
             properties.put(key, new MultiProperties(layers.baseKey(), layers.textureKey(), layers.colorKey(), count,
                     staging));
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             staging.close();
             throw e;
         }
@@ -381,9 +381,9 @@ final class ThreeMFPropertyReader {
      *
      * @param xml cursor, at the start of the element.
      * @return layers.
-     * @throws LoaderException if a layer is not a property group.
+     * @throws GeometryDataException if a layer is not a property group.
      */
-    private Layers readLayers(final ThreeMFXml xml) throws LoaderException {
+    private Layers readLayers(final ThreeMFXml xml) throws GeometryDataException {
         final var pids = xml.intList(ThreeMFFormat.ATTR_PIDS);
         if (pids.length == 0) {
             throw xml.fail("The multiproperties have no layers");
@@ -444,9 +444,9 @@ final class ThreeMFPropertyReader {
      *
      * @param xml cursor, at the start of the element.
      * @return key of the resource.
-     * @throws LoaderException if the identifier is missing, invalid or repeated.
+     * @throws GeometryDataException if the identifier is missing, invalid or repeated.
      */
-    private static ObjectKey register(final ThreeMFXml xml) throws LoaderException {
+    private static ObjectKey register(final ThreeMFXml xml) throws GeometryDataException {
         final var id = xml.requiredId(ThreeMFFormat.ATTR_ID);
         xml.registerId(id);
         return new ObjectKey(xml.getPartKey(), id);
@@ -458,9 +458,9 @@ final class ThreeMFPropertyReader {
      * @param xml  cursor, for the errors.
      * @param text text with the form {@code #RRGGBB} or {@code #RRGGBBAA}.
      * @return red, green, blue and alpha, between 0 and 255.
-     * @throws LoaderException if the text is not a color.
+     * @throws GeometryDataException if the text is not a color.
      */
-    private static int[] parseColor(final ThreeMFXml xml, final String text) throws LoaderException {
+    private static int[] parseColor(final ThreeMFXml xml, final String text) throws GeometryDataException {
         final var value = text.strip();
         final var digits = value.startsWith(HASH) ? value.substring(1) : value;
         if (digits.length() != COLOR_DIGITS && digits.length() != COLOR_DIGITS_WITH_ALPHA) {
@@ -624,10 +624,10 @@ final class ThreeMFPropertyReader {
          *
          * @param xml     cursor, at the start of the entry.
          * @param staging staging of the entries.
-         * @throws IOException     if the entry cannot be staged.
-         * @throws LoaderException if the entry is invalid.
+         * @throws IOException           if the entry cannot be staged.
+         * @throws GeometryDataException if the entry is invalid.
          */
-        void stage(final ThreeMFXml xml, final ChunkStaging staging) throws IOException, LoaderException {
+        void stage(final ThreeMFXml xml, final ChunkStaging staging) throws IOException, GeometryDataException {
             // as the specification requires, missing indices are zero and extra ones are ignored
             final var indices = Arrays.copyOf(xml.intList(ThreeMFFormat.ATTR_PINDICES), size);
             final var checkedBase = baseLayer < 0 ? ThreeMFModel.NO_PROPERTY
@@ -648,9 +648,9 @@ final class ThreeMFPropertyReader {
          * @param index index.
          * @param count number of elements.
          * @return the index.
-         * @throws LoaderException if the index is out of range.
+         * @throws GeometryDataException if the index is out of range.
          */
-        private static int check(final ThreeMFXml xml, final int index, final long count) throws LoaderException {
+        private static int check(final ThreeMFXml xml, final int index, final long count) throws GeometryDataException {
             if (index < 0 || index >= count) {
                 throw xml.fail("Property index " + index + " is out of range");
             }

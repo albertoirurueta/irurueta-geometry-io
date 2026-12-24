@@ -186,9 +186,9 @@ class AbstractStagedMeshWriterTest {
         final var listener = mock(GeometryWriterListener.class);
 
         final var first = mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(createLoader(), file).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), file).defaultAnswer(CALLS_REAL_METHODS));
         final var second = mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(createLoader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
 
         assertEquals(file, first.getFile());
         assertTrue(first.isReady());
@@ -208,9 +208,9 @@ class AbstractStagedMeshWriterTest {
         final var listener = mock(GeometryWriterListener.class);
 
         final var first = mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(createLoader(), out).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), out).defaultAnswer(CALLS_REAL_METHODS));
         final var second = mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(createLoader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(createReader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
 
         assertNull(first.getFile());
         assertEquals(out, first.getStream());
@@ -219,10 +219,10 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Checks that a writer without a loader is not ready and cannot write.
+     * Checks that a writer without a reader is not ready and cannot write.
      */
     @Test
-    void write_whenNoLoader_isNotReadyAndThrowsNotReadyException() {
+    void write_whenNoReader_isNotReadyAndThrowsNotReadyException() {
         final var writer = createWriter(null, new ByteArrayOutputStream(), null, none());
 
         assertFalse(writer.isReady());
@@ -236,7 +236,7 @@ class AbstractStagedMeshWriterTest {
      */
     @Test
     void write_whenLocked_throwsLockedException() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, none());
         writer.locked = true;
 
         assertThrows(LockedException.class, writer::write);
@@ -249,7 +249,7 @@ class AbstractStagedMeshWriterTest {
      */
     @Test
     void setTemporaryFolder_whenLocked_throwsLockedException() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, none());
         assertNull(writer.getTemporaryFolder());
 
         writer.setTemporaryFolder(folder.toFile());
@@ -269,7 +269,7 @@ class AbstractStagedMeshWriterTest {
         final var triangles = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2, 0, 2, 3});
         final var lines = chunk(PrimitiveType.LINES, SQUARE, new int[]{0, 1, 2, 3});
         final var points = chunk(PrimitiveType.POINTS, SQUARE, null);
-        final var writer = createWriter(createLoader(triangles, lines, points), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(triangles, lines, points), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.POINTS, GeometryFeature.LINES));
 
         writer.write();
@@ -297,7 +297,7 @@ class AbstractStagedMeshWriterTest {
     @Test
     void write_whenTrianglesWithoutIndices_countsConsecutiveTriangles() throws Exception {
         final var chunk = chunk(PrimitiveType.TRIANGLES, new float[]{0, 0, 0, 1, 0, 0, 0, 1, 0}, null);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, none());
 
         writer.write();
 
@@ -319,7 +319,7 @@ class AbstractStagedMeshWriterTest {
         first.setColorData(new short[]{1, 2, 3, 100, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255});
         first.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[]{1, 2, 3, 4}));
         final var second = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(first, second), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(first, second), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.NORMALS, GeometryFeature.TEXTURE_COORDINATES,
                         GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA,
                         GeometryFeature.EXTRA_ATTRIBUTES));
@@ -363,7 +363,7 @@ class AbstractStagedMeshWriterTest {
         second.setColorComponents(RGB);
         second.setColorData(new short[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
         second.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[]{1, 2, 3, 4}));
-        final var writer = createWriter(createLoader(first, second), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(first, second), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.POINTS, GeometryFeature.VERTEX_COLORS, GeometryFeature.EXTRA_ATTRIBUTES));
         writer.write();
 
@@ -390,7 +390,7 @@ class AbstractStagedMeshWriterTest {
         chunk.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[SQUARE_VERTICES]));
         chunk.setName("name");
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = createWriter(createLoader(chunk, chunk), new ByteArrayOutputStream(), listener, none());
+        final var writer = createWriter(createReader(chunk, chunk), new ByteArrayOutputStream(), listener, none());
 
         writer.write();
 
@@ -416,7 +416,7 @@ class AbstractStagedMeshWriterTest {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
         chunk.setColorComponents(RGBA);
         chunk.setColorData(new short[]{1, 2, 3, 100, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.VERTEX_COLORS));
 
         writer.write();
@@ -436,7 +436,7 @@ class AbstractStagedMeshWriterTest {
         final var chunk = chunk(PrimitiveType.POINTS, SQUARE, null);
         chunk.setColorComponents(RGB);
         chunk.setFloatColorData(new float[]{0, HALF, 1, 0, HALF, 1, 0, HALF, 1, 0, HALF, 1});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null,
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null,
                 EnumSet.of(GeometryFeature.POINTS, GeometryFeature.VERTEX_COLORS,
                         GeometryFeature.FLOAT_COLORS));
 
@@ -456,7 +456,7 @@ class AbstractStagedMeshWriterTest {
     @Test
     void write_whenStrictAndFeatureIsLost_throwsLostDataException() throws Exception {
         final var chunk = chunk(PrimitiveType.POINTS, SQUARE, null);
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, none());
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, writer::write);
@@ -474,7 +474,7 @@ class AbstractStagedMeshWriterTest {
         final var matrix = Matrix.identity(MATRIX_SIZE, MATRIX_SIZE);
         matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, none());
 
         writer.write();
 
@@ -492,7 +492,7 @@ class AbstractStagedMeshWriterTest {
         final var empty = new DataChunk();
         empty.setPrimitiveType(PrimitiveType.TRIANGLES);
         empty.setVerticesCoordinatesData(new float[0]);
-        final var writer = createWriter(createLoader(empty), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(empty), new ByteArrayOutputStream(), null, none());
 
         writer.write();
 
@@ -506,11 +506,11 @@ class AbstractStagedMeshWriterTest {
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenChunkIsNotValid_throwsLoaderException() throws Exception {
+    void write_whenChunkIsNotValid_throwsGeometryDataException() throws Exception {
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 9});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), null, none());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(writer.isLocked());
     }
 
@@ -523,7 +523,7 @@ class AbstractStagedMeshWriterTest {
     void write_whenListener_notifiesStartChunksAndEnd() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk), new ByteArrayOutputStream(), listener, none());
+        final var writer = createWriter(createReader(chunk), new ByteArrayOutputStream(), listener, none());
         doAnswer(invocation -> {
             writer.notifyWritten(1L, 2L);
             writer.notifyWritten(1L, 0L);
@@ -545,7 +545,7 @@ class AbstractStagedMeshWriterTest {
      */
     @Test
     void notifyWritten_whenNoListener_doesNothing() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, none());
 
         writer.notifyWritten(1L, 2L);
 
@@ -561,7 +561,7 @@ class AbstractStagedMeshWriterTest {
     void write_whenFile_writesToFileAndDeletesTemporaryFile() throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk), output, null, none());
+        final var writer = createWriter(createReader(chunk), output, null, none());
         doAnswer(invocation -> {
             invocation.<OutputStream>getArgument(0).write(1);
             return null;
@@ -583,7 +583,7 @@ class AbstractStagedMeshWriterTest {
         final var temporary = Files.createDirectory(folder.resolve("temporary"));
         final var out = mock(OutputStream.class);
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk), out, null, none());
+        final var writer = createWriter(createReader(chunk), out, null, none());
         writer.setTemporaryFolder(temporary.toFile());
         final var inFolder = new int[1];
         doAnswer(invocation -> {
@@ -612,7 +612,7 @@ class AbstractStagedMeshWriterTest {
     void write_whenWritingFails_deletesTemporaryAndOutputFiles() throws Exception {
         final var output = folder.resolve(OUTPUT_NAME).toFile();
         final var chunk = chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk), output, null, none());
+        final var writer = createWriter(createReader(chunk), output, null, none());
         doThrow(new IOException("failure")).when(writer).writeFile(any(), any(), any());
 
         assertThrows(IOException.class, writer::write);
@@ -623,30 +623,30 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Checks that a failure loading keeps an existing output file and deletes the temporary file.
+     * Checks that a failure reading keeps an existing output file and deletes the temporary file.
      *
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenLoadingFails_keepsExistingOutputAndDeletesTemporaryFile() throws Exception {
+    void write_whenReadingFails_keepsExistingOutputAndDeletesTemporaryFile() throws Exception {
         final var output = Files.write(folder.resolve(OUTPUT_NAME), new byte[]{1, 2, 3}).toFile();
-        final var loader = createLoader();
-        doThrow(new LoaderException("failure")).when(loader).load();
-        final var writer = createWriter(loader, output, null, none());
+        final var reader = createReader();
+        doThrow(new GeometryDataException("failure")).when(reader).read();
+        final var writer = createWriter(reader, output, null, none());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertEquals(EXISTING_BYTES, Files.readAllBytes(output.toPath()).length);
         assertEquals(1, countFiles(folder.toFile()));
     }
 
     /**
-     * Checks that the output cannot be the file read by the loader.
+     * Checks that the output cannot be the file read by the reader.
      *
      * @throws Exception if something fails.
      */
     @Test
-    void write_whenOutputIsLoaderFile_throwsIOException() throws Exception {
+    void write_whenOutputIsReaderFile_throwsIOException() throws Exception {
         final var source = folder.resolve(SOURCE_NAME).toFile();
         try (var writer = new BinaryV3Writer(source, ByteOrder.LITTLE_ENDIAN, false)) {
             writer.writeChunk(chunk(PrimitiveType.TRIANGLES, SQUARE, new int[]{0, 1, 2}));
@@ -654,8 +654,8 @@ class AbstractStagedMeshWriterTest {
         }
         final var length = source.length();
 
-        try (var loader = new BinaryLoader(source)) {
-            final var writer = createWriter(loader, source, null, none());
+        try (var reader = new BinaryReader(source)) {
+            final var writer = createWriter(reader, source, null, none());
 
             assertThrows(IOException.class, writer::write);
         }
@@ -669,7 +669,7 @@ class AbstractStagedMeshWriterTest {
      */
     @Test
     void processTextureFile_whenCalled_doesNothing() throws Exception {
-        final var writer = createWriter(createLoader(), new ByteArrayOutputStream(), null, none());
+        final var writer = createWriter(createReader(), new ByteArrayOutputStream(), null, none());
         final var textureFile = Files.createFile(folder.resolve("texture.png")).toFile();
 
         writer.processTextureFile(new Texture(1), textureFile);
@@ -719,61 +719,61 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        doReturn(true).when(reader).isReady();
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param loader   loader of the source.
+     * @param reader   reader of the source.
      * @param out      output stream.
      * @param listener listener, or null.
      * @param held     features that the format holds.
      * @return mocked writer.
      */
-    private AbstractStagedMeshWriter createWriter(final GeometryLoader loader, final OutputStream out,
+    private AbstractStagedMeshWriter createWriter(final GeometryReader reader, final OutputStream out,
                                                   final GeometryWriterListener listener,
                                                   final Set<GeometryFeature> held) {
         final var writer = listener != null
                 ? mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(loader, out, listener).defaultAnswer(CALLS_REAL_METHODS))
+                withSettings().useConstructor(reader, out, listener).defaultAnswer(CALLS_REAL_METHODS))
                 : mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(loader, out).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, out).defaultAnswer(CALLS_REAL_METHODS));
         return record(writer, held);
     }
 
     /**
      * Creates a mocked writer to a file.
      *
-     * @param loader   loader of the source.
+     * @param reader   reader of the source.
      * @param output   output file.
      * @param listener listener, or null.
      * @param held     features that the format holds.
      * @return mocked writer.
      */
-    private AbstractStagedMeshWriter createWriter(final GeometryLoader loader, final File output,
+    private AbstractStagedMeshWriter createWriter(final GeometryReader reader, final File output,
                                                   final GeometryWriterListener listener,
                                                   final Set<GeometryFeature> held) {
         final var writer = listener != null
                 ? mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(loader, output, listener).defaultAnswer(CALLS_REAL_METHODS))
+                withSettings().useConstructor(reader, output, listener).defaultAnswer(CALLS_REAL_METHODS))
                 : mock(AbstractStagedMeshWriter.class,
-                withSettings().useConstructor(loader, output).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, output).defaultAnswer(CALLS_REAL_METHODS));
         return record(writer, held);
     }
 
@@ -790,7 +790,7 @@ class AbstractStagedMeshWriterTest {
             doAnswer(invocation -> {
                 summaryReference.set(invocation.getArgument(2));
                 try (var reader = AbstractStagedMeshWriter.openStaged(invocation.getArgument(1))) {
-                    final var iterator = reader.load();
+                    final var iterator = reader.read();
                     while (iterator.hasNext()) {
                         written.add(iterator.next());
                     }

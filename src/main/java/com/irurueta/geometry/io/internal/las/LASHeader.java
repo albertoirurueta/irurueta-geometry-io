@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.las;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.LASVersion;
-import com.irurueta.geometry.io.LoaderException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -29,8 +29,8 @@ import java.util.Arrays;
 /**
  * Header of a LAS file (versions 1.0 to 1.4).
  * <p>
- * It is read from a file with {@link #read(AbstractFileReaderAndWriter, long)}, and it is written with
- * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what loaders and writers need: variable length
+ * It is read from a file with {@link #read(AbstractFileAccess, long)}, and it is written with
+ * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what readers and writers need: variable length
  * records, waveform data and coordinate reference systems are not interpreted.
  * <p>
  * Coordinates are stored as 32-bit integers, and the real value is {@code integer * scale + offset} for each axis.
@@ -280,35 +280,35 @@ public final class LASHeader {
     /**
      * Reads the header of a LAS file from its start.
      *
-     * @param reader     reader of the file. It is moved to the start of the file, and left after the header.
+     * @param fileAccess file access to the file. It is moved to the start of the file, and left after the header.
      * @param fileLength length of the file in bytes. It is used to check the number of points, unless the file is
      *                   compressed.
      * @return the header.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the signature is wrong, the version or the record format is unknown, the record is
-     *                         shorter than its format, a scale is 0 or not finite, or the points would end after the
-     *                         end of the file.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the signature is wrong, the version or the record format is unknown, the record
+     *                               is shorter than its format, a scale is 0 or not finite, or the points would end
+     *                               after the end of the file.
      */
-    public static LASHeader read(final AbstractFileReaderAndWriter reader, final long fileLength)
-            throws IOException, LoaderException {
-        reader.seek(0);
-        final var first = readBytes(reader, LASFormat.HEADER_SIZE_1_2);
+    public static LASHeader read(final AbstractFileAccess fileAccess, final long fileLength)
+            throws IOException, GeometryDataException {
+        fileAccess.seek(0);
+        final var first = readBytes(fileAccess, LASFormat.HEADER_SIZE_1_2);
         for (var i = 0; i < LASFormat.SIGNATURE.length; i++) {
             if (first[i] != LASFormat.SIGNATURE[i]) {
-                throw new LoaderException("Not a LAS file: wrong signature");
+                throw new GeometryDataException("Not a LAS file: wrong signature");
             }
         }
 
         final var major = first[VERSION_MAJOR_OFFSET] & UNSIGNED_BYTE_MASK;
         final var minor = first[VERSION_MINOR_OFFSET] & UNSIGNED_BYTE_MASK;
         if (major != MAJOR_VERSION || minor > LASFormat.MAX_MINOR_VERSION) {
-            throw new LoaderException("Unknown LAS version " + major + "." + minor);
+            throw new GeometryDataException("Unknown LAS version " + major + "." + minor);
         }
 
         final var expectedSize = LASFormat.headerSize(minor);
         final var bytes = Arrays.copyOf(first, expectedSize);
         if (expectedSize > first.length) {
-            final var rest = readBytes(reader, expectedSize - first.length);
+            final var rest = readBytes(fileAccess, expectedSize - first.length);
             System.arraycopy(rest, 0, bytes, first.length, rest.length);
         }
         final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
@@ -318,7 +318,8 @@ public final class LASHeader {
         header.versionMinor = minor;
         header.headerSize = buffer.getShort(HEADER_SIZE_OFFSET) & UNSIGNED_SHORT_MASK;
         if (header.headerSize < expectedSize) {
-            throw new LoaderException("LAS header size " + header.headerSize + " is shorter than " + expectedSize);
+            throw new GeometryDataException("LAS header size " + header.headerSize + " is shorter than "
+                    + expectedSize);
         }
         header.offsetToPoints = buffer.getInt(POINT_DATA_OFFSET) & UNSIGNED_INT_MASK;
 
@@ -326,11 +327,11 @@ public final class LASHeader {
         header.laz = (formatByte & (LASFormat.LAZ_BIT_7 | LASFormat.LAZ_BIT_6)) != 0;
         header.recordFormat = formatByte & LASFormat.RECORD_FORMAT_MASK;
         if (!LASFormat.isValidRecordFormat(header.recordFormat)) {
-            throw new LoaderException("Unknown LAS record format " + header.recordFormat);
+            throw new GeometryDataException("Unknown LAS record format " + header.recordFormat);
         }
         header.recordLength = buffer.getShort(RECORD_LENGTH_OFFSET) & UNSIGNED_SHORT_MASK;
         if (header.recordLength < LASFormat.recordLength(header.recordFormat)) {
-            throw new LoaderException("LAS record length " + header.recordLength + " is shorter than the "
+            throw new GeometryDataException("LAS record length " + header.recordLength + " is shorter than the "
                     + LASFormat.recordLength(header.recordFormat) + " bytes of record format " + header.recordFormat);
         }
 
@@ -339,14 +340,14 @@ public final class LASHeader {
             header.numberOfPoints = buffer.getLong(EXTENDED_COUNT_OFFSET);
         }
         if (header.numberOfPoints < 0) {
-            throw new LoaderException("Invalid number of LAS points");
+            throw new GeometryDataException("Invalid number of LAS points");
         }
 
         for (var i = 0; i < AXES; i++) {
             header.scale[i] = buffer.getDouble(SCALE_OFFSET + i * Double.BYTES);
             header.offset[i] = buffer.getDouble(OFFSET_OFFSET + i * Double.BYTES);
             if (header.scale[i] == 0.0 || !Double.isFinite(header.scale[i])) {
-                throw new LoaderException("Invalid LAS scale " + header.scale[i]);
+                throw new GeometryDataException("Invalid LAS scale " + header.scale[i]);
             }
             header.max[i] = buffer.getDouble(BOUNDS_OFFSET + 2 * i * Double.BYTES);
             header.min[i] = buffer.getDouble(BOUNDS_OFFSET + (2 * i + 1) * Double.BYTES);
@@ -587,36 +588,36 @@ public final class LASHeader {
      * Checks that the points do not end after the end of the file.
      *
      * @param fileLength length of the file in bytes.
-     * @throws LoaderException if the points would end after the file.
+     * @throws GeometryDataException if the points would end after the file.
      */
-    private void checkPointsFitInFile(final long fileLength) throws LoaderException {
+    private void checkPointsFitInFile(final long fileLength) throws GeometryDataException {
         if (offsetToPoints >= headerSize && numberOfPoints == 0) {
             // a file without points has no point data that could end after the file
             return;
         }
         if (offsetToPoints < headerSize || offsetToPoints > fileLength
                 || numberOfPoints > (fileLength - offsetToPoints) / recordLength) {
-            throw new LoaderException("LAS points end after the end of the file");
+            throw new GeometryDataException("LAS points end after the end of the file");
         }
     }
 
     /**
      * Reads a number of bytes.
      *
-     * @param reader reader to read from.
+     * @param fileAccess file access to read from.
      * @param length number of bytes to read.
      * @return the bytes.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the file ends before.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the file ends before.
      */
-    private static byte[] readBytes(final AbstractFileReaderAndWriter reader, final int length)
-            throws IOException, LoaderException {
+    private static byte[] readBytes(final AbstractFileAccess fileAccess, final int length)
+            throws IOException, GeometryDataException {
         final var bytes = new byte[length];
         var read = 0;
         while (read < length) {
-            final var n = reader.read(bytes, read, length - read);
+            final var n = fileAccess.read(bytes, read, length - read);
             if (n <= 0) {
-                throw new LoaderException("Truncated LAS header");
+                throw new GeometryDataException("Truncated LAS header");
             }
             read += n;
         }

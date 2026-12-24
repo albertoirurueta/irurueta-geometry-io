@@ -191,13 +191,13 @@ class AbstractSplatWriterTest {
         final var listener = mock(GeometryWriterListener.class);
 
         final var stream = mock(AbstractSplatWriter.class,
-                withSettings().useConstructor(loader(), out).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader(), out).defaultAnswer(CALLS_REAL_METHODS));
         final var streamAndListener = mock(AbstractSplatWriter.class,
-                withSettings().useConstructor(loader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader(), out, listener).defaultAnswer(CALLS_REAL_METHODS));
         final var onFile = mock(AbstractSplatWriter.class,
-                withSettings().useConstructor(loader(), file).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader(), file).defaultAnswer(CALLS_REAL_METHODS));
         final var onFileAndListener = mock(AbstractSplatWriter.class,
-                withSettings().useConstructor(loader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader(), file, listener).defaultAnswer(CALLS_REAL_METHODS));
 
         assertTrue(stream.isReady());
         assertEquals(listener, streamAndListener.getListener());
@@ -213,7 +213,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void setDefaultScale_whenPositiveAndFinite_isReturned() throws Exception {
-        final var writer = createWriter(loader());
+        final var writer = createWriter(reader());
 
         writer.setDefaultScale(SCALE);
 
@@ -227,7 +227,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void setDefaultScale_whenNotPositiveOrNotFinite_throwsIllegalArgumentException() throws Exception {
-        final var writer = createWriter(loader());
+        final var writer = createWriter(reader());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setDefaultScale(0.0f));
         assertThrows(IllegalArgumentException.class, () -> writer.setDefaultScale(-1.0f));
@@ -243,7 +243,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void setDefaultScale_whenLocked_throwsLockedException() throws Exception {
-        final var writer = createWriter(loader());
+        final var writer = createWriter(reader());
         writer.locked = true;
 
         assertThrows(LockedException.class, () -> writer.setDefaultScale(SCALE));
@@ -256,7 +256,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void getOrigin_whenSourceHasOrigin_ignoresItUnlessSet() throws Exception {
-        final var source = mock(PointCloudLoader.class,
+        final var source = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
         doReturn(true).when(source).isReady();
         source.resolveOrigin(SOURCE_ORIGIN, SOURCE_ORIGIN, SOURCE_ORIGIN);
@@ -275,7 +275,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void getHeldFeatures_whenCalled_holdsColorsAlphaAndAttributes() throws Exception {
-        final var held = createWriter(loader()).getHeldFeatures();
+        final var held = createWriter(reader()).getHeldFeatures();
 
         assertTrue(held.contains(GeometryFeature.VERTEX_COLORS));
         assertTrue(held.contains(GeometryFeature.COLOR_ALPHA));
@@ -290,7 +290,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void holdsAttribute_whenName_isTrueOnlyForSplatAttributes() throws Exception {
-        final var writer = createWriter(loader());
+        final var writer = createWriter(reader());
 
         for (final var name : new String[]{"f_dc_0", "f_dc_2", "opacity", "scale_0", "scale_2", "rot_0", "rot_3",
                 "f_rest_0", "f_rest_71"}) {
@@ -308,7 +308,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void holdsAttribute_whenNoHarmonics_isFalseForRest() throws Exception {
-        final var writer = createWriter(loader());
+        final var writer = createWriter(reader());
         doReturn(false).when(writer).holdsHarmonics();
 
         assertFalse(writer.holdsAttribute("f_rest_0"));
@@ -323,7 +323,7 @@ class AbstractSplatWriterTest {
      */
     @Test
     void holdsHarmonics_whenDefault_isTrue() throws Exception {
-        assertTrue(createWriter(loader()).holdsHarmonics());
+        assertTrue(createWriter(reader()).holdsHarmonics());
     }
 
     /**
@@ -472,7 +472,7 @@ class AbstractSplatWriterTest {
      * @throws Exception if something fails.
      */
     private AbstractSplatWriter.Splat view(final DataChunk chunk) throws Exception {
-        final var writer = createWriter(loader(chunk));
+        final var writer = createWriter(reader(chunk));
 
         writer.write();
 
@@ -482,34 +482,34 @@ class AbstractSplatWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader loader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader reader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        final var iterator = mock(GeometryLoaderIterator.class);
+        doReturn(true).when(reader).isReady();
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
-        doReturn(iterator).when(loader).load();
-        return loader;
+        doReturn(iterator).when(reader).read();
+        return reader;
     }
 
     /**
      * Creates a mocked writer to a stream, whose abstract methods record what the base class gives them.
      *
-     * @param loader loader of the source.
+     * @param reader reader of the source.
      * @return mocked writer.
      * @throws Exception if something fails.
      */
-    private AbstractSplatWriter createWriter(final GeometryLoader loader) throws Exception {
+    private AbstractSplatWriter createWriter(final GeometryReader reader) throws Exception {
         final var writer = mock(AbstractSplatWriter.class,
-                withSettings().useConstructor(loader, new ByteArrayOutputStream()).defaultAnswer(CALLS_REAL_METHODS));
+                withSettings().useConstructor(reader, new ByteArrayOutputStream()).defaultAnswer(CALLS_REAL_METHODS));
         doAnswer(invocation -> {
             summaryReference.set(invocation.getArgument(1));
             return null;

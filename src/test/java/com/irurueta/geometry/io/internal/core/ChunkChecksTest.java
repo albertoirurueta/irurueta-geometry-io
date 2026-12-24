@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
 import org.junit.jupiter.api.Test;
@@ -57,20 +57,20 @@ class ChunkChecksTest {
     /**
      * Verifies that a chunk without data has no vertices.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void check_whenEmptyChunk_returnsZero() throws LoaderException {
+    void check_whenEmptyChunk_returnsZero() throws GeometryDataException {
         assertEquals(0, ChunkChecks.check(new DataChunk()));
     }
 
     /**
      * Verifies that a chunk with every array consistent returns its number of vertices.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void check_whenEveryArrayMatches_returnsVertexCount() throws LoaderException {
+    void check_whenEveryArrayMatches_returnsVertexCount() throws GeometryDataException {
         final var chunk = fullChunk();
 
         assertEquals(VERTICES, ChunkChecks.check(chunk));
@@ -80,11 +80,11 @@ class ChunkChecksTest {
      * Verifies the check of the length of the coordinates.
      */
     @Test
-    void check_whenCoordinatesNotMultipleOfThree_throwsLoaderException() {
+    void check_whenCoordinatesNotMultipleOfThree_throwsGeometryDataException() {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[INVALID_COORDINATES_LENGTH]);
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The length of the coordinates is not a multiple of 3", ex.getMessage());
     }
 
@@ -92,11 +92,11 @@ class ChunkChecksTest {
      * Verifies the check of the normals.
      */
     @Test
-    void check_whenNormalsDoNotMatch_throwsLoaderException() {
+    void check_whenNormalsDoNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setNormalsData(new float[ONE_NORMAL_LENGTH]);
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The length of the normals is not 3 times the number of vertices", ex.getMessage());
     }
 
@@ -104,22 +104,22 @@ class ChunkChecksTest {
      * Verifies the check of the texture coordinates.
      */
     @Test
-    void check_whenTextureCoordinatesDoNotMatch_throwsLoaderException() {
+    void check_whenTextureCoordinatesDoNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setTextureCoordinatesData(new float[2]);
 
-        assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
     }
 
     /**
      * Verifies the check of the second texture coordinates.
      */
     @Test
-    void check_whenSecondTextureCoordinatesDoNotMatch_throwsLoaderException() {
+    void check_whenSecondTextureCoordinatesDoNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setSecondTextureCoordinatesData(new float[2]);
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The length of the second texture coordinates is not 2 times the number of vertices",
                 ex.getMessage());
     }
@@ -128,11 +128,11 @@ class ChunkChecksTest {
      * Verifies the check of the colors.
      */
     @Test
-    void check_whenColorsDoNotMatch_throwsLoaderException() {
+    void check_whenColorsDoNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setColorData(new short[VERTICES]);
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The length of the colors is not 4 times the number of vertices", ex.getMessage());
     }
 
@@ -140,22 +140,22 @@ class ChunkChecksTest {
      * Verifies the check of the float colors.
      */
     @Test
-    void check_whenFloatColorsDoNotMatch_throwsLoaderException() {
+    void check_whenFloatColorsDoNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setFloatColorData(new float[VERTICES]);
 
-        assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
     }
 
     /**
      * Verifies the check of the extra attributes.
      */
     @Test
-    void check_whenAttributeDoesNotMatch_throwsLoaderException() {
+    void check_whenAttributeDoesNotMatch_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.addVertexAttribute(new VertexAttribute(ATTRIBUTE_NAME, 1, new float[VERTICES + 1]));
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The length of the vertex attribute " + ATTRIBUTE_NAME
                 + " is not 1 times the number of vertices", ex.getMessage());
     }
@@ -164,11 +164,11 @@ class ChunkChecksTest {
      * Verifies that indices must be a multiple of the vertices of the primitive.
      */
     @Test
-    void check_whenIndicesNotMultipleOfPrimitive_throwsLoaderException() {
+    void check_whenIndicesNotMultipleOfPrimitive_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setIndicesData(new int[]{0, 1});
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The number of indices is not a multiple of 3", ex.getMessage());
     }
 
@@ -176,11 +176,11 @@ class ChunkChecksTest {
      * Verifies that an index must be lower than the number of vertices.
      */
     @Test
-    void check_whenIndexOutOfRange_throwsLoaderException() {
+    void check_whenIndexOutOfRange_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setIndicesData(new int[]{0, 1, VERTICES});
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("Index 3 is not lower than the number of vertices 3", ex.getMessage());
     }
 
@@ -188,33 +188,33 @@ class ChunkChecksTest {
      * Verifies that a negative index is rejected.
      */
     @Test
-    void check_whenIndexNegative_throwsLoaderException() {
+    void check_whenIndexNegative_throwsGeometryDataException() {
         final var chunk = fullChunk();
         chunk.setIndicesData(new int[]{0, 1, -1});
 
-        assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
     }
 
     /**
      * Verifies that without indices the number of vertices must be a multiple of the primitive vertices.
      */
     @Test
-    void check_whenNoIndicesAndVerticesNotMultipleOfPrimitive_throwsLoaderException() {
+    void check_whenNoIndicesAndVerticesNotMultipleOfPrimitive_throwsGeometryDataException() {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[VERTICES * 3]);
         chunk.setPrimitiveType(PrimitiveType.LINES);
 
-        final var ex = assertThrows(LoaderException.class, () -> ChunkChecks.check(chunk));
+        final var ex = assertThrows(GeometryDataException.class, () -> ChunkChecks.check(chunk));
         assertEquals("The number of vertices is not a multiple of 2", ex.getMessage());
     }
 
     /**
      * Verifies that a chunk without indices and without primitive type is a set of points.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void check_whenNoIndicesAndNoPrimitiveType_treatsChunkAsPoints() throws LoaderException {
+    void check_whenNoIndicesAndNoPrimitiveType_treatsChunkAsPoints() throws GeometryDataException {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[VERTICES * 3]);
 

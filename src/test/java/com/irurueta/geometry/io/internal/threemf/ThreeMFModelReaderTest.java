@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.ThreeMFUnit;
 import com.irurueta.geometry.io.internal.core.TriangleBlocks;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
@@ -226,11 +226,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks vertices, triangles without properties, the default unit, and the item.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenTrianglesHaveNoProperty_stagesVerticesAndOneGroup() throws IOException, LoaderException {
+    void read_whenTrianglesHaveNoProperty_stagesVerticesAndOneGroup() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + object(1, "name=\"cube\"", PLAIN_TRIANGLE
                 + "<triangle v1=\"0\" v2=\"1\" v3=\"3\"/>") + "</resources><build><item objectid=\"1\" "
                 + "transform=\"1 0 0 0 1 0 0 0 1 5 6 7\"/></build>");
@@ -262,11 +262,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that an unknown key has no groups, and that a mesh without triangles has none either.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void getTriangleGroups_whenNoTriangles_returnsEmpty() throws IOException, LoaderException {
+    void getTriangleGroups_whenNoTriangles_returnsEmpty() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + object(1, "", "") + "</resources>");
 
         try (var staged = read(xml)) {
@@ -279,11 +279,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks a unit.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenUnitIsInch_returnsInch() throws IOException, LoaderException {
+    void read_whenUnitIsInch_returnsInch() throws IOException, GeometryDataException {
         try (var staged = read(model("unit=\"inch\"", "<resources>" + object(1, "", PLAIN_TRIANGLE)
                 + "</resources>"))) {
             assertEquals(ThreeMFUnit.INCH, staged.getUnit());
@@ -296,10 +296,10 @@ class ThreeMFModelReaderTest {
      * @throws IOException if the model cannot be written.
      */
     @Test
-    void read_whenUnitIsUnknown_throwsLoaderExceptionWithLine() throws IOException {
+    void read_whenUnitIsUnknown_throwsGeometryDataExceptionWithLine() throws IOException {
         final var xml = model("unit=\"furlong\"", "");
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
 
         assertTrue(e.getMessage().contains("furlong"), e.getMessage());
         assertTrue(e.getMessage().contains("line 2"), e.getMessage());
@@ -316,7 +316,7 @@ class ThreeMFModelReaderTest {
                 "<triangles>", PLAIN_TRIANGLE, "<triangle v1=\"0\" v2=\"1\" v3=\"9\"/>", "</triangles>", "</mesh>",
                 "</object>", "</resources>"));
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
 
         assertTrue(e.getMessage().contains("out of range"), e.getMessage());
         assertTrue(e.getMessage().contains("line 9"), e.getMessage());
@@ -326,11 +326,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that a base material uses p1, the part of the object, and that the default of the object is used.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenBaseMaterials_usesP1AndDefaultsOfTheObject() throws IOException, LoaderException {
+    void read_whenBaseMaterials_usesP1AndDefaultsOfTheObject() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + "<basematerials id=\"2\">"
                 + "<base name=\"red\" displaycolor=\"#FF0000\"/><base name=\"green\" displaycolor=\"#00FF0080\"/>"
                 + "<base displaycolor=\"#0000FF\"/></basematerials>"
@@ -363,11 +363,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks base materials in the namespace of the materials extension.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenBaseMaterialsHaveMaterialsNamespace_areRead() throws IOException, LoaderException {
+    void read_whenBaseMaterialsHaveMaterialsNamespace_areRead() throws IOException, GeometryDataException {
         final var xml = model("", "<resources><m:basematerials id=\"2\"><m:base name=\"a\" displaycolor=\"#010203\"/>"
                 + "</m:basematerials></resources>");
 
@@ -382,11 +382,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks color groups, and that p2 and p3 default to p1.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenColorGroup_stagesColorsAndIndices() throws IOException, LoaderException {
+    void read_whenColorGroup_stagesColorsAndIndices() throws IOException, GeometryDataException {
         final var xml = model("", "<resources><m:colorgroup id=\"3\"><m:color color=\"#FF000080\"/>"
                 + "<m:color color=\"#0000FF\"/></m:colorgroup>"
                 + object(1, "", "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"3\" p1=\"1\"/>"
@@ -398,7 +398,7 @@ class ThreeMFModelReaderTest {
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 3)));
             assertEquals(2, color.count());
             assertEquals(0, color.position());
-            staged.getColors().openReader();
+            staged.getColors().openFileAccess();
             assertArrayEquals(new short[]{255, 0, 0, 128, 0, 0, 255, 255},
                     staged.getColors().readBytes(0, COLOR_BYTES));
 
@@ -414,11 +414,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks textures, texture coordinates and their default sampling.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenTextureGroup_stagesCoordinatesAndResource() throws IOException, LoaderException {
+    void read_whenTextureGroup_stagesCoordinatesAndResource() throws IOException, GeometryDataException {
         final var xml = model("", "<resources><m:texture2d id=\"4\" path=\"/3D/Textures/a.png\" "
                 + "contenttype=\"image/png\" tilestyleu=\"mirror\"/>"
                 + "<m:texture2dgroup id=\"5\" texid=\"4\"><m:tex2coord u=\"0.25\" v=\"0.5\"/>"
@@ -431,7 +431,7 @@ class ThreeMFModelReaderTest {
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
             assertEquals(new ObjectKey(ROOT_PART, 4), group.texture());
             assertEquals(2, group.count());
-            staged.getTextureCoordinates().openReader();
+            staged.getTextureCoordinates().openFileAccess();
             assertArrayEquals(new float[]{0.25f, 0.5f, 1, 0},
                     staged.getTextureCoordinates().readFloats(0, COORDINATE_FLOATS), FLOAT_ERROR);
 
@@ -454,11 +454,11 @@ class ThreeMFModelReaderTest {
      * Checks that multiproperties give the base material, the first texture and the first colors, and that the other
      * layers are reported.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenMultiProperties_keepsFirstLayersAndReportsTheRest() throws IOException, LoaderException {
+    void read_whenMultiProperties_keepsFirstLayersAndReportsTheRest() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + basesAndTextures()
                 + "<m:multiproperties id=\"5\" pids=\"1 2 4 1 2 4\">"
                 + "<m:multi pindices=\"1 0 1 0 0 0\"/><m:multi pindices=\"0 1 0 0 0 0\"/></m:multiproperties>"
@@ -477,7 +477,7 @@ class ThreeMFModelReaderTest {
             assertEquals(new ObjectKey(ROOT_PART, 4), multi.textureGroup());
             assertEquals(new ObjectKey(ROOT_PART, 2), multi.colorGroup());
             assertEquals(2, multi.count());
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             assertArrayEquals(new int[]{1, 1, 0, 0, 0, 1}, multi.staging().readInts(0, Integer.BYTES, MULTI_INTS));
 
             final var groups = staged.getTriangleGroups(new ObjectKey(ROOT_PART, 6));
@@ -493,11 +493,11 @@ class ThreeMFModelReaderTest {
      * Checks that the entries of multiproperties written in the core namespace, as the samples of the 3MF Consortium
      * do, are read like those of the materials namespace.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenMultiEntriesAreInTheCoreNamespace_readsThem() throws IOException, LoaderException {
+    void read_whenMultiEntriesAreInTheCoreNamespace_readsThem() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + basesAndTextures()
                 + "<m:multiproperties id=\"5\" pids=\"1 2 4 1 2 4\">"
                 + "<multi pindices=\"1 0 1 0 0 0\"/><multi pindices=\"0 1 0 0 0 0\"/></m:multiproperties>"
@@ -514,11 +514,12 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that the missing indices of a multiproperties entry are zero and that the extra ones are ignored.
      *
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenMultiEntriesHaveFewerOrMoreIndices_usesZeroAndIgnoresTheRest() throws IOException, LoaderException {
+    void read_whenMultiEntriesHaveFewerOrMoreIndices_usesZeroAndIgnoresTheRest()
+            throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + basesAndTextures()
                 + "<m:multiproperties id=\"5\" pids=\"1 2\"><m:multi pindices=\"1\"/>"
                 + "<m:multi pindices=\"0 1 9\"/></m:multiproperties>" + object(6, "", "") + "</resources>");
@@ -527,7 +528,7 @@ class ThreeMFModelReaderTest {
             final var multi = assertInstanceOf(MultiProperties.class,
                     staged.getProperties().get(new ObjectKey(ROOT_PART, 5)));
             assertEquals(2, multi.count());
-            multi.staging().openReader();
+            multi.staging().openFileAccess();
             assertArrayEquals(new int[]{1, NONE, 0, 0, NONE, 1},
                     multi.staging().readInts(0, Integer.BYTES, 2 * ThreeMFStagedModel.MULTI_INTS));
         }
@@ -537,11 +538,11 @@ class ThreeMFModelReaderTest {
      * Checks that a triangle without p1 has the default property of its object, whatever its pid, and that p1 is used
      * for the whole triangle when p2 or p3 are missing.
      *
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenTriangleLacksIndices_usesDefaultsOfTheSpecification() throws IOException, LoaderException {
+    void read_whenTriangleLacksIndices_usesDefaultsOfTheSpecification() throws IOException, GeometryDataException {
         final var xml = model("", "<resources>" + basesAndTextures()
                 + object(6, "pid=\"2\" pindex=\"1\"", "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"2\"/>"
                 + "<triangle v1=\"0\" v2=\"1\" v3=\"2\" pid=\"1\"/>"
@@ -559,12 +560,12 @@ class ThreeMFModelReaderTest {
     /**
      * Checks multiproperties that have no layers of some kinds, and many entries read by windows.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
     void read_whenMultiPropertiesHaveManyEntries_resolvesBaseMaterialsAcrossWindows()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var entries = new StringBuilder();
         for (var i = 0; i < MULTI_ENTRIES; i++) {
             entries.append("<m:multi pindices=\"").append(i % MULTI_BASES).append("\"/>");
@@ -590,11 +591,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that composite materials use the first of their base materials, alone or inside multiproperties.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenCompositeMaterials_useFirstBaseMaterial() throws IOException, LoaderException {
+    void read_whenCompositeMaterials_useFirstBaseMaterial() throws IOException, GeometryDataException {
         final var xml = model("", "<resources><basematerials id=\"1\"><base name=\"a\" displaycolor=\"#000000\"/>"
                 + "<base name=\"b\" displaycolor=\"#000000\"/><base name=\"c\" displaycolor=\"#000000\"/>"
                 + "</basematerials><m:compositematerials id=\"2\" matid=\"1\" matindices=\"2 0\">"
@@ -621,11 +622,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that the supported extensions can be required, with any prefix.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenSupportedExtensionsAreRequired_isRead() throws IOException, LoaderException {
+    void read_whenSupportedExtensionsAreRequired_isRead() throws IOException, GeometryDataException {
         final var xml = model("requiredextensions=\"m p t\" xmlns:t=\"" + ThreeMFModelReader.NS_TRIANGLE_SETS + "\"",
                 "<resources>" + object(1, "p:UUID=\"abc\"", PLAIN_TRIANGLE) + "</resources>");
 
@@ -640,10 +641,10 @@ class ThreeMFModelReaderTest {
      * @throws IOException if the model cannot be written.
      */
     @Test
-    void read_whenUnsupportedExtensionIsRequired_throwsLoaderExceptionWithNameAndNamespace() throws IOException {
+    void read_whenUnsupportedExtensionIsRequired_throwsGeometryDataExceptionWithNameAndNamespace() throws IOException {
         final var xml = model("requiredextensions=\"m b\"", "");
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
 
         assertTrue(e.getMessage().contains("'b'"), e.getMessage());
         assertTrue(e.getMessage().contains(NS_BEAM_LATTICE), e.getMessage());
@@ -655,10 +656,10 @@ class ThreeMFModelReaderTest {
      * @throws IOException if the model cannot be written.
      */
     @Test
-    void read_whenRequiredPrefixIsNotDeclared_throwsLoaderException() throws IOException {
+    void read_whenRequiredPrefixIsNotDeclared_throwsGeometryDataException() throws IOException {
         final var xml = model("requiredextensions=\"zz\"", "");
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
 
         assertTrue(e.getMessage().contains("zz"), e.getMessage());
         assertTrue(e.getMessage().contains("not declared"), e.getMessage());
@@ -667,11 +668,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that elements of other namespaces are skipped, at any level.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenElementsOfOtherNamespaces_skipsThem() throws IOException, LoaderException {
+    void read_whenElementsOfOtherNamespaces_skipsThem() throws IOException, GeometryDataException {
         final var xml = model("", "<metadata name=\"Title\">x</metadata><x:extra><x:child/></x:extra>"
                 + "<resources><x:resource id=\"1\"><object id=\"9\"/></x:resource>"
                 + "<object id=\"1\"><x:info a=\"b\"/><mesh>" + VERTICES + "<b:beamlattice minlength=\"1\">"
@@ -687,11 +688,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks an object with only a beam lattice, which is an empty mesh.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenObjectHasNoMesh_returnsEmptyMesh() throws IOException, LoaderException {
+    void read_whenObjectHasNoMesh_returnsEmptyMesh() throws IOException, GeometryDataException {
         final var xml = model("", "<resources><object id=\"1\"><b:beamlattice/></object></resources>"
                 + "<build><item objectid=\"1\"/></build>");
 
@@ -705,11 +706,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks a model that uses other prefixes for the core and the materials namespaces.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenOtherPrefixes_isRead() throws IOException, LoaderException {
+    void read_whenOtherPrefixes_isRead() throws IOException, GeometryDataException {
         final var xml = XML_DECLARATION + "\n<c:model xmlns:c=\"" + ThreeMFFormat.NS_CORE + "\" xmlns:mat=\""
                 + ThreeMFFormat.NS_MATERIALS + "\" unit=\"micron\"><c:resources>"
                 + "<mat:colorgroup id=\"2\"><mat:color color=\"#102030\"/></mat:colorgroup>"
@@ -730,11 +731,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks a model in UTF-16, with non-ASCII names.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenModelIsUtf16_decodesNames() throws IOException, LoaderException {
+    void read_whenModelIsUtf16_decodesNames() throws IOException, GeometryDataException {
         final var name = "\u00dcn\u00ef \u2603 \uD83D\uDE00";
         final var xml = model("", "<resources>" + object(1, "name=\"" + name + "\"", PLAIN_TRIANGLE)
                 + "</resources><build><item objectid=\"1\"/></build>").replace("UTF-8", "UTF-16");
@@ -747,11 +748,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks components that refer to another part, which is read once even when referred to with other case.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenComponentsReferToOtherPart_readsItOnce() throws IOException, LoaderException {
+    void read_whenComponentsReferToOtherPart_readsItOnce() throws IOException, GeometryDataException {
         final var root = model("", "<resources>" + object(1, "", PLAIN_TRIANGLE)
                 + "<object id=\"3\" name=\"assembly\"><components>"
                 + "<component objectid=\"1\" p:path=\"/3D/other.model\" transform=\"1 0 0 0 1 0 0 0 1 1 2 3\"/>"
@@ -778,11 +779,12 @@ class ThreeMFModelReaderTest {
      * Checks 1000 materials whose triangles are interleaved, with a memory limit so small that blocks are written all
      * the time.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenManyMaterialsAreInterleavedWithTinyBudget_groupsEachMaterial() throws IOException, LoaderException {
+    void read_whenManyMaterialsAreInterleavedWithTinyBudget_groupsEachMaterial()
+            throws IOException, GeometryDataException {
         final var xml = interleaved();
 
         try (var staged = read(xml.getBytes(StandardCharsets.UTF_8), Map.of(), TINY_BUDGET)) {
@@ -794,11 +796,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks 1000 materials whose triangles are interleaved, with the default memory limit.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenManyMaterialsAreInterleaved_groupsEachMaterial() throws IOException, LoaderException {
+    void read_whenManyMaterialsAreInterleaved_groupsEachMaterial() throws IOException, GeometryDataException {
         try (var staged = read(interleaved())) {
             assertInterleaved(staged);
         }
@@ -807,11 +809,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks that a mesh with a single material is written in blocks of a bounded size, in order.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void read_whenManyTrianglesOfOneMaterial_writesBoundedBlocksInOrder() throws IOException, LoaderException {
+    void read_whenManyTrianglesOfOneMaterial_writesBoundedBlocksInOrder() throws IOException, GeometryDataException {
         final var triangles = new StringBuilder();
         for (var i = 0; i < MANY_TRIANGLES; i++) {
             triangles.append("<triangle v1=\"").append(i % VERTEX_COUNT).append("\" v2=\"")
@@ -853,11 +855,11 @@ class ThreeMFModelReaderTest {
     /**
      * Checks a package without a model.
      *
-     * @throws IOException     if the package cannot be written.
-     * @throws LoaderException if the package cannot be opened.
+     * @throws IOException           if the package cannot be written.
+     * @throws GeometryDataException if the package cannot be opened.
      */
     @Test
-    void read_whenPackageHasNoModel_throwsLoaderException() throws IOException, LoaderException {
+    void read_whenPackageHasNoModel_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var file = new File(tempDir, FILE_NAME);
         try (var out = new ZipOutputStream(Files.newOutputStream(file.toPath()))) {
             out.putNextEntry(new ZipEntry("other.txt"));
@@ -865,7 +867,7 @@ class ThreeMFModelReaderTest {
         }
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, () -> ThreeMFModelReader.read(pkg));
+            assertThrows(GeometryDataException.class, () -> ThreeMFModelReader.read(pkg));
         }
     }
 
@@ -877,8 +879,8 @@ class ThreeMFModelReaderTest {
      */
     @ParameterizedTest
     @MethodSource("invalidDocuments")
-    void read_whenDocumentIsNotAModel_throwsLoaderException(final String content) throws IOException {
-        assertThrows(LoaderException.class, () -> read(content));
+    void read_whenDocumentIsNotAModel_throwsGeometryDataException(final String content) throws IOException {
+        assertThrows(GeometryDataException.class, () -> read(content));
     }
 
     /**
@@ -890,11 +892,11 @@ class ThreeMFModelReaderTest {
      */
     @ParameterizedTest
     @MethodSource("invalidBodies")
-    void read_whenBodyIsInvalid_throwsLoaderExceptionWithLine(final String body, final String expected)
+    void read_whenBodyIsInvalid_throwsGeometryDataExceptionWithLine(final String body, final String expected)
             throws IOException {
         final var xml = model("", body);
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml, Map.of(IMAGE_PART, IMAGE_CONTENT)));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml, Map.of(IMAGE_PART, IMAGE_CONTENT)));
 
         assertTrue(e.getMessage().contains(expected), e.getMessage());
         assertTrue(e.getMessage().contains("line "), e.getMessage());
@@ -906,11 +908,11 @@ class ThreeMFModelReaderTest {
      * @throws IOException if the model cannot be written.
      */
     @Test
-    void read_whenItemRefersToMissingObject_throwsLoaderException() throws IOException {
+    void read_whenItemRefersToMissingObject_throwsGeometryDataException() throws IOException {
         final var xml = model("", "<resources>" + object(1, "", PLAIN_TRIANGLE)
                 + "</resources><build><item objectid=\"2\"/></build>");
 
-        final var e = assertThrows(LoaderException.class, () -> read(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> read(xml));
 
         assertTrue(e.getMessage().contains("Build item"), e.getMessage());
     }
@@ -1028,10 +1030,10 @@ class ThreeMFModelReaderTest {
      * Checks the groups of the interleaved model.
      *
      * @param staged staged model.
-     * @throws IOException     if the staging cannot be read.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if the staging cannot be read.
+     * @throws GeometryDataException if the staging is truncated.
      */
-    private static void assertInterleaved(final ThreeMFStagedModel staged) throws IOException, LoaderException {
+    private static void assertInterleaved(final ThreeMFStagedModel staged) throws IOException, GeometryDataException {
         final var groups = staged.getTriangleGroups(new ObjectKey(ROOT_PART, 2));
         assertEquals(MATERIALS, groups.size());
         for (var k = 0; k < MATERIALS; k++) {
@@ -1095,10 +1097,10 @@ class ThreeMFModelReaderTest {
      *
      * @param model text of the model.
      * @return staged model.
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
-    private ThreeMFStagedModel read(final String model) throws IOException, LoaderException {
+    private ThreeMFStagedModel read(final String model) throws IOException, GeometryDataException {
         return read(model, Map.of());
     }
 
@@ -1108,11 +1110,11 @@ class ThreeMFModelReaderTest {
      * @param model  text of the model.
      * @param others other parts by name.
      * @return staged model.
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
     private ThreeMFStagedModel read(final String model, final Map<String, byte[]> others)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return read(model.getBytes(StandardCharsets.UTF_8), others);
     }
 
@@ -1122,11 +1124,11 @@ class ThreeMFModelReaderTest {
      * @param model  bytes of the model.
      * @param others other parts by name.
      * @return staged model.
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
     private ThreeMFStagedModel read(final byte[] model, final Map<String, byte[]> others)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return read(model, others, ThreeMFModelReader.DEFAULT_MAX_BUFFERED_INTS);
     }
 
@@ -1137,11 +1139,11 @@ class ThreeMFModelReaderTest {
      * @param others other parts by name.
      * @param budget limit of the memory of the blocks, in integers.
      * @return staged model.
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
     private ThreeMFStagedModel read(final byte[] model, final Map<String, byte[]> others, final long budget)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var entries = new LinkedHashMap<String, byte[]>();
         entries.put(ThreeMFFormat.ENTRY_ROOT_RELS, ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\""
                 + ThreeMFFormat.NS_RELATIONSHIPS + "\"><Relationship Target=\"/" + ThreeMFFormat.ENTRY_MODEL
@@ -1169,12 +1171,12 @@ class ThreeMFModelReaderTest {
      * @param position position of the first value, in bytes.
      * @param count    number of floats.
      * @return values.
-     * @throws IOException     if the staging cannot be read.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if the staging cannot be read.
+     * @throws GeometryDataException if the staging is truncated.
      */
     private static float[] vertices(final ThreeMFStagedModel staged, final long position, final int count)
-            throws IOException, LoaderException {
-        staged.getVertices().openReader();
+            throws IOException, GeometryDataException {
+        staged.getVertices().openFileAccess();
         return staged.getVertices().readFloats(position, count);
     }
 
@@ -1184,12 +1186,12 @@ class ThreeMFModelReaderTest {
      * @param staged staged model.
      * @param group  group.
      * @return values, 6 for each triangle.
-     * @throws IOException     if the staging cannot be read.
-     * @throws LoaderException if the staging is truncated.
+     * @throws IOException           if the staging cannot be read.
+     * @throws GeometryDataException if the staging is truncated.
      */
     private static int[] triangles(final ThreeMFStagedModel staged, final TriangleGroup group)
-            throws IOException, LoaderException {
-        staged.getTriangles().openReader();
+            throws IOException, GeometryDataException {
+        staged.getTriangles().openFileAccess();
         final var result = new int[(int) group.getTriangleCount() * ThreeMFStagedModel.TRIANGLE_INTS];
         var done = 0;
         for (var b = 0; b < group.getBlockCount(); b++) {

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
@@ -74,25 +74,25 @@ public final class USDZPackage implements Closeable {
      * Constructor.
      *
      * @param file file of the package.
-     * @throws IOException     if the file cannot be read.
-     * @throws LoaderException if the file is not a ZIP file or its first entry is not a layer.
+     * @throws IOException           if the file cannot be read.
+     * @throws GeometryDataException if the file is not a ZIP file or its first entry is not a layer.
      */
-    public USDZPackage(final File file) throws IOException, LoaderException {
+    public USDZPackage(final File file) throws IOException, GeometryDataException {
         try {
             zip = new ZipFile(file);
         } catch (final ZipException e) {
-            throw new LoaderException("The file is not a valid USDZ package: " + e.getMessage());
+            throw new GeometryDataException("The file is not a valid USDZ package: " + e.getMessage());
         }
         try {
             final var entries = zip.entries();
             if (!entries.hasMoreElements()) {
-                throw new LoaderException("The USDZ package is empty");
+                throw new GeometryDataException("The USDZ package is empty");
             }
             rootName = entries.nextElement().getName();
             if (!isLayerName(rootName)) {
-                throw new LoaderException("The first entry of the USDZ package is not a USD layer: " + rootName);
+                throw new GeometryDataException("The first entry of the USDZ package is not a USD layer: " + rootName);
             }
-        } catch (final LoaderException | RuntimeException e) {
+        } catch (final GeometryDataException | RuntimeException e) {
             zip.close();
             throw e;
         }
@@ -120,7 +120,7 @@ public final class USDZPackage implements Closeable {
         }
         try (var pkg = new USDZPackage(file)) {
             return pkg.rootName != null;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             return false;
         }
     }

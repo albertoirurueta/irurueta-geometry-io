@@ -20,7 +20,7 @@ import java.io.File;
 /**
  * Listener for a mesh writer. This listener will notify when writing starts,
  * finishes, notifies progress changes, when textures need to be validated, when
- * a chunk of data has been loaded, etc.
+ * a chunk of data has been read, etc.
  */
 public interface GeometryWriterListener {
 
@@ -50,7 +50,7 @@ public interface GeometryWriterListener {
      * Called when a chunk of data is available.
      *
      * @param writer reference to writer.
-     * @param chunk  chunk of data that has been loaded.
+     * @param chunk  chunk of data that has been read.
      */
     void onChunkAvailable(GeometryWriter writer, DataChunk chunk);
 

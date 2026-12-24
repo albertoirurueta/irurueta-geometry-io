@@ -203,11 +203,11 @@ public class JsonWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where trans-coded data will be written to.
      */
-    public JsonWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public JsonWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         charset = null;
         version = DEFAULT_VERSION;
         base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
@@ -219,13 +219,13 @@ public class JsonWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where trans-coded data will be written to.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
      */
-    public JsonWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public JsonWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         charset = null;
         version = DEFAULT_VERSION;
         base64ArraysEnabled = DEFAULT_BASE64_ARRAYS;
@@ -400,20 +400,20 @@ public class JsonWriter extends GeometryWriter {
     }
 
     /**
-     * Processes input file provided to loader and writes it trans-coded into
+     * Processes input file provided to reader and writes it trans-coded into
      * output stream.
      * <p>
-     * This writer and its loader are unlocked when this method ends, also after
+     * This writer and its reader are unlocked when this method ends, also after
      * a failure.
      *
-     * @throws LoaderException   if 3D file loading fails, or version 2 is written with a charset that is not UTF-8.
-     * @throws IOException       if an I/O error occurs.
-     * @throws NotReadyException if mesh writer is not ready because either a
-     *                           loader has not been provided or an output stream has not been provided.
-     * @throws LockedException   if this mesh writer is locked processing a file.
+     * @throws GeometryDataException if 3D file reading fails, or version 2 is written with a charset that is not UTF-8.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if mesh writer is not ready because either a
+     *                               reader has not been provided or an output stream has not been provided.
+     * @throws LockedException       if this mesh writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         runWriting(version == VERSION_2 ? this::writeMeshV2 : this::writeMesh);
     }
 
@@ -464,24 +464,24 @@ public class JsonWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes it as JSON version 2. Lost features are reported before each chunk is written.
+     * Reads the mesh and writes it as JSON version 2. Lost features are reported before each chunk is written.
      * Nothing is written when the charset is not UTF-8.
      *
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeMeshV2() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
         if (charset != null && !StandardCharsets.UTF_8.equals(charset)) {
-            throw new LoaderException("JSON version 2 is always UTF-8 but the charset is " + charset);
+            throw new GeometryDataException("JSON version 2 is always UTF-8 but the charset is " + charset);
         }
 
         v2Writer = new JsonV2Writer(stream, base64ArraysEnabled);
         try {
             textureCounter = 0;
             v2Writer.beginTextures();
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
             throwPendingLoss();
 
@@ -505,11 +505,11 @@ public class JsonWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes it as JSON. Lost features are reported before each chunk is written.
+     * Reads the mesh and writes it as JSON. Lost features are reported before each chunk is written.
      *
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeMesh() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -523,7 +523,7 @@ public class JsonWriter extends GeometryWriter {
 
         textureCounter = 0;
         writer.write("{\"textures\":[");
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         throwPendingLoss();
 

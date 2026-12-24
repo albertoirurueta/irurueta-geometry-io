@@ -563,23 +563,25 @@ class USDChunkWriterTest {
      * Coordinates that are not finite cannot be written.
      */
     @Test
-    void writeChunk_whenCoordinateNotFinite_throwsLoaderException() {
+    void writeChunk_whenCoordinateNotFinite_throwsGeometryDataException() {
         final var chunk = new DataChunk();
         chunk.setVerticesCoordinatesData(new float[]{0, 0, 0, Float.NaN, 0, 0, 0, 1, 0});
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
 
-        assertThrows(LoaderException.class, () -> write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class)));
+        assertThrows(GeometryDataException.class, () ->
+                write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class)));
     }
 
     /**
      * Arrays that do not match the number of vertices cannot be written.
      */
     @Test
-    void writeChunk_whenArraysAreInconsistent_throwsLoaderException() {
+    void writeChunk_whenArraysAreInconsistent_throwsGeometryDataException() {
         final var chunk = triangle();
         chunk.setNormalsData(new float[]{0, 0, 1});
 
-        assertThrows(LoaderException.class, () -> write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class)));
+        assertThrows(GeometryDataException.class, () ->
+                write(chunk, null, false, EnumSet.noneOf(GeometryFeature.class)));
     }
 
     /**
@@ -884,9 +886,9 @@ class USDChunkWriterTest {
          * Writes the scene.
          *
          * @param writer writer of the chunks.
-         * @throws IOException     if the layer cannot be written.
-         * @throws LoaderException if a chunk is not valid.
+         * @throws IOException           if the layer cannot be written.
+         * @throws GeometryDataException if a chunk is not valid.
          */
-        void write(USDChunkWriter writer) throws IOException, LoaderException;
+        void write(USDChunkWriter writer) throws IOException, GeometryDataException;
     }
 }

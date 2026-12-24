@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -141,11 +141,11 @@ class E57PagedReaderTest {
     /**
      * Checks that the header fields are read.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenHeaderIsValid_readsFields() throws IOException, LoaderException {
+    void constructor_whenHeaderIsValid_readsFields() throws IOException, GeometryDataException {
         final var file = writeFile("valid.e57", PAGE_SIZE);
         try (final var mapped = open(file)) {
             final var reader = new E57PagedReader(mapped);
@@ -162,11 +162,11 @@ class E57PagedReaderTest {
     /**
      * Checks that data written with the output is read back across page limits.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void read_whenRangeCrossesPages_returnsWrittenBytes() throws IOException, LoaderException {
+    void read_whenRangeCrossesPages_returnsWrittenBytes() throws IOException, GeometryDataException {
         final var file = writeFile("cross.e57", PAGE_SIZE);
         final var expected = logicalBytes(PAGE_SIZE);
         try (final var mapped = open(file)) {
@@ -184,20 +184,20 @@ class E57PagedReaderTest {
     }
 
     /**
-     * Checks the stored CRC of a known page with a mocked reader: pages of 8 bytes, where the header is the physical
-     * start of the file, and the last page has the payload "1234" followed by the big endian CRC-32C F63AF4EE.
+     * Checks the stored CRC of a known page with a mocked file access: pages of 8 bytes, where the header is the
+     * physical start of the file, and the last page has the payload "1234" followed by the big endian CRC-32C F63AF4EE.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void read_whenPageHasKnownCrc_isAccepted() throws IOException, LoaderException {
+    void read_whenPageHasKnownCrc_isAccepted() throws IOException, GeometryDataException {
         final var content = new byte[KNOWN_FILE_LENGTH];
         final var head = header(1, 0, KNOWN_FILE_LENGTH, 0, 0, TINY_PAGE_SIZE, "ASTM-E57");
         System.arraycopy(head, 0, content, 0, head.length);
         final var knownPage = new byte[]{'1', '2', '3', '4', (byte) 0xF6, 0x3A, (byte) 0xF4, (byte) 0xEE};
         System.arraycopy(knownPage, 0, content, KNOWN_FILE_LENGTH - TINY_PAGE_SIZE, TINY_PAGE_SIZE);
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+        final var mock = mock(AbstractFileAccess.class);
         final var position = new AtomicLong();
         doAnswer(invocation -> {
             position.set(invocation.<Long>getArgument(0));
@@ -223,11 +223,11 @@ class E57PagedReaderTest {
     /**
      * Checks that a corrupted byte is reported with the page number.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void read_whenByteIsCorrupted_throwsLoaderExceptionWithPage() throws IOException, LoaderException {
+    void read_whenByteIsCorrupted_throwsGeometryDataExceptionWithPage() throws IOException, GeometryDataException {
         final var file = writeFile("corrupt.e57", PAGE_SIZE);
         final var bytes = Files.readAllBytes(file.toPath());
         bytes[2 * PAGE_SIZE + 5] ^= 1;
@@ -237,7 +237,7 @@ class E57PagedReaderTest {
             final var buffer = new byte[1];
 
             reader.read(0, buffer, 0, 1);
-            final var e = assertThrows(LoaderException.class, () -> reader.read(2L * PAYLOAD, buffer, 0, 1));
+            final var e = assertThrows(GeometryDataException.class, () -> reader.read(2L * PAYLOAD, buffer, 0, 1));
 
             assertTrue(e.getMessage().contains("page 2"));
         }
@@ -246,29 +246,29 @@ class E57PagedReaderTest {
     /**
      * Checks that reading past the end of the file fails.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void read_whenPositionIsOutsideFile_throwsLoaderException() throws IOException, LoaderException {
+    void read_whenPositionIsOutsideFile_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var file = writeFile("outside.e57", PAGE_SIZE);
         try (final var mapped = open(file)) {
             final var reader = new E57PagedReader(mapped);
             final var buffer = new byte[1];
             final var beyond = reader.toLogical(file.length());
 
-            assertThrows(LoaderException.class, () -> reader.read(beyond, buffer, 0, 1));
+            assertThrows(GeometryDataException.class, () -> reader.read(beyond, buffer, 0, 1));
         }
     }
 
     /**
      * Checks the conversion of positions at page limits.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void toPhysical_whenPositionsAtPageLimits_convertsBothWays() throws IOException, LoaderException {
+    void toPhysical_whenPositionsAtPageLimits_convertsBothWays() throws IOException, GeometryDataException {
         final var file = writeFile("positions.e57", PAGE_SIZE);
         try (final var mapped = open(file)) {
             final var reader = new E57PagedReader(mapped);
@@ -287,11 +287,11 @@ class E57PagedReaderTest {
     /**
      * Checks that the input stream gives a logical range, byte by byte and in blocks.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void newInputStream_whenRangeCrossesPages_returnsRange() throws IOException, LoaderException {
+    void newInputStream_whenRangeCrossesPages_returnsRange() throws IOException, GeometryDataException {
         final var file = writeFile("stream.e57", PAGE_SIZE);
         final var expected = logicalBytes(PAGE_SIZE);
         final var start = PAYLOAD - 3;
@@ -316,108 +316,113 @@ class E57PagedReaderTest {
     /**
      * Checks that a wrong signature is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenSignatureIsWrong_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenSignatureIsWrong_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var file = writeRaw("signature.e57", header(1, 0, PAGE_SIZE, 0, 0, PAGE_SIZE, "ASTM-E58"), PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that an unsupported major version is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenMajorVersionIsNotSupported_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenMajorVersionIsNotSupported_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = writeRaw("major.e57", header(BAD_MAJOR, 0, PAGE_SIZE, 0, 0, PAGE_SIZE, "ASTM-E57"),
                 PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that a page size that is not a power of two is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenPageSizeIsNotPowerOfTwo_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenPageSizeIsNotPowerOfTwo_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = writeRaw("pow.e57", header(1, 0, PAGE_SIZE, 0, 0, BAD_PAGE_SIZE, "ASTM-E57"), PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that a page size under 8 is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenPageSizeIsTooSmall_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenPageSizeIsTooSmall_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var file = writeRaw("small.e57", header(1, 0, PAGE_SIZE, 0, 0, SMALL_PAGE_SIZE, "ASTM-E57"),
                 PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that a file shorter than its header is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenFileIsShorterThanHeader_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenFileIsShorterThanHeader_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = new File(tempDir, "short.e57");
         Files.write(file.toPath(), new byte[SHORT_FILE]);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that a file shorter than the length in its header is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenFileIsShorterThanStated_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenFileIsShorterThanStated_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = writeRaw("truncated.e57", header(1, 0, 4L * PAGE_SIZE, 0, 0, PAGE_SIZE, "ASTM-E57"),
                 PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
      * Checks that a length that is not a multiple of the page size is rejected.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenLengthIsNotMultipleOfPageSize_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenLengthIsNotMultipleOfPageSize_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = writeRaw("multiple.e57", header(1, 0, PAGE_SIZE + 1, 0, 0, PAGE_SIZE, "ASTM-E57"),
                 2 * PAGE_SIZE);
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(open(file)));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(open(file)));
     }
 
     /**
-     * Checks that a truncated last read of an existing file reader is reported (reader returning no data).
+     * Checks that a truncated last read of an existing file access is reported (file access returning no data).
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void constructor_whenReaderEndsBeforeProbe_throwsLoaderException() throws IOException, LoaderException {
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+    void constructor_whenReaderEndsBeforeProbe_throwsGeometryDataException() throws IOException, GeometryDataException {
+        final var mock = mock(AbstractFileAccess.class);
         final var head = header(1, 0, PAGE_SIZE, 0, 0, PAGE_SIZE, "ASTM-E57");
         final var calls = new AtomicLong();
         doAnswer(invocation -> {
@@ -428,17 +433,17 @@ class E57PagedReaderTest {
             return -1;
         }).when(mock).read(any(byte[].class), anyInt(), anyInt());
 
-        assertThrows(LoaderException.class, () -> new E57PagedReader(mock));
+        assertThrows(GeometryDataException.class, () -> new E57PagedReader(mock));
     }
 
     /**
-     * Checks positions and reads above 2 GB with a mocked reader.
+     * Checks positions and reads above 2 GB with a mocked file access.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void read_whenFileIsOver2Gb_usesLongPositions() throws IOException, LoaderException {
+    void read_whenFileIsOver2Gb_usesLongPositions() throws IOException, GeometryDataException {
         final var zeroPage = new ByteArrayOutputStream();
         final var out = new E57PagedOutput(zeroPage, BIG_PAGE_SIZE);
         out.write(new byte[BIG_PAGE_SIZE - 4]);
@@ -449,7 +454,7 @@ class E57PagedReaderTest {
         first.finish();
         final var firstPage = firstOut.toByteArray();
 
-        final var mock = mock(AbstractFileReaderAndWriter.class);
+        final var mock = mock(AbstractFileAccess.class);
         final var position = new AtomicLong();
         final var maxSeek = new AtomicLong();
         doAnswer(invocation -> {
@@ -484,11 +489,11 @@ class E57PagedReaderTest {
      * Opens a file for reading.
      *
      * @param file file.
-     * @return mapped reader.
+     * @return mapped file access.
      * @throws IOException if the file cannot be opened.
      */
-    private static MappedFileReaderAndWriter open(final File file) throws IOException {
-        return new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+    private static MappedFileAccess open(final File file) throws IOException {
+        return new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 
     /**

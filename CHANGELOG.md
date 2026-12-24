@@ -9,30 +9,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `OFFLoader`, `OFFWriter`, `VTKLoader`, `VTKWriter`, `VTKStorageMode`, `COLLADALoader`, `COLLADAUpAxis`, `DXFLoader`, `X3DLoader`,
-  `SPLATLoader`, `SPLATWriter`, `SPZLoader`, `SPZWriter` and `GeometryFormat.OFF`, `VTK`, `COLLADA`, `DXF`, `X3D`, `SPLAT` and `SPZ`
+- `OFFReader`, `OFFWriter`, `VTKReader`, `VTKWriter`, `VTKStorageMode`, `COLLADAReader`, `COLLADAUpAxis`, `DXFReader`, `X3DReader`,
+  `SPLATReader`, `SPLATWriter`, `SPZReader`, `SPZWriter` and `GeometryFormat.OFF`, `VTK`, `COLLADA`, `DXF`, `X3D`, `SPLAT` and `SPZ`
   (appended after `THREE_DS`): read OFF, VTK (legacy ASCII and binary, XML `.vtp` with ASCII, base64, raw and zlib data),
   COLLADA 1.4 and 1.5 (scene graph flattened, `getMetersPerUnit()` and `getUpAxis()`), DXF (text and binary: `3DFACE`, polyface
   `POLYLINE`, `MESH`, `INSERT`), VRML 2.0 and X3D (`.wrl`, `.x3dv`, `.x3d` and gzipped) and Gaussian splats (`.splat` and SPZ versions
   1 to 3, with the values of the 3DGS PLY convention), and write OFF, VTK, `.splat` and SPZ (versions 2 and 3). Polygons are
-  triangulated and `GeometryLoader.create(File)` recognises the formats by content and extension (a `.splat` file by its extension
+  triangulated and `GeometryReader.create(File)` recognises the formats by content and extension (a `.splat` file by its extension
   and a length multiple of 32). Data is staged in temporary files, so the heap does not grow with the size of the file. No new dependency.
-- `ThreeDSLoader` and `GeometryFormat.THREE_DS`: read the meshes and materials of 3DS files (Autodesk 3D Studio): triangles,
+- `ThreeDSReader` and `GeometryFormat.THREE_DS`: read the meshes and materials of 3DS files (Autodesk 3D Studio): triangles,
   texture coordinates, material groups, smoothing groups (the normals are computed from them), colours, shininess,
   transparency, the two-sided flag and the diffuse texture by file name. The keyframer, cameras, lights and other maps are
-  skipped and there is no 3DS writer. 3DS is a source of every writer and `GeometryLoader.create(File)`
+  skipped and there is no 3DS writer. 3DS is a source of every writer and `GeometryReader.create(File)`
   recognises it by content and by the `.3ds` extension. Each object is processed in memory
   (at most 65535 vertices), so the heap does not grow with the size of the file. No new dependency.
-- `XYZLoader`, `XYZWriter`, `XYZColumn`, `PCDLoader`, `PCDWriter`, `PCDStorageMode`, `LASLoader`, `LASWriter`, `LASAttribute`,
-  `LASColorDepth`, `LASVersion`, `E57Loader`, `E57Writer` and `GeometryFormat.XYZ`, `PCD`, `E57` and `LAS`: read and write point
+- `XYZReader`, `XYZWriter`, `XYZColumn`, `PCDReader`, `PCDWriter`, `PCDStorageMode`, `LASReader`, `LASWriter`, `LASAttribute`,
+  `LASColorDepth`, `LASVersion`, `E57Reader`, `E57Writer` and `GeometryFormat.XYZ`, `PCD`, `E57` and `LAS`: read and write point
   clouds. XYZ is a text table (XYZ, PTS, ASC and TXT) with `x y z` plus optional normals, colours and intensity, with columns and
   separators that can be set or are detected. PCD is read in ASCII, binary and `binary_compressed` (LZF) and written in ASCII
   and binary. LAS is read in versions 1.0 to 1.4 (record formats 0 to 10) and written as 1.2 (formats 0 to 3) or 1.4 (6 to 8);
   LAZ is rejected with a clear error. E57 is read with Cartesian and spherical coordinates, colour, intensity, normals and the
-  pose of each scan (the CRC of every page is verified) and written as one scan. Every loader and writer works in chunks with
-  bounded memory and no quadratic time. `GeometryLoader.create(File)` recognises them by content
+  pose of each scan (the CRC of every page is verified) and written as one scan. Every reader and writer works in chunks with
+  bounded memory and no quadratic time. `GeometryReader.create(File)` recognises them by content
   (PCD, E57 and LAS after PLY, text tables after OBJ) and by extension. No new dependency.
-- `PointCloudLoader` and `PointCloudWriter`: the loaders subtract an origin from the `double` coordinates before converting them to
+- `PointCloudReader` and `PointCloudWriter`: the readers subtract an origin from the `double` coordinates before converting them to
   `float` (automatic by default; `getOrigin()`, `setOrigin`, `clearOrigin` and `setOriginSubtracted`), so georeferenced clouds
   keep their precision, and the writers add it back.
 - `GeometryFeature.TRIANGLES`: the writers of the point cloud formats write the vertices of a mesh and report `TRIANGLES` (and
@@ -40,7 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The four formats are sources and targets of the conversion matrix of `conversion.adoc`. New pages `format-xyz.adoc`,
   `format-pcd.adoc`, `format-las.adoc` and `format-e57.adoc`.
 
-- `USDZWriter`, `USDZWriterListener`, `USDZLoader`, `USDZLoaderListener`, `USDLayerEncoding`, `USDUpAxis` and
+- `USDZWriter`, `USDZWriterListener`, `USDZReader`, `USDZReaderListener`, `USDLayerEncoding`, `USDUpAxis` and
   `GeometryFormat.USDZ`: write USD as a USDZ package or a plain layer, in the text (USDA) or the binary crate (USDC)
   encoding, and read back the USDA subset that the writer produces. `USDZWriter` writes to a `File` or an `OutputStream` with
   bounded memory: a `Mesh` for each chunk of triangles, a `Points` prim for each chunk of points, a linear `BasisCurves`
@@ -49,45 +49,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `metersPerUnit` and the up axis are only declared (`setMetersPerUnit`, `setUpAxis`; coordinates are never scaled or
   rotated), and `setWidth` sets the width of points and lines. `faceVertexIndices` is written compressed in USDC layers (up
   to 4M elements). A package over 4 GiB or 65535 files fails with a clear error (USD has no ZIP64); a plain layer has no
-  limit. `USDZLoader` rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.
-  `GeometryLoader.create(File)` recognises USD by content and by the `.usdz`, `.usda`, `.usdc` and
+  limit. `USDZReader` rejects USDC layers, references, variants, time samples and non-triangular faces with a clear error.
+  `GeometryReader.create(File)` recognises USD by content and by the `.usdz`, `.usda`, `.usdc` and
   `.usd` extensions. The files pass `usdchecker --arkit --strict` and import in `usd-core` and Blender; AR Quick Look was not
   checked (manual check pending). No new dependency.
 - USDA is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the USD row and the USDC
   and USDA columns. New page `format-usdz.adoc`.
 
-- `ThreeMFWriter`, `ThreeMFLoader`, `ThreeMFLoaderListener`, `ThreeMFUnit` and `GeometryFormat.THREE_MF`: write and read 3MF
+- `ThreeMFWriter`, `ThreeMFReader`, `ThreeMFReaderListener`, `ThreeMFUnit` and `GeometryFormat.THREE_MF`: write and read 3MF
   (core specification plus the Materials and Properties extension: colours, base materials and textures). `ThreeMFWriter`
   writes to a `File` or an `OutputStream` with bounded memory, one object for each chunk joined as the components of a single
   assembly, the unit declared with `setUnit` (millimetres by default; coordinates are never scaled), transforms kept in the
   components when they are affine, finite and have a positive determinant, equal positions joined inside each chunk, and
-  the fastest ZIP level by default (`Deflater.BEST_SPEED`; ZIP64 for models over 4 GB). `ThreeMFLoader` reads the model and
+  the fastest ZIP level by default (`Deflater.BEST_SPEED`; ZIP64 for models over 4 GB). `ThreeMFReader` reads the model and
   the parts it refers to (production extension), flattens components with their transforms, accepts multiproperties,
   rejects beam lattices and other unsupported required extensions with a clear error, and stages the data in temporary
-  files. `GeometryLoader.create(File)` recognises 3MF by content and by the `.3mf` extension. No
+  files. `GeometryReader.create(File)` recognises 3MF by content and by the `.3mf` extension. No
   new dependency.
 - 3MF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the 3MF row and column. New page
   `format-3mf.adoc`.
 
-- `GLTFWriter`, `GLTFWriterListener`, `GLTFStorageMode`, `GLTFLoader`, `GLTFLoaderListener` and `GeometryFormat.GLTF`:
+- `GLTFWriter`, `GLTFWriterListener`, `GLTFStorageMode`, `GLTFReader`, `GLTFReaderListener` and `GeometryFormat.GLTF`:
   write and read glTF 2.0. `GLTFWriter` writes a `.glb` (default), a `.gltf` with `.bin` files (`SEPARATE`, a new one
   before 1 GiB) or a `.gltf` with the buffer as a base64 data URI (`EMBEDDED`), to a `File` or an `OutputStream`, with
-  bounded memory; a `.glb` over 4 GiB fails with a clear error. `GLTFLoader` reads both containers, flattens the node
+  bounded memory; a `.glb` over 4 GiB fails with a clear error. `GLTFReader` reads both containers, flattens the node
   hierarchy (transforms applied), accessors of every component type, interleaved and sparse data, strips, fans and loops,
-  and buffers in the BIN chunk, external files or data URIs. `GeometryLoader.create(File)`
+  and buffers in the BIN chunk, external files or data URIs. `GeometryReader.create(File)`
   recognises glTF by content and by the `.gltf` and `.glb` extensions. No new dependency.
 - Materials in glTF: PBR fields, texture sampling with `KHR_texture_transform` (rotation ignored) and
   `KHR_materials_emissive_strength`; `KHR_materials_unlit` and `KHR_materials_pbrSpecularGlossiness` are read, and the
-  other `KHR_materials_*` are ignored. Draco and meshopt compressed files are rejected with a clear `LoaderException`.
+  other `KHR_materials_*` are ignored. Draco and meshopt compressed files are rejected with a clear `GeometryDataException`.
   V of the texture coordinates is flipped (the library keeps it at the bottom) and 8-bit colours are converted between sRGB
   and linear. Chunks without a material get a white one that is not metallic, node matrices keep the precision of
   `double`, and a coordinate that is not finite is an error (other attributes are reported as lost).
 - glTF is a valid source for every writer, and the conversion matrix of `conversion.adoc` has the glTF row and column.
   New page `format-gltf.adoc`.
 
-- `JsonLoader`, `JsonLoaderListener` and `GeometryFormat.JSON`: read JSON versions 2 and 1, with a strict streaming
+- `JsonReader`, `JsonReaderListener` and `GeometryFormat.JSON`: read JSON versions 2 and 1, with a strict streaming
   parser (no new dependency, malformed UTF-8 is an error), bounded memory, optional division of chunks over
-  `maxVerticesInChunk`, and remote textures reported to the listener but never downloaded. `GeometryLoader.create(File)`
+  `maxVerticesInChunk`, and remote textures reported to the listener but never downloaded. `GeometryReader.create(File)`
   recognises JSON files by content and by the `.json` extension.
 - JSON version 2 in `JsonWriter` (`VERSION_1`, `VERSION_2`, `DEFAULT_VERSION`, `getVersion`, `setVersion`): same data
   model as binary v3, materials stored once, counts, global bounding box, `footerOffset`, non-finite values written as
@@ -101,7 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   default). `PLYWriter` writes ASCII, little-endian (default) or big-endian PLY, staged in a temporary file of about the
   size of the mesh. `STLWriter` writes binary (default) or ASCII STL, with optional VisCAM facet colours. Images that
   already exist in the output folder are never overwritten.
-- `PLYLoader` gives no material to the faces with a negative `texnumber` also when the file has a single texture.
+- `PLYReader` gives no material to the faces with a negative `texnumber` also when the file has a single texture.
 - All writers (also `BinaryWriter` and `JsonWriter`) report the data their format cannot hold:
   `GeometryWriter.getLostFeatures()`, `GeometryWriterListener.onFeatureLost` (a `default` method), the `GeometryFeature`
   enum, and `GeometryWriter.setStrict(true)`, which makes `write()` throw `LostDataException`. The bytes written by
@@ -109,34 +109,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Documentation page `conversion.adoc` with what each format holds and the source to target conversion matrix, checked
   by `FormatConversionTest`.
 
-- `OBJLoader` and `PLYLoader` can choose the `TriangulatorMethod` used to split polygon faces
+- `OBJReader` and `PLYReader` can choose the `TriangulatorMethod` used to split polygon faces
   (`setTriangulatorMethod`, default `VAN_GOGH_TRIANGULATOR`), including `AUTOMATIC_TRIANGULATOR`, which picks a method
   per face.
-- Triangulation can be turned off (`setTriangulationEnabled(false)`): polygon faces are then skipped, or the load fails
+- Triangulation can be turned off (`setTriangulationEnabled(false)`): polygon faces are then skipped, or the read fails
   when `continueIfTriangulationError` is `false`.
-- `getSkippedFaces()` on `OBJLoader` and `PLYLoader` reports the polygon faces skipped by the last load.
-- `PLYLoader` has `continueIfTriangulationError`, with the same semantics as `OBJLoader`.
-- `GeometryLoader.create(File)` and `GeometryLoader.create(File, GeometryLoaderListener)` choose the loader from the
-  file content (PLY, STL, binary v2, OBJ) and, if it is not recognised, from the extension. They throw `LoaderException`
+- `getSkippedFaces()` on `OBJReader` and `PLYReader` reports the polygon faces skipped by the last read.
+- `PLYReader` has `continueIfTriangulationError`, with the same semantics as `OBJReader`.
+- `GeometryReader.create(File)` and `GeometryReader.create(File, GeometryReaderListener)` choose the reader from the
+  file content (PLY, STL, binary v2, OBJ) and, if it is not recognised, from the extension. They throw `GeometryDataException`
   when the format cannot be determined.
-- `STLLoader` option to merge vertices with the same position and facet colour (`setMergeVerticesEnabled`,
+- `STLReader` option to merge vertices with the same position and facet colour (`setMergeVerticesEnabled`,
   `isMergeVerticesEnabled`, `DEFAULT_MERGE_VERTICES_ENABLED`, default `false`); the normals of merged vertices are
   averaged.
-- `STLLoader` reads binary facet colours (RGB vertex colours) and the Materialise `COLOR=` and `MATERIAL=` header
+- `STLReader` reads binary facet colours (RGB vertex colours) and the Materialise `COLOR=` and `MATERIAL=` header
   tokens, which become the `Material` of the chunks. The alpha of `COLOR=` becomes a transparency of
   `round((255 - alpha) * 100 / 255)`.
-- `PLYLoader` loads point clouds (no `face` element, or `element face 0`); their chunks have no indices.
-- `PLYLoader` reads face `texcoord` lists, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates,
+- `PLYReader` reads point clouds (no `face` element, or `element face 0`); their chunks have no indices.
+- `PLYReader` reads face `texcoord` lists, `u`/`v`, `s`/`t` and `texture_u`/`texture_v` vertex coordinates,
   `TextureFile` comments as materials, the face `texnumber` (a change starts a new chunk) and `diffuse_red`,
   `diffuse_green`, `diffuse_blue` and `alpha` colours.
-- `OBJLoader` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB, or values from 0 to
+- `OBJReader` reads vertex colours (`v x y z r g b`, floats from 0 to 1 converted to 0-255 RGB, or values from 0 to
   255), accepts tabs, indentation and trailing backslash continuations, and parses and drops MTL texture options.
 - `BinaryWriter` and `JsonWriter` write the textures of PLY files, requested with
   `GeometryWriterListener.onValidateTexture`. A texture without a valid image is left out, along with its reference.
 - Documentation: a "What is read" table in each OBJ, STL and PLY page.
 
-- Binary v3 format, written by default by `BinaryWriter` and read by `BinaryLoader` (`GeometryFormat.BINARY3`,
-  recognised by `GeometryFormatDetector` and `GeometryLoader.create`). It chooses 16 or 32-bit indices for each chunk,
+- Binary v3 format, written by default by `BinaryWriter` and read by `BinaryReader` (`GeometryFormat.BINARY3`,
+  recognised by `GeometryFormatDetector` and `GeometryReader.create`). It chooses 16 or 32-bit indices for each chunk,
   so chunks can have more than 65535 vertices; it is little-endian by default (big-endian is supported), aligns every
   array to 8 bytes, stores materials and textures once, has a header with the counts and the global bounding box, a
   table of contents with random access to each section, an optional CRC32 for each section, and skips unknown sections.
@@ -145,39 +145,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `getVersion`/`setVersion`, `getEndianType`/`setEndianType` (`DEFAULT_ENDIAN_TYPE`, little-endian),
   `isChecksumEnabled`/`setChecksumEnabled` (`DEFAULT_CHECKSUM_ENABLED`, `false`), `getFile()` and `isReady()`.
 - `maxVerticesInChunk` (`getMaxVerticesInChunk`, `setMaxVerticesInChunk`, `DEFAULT_MAX_VERTICES_IN_CHUNK`,
-  `MIN_MAX_VERTICES_IN_CHUNK`) moves to the `GeometryLoader` base class, with the named limits
+  `MIN_MAX_VERTICES_IN_CHUNK`) moves to the `GeometryReader` base class, with the named limits
   `MAX_VERTICES_16_BIT_INDICES` (65535, the default), `MAX_VERTICES_24_BIT_INDICES` (16777215) and `UNLIMITED_VERTICES`
   (one chunk for each mesh or material, as long as Java arrays allow). The documentation tells which limit fits which
   renderer.
-- `BinaryLoader` supports `maxVerticesInChunk`. It returns the chunks as stored by default
+- `BinaryReader` supports `maxVerticesInChunk`. It returns the chunks as stored by default
   (`UNLIMITED_VERTICES`), and splits those over a lower limit (v2 and v3) with bounded memory.
-- `BinaryLoader.getGeometryFormat()` returns the version of its file.
+- `BinaryReader.getGeometryFormat()` returns the version of its file.
 - Extended data model. `DataChunk` has `getPrimitiveType`/`setPrimitiveType`/`isPrimitiveTypeAvailable`
   (`PrimitiveType`: `POINTS`, `LINES`, `TRIANGLES`; derived as points for vertices without indices and triangles
   otherwise when it is not set), `getName`/`setName`, `get/setSecondTextureCoordinatesData`, `get/setFloatColorData`,
   `addVertexAttribute`, `getVertexAttributes`, `getVertexAttribute`, `removeVertexAttribute`,
   `areVertexAttributesAvailable`, `get/setTransform` (a `ProjectiveTransformation3D` of `irurueta-geometry`, the
-  identity when `null`, never applied by loaders) and `applyTransform()`, with the matching `isXAvailable()` methods.
+  identity when `null`, never applied by readers) and `applyTransform()`, with the matching `isXAvailable()` methods.
   New public types: `PrimitiveType`, `VertexAttribute` (a named array of `float` values), `AlphaMode`, `TextureWrapMode`
   and `MaterialConverter`.
 - `Material` has PBR fields: base colour (RGBA), metallic and roughness factors, emissive colour, alpha mode and cutoff,
   double-sided and the base colour, metallic, roughness, emissive, normal and occlusion texture maps, plus
   `isPbrAvailable()`. `Texture` stores scale, offset, wrap modes, the UV set (0 or 1) and has `isSamplingDefault()`.
 - `MaterialConverter.fillPbr` and `fillPhong` convert between the Phong and PBR models, filling only the fields that are
-  not available (formulas in the documentation). No loader or writer calls them.
-- `OBJLoader` reads object and group names (`o`, `g`): a chunk gets a name when all its faces share it, and
+  not available (formulas in the documentation). No reader or writer calls them.
+- `OBJReader` reads object and group names (`o`, `g`): a chunk gets a name when all its faces share it, and
   `setSplitByNameEnabled(true)` (`DEFAULT_SPLIT_BY_NAME_ENABLED`, `false`) starts a new chunk for each name.
-- `OBJLoader.setLinesAndPointsEnabled(true)` (`DEFAULT_LINES_AND_POINTS_ENABLED`, `false`) reads `l` and `p` statements
+- `OBJReader.setLinesAndPointsEnabled(true)` (`DEFAULT_LINES_AND_POINTS_ENABLED`, `false`) reads `l` and `p` statements
   as chunks of lines (independent segments) and points that follow those of faces. The file is read once more for each
   kind of statement.
-- `OBJMaterialLoader` reads `Pm`, `Pr`, `Ke`, `map_Pm`, `map_Pr`, `map_Ke` and `norm`, and stores the texture options
+- `OBJMaterialReader` reads `Pm`, `Pr`, `Ke`, `map_Pm`, `map_Pr`, `map_Ke` and `norm`, and stores the texture options
   `-s`, `-o` and `-clamp` in the `Texture`.
-- `PLYLoader` returns extra scalar vertex properties as vertex attributes (`setExtraAttributesEnabled`,
+- `PLYReader` returns extra scalar vertex properties as vertex attributes (`setExtraAttributesEnabled`,
   `DEFAULT_EXTRA_ATTRIBUTES_ENABLED`, `true`), reads the `edge` element as chunks of lines (`setEdgesEnabled`,
   `DEFAULT_EDGES_ENABLED`, `false`) and applies the colours of faces to their vertices (`setFaceColorsEnabled`,
   `DEFAULT_FACE_COLORS_ENABLED`, `false`). Attribute values are `float`, so `double` values and integers above 2^24 lose
   precision.
-- `STLLoader` sets the name of the chunks to the name of the solid.
+- `STLReader` sets the name of the chunks to the name of the solid.
 - Binary v3 and `JsonWriter` store the primitive type, name, second texture coordinates, float colours, extra
   attributes, transform, PBR fields and texture sampling. Files that do not use them keep exactly the same bytes. The v3
   specification adds primitive type 1, component type 5130, chunk semantics 6 to 10, 40-byte descriptors for chunks with
@@ -196,25 +196,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `version`, `footerOffset`), so code that reads the old document directly must change. Call
   `setVersion(JsonWriter.VERSION_1)` to keep writing the previous format, with the same bytes except for the
   two changes below.
-- With version 2, `JsonWriter.write()` throws `LoaderException` when the charset is not UTF-8. Remote texture URLs and
+- With version 2, `JsonWriter.write()` throws `GeometryDataException` when the charset is not UTF-8. Remote texture URLs and
   ids are now escaped, and the colours and the transparency of materials limited to 0 to 255, in version 1 too.
 - **Incompatible:** the types are renamed with two rules and there are no deprecated aliases: the file format is now
-  always a prefix (`LoaderPLY` is now `PLYLoader`, `MeshWriterJson` is now `JsonWriter`, `Chunk3DS` is now
-  `ThreeDSChunk`), and the types shared by all formats start with `Geometry` (`Loader` is now `GeometryLoader`,
+  always a prefix (`LoaderPLY` is now `PLYReader`, `MeshWriterJson` is now `JsonWriter`, `Chunk3DS` is now
+  `ThreeDSChunk`), and the types shared by all formats start with `Geometry` (`Loader` is now `GeometryReader`,
   `MeshWriter` is now `GeometryWriter`, `MeshFormat` is now `GeometryFormat`). `getMeshFormat()` is now
   `getGeometryFormat()` and the constants of `GeometryFormat` lose the `MESH_FORMAT_` prefix (`PLY`, `OBJ`, `STL`,
   `BINARY2`, `BINARY3`, `JSON`). Behaviour and written files do not change. See the
   [migration table](docs/modules/ROOT/pages/whats-new.adoc#_migrating_from_1_7_1).
-- Binary v2 drops the fields of the extended data model, and its writer throws `LoaderException` for a chunk whose
+- **Incompatible:** "Loader" is renamed to "Reader" and `load()` to `read()`, with no deprecated aliases, to pair with
+  "Writer" (a reader streams `DataChunk`s; it does not load the file into memory). The listener callbacks are now
+  `onReadStart`, `onReadEnd`, `onReadProgressChange` and `onMaterialReaderRequested`; `LoaderException` is now
+  `GeometryDataException`; `LoaderIterator` is now `DataChunkIterator`; `MaterialLoader` is now `MaterialReader`;
+  `FileReaderAndWriter`, `MappedFileReaderAndWriter` and their base class are now `FileAccess`, `MappedFileAccess` and
+  `AbstractFileAccess`; `Chunk3DS.load` is now `ThreeDSChunk.read`; and the protected members that subclasses use are
+  renamed too. It is a pure rename: behaviour, written files, performance and memory use do not change. The
+  [migration table](docs/modules/ROOT/pages/whats-new.adoc#_migrating_from_1_7_1) lists every name.
+- Binary v2 drops the fields of the extended data model, and its writer throws `GeometryDataException` for a chunk whose
   primitive type it would misread (lines, triangles without indices, points with indices). Write v3 to keep them.
-- `OBJMaterialLoader` calls `onValidateTexture` also for the PBR maps, so a listener can get more calls than before for
-  the same file. A PBR map rejected by the listener is dropped instead of failing the load.
-- `PLYLoader` reads extra vertex properties by default, which costs time and memory on files with many of them (a
+- `OBJMaterialReader` calls `onValidateTexture` also for the PBR maps, so a listener can get more calls than before for
+  the same file. A PBR map rejected by the listener is dropped instead of failing the read.
+- `PLYReader` reads extra vertex properties by default, which costs time and memory on files with many of them (a
   Gaussian splat with 59 extra properties and 1 million vertices: 565 ms and 81 MB, against 216 ms without them). Use
   `setExtraAttributesEnabled(false)` to skip them.
 - `irurueta-algebra` 1.7.0 is declared in `pom.xml` (compile scope). It already came with `irurueta-geometry`, so no new
   jar is added.
-- `OBJLoader.setContinueIfTriangulationError` now throws `LockedException` while loading (source-incompatible, like
+- `OBJReader.setContinueIfTriangulationError` now throws `LockedException` while reading (source-incompatible, like
   the other setters).
 - The OBJ triangle order for polygon faces is now deterministic.
 - `mtllib` paths are resolved against the folder of the OBJ file instead of the working directory (absolute paths are
@@ -225,27 +233,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   files change accordingly, and binary files written by previous versions keep the old values.
 - OBJ texture coordinate arrays have 2 values per vertex instead of 3, and when duplicate vertices are not allowed a
   vertex is reused only if position, normal and texture coordinates all match.
-- `STLLoader` loads every solid of an ASCII file, one chunk per solid, and `getSolidName()` returns the name of the last
-  chunk read. Before, only the first solid was loaded.
-- `PLYLoader` accepts files without faces (point clouds) instead of failing with `LoaderException`.
+- `STLReader` reads every solid of an ASCII file, one chunk per solid, and `getSolidName()` returns the name of the last
+  chunk read. Before, only the first solid was read.
+- `PLYReader` accepts files without faces (point clouds) instead of failing with `GeometryDataException`.
   Files with triangle strips (`tristrips`) and no faces still fail.
-- `PLYLoader` takes the face vertex indices only from the list named `vertex_indices` or `vertex_index`; a file with
-  faces and no such list fails with `LoaderException`. Other face properties are read and discarded.
-- `isValidFile()` of `OBJLoader` and `STLLoader` checks the content (STL detection by file length and
+- `PLYReader` takes the face vertex indices only from the list named `vertex_indices` or `vertex_index`; a file with
+  faces and no such list fails with `GeometryDataException`. Other face properties are read and discarded.
+- `isValidFile()` of `OBJReader` and `STLReader` checks the content (STL detection by file length and
   `facet` / `endsolid`, OBJ first statements) and returns `false` for files of other formats.
-- Files of any size are memory-mapped by default, which makes loading large files much faster:
+- Files of any size are memory-mapped by default, which makes reading large files much faster:
   `DEFAULT_FILE_SIZE_LIMIT_TO_KEEP_IN_MEMORY` is now `Long.MAX_VALUE` instead of 50 MB. Files that reach a lower limit
   set with `setFileSizeLimitToKeepInMemory` are still streamed.
-- `MappedFileReaderAndWriter` supports files larger than 2 GB, which are mapped in sections, does not load the whole
+- `MappedFileAccess` supports files larger than 2 GB, which are mapped in sections, does not load the whole
   file when it is opened, and is faster because it does not request the length of the file after reading each value.
-- `OBJLoader` and `PLYLoader` (ASCII) load files with more vertices than `maxStreamPositions` in a reasonable time when
+- `OBJReader` and `PLYReader` (ASCII) read files with more vertices than `maxStreamPositions` in a reasonable time when
   faces refer to vertices in any order. Before, the file could be read again from the first vertex for each face.
-- `STLLoader` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.
-- `PLYLoader` loads files with elements in any order, such as faces before vertices or unknown elements before them.
-- `OBJLoader` does not apply the first `usemtl` to the faces before it, and does not return an empty chunk when the
+- `STLReader` does not return an empty chunk when the last facet of an ASCII solid fills a chunk.
+- `PLYReader` reads files with elements in any order, such as faces before vertices or unknown elements before them.
+- `OBJReader` does not apply the first `usemtl` to the faces before it, and does not return an empty chunk when the
   material changes before any face is read.
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
-- Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the loaders and
+- Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the readers and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
   public API change.
 - Internal code and test conventions were unified (member order, `final var`, `switch` expressions, Javadoc, Mockito and
@@ -253,35 +261,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   There is no public API change.
 
 - **Incompatible:** the `BinaryWriter` constructors that took an `OutputStream` are replaced by
-  `BinaryWriter(GeometryLoader, File)` and `BinaryWriter(GeometryLoader, File, GeometryWriterListener)`, because the
+  `BinaryWriter(GeometryReader, File)` and `BinaryWriter(GeometryReader, File, GeometryWriterListener)`, because the
   binary file is written with random access. `getStream()` returns `null`. The constructors of `JsonWriter` and
   `GeometryWriter` keep their parameters.
-- `BinaryWriter.VERSION` is now `3`: binary files are written as v3 by default. Binary v2 files still load.
-- `OBJLoader`, `PLYLoader` and `STLLoader` build chunks in buffers that start small and grow, so a high
+- `BinaryWriter.VERSION` is now `3`: binary files are written as v3 by default. Binary v2 files are still read.
+- `OBJReader`, `PLYReader` and `STLReader` build chunks in buffers that start small and grow, so a high
   `maxVerticesInChunk` costs nothing for a small mesh. The default (65535) and the chunks returned are unchanged.
-- `BinaryLoader`: `isValidFile()` followed by `load()` on the same instance now works.
-- `BinaryWriter` throws `IOException` if the output file is the file that its loader reads, and always closes the
-  output and unlocks itself and its loader after a failure.
+- `BinaryReader`: `isValidFile()` followed by `read()` on the same instance now works.
+- `BinaryWriter` throws `IOException` if the output file is the file that its reader reads, and always closes the
+  output and unlocks itself and its reader after a failure.
 
 - `JsonStaging` is renamed `ChunkStaging` (package-private), because glTF shares it. There is no public API change.
 
 ### Fixed
 
-- `OBJLoader` and `PLYLoader` appeared to hang with a face of thousands of vertices, because the time of ear clipping grows with
+- `OBJReader` and `PLYReader` appeared to hang with a face of thousands of vertices, because the time of ear clipping grows with
   the cube of the number of vertices. Faces with more than 512 vertices use constrained Delaunay instead of ear clipping, and
   those with more than 8192 become a fan.
-- `JsonWriter` unlocks itself and its loader when `write()` fails. Before, the writer stayed locked after any failure,
-  and so did the loader when there were chunks left to read. The loader can then load its file again from the start.
-- OBJ files with a `mtllib` next to the file now load when the working directory is another folder.
+- `JsonWriter` unlocks itself and its reader when `write()` fails. Before, the writer stayed locked after any failure,
+  and so did the reader when there were chunks left to read. The reader can then read its file again from the start.
+- OBJ files with a `mtllib` next to the file are now read when the working directory is another folder.
 - PLY polygon faces could overflow a chunk when `allowDuplicateVerticesInChunk` is on.
 - `GeometryWriterListener.onTextureDataProcessed` now receives the texture width. Before, it received the texture
   identifier instead.
-- Text is now decoded as UTF-8 by both file readers (`FileReaderAndWriter` and `MappedFileReaderAndWriter`), so
+- Text is now decoded as UTF-8 by both file readers (`FileAccess` and `MappedFileAccess`), so
   non-ASCII text in OBJ material names and similar fields is no longer corrupted. Other encodings are not supported.
-- PLY files with Windows (CRLF) line endings load correctly. Before, files under the in-memory size limit failed with
-  `LoaderException`, and binary data after a CRLF header was read one byte off in larger ones.
+- PLY files with Windows (CRLF) line endings are read correctly. Before, files under the in-memory size limit failed with
+  `GeometryDataException`, and binary data after a CRLF header was read one byte off in larger ones.
 - Binary v2 files with chunks of more than 65535 vertices were silently corrupted because indices were written in 16
-  bits. The v2 writer now throws `LoaderException` before writing such a chunk (use v3).
+  bits. The v2 writer now throws `GeometryDataException` before writing such a chunk (use v3).
 
 ## [1.7.1] - 2026-11-25
 

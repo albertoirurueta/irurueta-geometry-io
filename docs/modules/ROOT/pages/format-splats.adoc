@@ -1,16 +1,16 @@
 = Gaussian Splat Formats (PLY, SPLAT and SPZ)
-:description: How to load and write 3D Gaussian splats in Java: 3DGS PLY, .splat (SPLATLoader, SPLATWriter) and SPZ (SPZLoader, SPZWriter), the attribute convention, axes, quantisation and limits.
-:keywords: Gaussian splatting, 3DGS, SPLATLoader, SPLATWriter, SPZLoader, SPZWriter, .splat, SPZ, Niantic, spherical harmonics
+:description: How to read and write 3D Gaussian splats in Java: 3DGS PLY, .splat (SPLATReader, SPLATWriter) and SPZ (SPZReader, SPZWriter), the attribute convention, axes, quantisation and limits.
+:keywords: Gaussian splatting, 3DGS, SPLATReader, SPLATWriter, SPZReader, SPZWriter, .splat, SPZ, Niantic, spherical harmonics
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-Gaussian splats are stored in three formats: the 3DGS PLY (read and written by `PLYLoader` and `PLYWriter`, see
-xref:format-ply.adoc[]), `.splat` (`SPLATLoader`, `SPLATWriter`) and SPZ of Niantic (`SPZLoader`, `SPZWriter`). Splats are
+Gaussian splats are stored in three formats: the 3DGS PLY (read and written by `PLYReader` and `PLYWriter`, see
+xref:format-ply.adoc[]), `.splat` (`SPLATReader`, `SPLATWriter`) and SPZ of Niantic (`SPZReader`, `SPZWriter`). Splats are
 point clouds, and the three formats return the same values. What each conversion keeps and loses is in xref:conversion.adoc[].
 
 == The convention: 3DGS PLY
 
-Every loader returns chunks of points with each value as a vertex attribute of 1 component, in the convention of the 3DGS PLY:
+Every reader returns chunks of points with each value as a vertex attribute of 1 component, in the convention of the 3DGS PLY:
 
 * `f_dc_0..2`: the colour as spherical harmonic of degree 0 (`C0 = 0.28209479177387814`).
 * `f_rest_*`: the higher harmonics (all of red, then green, then blue).
@@ -18,8 +18,8 @@ Every loader returns chunks of points with each value as a vertex attribute of 1
 * `scale_0..2`: the natural logarithm of the scale.
 * `rot_0..3`: the normalised quaternion as w, x, y, z.
 
-Positions are in the axes of a 3DGS PLY (RDF: right, down, front). `SPLATLoader` and `SPZLoader` also add 8-bit RGB colours, for
-ordinary point cloud viewers. A 3DGS PLY stays `GeometryFormat.PLY`: it is a PLY file, and `PLYLoader` returns its properties.
+Positions are in the axes of a 3DGS PLY (RDF: right, down, front). `SPLATReader` and `SPZReader` also add 8-bit RGB colours, for
+ordinary point cloud viewers. A 3DGS PLY stays `GeometryFormat.PLY`: it is a PLY file, and `PLYReader` returns its properties.
 
 [cols="1,2,2,2", options="header"]
 |===
@@ -35,44 +35,44 @@ ordinary point cloud viewers. A 3DGS PLY stays `GeometryFormat.PLY`: it is a PLY
 
 An alpha of 0 or 255 would give an infinite logit, so it is read as 0.25 / 255 or 254.75 / 255, which is written back as the same byte.
 
-== Loading
+== Reading
 
 [source,java]
 ----
-final var loader = new SPZLoader(new File("scene.spz")); // or SPLATLoader for .splat
-final var it = loader.load();
+final var reader = new SPZReader(new File("scene.spz")); // or SPLATReader for .splat
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     for (final var attribute : chunk.getAttributes()) {
         // f_dc_0, f_dc_1, f_dc_2, opacity, scale_0..2, rot_0..3 and, in SPZ, f_rest_*
     }
 }
-final int degree = loader.getHarmonicsDegree();
-final boolean antialiased = loader.isAntialiased();
+final int degree = reader.getHarmonicsDegree();
+final boolean antialiased = reader.isAntialiased();
 ----
 
-Both loaders have the same eight constructors as `STLLoader`.
+Both readers have the same eight constructors as `STLReader`.
 
 === Detection
 
 A `.splat` file has no magic number: it is detected by its extension and a length that is a non-zero multiple of 32 (a file of
-another length is a `LoaderException` when loaded). SPZ is a gzip file whose content starts with `NGSP`. The values of the formats
+another length is a `GeometryDataException` when read). SPZ is a gzip file whose content starts with `NGSP`. The values of the formats
 are `GeometryFormat.SPLAT` and `GeometryFormat.SPZ`.
 
 === SPZ versions
 
-Versions 1 to 3 are read. Version 4 (ZSTD) is rejected with a `LoaderException` that says so. The SPZ header has the number of
+Versions 1 to 3 are read. Version 4 (ZSTD) is rejected with a `GeometryDataException` that says so. The SPZ header has the number of
 points, the degree of the harmonics (0 to 4: 0, 9, 24, 45 or 72 values), the fractional bits and the flags (antialiased,
-extensions); extensions are skipped. The file is decompressed to a temporary file, deleted when loading ends.
+extensions); extensions are skipped. The file is decompressed to a temporary file, deleted when reading ends.
 
 == Writing
 
 [source,java]
 ----
-final var splat = new SPLATWriter(GeometryLoader.create(new File("scene.ply")), new File("scene.splat"));
+final var splat = new SPLATWriter(GeometryReader.create(new File("scene.ply")), new File("scene.splat"));
 splat.write();
 
-final var spz = new SPZWriter(GeometryLoader.create(new File("scene.ply")), new File("scene.spz"));
+final var spz = new SPZWriter(GeometryReader.create(new File("scene.ply")), new File("scene.spz"));
 spz.setVersion(SPZWriter.SPZVersion.V3); // V2 or V3 (the default)
 spz.setAntialiased(false);
 spz.write();
@@ -96,4 +96,4 @@ xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific a
 
 == Related classes
 
-* `SPLATLoader`, `SPLATWriter`, `SPZLoader`, `SPZWriter`, `SPZWriter.SPZVersion`, `GeometryFormat.SPLAT`, `GeometryFormat.SPZ`.
+* `SPLATReader`, `SPLATWriter`, `SPZReader`, `SPZWriter`, `SPZWriter.SPZVersion`, `GeometryFormat.SPLAT`, `GeometryFormat.SPZ`.

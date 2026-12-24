@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
@@ -117,7 +117,7 @@ public final class IndexedChunkBuilder<K> {
     private long returnedPrimitives;
 
     /**
-     * Indicates whether the readers of the stagings have been opened.
+     * Indicates whether the file accesses to the stagings have been opened.
      */
     private boolean opened;
 
@@ -182,10 +182,10 @@ public final class IndexedChunkBuilder<K> {
      * @param mesh        mesh to be read, whose arrays and primitives must stay available.
      * @param materials   gives the material of the key of a group, which can be {@code null}.
      * @param maxVertices maximum number of vertices of a chunk.
-     * @throws LoaderException if the limit cannot hold a primitive of the mesh.
+     * @throws GeometryDataException if the limit cannot hold a primitive of the mesh.
      */
     public IndexedChunkBuilder(final StagedMesh<K> mesh, final Function<K, Material> materials, final int maxVertices)
-            throws LoaderException {
+            throws GeometryDataException {
         this.mesh = mesh;
         this.materials = materials;
         this.maxVertices = maxVertices;
@@ -197,7 +197,7 @@ public final class IndexedChunkBuilder<K> {
         var total = 0L;
         for (final var group : groups) {
             if (maxVertices < group.type().getCorners()) {
-                throw new LoaderException("The limit of vertices cannot hold a primitive");
+                throw new GeometryDataException("The limit of vertices cannot hold a primitive");
             }
             for (final var count : group.counts()) {
                 total += count;
@@ -247,9 +247,9 @@ public final class IndexedChunkBuilder<K> {
      * coordinates, colors, attributes and bounds.
      * @throws NoSuchElementException if there are no more chunks.
      * @throws IOException            if an I/O error occurs.
-     * @throws LoaderException        if the staged data cannot be read.
+     * @throws GeometryDataException  if the staged data cannot be read.
      */
-    public DataChunk next() throws IOException, LoaderException {
+    public DataChunk next() throws IOException, GeometryDataException {
         if (!hasNext()) {
             throw new NoSuchElementException();
         }
@@ -337,7 +337,7 @@ public final class IndexedChunkBuilder<K> {
     }
 
     /**
-     * Opens the readers of the stagings, once.
+     * Opens the file accesses to the stagings, once.
      *
      * @throws IOException if a file cannot be opened.
      */
@@ -345,10 +345,10 @@ public final class IndexedChunkBuilder<K> {
         if (opened) {
             return;
         }
-        mesh.getPrimitives().openReader();
-        mesh.getPositions().staging().openReader();
+        mesh.getPrimitives().openFileAccess();
+        mesh.getPositions().staging().openFileAccess();
         for (final var array : allArrays(mesh)) {
-            array.staging().openReader();
+            array.staging().openFileAccess();
         }
         opened = true;
     }
@@ -368,10 +368,10 @@ public final class IndexedChunkBuilder<K> {
      * Reads more primitives if the buffer is exhausted.
      *
      * @return true if there is a primitive in the buffer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
-    private boolean hasMore() throws IOException, LoaderException {
+    private boolean hasMore() throws IOException, GeometryDataException {
         if (bufferPosition < bufferCount) {
             return true;
         }
@@ -398,10 +398,10 @@ public final class IndexedChunkBuilder<K> {
      *
      * @param primitive destination.
      * @return false if there are no more primitives in the group.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
-    private boolean peek(final int[] primitive) throws IOException, LoaderException {
+    private boolean peek(final int[] primitive) throws IOException, GeometryDataException {
         if (!hasMore()) {
             return false;
         }
@@ -416,9 +416,9 @@ public final class IndexedChunkBuilder<K> {
      * @param corners   number of corners.
      * @param points    true if corners are never shared.
      * @return false if the chunk is full.
-     * @throws LoaderException if the chunk cannot grow.
+     * @throws GeometryDataException if the chunk cannot grow.
      */
-    private boolean add(final int[] primitive, final int corners, final boolean points) throws LoaderException {
+    private boolean add(final int[] primitive, final int corners, final boolean points) throws GeometryDataException {
         final var cornerInts = mesh.getCornerInts();
         var needed = 0;
         if (points) {
@@ -449,9 +449,9 @@ public final class IndexedChunkBuilder<K> {
      * @param primitive integers of the corners.
      * @param offset    position of the corner.
      * @return vertex.
-     * @throws LoaderException if the chunk cannot grow.
+     * @throws GeometryDataException if the chunk cannot grow.
      */
-    private int vertexOf(final int[] primitive, final int offset) throws LoaderException {
+    private int vertexOf(final int[] primitive, final int offset) throws GeometryDataException {
         final var found = find(primitive, offset);
         return found >= 0 ? found : addVertex(primitive, offset);
     }
@@ -535,9 +535,9 @@ public final class IndexedChunkBuilder<K> {
      * @param primitive integers of the corners.
      * @param offset    position of the corner.
      * @return new vertex.
-     * @throws LoaderException if the chunk cannot grow.
+     * @throws GeometryDataException if the chunk cannot grow.
      */
-    private int addVertex(final int[] primitive, final int offset) throws LoaderException {
+    private int addVertex(final int[] primitive, final int offset) throws GeometryDataException {
         if ((vertexCount + 1L) * slots.length > tuples.length) {
             final var capacity = ChunkArrays.grow(tuples.length / slots.length, vertexCount + 1L, maxVertices);
             tuples = Arrays.copyOf(tuples, capacity * slots.length);
@@ -582,9 +582,9 @@ public final class IndexedChunkBuilder<K> {
      * Makes room for the indices of a primitive.
      *
      * @param extra number of indices to add.
-     * @throws LoaderException if the array cannot grow.
+     * @throws GeometryDataException if the array cannot grow.
      */
-    private void ensureCapacity(final int extra) throws LoaderException {
+    private void ensureCapacity(final int extra) throws GeometryDataException {
         if (indexCount + extra > indices.length) {
             final var capacity = ChunkArrays.grow(indices.length, indexCount + (long) extra,
                     ChunkArrays.MAX_ARRAY_LENGTH);
@@ -623,11 +623,11 @@ public final class IndexedChunkBuilder<K> {
      * @param group  group of the chunk.
      * @param points true if the chunk is made of points.
      * @return chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staged data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
      */
     private DataChunk buildChunk(final PrimitiveGroup<K> group, final boolean points)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var chunk = new DataChunk();
         final var type = switch (group.type()) {
             case POINT -> PrimitiveType.POINTS;
@@ -675,10 +675,11 @@ public final class IndexedChunkBuilder<K> {
      * @param array      array.
      * @param components number of floats of each element.
      * @return values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
-    private float[] readFloats(final StagedArray array, final int components) throws IOException, LoaderException {
+    private float[] readFloats(final StagedArray array, final int components)
+            throws IOException, GeometryDataException {
         final var result = new float[vertexCount * components];
         StagedGather.gather(array.offset(), elementsOf(array), vertexCount, components * Float.BYTES, components,
                 array.staging()::readFloats, result);
@@ -689,10 +690,10 @@ public final class IndexedChunkBuilder<K> {
      * Reads the positions of the vertices and sets them with their bounds.
      *
      * @param chunk chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
-    private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
         final var positions = mesh.getPositions();
         final var elements = new int[vertexCount];
         for (var v = 0; v < vertexCount; v++) {

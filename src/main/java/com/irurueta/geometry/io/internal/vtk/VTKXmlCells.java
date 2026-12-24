@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.vtk;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import java.io.IOException;
@@ -27,8 +27,8 @@ import java.util.Arrays;
  * offsets (the end of each cell in the connectivity). The array that comes first is staged in a temporary file, and
  * when the second one arrives, its values are combined with the first as they are received, so memory does not
  * depend on the number of cells. Offsets are 64-bit, since they may exceed {@link Integer#MAX_VALUE} when there are
- * many cells, while the indices of the points are 32-bit. Each cell is given to a {@link MeshStager}: points, segments of poly-lines,
- * polygons and triangles of strips (with alternating winding).
+ * many cells, while the indices of the points are 32-bit. Each cell is given to a {@link MeshStager}: points, segments
+ * of poly-lines, polygons and triangles of strips (with alternating winding).
  */
 final class VTKXmlCells implements AutoCloseable {
 
@@ -172,10 +172,10 @@ final class VTKXmlCells implements AutoCloseable {
      * Gets the sink of the connectivity array.
      *
      * @return sink.
-     * @throws IOException     if a temporary file cannot be created.
-     * @throws LoaderException if the connectivity was already given, or the offsets are not valid.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the connectivity was already given, or the offsets are not valid.
      */
-    VTKXmlDecoder.Sink connectivity() throws IOException, LoaderException {
+    VTKXmlDecoder.Sink connectivity() throws IOException, GeometryDataException {
         return sinkOf(Part.CONNECTIVITY);
     }
 
@@ -183,21 +183,21 @@ final class VTKXmlCells implements AutoCloseable {
      * Gets the sink of the offsets array.
      *
      * @return sink.
-     * @throws IOException     if a temporary file cannot be created.
-     * @throws LoaderException if the offsets were already given, or the connectivity is not valid.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the offsets were already given, or the connectivity is not valid.
      */
-    VTKXmlDecoder.Sink offsets() throws IOException, LoaderException {
+    VTKXmlDecoder.Sink offsets() throws IOException, GeometryDataException {
         return sinkOf(Part.OFFSETS);
     }
 
     /**
      * Finishes the section.
      *
-     * @throws LoaderException if one array was given without the other, unless it is empty.
+     * @throws GeometryDataException if one array was given without the other, unless it is empty.
      */
-    void finish() throws LoaderException {
+    void finish() throws GeometryDataException {
         if (heldPart != null && !combined && heldCount > 0) {
-            throw new LoaderException("the cells have " + (heldPart == Part.CONNECTIVITY ? "connectivity but no "
+            throw new GeometryDataException("the cells have " + (heldPart == Part.CONNECTIVITY ? "connectivity but no "
                     + OFFSETS_LABEL : OFFSETS_LABEL + " but no connectivity"));
         }
         close();
@@ -208,19 +208,19 @@ final class VTKXmlCells implements AutoCloseable {
      *
      * @param part array.
      * @return sink.
-     * @throws IOException     if a temporary file cannot be created.
-     * @throws LoaderException if the array was already given, or the staged array is not valid.
+     * @throws IOException           if a temporary file cannot be created.
+     * @throws GeometryDataException if the array was already given, or the staged array is not valid.
      */
-    private VTKXmlDecoder.Sink sinkOf(final Part part) throws IOException, LoaderException {
+    private VTKXmlDecoder.Sink sinkOf(final Part part) throws IOException, GeometryDataException {
         if (heldPart == part || combined) {
-            throw new LoaderException("duplicated " + part.label + OF_THE_CELLS);
+            throw new GeometryDataException("duplicated " + part.label + OF_THE_CELLS);
         }
         if (heldPart == null) {
             held = new ChunkStaging();
             held.begin();
             return new Staging(part);
         }
-        held.openReader();
+        held.openFileAccess();
         return part == Part.OFFSETS ? new LiveOffsets() : new LiveConnectivity();
     }
 
@@ -229,11 +229,11 @@ final class VTKXmlCells implements AutoCloseable {
      *
      * @param value value.
      * @return the offset.
-     * @throws LoaderException if the value is not an integer from 0 to the maximum of a {@code long}.
+     * @throws GeometryDataException if the value is not an integer from 0 to the maximum of a {@code long}.
      */
-    private static long toOffset(final double value) throws LoaderException {
+    private static long toOffset(final double value) throws GeometryDataException {
         if (!(value >= 0 && value < Long.MAX_VALUE) || value != Math.rint(value)) {
-            throw new LoaderException("invalid offset of a cell: " + value);
+            throw new GeometryDataException("invalid offset of a cell: " + value);
         }
         return (long) value;
     }
@@ -243,11 +243,11 @@ final class VTKXmlCells implements AutoCloseable {
      *
      * @param value value.
      * @return the index.
-     * @throws LoaderException if the value is not an integer from 0 to the maximum of an {@code int}.
+     * @throws GeometryDataException if the value is not an integer from 0 to the maximum of an {@code int}.
      */
-    private static int toIndex(final double value) throws LoaderException {
+    private static int toIndex(final double value) throws GeometryDataException {
         if (!(value >= 0 && value <= Integer.MAX_VALUE) || value != Math.rint(value)) {
-            throw new LoaderException("invalid index of a cell: " + value);
+            throw new GeometryDataException("invalid index of a cell: " + value);
         }
         return (int) value;
     }
@@ -306,17 +306,17 @@ final class VTKXmlCells implements AutoCloseable {
      *
      * @return the exception.
      */
-    private static LoaderException tooLarge() {
-        return new LoaderException("a cell has more than " + MAX_CELL_CORNERS + " corners");
+    private static GeometryDataException tooLarge() {
+        return new GeometryDataException("a cell has more than " + MAX_CELL_CORNERS + " corners");
     }
 
     /**
      * Makes room for one more corner of the cell being built.
      *
      * @param n number of corners already in the cell.
-     * @throws LoaderException if the cell would be too large.
+     * @throws GeometryDataException if the cell would be too large.
      */
-    private void reserveCorner(final int n) throws LoaderException {
+    private void reserveCorner(final int n) throws GeometryDataException {
         if (n >= MAX_CELL_CORNERS) {
             throw tooLarge();
         }
@@ -395,9 +395,9 @@ final class VTKXmlCells implements AutoCloseable {
         }
 
         @Override
-        public void value(final double value) throws IOException, LoaderException {
+        public void value(final double value) throws IOException, GeometryDataException {
             if (part == Part.OFFSETS) {
-                VTKLegacyReader.putOffset(held, toOffset(value));
+                VTKLegacyParser.putOffset(held, toOffset(value));
             } else {
                 held.putInt(toIndex(value));
             }
@@ -435,10 +435,10 @@ final class VTKXmlCells implements AutoCloseable {
          * Gets the next value.
          *
          * @return value.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends early.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends early.
          */
-        int next() throws IOException, LoaderException {
+        int next() throws IOException, GeometryDataException {
             if (position == window.length) {
                 final var n = (int) Math.min(WINDOW, heldCount - fetched);
                 window = held.readInts(fetched * INDEX_BYTES, INDEX_BYTES, n);
@@ -482,13 +482,13 @@ final class VTKXmlCells implements AutoCloseable {
          * Gets the next value.
          *
          * @return value.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file ends early.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file ends early.
          */
-        long next() throws IOException, LoaderException {
+        long next() throws IOException, GeometryDataException {
             if (position == window.length) {
                 final var n = (int) Math.min(WINDOW, heldCount - fetched);
-                window = VTKLegacyReader.readOffsets(held, fetched, n);
+                window = VTKLegacyParser.readOffsets(held, fetched, n);
                 fetched += n;
                 position = 0;
             }
@@ -512,10 +512,10 @@ final class VTKXmlCells implements AutoCloseable {
         private long previous;
 
         @Override
-        public void value(final double value) throws IOException, LoaderException {
+        public void value(final double value) throws IOException, GeometryDataException {
             final var offset = toOffset(value);
             if (offset < previous || offset > heldCount) {
-                throw new LoaderException("invalid offset " + offset + OF_THE_CELLS);
+                throw new GeometryDataException("invalid offset " + offset + OF_THE_CELLS);
             }
             if (offset - previous > MAX_CELL_CORNERS) {
                 throw tooLarge();
@@ -532,9 +532,10 @@ final class VTKXmlCells implements AutoCloseable {
         }
 
         @Override
-        public void end() throws LoaderException {
+        public void end() throws GeometryDataException {
             if (previous != heldCount) {
-                throw new LoaderException("the offsets of the cells end at " + previous + " but the connectivity has "
+                throw new GeometryDataException("the offsets of the cells end at " + previous
+                        + " but the connectivity has "
                         + heldCount + " indices");
             }
             combined = true;
@@ -579,18 +580,18 @@ final class VTKXmlCells implements AutoCloseable {
         /**
          * Constructor.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the offsets are not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the offsets are not valid.
          */
-        LiveConnectivity() throws IOException, LoaderException {
+        LiveConnectivity() throws IOException, GeometryDataException {
             advance();
             drain();
         }
 
         @Override
-        public void value(final double value) throws IOException, LoaderException {
+        public void value(final double value) throws IOException, GeometryDataException {
             if (exhausted) {
-                throw new LoaderException("the connectivity of the cells is longer than their offsets");
+                throw new GeometryDataException("the connectivity of the cells is longer than their offsets");
             }
             reserveCorner(length);
             cell[length++] = toIndex(value);
@@ -599,9 +600,9 @@ final class VTKXmlCells implements AutoCloseable {
         }
 
         @Override
-        public void end() throws LoaderException {
+        public void end() throws GeometryDataException {
             if (!exhausted) {
-                throw new LoaderException("the offsets of the cells are beyond their connectivity");
+                throw new GeometryDataException("the offsets of the cells are beyond their connectivity");
             }
             combined = true;
         }
@@ -609,14 +610,14 @@ final class VTKXmlCells implements AutoCloseable {
         /**
          * Reads the next offset.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if offsets decrease.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if offsets decrease.
          */
-        private void advance() throws IOException, LoaderException {
+        private void advance() throws IOException, GeometryDataException {
             if (cursor.hasNext()) {
                 nextOffset = cursor.next();
                 if (nextOffset < previous) {
-                    throw new LoaderException("the offsets of the cells decrease");
+                    throw new GeometryDataException("the offsets of the cells decrease");
                 }
                 previous = nextOffset;
             } else {
@@ -627,10 +628,10 @@ final class VTKXmlCells implements AutoCloseable {
         /**
          * Emits the cells that end at the indices received.
          *
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if offsets decrease.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if offsets decrease.
          */
-        private void drain() throws IOException, LoaderException {
+        private void drain() throws IOException, GeometryDataException {
             while (!exhausted && nextOffset == fed) {
                 emit(length);
                 length = 0;

@@ -150,11 +150,11 @@ class PLYWriterTest {
      */
     @Test
     void constructor_whenFile_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var output = tempDir.resolve("out.ply").toFile();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new PLYWriter(loader, output, listener);
+        final var writer = new PLYWriter(reader, output, listener);
 
         assertSame(output, writer.getFile());
         assertNull(writer.getStream());
@@ -168,7 +168,7 @@ class PLYWriterTest {
         assertEquals(PLYStorageMode.PLY_LITTLE_ENDIAN, PLYWriter.DEFAULT_STORAGE_MODE);
         assertEquals(PLYTextureCoordinateNames.U_V, PLYWriter.DEFAULT_TEXTURE_COORDINATE_NAMES);
         assertTrue(PLYWriter.DEFAULT_TEXTURE_COPY_ENABLED);
-        assertNull(new PLYWriter(loader, output).getListener());
+        assertNull(new PLYWriter(reader, output).getListener());
     }
 
     /**
@@ -176,29 +176,29 @@ class PLYWriterTest {
      */
     @Test
     void constructor_whenStream_hasDefaults() {
-        final var loader = mock(GeometryLoader.class);
+        final var reader = mock(GeometryReader.class);
         final var out = new ByteArrayOutputStream();
         final var listener = mock(GeometryWriterListener.class);
 
-        final var writer = new PLYWriter(loader, out, listener);
+        final var writer = new PLYWriter(reader, out, listener);
 
         assertNull(writer.getFile());
         assertSame(out, writer.getStream());
         assertSame(listener, writer.getListener());
         assertTrue(writer.isReady());
-        assertNull(new PLYWriter(loader, out).getListener());
+        assertNull(new PLYWriter(reader, out).getListener());
     }
 
     /**
-     * Checks that a writer is not ready without a loader or an output.
+     * Checks that a writer is not ready without a reader or an output.
      */
     @Test
-    void isReady_whenLoaderOrOutputMissing_returnsFalse() {
-        final var loader = mock(GeometryLoader.class);
+    void isReady_whenReaderOrOutputMissing_returnsFalse() {
+        final var reader = mock(GeometryReader.class);
 
         assertFalse(new PLYWriter(null, new ByteArrayOutputStream()).isReady());
-        assertFalse(new PLYWriter(loader, (File) null).isReady());
-        assertFalse(new PLYWriter(loader, (ByteArrayOutputStream) null).isReady());
+        assertFalse(new PLYWriter(reader, (File) null).isReady());
+        assertFalse(new PLYWriter(reader, (ByteArrayOutputStream) null).isReady());
     }
 
     /**
@@ -206,7 +206,7 @@ class PLYWriterTest {
      */
     @Test
     void write_whenNotReady_throwsNotReadyException() {
-        final var writer = new PLYWriter(mock(GeometryLoader.class), (File) null);
+        final var writer = new PLYWriter(mock(GeometryReader.class), (File) null);
 
         assertThrows(NotReadyException.class, writer::write);
     }
@@ -218,7 +218,7 @@ class PLYWriterTest {
      */
     @Test
     void setters_whenUnlocked_storeValues() throws LockedException {
-        final var writer = new PLYWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
         final var folder = tempDir.toFile();
 
         writer.setStorageMode(PLYStorageMode.PLY_ASCII);
@@ -237,7 +237,7 @@ class PLYWriterTest {
      */
     @Test
     void setters_whenNull_throwsIllegalArgumentException() {
-        final var writer = new PLYWriter(mock(GeometryLoader.class), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(mock(GeometryReader.class), new ByteArrayOutputStream());
 
         assertThrows(IllegalArgumentException.class, () -> writer.setStorageMode(null));
         assertThrows(IllegalArgumentException.class, () -> writer.setTextureCoordinateNames(null));
@@ -267,7 +267,7 @@ class PLYWriterTest {
             }
             return null;
         }).when(listener).onWriteStart(any());
-        final var writer = new PLYWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream(), listener);
+        final var writer = new PLYWriter(createReader(triangle(0.0f)), new ByteArrayOutputStream(), listener);
 
         writer.write();
 
@@ -316,7 +316,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that every property of triangles is read back by the PLY loader.
+     * Checks that every property of triangles is read back by the PLY reader.
      *
      * @param mode storage mode.
      * @throws Exception if writing or reading fails.
@@ -332,15 +332,15 @@ class PLYWriterTest {
         chunk.addVertexAttribute(new VertexAttribute("temp", 1, new float[]{1.5f, 2.5f, 3.5f}));
         chunk.addVertexAttribute(new VertexAttribute("pair", 2, new float[]{1, 2, 3, 4, 5, 6}));
         final var file = tempDir.resolve("out.ply").toFile();
-        final var writer = new PLYWriter(createLoader(chunk), file);
+        final var writer = new PLYWriter(createReader(chunk), file);
         writer.setStorageMode(mode);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var loaded = load(file);
-        assertEquals(1, loaded.size());
-        final var result = loaded.getFirst();
+        final var chunks = read(file);
+        assertEquals(1, chunks.size());
+        final var result = chunks.getFirst();
         assertArrayEquals(chunk.getVerticesCoordinatesData(), result.getVerticesCoordinatesData());
         assertArrayEquals(chunk.getNormalsData(), result.getNormalsData());
         assertArrayEquals(chunk.getColorData(), result.getColorData());
@@ -370,15 +370,15 @@ class PLYWriterTest {
         chunk.setVerticesCoordinatesData(coords);
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         final var file = tempDir.resolve("random.ply").toFile();
-        final var writer = new PLYWriter(createLoader(chunk), file);
+        final var writer = new PLYWriter(createReader(chunk), file);
         writer.setStorageMode(mode);
 
         writer.write();
 
         final var read = new ArrayList<Float>();
-        for (final var loaded : load(file)) {
-            final var indices = loaded.getIndicesData();
-            final var values = loaded.getVerticesCoordinatesData();
+        for (final var resultChunk : read(file)) {
+            final var indices = resultChunk.getIndicesData();
+            final var values = resultChunk.getVerticesCoordinatesData();
             for (final var index : indices) {
                 for (var k = 0; k < XYZ; k++) {
                     read.add(values[index * XYZ + k]);
@@ -413,9 +413,9 @@ class PLYWriterTest {
         }
         final var file = tempDir.resolve("two.ply").toFile();
         Files.write(file.toPath(), bytes);
-        final var loaded = load(file);
+        final var chunks = read(file);
         var triangles = 0;
-        for (final var chunk : loaded) {
+        for (final var chunk : chunks) {
             triangles += chunk.getIndicesData().length / XYZ;
         }
         assertEquals(2, triangles);
@@ -439,7 +439,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that lines are written as edges and read back when the loader enables them.
+     * Checks that lines are written as edges and read back when the reader enables them.
      *
      * @param mode storage mode.
      * @throws Exception if writing or reading fails.
@@ -452,13 +452,13 @@ class PLYWriterTest {
         lines.setIndicesData(new int[]{0, 1, 1, 2});
         lines.setPrimitiveType(PrimitiveType.LINES);
         final var file = tempDir.resolve("lines.ply").toFile();
-        final var writer = new PLYWriter(createLoader(triangle(5.0f), lines), file);
+        final var writer = new PLYWriter(createReader(triangle(5.0f), lines), file);
         writer.setStorageMode(mode);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var edges = load(file).stream().filter(c -> c.getPrimitiveType() == PrimitiveType.LINES).toList();
+        final var edges = read(file).stream().filter(c -> c.getPrimitiveType() == PrimitiveType.LINES).toList();
         assertEquals(1, edges.size());
         assertEquals(RGBA, edges.getFirst().getIndicesData().length);
     }
@@ -476,15 +476,15 @@ class PLYWriterTest {
         points.setVerticesCoordinatesData(new float[]{0, 0, 0, 1, 0, 0, 1, 1, 0});
         points.setPrimitiveType(PrimitiveType.POINTS);
         final var file = tempDir.resolve("points.ply").toFile();
-        final var writer = new PLYWriter(createLoader(points), file);
+        final var writer = new PLYWriter(createReader(points), file);
         writer.setStorageMode(mode);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var loaded = load(file);
-        assertEquals(1, loaded.size());
-        assertEquals(XYZ * XYZ, loaded.getFirst().getVerticesCoordinatesData().length);
+        final var chunks = read(file);
+        assertEquals(1, chunks.size());
+        assertEquals(XYZ * XYZ, chunks.getFirst().getVerticesCoordinatesData().length);
     }
 
     /**
@@ -497,7 +497,7 @@ class PLYWriterTest {
         final var points = new DataChunk();
         points.setVerticesCoordinatesData(new float[]{0, 0, 0});
         points.setPrimitiveType(PrimitiveType.POINTS);
-        final var writer = new PLYWriter(createLoader(triangle(0.0f), points), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(createReader(triangle(0.0f), points), new ByteArrayOutputStream());
 
         writer.write();
 
@@ -515,9 +515,9 @@ class PLYWriterTest {
         final var matrix = Matrix.identity(MATRIX_SIZE, MATRIX_SIZE);
         matrix.setElementAt(0, MATRIX_SIZE - 1, TRANSLATION_X);
         chunk.setTransform(new ProjectiveTransformation3D(matrix));
-        final var writer = new PLYWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(createReader(chunk), new ByteArrayOutputStream());
         final var out = new ByteArrayOutputStream();
-        final var asciiWriter = new PLYWriter(createLoader(chunk), out);
+        final var asciiWriter = new PLYWriter(createReader(chunk), out);
         asciiWriter.setStorageMode(PLYStorageMode.PLY_ASCII);
 
         writer.write();
@@ -542,7 +542,7 @@ class PLYWriterTest {
         first.addVertexAttribute(new VertexAttribute("w", 1, new float[]{1, 2, 3}));
         final var second = triangle(1.0f);
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(first, second), out);
+        final var writer = new PLYWriter(createReader(first, second), out);
         writer.setStorageMode(PLYStorageMode.PLY_ASCII);
 
         writer.write();
@@ -566,7 +566,7 @@ class PLYWriterTest {
         final var chunk = triangle(0.0f);
         chunk.setTextureCoordinatesData(new float[]{0, 0, 1, 0, 0, 1});
         final var file = tempDir.resolve("uv.ply").toFile();
-        final var writer = new PLYWriter(createLoader(chunk), file);
+        final var writer = new PLYWriter(createReader(chunk), file);
         writer.setTextureCoordinateNames(names);
 
         writer.write();
@@ -574,7 +574,7 @@ class PLYWriterTest {
         final var header = headerOf(Files.readAllBytes(file.toPath()));
         assertTrue(header.contains("property float " + names.getHorizontalName() + "\n"));
         assertTrue(header.contains("property float " + names.getVerticalName() + "\n"));
-        assertArrayEquals(chunk.getTextureCoordinatesData(), load(file).getFirst().getTextureCoordinatesData());
+        assertArrayEquals(chunk.getTextureCoordinatesData(), read(file).getFirst().getTextureCoordinatesData());
     }
 
     /**
@@ -609,7 +609,7 @@ class PLYWriterTest {
         final var second = textured("b.png", 5.0f);
         final var third = textured("a.png", 9.0f);
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(first, second, third), out);
+        final var writer = new PLYWriter(createReader(first, second, third), out);
         writer.setStorageMode(PLYStorageMode.PLY_ASCII);
 
         writer.write();
@@ -633,7 +633,7 @@ class PLYWriterTest {
         final var bytes = writeToStream(mode, textured("a.png", 0.0f), triangle(1.0f), textured("a.png", 2.0f));
         final var file = Files.write(tempDir.resolve("mixed.ply"), bytes).toFile();
 
-        final var chunks = load(file);
+        final var chunks = read(file);
 
         assertTrue(headerOf(bytes).contains("property int texnumber\n"));
         assertEquals(List.of(true, false, true), chunks.stream().map(DataChunk::isMaterialAvailable).toList());
@@ -654,10 +654,10 @@ class PLYWriterTest {
             return null;
         }).when(listener).onChunkAvailable(any(), any());
 
-        new PLYWriter(createLoader(textured("a.png", 0.0f)), out, listener).write();
+        new PLYWriter(createReader(textured("a.png", 0.0f)), out, listener).write();
 
         verify(listener).onChunkAvailable(any(), any());
-        assertTrue(load(out).getFirst().isMaterialAvailable());
+        assertTrue(read(out).getFirst().isMaterialAvailable());
     }
 
     /**
@@ -672,19 +672,19 @@ class PLYWriterTest {
         lines.setIndicesData(new int[]{0, 1, 1, 2});
         lines.setPrimitiveType(PrimitiveType.LINES);
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(triangle(2.0f), lines), out);
+        final var writer = new PLYWriter(createReader(triangle(2.0f), lines), out);
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
         assertFalse(headerOf(out.toByteArray()).contains("TextureFile"));
-        final var chunks = load(Files.write(tempDir.resolve("lines.ply"), out.toByteArray()).toFile());
+        final var chunks = read(Files.write(tempDir.resolve("lines.ply"), out.toByteArray()).toFile());
         assertTrue(chunks.stream().noneMatch(DataChunk::isMaterialAvailable));
     }
 
     /**
      * Checks that a point cloud whose points do not share one texture reports textures as lost and declares none,
-     * because points cannot refer to a texture and loaders would give the first one to all of them.
+     * because points cannot refer to a texture and readers would give the first one to all of them.
      *
      * @param otherTexture texture of the second chunk, or empty for none.
      * @throws Exception if writing or reading fails.
@@ -696,13 +696,13 @@ class PLYWriterTest {
         final var first = points(textured("a.png", 0.0f));
         final var second = points(otherTexture.isEmpty() ? triangle(2.0f) : textured(otherTexture, 2.0f));
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(first, second), out);
+        final var writer = new PLYWriter(createReader(first, second), out);
 
         writer.write();
 
         assertEquals(EnumSet.of(GeometryFeature.TEXTURES), writer.getLostFeatures());
         assertFalse(headerOf(out.toByteArray()).contains("TextureFile"));
-        final var chunks = load(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
+        final var chunks = read(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
         assertTrue(chunks.stream().noneMatch(DataChunk::isMaterialAvailable));
     }
 
@@ -714,13 +714,13 @@ class PLYWriterTest {
     @Test
     void write_whenPointsShareTexture_keepsIt() throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(points(textured("a.png", 0.0f)),
+        final var writer = new PLYWriter(createReader(points(textured("a.png", 0.0f)),
                 points(textured("a.png", 2.0f))), out);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var chunks = load(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
+        final var chunks = read(Files.write(tempDir.resolve("points.ply"), out.toByteArray()).toFile());
         assertTrue(chunks.stream().allMatch(DataChunk::isMaterialAvailable));
     }
 
@@ -755,7 +755,7 @@ class PLYWriterTest {
         material.setDoubleSided(true);
         chunk.setMaterial(material);
         final var listener = mock(GeometryWriterListener.class);
-        final var writer = new PLYWriter(createLoader(chunk), new ByteArrayOutputStream(), listener);
+        final var writer = new PLYWriter(createReader(chunk), new ByteArrayOutputStream(), listener);
 
         writer.write();
 
@@ -780,7 +780,7 @@ class PLYWriterTest {
         final var material = new Material();
         material.setDiffuseTextureMap(new Texture(TRIANGLE));
         chunk.setMaterial(material);
-        final var writer = new PLYWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(createReader(chunk), new ByteArrayOutputStream());
 
         writer.write();
 
@@ -798,7 +798,7 @@ class PLYWriterTest {
         final var chunk = triangle(0.0f);
         chunk.setName("group");
         final var output = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(chunk), output);
+        final var writer = new PLYWriter(createReader(chunk), output);
         writer.setStrict(true);
         writer.setTemporaryFolder(folder.toFile());
 
@@ -820,7 +820,7 @@ class PLYWriterTest {
     @Test
     void write_whenSuccessful_deletesTemporaryFile() throws Exception {
         final var folder = Files.createDirectory(tempDir.resolve("staging"));
-        final var writer = new PLYWriter(createLoader(triangle(0.0f)), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(createReader(triangle(0.0f)), new ByteArrayOutputStream());
         writer.setTemporaryFolder(folder.toFile());
 
         writer.write();
@@ -831,19 +831,19 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that the temporary file is deleted and the writer unlocked when the loader fails.
+     * Checks that the temporary file is deleted and the writer unlocked when the reader fails.
      *
      * @throws Exception if writing fails unexpectedly.
      */
     @Test
-    void write_whenLoaderFails_deletesTemporaryFileAndUnlocks() throws Exception {
+    void write_whenReaderFails_deletesTemporaryFileAndUnlocks() throws Exception {
         final var folder = Files.createDirectory(tempDir.resolve("staging"));
-        final var loader = mock(GeometryLoader.class);
-        doThrow(new LoaderException()).when(loader).load();
-        final var writer = new PLYWriter(loader, new ByteArrayOutputStream());
+        final var reader = mock(GeometryReader.class);
+        doThrow(new GeometryDataException()).when(reader).read();
+        final var writer = new PLYWriter(reader, new ByteArrayOutputStream());
         writer.setTemporaryFolder(folder.toFile());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
 
         assertFalse(writer.isLocked());
         try (var files = Files.list(folder)) {
@@ -867,7 +867,7 @@ class PLYWriterTest {
             }
             return null;
         }).when(listener).onChunkAvailable(any(), any());
-        final var writer = new PLYWriter(createLoader(triangle(0.0f)), folder.resolve("out.ply").toFile(), listener);
+        final var writer = new PLYWriter(createReader(triangle(0.0f)), folder.resolve("out.ply").toFile(), listener);
 
         writer.write();
 
@@ -904,12 +904,12 @@ class PLYWriterTest {
      * Checks that an inconsistent chunk makes writing fail.
      */
     @Test
-    void write_whenChunkIsNotConsistent_throwsLoaderException() {
+    void write_whenChunkIsNotConsistent_throwsGeometryDataException() {
         final var chunk = triangle(0.0f);
         chunk.setNormalsData(new float[]{0, 0, 1});
-        final var writer = new PLYWriter(createLoader(chunk), new ByteArrayOutputStream());
+        final var writer = new PLYWriter(createReader(chunk), new ByteArrayOutputStream());
 
-        assertThrows(LoaderException.class, writer::write);
+        assertThrows(GeometryDataException.class, writer::write);
         assertFalse(writer.isLocked());
     }
 
@@ -921,8 +921,8 @@ class PLYWriterTest {
     @Test
     void write_whenOutputIsSourceFile_throwsIOException() throws Exception {
         final var source = TwoTrianglesTestFiles.create(tempDir, "ply");
-        try (var loader = new PLYLoader(source)) {
-            final var writer = new PLYWriter(loader, source);
+        try (var reader = new PLYReader(source)) {
+            final var writer = new PLYWriter(reader, source);
 
             assertThrows(IOException.class, writer::write);
         }
@@ -944,8 +944,8 @@ class PLYWriterTest {
                 .write(source, "textured.ply");
         final var output = target.resolve("out.ply").toFile();
 
-        try (var loader = new PLYLoader(ply)) {
-            final var writer = new PLYWriter(loader, output);
+        try (var reader = new PLYReader(ply)) {
+            final var writer = new PLYWriter(reader, output);
             writer.write();
 
             assertTrue(writer.getLostFeatures().isEmpty());
@@ -973,11 +973,11 @@ class PLYWriterTest {
         final var output = target.resolve("out.ply").toFile();
         final var out = new ByteArrayOutputStream();
 
-        try (var loader = new PLYLoader(ply)) {
-            final var fileWriter = new PLYWriter(loader, output);
+        try (var reader = new PLYReader(ply)) {
+            final var fileWriter = new PLYWriter(reader, output);
             fileWriter.setTextureCopyEnabled(false);
             fileWriter.write();
-            final var streamWriter = new PLYWriter(loader, out);
+            final var streamWriter = new PLYWriter(reader, out);
             streamWriter.write();
 
             assertTrue(fileWriter.getLostFeatures().isEmpty());
@@ -1006,8 +1006,8 @@ class PLYWriterTest {
                 StandardCopyOption.REPLACE_EXISTING);
         final var output = target.resolve("out.ply").toFile();
 
-        try (var loader = new OBJLoader(source.resolve("mesh.obj").toFile())) {
-            final var writer = new PLYWriter(loader, output);
+        try (var reader = new OBJReader(source.resolve("mesh.obj").toFile())) {
+            final var writer = new PLYWriter(reader, output);
             writer.write();
 
             assertEquals(EnumSet.of(GeometryFeature.MATERIALS, GeometryFeature.MATERIAL_NAMES),
@@ -1028,8 +1028,8 @@ class PLYWriterTest {
         final var obj = tempDir.resolve("mesh.obj");
         Files.write(obj, Arrays.asList(OBJ_LINES));
 
-        try (var loader = new OBJLoader(obj.toFile())) {
-            final var writer = new PLYWriter(loader, new ByteArrayOutputStream());
+        try (var reader = new OBJReader(obj.toFile())) {
+            final var writer = new PLYWriter(reader, new ByteArrayOutputStream());
             writer.write();
 
             assertTrue(writer.getLostFeatures().contains(GeometryFeature.MATERIALS));
@@ -1037,16 +1037,16 @@ class PLYWriterTest {
     }
 
     /**
-     * Creates a loader that returns chunks.
+     * Creates a reader that returns chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) {
-        final var loader = mock(GeometryLoader.class);
+    private static GeometryReader createReader(final DataChunk... chunks) {
+        final var reader = mock(GeometryReader.class);
         final var iterator = Arrays.asList(chunks).iterator();
         try {
-            doReturn(new GeometryLoaderIterator() {
+            doReturn(new DataChunkIterator() {
                 @Override
                 public boolean hasNext() {
                     return iterator.hasNext();
@@ -1056,11 +1056,11 @@ class PLYWriterTest {
                 public DataChunk next() {
                     return iterator.next();
                 }
-            }).when(loader).load();
+            }).when(reader).read();
         } catch (final Exception e) {
             throw new IllegalStateException(e);
         }
-        return loader;
+        return reader;
     }
 
     /**
@@ -1073,7 +1073,7 @@ class PLYWriterTest {
      */
     private static byte[] writeToStream(final PLYStorageMode mode, final DataChunk... chunks) throws Exception {
         final var out = new ByteArrayOutputStream();
-        final var writer = new PLYWriter(createLoader(chunks), out);
+        final var writer = new PLYWriter(createReader(chunks), out);
         writer.setStorageMode(mode);
         writer.write();
         return out.toByteArray();
@@ -1091,18 +1091,18 @@ class PLYWriterTest {
     }
 
     /**
-     * Loads a PLY file with edges and extra attributes enabled.
+     * Reads a PLY file with edges and extra attributes enabled.
      *
-     * @param file file to load.
+     * @param file file to read.
      * @return chunks of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
-    private static List<DataChunk> load(final File file) throws Exception {
+    private static List<DataChunk> read(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();
-        try (var loader = new PLYLoader(file)) {
-            loader.setEdgesEnabled(true);
-            loader.setExtraAttributesEnabled(true);
-            final var iterator = loader.load();
+        try (var reader = new PLYReader(file)) {
+            reader.setEdgesEnabled(true);
+            reader.setExtraAttributesEnabled(true);
+            final var iterator = reader.read();
             while (iterator.hasNext()) {
                 result.add(iterator.next());
             }

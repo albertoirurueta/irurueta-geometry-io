@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.gltf;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.IOException;
 
@@ -69,15 +69,15 @@ final class GLTFIndexExpander {
      *
      * @param mode one of the {@code MODE_*} constants of {@link GLTFFormat}.
      * @return points, lines or triangles.
-     * @throws LoaderException if the mode is not valid.
+     * @throws GeometryDataException if the mode is not valid.
      */
-    static PrimitiveType typeOf(final int mode) throws LoaderException {
+    static PrimitiveType typeOf(final int mode) throws GeometryDataException {
         return switch (mode) {
             case GLTFFormat.MODE_POINTS -> PrimitiveType.POINTS;
             case GLTFFormat.MODE_LINES, GLTFFormat.MODE_LINE_LOOP, GLTFFormat.MODE_LINE_STRIP -> PrimitiveType.LINES;
             case GLTFFormat.MODE_TRIANGLES, GLTFFormat.MODE_TRIANGLE_STRIP, GLTFFormat.MODE_TRIANGLE_FAN ->
                     PrimitiveType.TRIANGLES;
-            default -> throw new LoaderException(INVALID_MODE + mode);
+            default -> throw new GeometryDataException(INVALID_MODE + mode);
         };
     }
 
@@ -98,9 +98,9 @@ final class GLTFIndexExpander {
      * @param mode one of the {@code MODE_*} constants of {@link GLTFFormat}.
      * @param n    number of indices (or of vertices, if the primitive has no indices) of the primitive.
      * @return number of indices of the points, lines or triangles.
-     * @throws LoaderException if the number is not valid for the mode, or the result is too large.
+     * @throws GeometryDataException if the number is not valid for the mode, or the result is too large.
      */
-    static long expandedCount(final int mode, final long n) throws LoaderException {
+    static long expandedCount(final int mode, final long n) throws GeometryDataException {
         try {
             return switch (mode) {
                 case GLTFFormat.MODE_POINTS -> n;
@@ -110,10 +110,10 @@ final class GLTFIndexExpander {
                 case GLTFFormat.MODE_LINE_LOOP -> Math.multiplyExact(requireAtLeast(n, LINE_SIZE), LINE_SIZE);
                 case GLTFFormat.MODE_TRIANGLE_STRIP, GLTFFormat.MODE_TRIANGLE_FAN ->
                         Math.multiplyExact(requireAtLeast(n, TRIANGLE_SIZE) - 2, TRIANGLE_SIZE);
-                default -> throw new LoaderException(INVALID_MODE + mode);
+                default -> throw new GeometryDataException(INVALID_MODE + mode);
             };
         } catch (final ArithmeticException e) {
-            throw new LoaderException("Too many indices", e);
+            throw new GeometryDataException("Too many indices", e);
         }
     }
 
@@ -137,11 +137,11 @@ final class GLTFIndexExpander {
      * @param n      number of indices of the source.
      * @param source source of the indices.
      * @param sink   receives the indices of the points, lines or triangles.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
     static void expand(final int mode, final long n, final IndexSource source, final IndexSink sink)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (mode) {
             case GLTFFormat.MODE_LINE_STRIP -> lineStrip(n, source, sink, false);
             case GLTFFormat.MODE_LINE_LOOP -> lineStrip(n, source, sink, true);
@@ -162,11 +162,11 @@ final class GLTFIndexExpander {
      * @param source source of the indices.
      * @param sink   receives the indices of the lines.
      * @param loop   true to close the strip with a line from the last vertex to the first.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
     private static void lineStrip(final long n, final IndexSource source, final IndexSink sink, final boolean loop)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var first = source.next();
         var previous = first;
         for (var i = 1L; i < n; i++) {
@@ -187,11 +187,11 @@ final class GLTFIndexExpander {
      * @param n      number of indices of the source.
      * @param source source of the indices.
      * @param sink   receives the indices of the triangles.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
     private static void triangleStrip(final long n, final IndexSource source, final IndexSink sink)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         var a = source.next();
         var b = source.next();
         for (var i = 2L; i < n; i++) {
@@ -211,11 +211,11 @@ final class GLTFIndexExpander {
      * @param n      number of indices of the source.
      * @param source source of the indices.
      * @param sink   receives the indices of the triangles.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
     private static void triangleFan(final long n, final IndexSource source, final IndexSink sink)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var first = source.next();
         var b = source.next();
         for (var i = 2L; i < n; i++) {
@@ -234,11 +234,11 @@ final class GLTFIndexExpander {
      * @param size size of each primitive.
      * @param name name of the primitives for the message.
      * @return the number.
-     * @throws LoaderException if it is not a multiple.
+     * @throws GeometryDataException if it is not a multiple.
      */
-    private static long requireMultiple(final long n, final int size, final String name) throws LoaderException {
+    private static long requireMultiple(final long n, final int size, final String name) throws GeometryDataException {
         if (n % size != 0) {
-            throw new LoaderException("The number of indices of the " + name + " is not a multiple of " + size);
+            throw new GeometryDataException("The number of indices of the " + name + " is not a multiple of " + size);
         }
         return n;
     }
@@ -249,11 +249,11 @@ final class GLTFIndexExpander {
      * @param n       number to be checked.
      * @param minimum minimum accepted.
      * @return the number.
-     * @throws LoaderException if it is lower.
+     * @throws GeometryDataException if it is lower.
      */
-    private static long requireAtLeast(final long n, final int minimum) throws LoaderException {
+    private static long requireAtLeast(final long n, final int minimum) throws GeometryDataException {
         if (n < minimum) {
-            throw new LoaderException("A strip, fan or loop needs at least " + minimum + " indices");
+            throw new GeometryDataException("A strip, fan or loop needs at least " + minimum + " indices");
         }
         return n;
     }
@@ -268,10 +268,10 @@ final class GLTFIndexExpander {
          * Gets the next index.
          *
          * @return index, which is a valid vertex.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the index is out of range or the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the index is out of range or the data cannot be read.
          */
-        int next() throws IOException, LoaderException;
+        int next() throws IOException, GeometryDataException;
     }
 
     /**
@@ -317,12 +317,12 @@ final class GLTFIndexExpander {
          * Gets the next number.
          *
          * @return number.
-         * @throws LoaderException if there are no more numbers or it does not fit in an int.
+         * @throws GeometryDataException if there are no more numbers or it does not fit in an int.
          */
         @Override
-        public int next() throws LoaderException {
+        public int next() throws GeometryDataException {
             if (next >= count || next > Integer.MAX_VALUE) {
-                throw new LoaderException(OUT_OF_RANGE);
+                throw new GeometryDataException(OUT_OF_RANGE);
             }
             return (int) next++;
         }
@@ -378,23 +378,23 @@ final class GLTFIndexExpander {
          * Gets the next index.
          *
          * @return index.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if there are no more indices or the index is not a vertex.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if there are no more indices or the index is not a vertex.
          */
         @Override
-        public int next() throws IOException, LoaderException {
+        public int next() throws IOException, GeometryDataException {
             if (blockPosition >= blockLength) {
                 blockStart += blockLength;
                 blockLength = (int) Math.min(BLOCK_SIZE, accessor.getCount() - blockStart);
                 if (blockLength <= 0) {
-                    throw new LoaderException(OUT_OF_RANGE);
+                    throw new GeometryDataException(OUT_OF_RANGE);
                 }
                 accessor.readInts(blockStart, blockLength, block, 0);
                 blockPosition = 0;
             }
             final var index = block[blockPosition++];
             if (index < 0 || index >= vertexCount) {
-                throw new LoaderException("The index " + index + " is not a vertex: there are " + vertexCount);
+                throw new GeometryDataException("The index " + index + " is not a vertex: there are " + vertexCount);
             }
             return index;
         }

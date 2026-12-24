@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -157,25 +157,25 @@ class GLTFDocumentTest {
     private Path tempDir;
 
     /**
-     * Readers to be closed after each test.
+     * File accesses to be closed after each test.
      */
-    private final List<AbstractFileReaderAndWriter> readers = new ArrayList<>();
+    private final List<AbstractFileAccess> fileAccesses = new ArrayList<>();
 
     /**
-     * Closes the readers opened by the test.
+     * Closes the file accesses opened by the test.
      *
-     * @throws IOException if a reader cannot be closed.
+     * @throws IOException if a file access cannot be closed.
      */
     @AfterEach
-    void closeReaders() throws IOException {
-        for (final var reader : readers) {
-            reader.close();
+    void closeFileAccesses() throws IOException {
+        for (final var fileAccess : fileAccesses) {
+            fileAccess.close();
         }
-        readers.clear();
+        fileAccesses.clear();
     }
 
     /**
-     * Checks that a null reader is rejected.
+     * Checks that a null file access is rejected.
      */
     @Test
     void open_whenNullReader_throwsIllegalArgumentException() {
@@ -189,9 +189,9 @@ class GLTFDocumentTest {
      */
     @Test
     void open_whenNegativeLength_throwsIllegalArgumentException() throws IOException {
-        final var reader = reader(MINIMAL.getBytes(StandardCharsets.UTF_8));
+        final var fileAccess = fileAccess(MINIMAL.getBytes(StandardCharsets.UTF_8));
 
-        assertThrows(IllegalArgumentException.class, () -> GLTFDocument.open(reader, -1));
+        assertThrows(IllegalArgumentException.class, () -> GLTFDocument.open(fileAccess, -1));
     }
 
     /**
@@ -207,7 +207,7 @@ class GLTFDocumentTest {
         assertEquals(-1, document.getBinaryChunkStart());
         assertEquals(-1, document.getBinaryChunkLength());
         assertEquals(-1, document.getDefaultScene());
-        assertNotNull(document.getReader());
+        assertNotNull(document.getFileAccess());
         assertTrue(document.getBuffers().isEmpty());
         assertTrue(document.getBufferViews().isEmpty());
         assertTrue(document.getAccessors().isEmpty());
@@ -533,8 +533,8 @@ class GLTFDocumentTest {
         final var document = open(start + "431234.567,0]}]}");
 
         assertArrayEquals(new double[]{4500000.37, 431234.567, 0}, document.getNodes().getFirst().translation());
-        assertThrows(LoaderException.class, () -> open(start + "0]}]}"));
-        assertThrows(LoaderException.class, () -> open(start + "0,0,0]}]}"));
+        assertThrows(GeometryDataException.class, () -> open(start + "0]}]}"));
+        assertThrows(GeometryDataException.class, () -> open(start + "0,0,0]}]}"));
     }
 
     /**
@@ -687,8 +687,8 @@ class GLTFDocumentTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"1.0", "1", "3.0", "0.9"})
-    void open_whenUnsupportedVersion_throwsLoaderException(final String version) throws IOException {
-        final var e = assertThrows(LoaderException.class,
+    void open_whenUnsupportedVersion_throwsGeometryDataException(final String version) throws IOException {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> open("{\"asset\":{\"version\":\"" + version + "\"}}"));
 
         assertTrue(e.getMessage().contains(version));
@@ -704,8 +704,8 @@ class GLTFDocumentTest {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"asset\":{}}", "{\"asset\":{\"version\":\"x.y\"}}",
             "{\"asset\":{\"version\":\"2.0\",\"minVersion\":\"a\"}}"})
-    void open_whenMissingOrMalformedVersion_throwsLoaderException(final String json) throws IOException {
-        assertThrows(LoaderException.class, () -> open(json));
+    void open_whenMissingOrMalformedVersion_throwsGeometryDataException(final String json) throws IOException {
+        assertThrows(GeometryDataException.class, () -> open(json));
     }
 
     /**
@@ -714,12 +714,12 @@ class GLTFDocumentTest {
      * @throws Exception if the document cannot be read.
      */
     @Test
-    void open_whenMinVersionOverTwo_throwsLoaderException() throws Exception {
+    void open_whenMinVersionOverTwo_throwsGeometryDataException() throws Exception {
         final var accepted = open("{\"asset\":{\"version\":\"2.1\",\"minVersion\":\"2.0\"}}");
 
-        final var e = assertThrows(LoaderException.class,
+        final var e = assertThrows(GeometryDataException.class,
                 () -> open("{\"asset\":{\"version\":\"2.1\",\"minVersion\":\"2.1\"}}"));
-        final var major = assertThrows(LoaderException.class,
+        final var major = assertThrows(GeometryDataException.class,
                 () -> open("{\"asset\":{\"version\":\"2.0\",\"minVersion\":\"3.0\"}}"));
 
         assertNotNull(accepted);
@@ -735,8 +735,8 @@ class GLTFDocumentTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"KHR_draco_mesh_compression", "EXT_meshopt_compression"})
-    void open_whenRequiredCompression_throwsLoaderExceptionNamingIt(final String extension) throws IOException {
-        final var e = assertThrows(LoaderException.class,
+    void open_whenRequiredCompression_throwsGeometryDataExceptionNamingIt(final String extension) throws IOException {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> open(HEAD + ",\"extensionsRequired\":[\"" + extension + "\"]}"));
 
         assertTrue(e.getMessage().contains(extension));
@@ -749,8 +749,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenUnsupportedRequiredExtension_throwsLoaderExceptionNamingIt() throws IOException {
-        final var e = assertThrows(LoaderException.class,
+    void open_whenUnsupportedRequiredExtension_throwsGeometryDataExceptionNamingIt() throws IOException {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> open(HEAD + ",\"extensionsRequired\":[\"VENDOR_unknown\"]}"));
 
         assertTrue(e.getMessage().contains("VENDOR_unknown"));
@@ -762,8 +762,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenDracoPrimitiveWithoutData_throwsLoaderException() throws IOException {
-        final var e = assertThrows(LoaderException.class, () -> open(HEAD + ",\"accessors\":["
+    void open_whenDracoPrimitiveWithoutData_throwsGeometryDataException() throws IOException {
+        final var e = assertThrows(GeometryDataException.class, () -> open(HEAD + ",\"accessors\":["
                 + "{\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}],\"meshes\":[{\"primitives\":[{"
                 + "\"attributes\":{\"POSITION\":0},\"extensions\":{\"KHR_draco_mesh_compression\":{"
                 + "\"bufferView\":0,\"attributes\":{\"POSITION\":0}}}}]}]}"));
@@ -778,8 +778,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenDracoPrimitiveWithoutIndicesData_throwsLoaderException() throws IOException {
-        final var e = assertThrows(LoaderException.class, () -> open(HEAD + ",\"buffers\":[{\"byteLength\":12}],"
+    void open_whenDracoPrimitiveWithoutIndicesData_throwsGeometryDataException() throws IOException {
+        final var e = assertThrows(GeometryDataException.class, () -> open(HEAD + ",\"buffers\":[{\"byteLength\":12}],"
                 + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":12}],\"accessors\":["
                 + "{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"},"
                 + "{\"componentType\":5123,\"count\":1,\"type\":\"SCALAR\"}],\"meshes\":[{\"primitives\":[{"
@@ -813,8 +813,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenMeshoptFallbackBufferWithoutData_throwsLoaderException() throws IOException {
-        final var e = assertThrows(LoaderException.class, () -> open(HEAD + ",\"buffers\":[{\"byteLength\":12,"
+    void open_whenMeshoptFallbackBufferWithoutData_throwsGeometryDataException() throws IOException {
+        final var e = assertThrows(GeometryDataException.class, () -> open(HEAD + ",\"buffers\":[{\"byteLength\":12,"
                 + "\"extensions\":{\"EXT_meshopt_compression\":{\"fallback\":true}}}],"
                 + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":12}],\"accessors\":["
                 + "{\"bufferView\":0,\"componentType\":5126,\"count\":1,\"type\":\"VEC3\"}]}"));
@@ -878,9 +878,9 @@ class GLTFDocumentTest {
             "\"scenes\":[{\"nodes\":[0]}] | scenes[0].nodes",
             "\"scene\":0 | scene",
             "\"scene\":-2 | scene"})
-    void open_whenIndexOutOfRange_throwsLoaderException(final String json, final String expected)
+    void open_whenIndexOutOfRange_throwsGeometryDataException(final String json, final String expected)
             throws IOException {
-        final var e = assertThrows(LoaderException.class, () -> open(HEAD + "," + json + "}"));
+        final var e = assertThrows(GeometryDataException.class, () -> open(HEAD + "," + json + "}"));
 
         assertTrue(e.getMessage().contains(expected.trim()), e.getMessage());
     }
@@ -907,8 +907,8 @@ class GLTFDocumentTest {
             "\"textures\":[{}],\"materials\":[{\"normalTexture\":{}}]",
             "\"meshes\":[{}]",
             "\"meshes\":[{\"primitives\":[{}]}]"})
-    void open_whenRequiredValueIsMissing_throwsLoaderException(final String json) throws IOException {
-        assertThrows(LoaderException.class, () -> open(HEAD + "," + json + "}"));
+    void open_whenRequiredValueIsMissing_throwsGeometryDataException(final String json) throws IOException {
+        assertThrows(GeometryDataException.class, () -> open(HEAD + "," + json + "}"));
     }
 
     /**
@@ -920,8 +920,8 @@ class GLTFDocumentTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "{", "[]", "{\"asset\":{\"version\":\"2.0\"}", "{\"asset\":{\"version\":\"2.0\"}}x",
             "{\"asset\":{\"version\":2}}", "abc"})
-    void open_whenMalformedJson_throwsLoaderException(final String json) throws IOException {
-        assertThrows(LoaderException.class, () -> open(json));
+    void open_whenMalformedJson_throwsGeometryDataException(final String json) throws IOException {
+        assertThrows(GeometryDataException.class, () -> open(json));
     }
 
     /**
@@ -930,11 +930,11 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbHeaderIsTruncated_throwsLoaderException() throws IOException {
+    void open_whenGlbHeaderIsTruncated_throwsGeometryDataException() throws IOException {
         final var data = ByteBuffer.allocate(MAGIC_AND_VERSION).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(GLTFFormat.GLB_MAGIC).putInt(GLTFFormat.GLB_VERSION).array();
 
-        assertThrows(LoaderException.class, () -> open(data));
+        assertThrows(GeometryDataException.class, () -> open(data));
     }
 
     /**
@@ -943,13 +943,13 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbIsTruncated_throwsLoaderException() throws IOException {
+    void open_whenGlbIsTruncated_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')),
                 chunk(GLTFFormat.GLB_CHUNK_TYPE_BIN, new byte[BIN_LENGTH]));
 
         for (var length = 0; length < data.length; length++) {
             final var cut = Arrays.copyOf(data, length);
-            assertThrows(LoaderException.class, () -> open(cut), "Length " + length);
+            assertThrows(GeometryDataException.class, () -> open(cut), "Length " + length);
         }
     }
 
@@ -959,11 +959,11 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbContainerVersionIsNotTwo_throwsLoaderException() throws IOException {
+    void open_whenGlbContainerVersionIsNotTwo_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')));
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(MAGIC_SIZE, BAD_CONTAINER_VERSION);
 
-        final var e = assertThrows(LoaderException.class, () -> open(data));
+        final var e = assertThrows(GeometryDataException.class, () -> open(data));
 
         assertTrue(e.getMessage().contains("version"));
     }
@@ -974,11 +974,11 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbDeclaresTooSmallLength_throwsLoaderException() throws IOException {
+    void open_whenGlbDeclaresTooSmallLength_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')));
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(2 * MAGIC_SIZE, GLTFFormat.GLB_HEADER_SIZE);
 
-        assertThrows(LoaderException.class, () -> open(data));
+        assertThrows(GeometryDataException.class, () -> open(data));
     }
 
     /**
@@ -987,12 +987,12 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbChunkExceedsTotalLength_throwsLoaderException() throws IOException {
+    void open_whenGlbChunkExceedsTotalLength_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')));
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(GLTFFormat.GLB_HEADER_SIZE, Integer.MAX_VALUE);
 
-        assertThrows(LoaderException.class, () -> open(data));
+        assertThrows(GeometryDataException.class, () -> open(data));
     }
 
     /**
@@ -1001,11 +1001,11 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbFirstChunkIsNotJson_throwsLoaderException() throws IOException {
+    void open_whenGlbFirstChunkIsNotJson_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_BIN, new byte[BIN_LENGTH]),
                 chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')));
 
-        assertThrows(LoaderException.class, () -> open(data));
+        assertThrows(GeometryDataException.class, () -> open(data));
     }
 
     /**
@@ -1014,11 +1014,11 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbHasPartialChunkHeader_throwsLoaderException() throws IOException {
+    void open_whenGlbHasPartialChunkHeader_throwsGeometryDataException() throws IOException {
         final var data = glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, padJson(MINIMAL, (byte) ' ')),
                 new byte[GLTFFormat.GLB_ALIGNMENT]);
 
-        assertThrows(LoaderException.class, () -> open(data));
+        assertThrows(GeometryDataException.class, () -> open(data));
     }
 
     /**
@@ -1027,8 +1027,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbHasNoChunks_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class, () -> open(glb()));
+    void open_whenGlbHasNoChunks_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class, () -> open(glb()));
     }
 
     /**
@@ -1037,8 +1037,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbJsonIsEmpty_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class, () -> open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, new byte[0]))));
+    void open_whenGlbJsonIsEmpty_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class, () -> open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, new byte[0]))));
     }
 
     /**
@@ -1047,8 +1047,8 @@ class GLTFDocumentTest {
      * @throws IOException if the file cannot be created.
      */
     @Test
-    void open_whenGlbJsonIsOnlyZeros_throwsLoaderException() throws IOException {
-        assertThrows(LoaderException.class,
+    void open_whenGlbJsonIsOnlyZeros_throwsGeometryDataException() throws IOException {
+        assertThrows(GeometryDataException.class,
                 () -> open(glb(chunk(GLTFFormat.GLB_CHUNK_TYPE_JSON, new byte[GLTFFormat.GLB_ALIGNMENT]))));
     }
 
@@ -1071,10 +1071,10 @@ class GLTFDocumentTest {
      *
      * @param json content of the file.
      * @return document.
-     * @throws IOException     if the file cannot be created.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if the file cannot be created.
+     * @throws GeometryDataException if the document is not valid.
      */
-    private GLTFDocument open(final String json) throws IOException, LoaderException {
+    private GLTFDocument open(final String json) throws IOException, GeometryDataException {
         return open(json.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -1083,26 +1083,26 @@ class GLTFDocumentTest {
      *
      * @param data content of the file.
      * @return document.
-     * @throws IOException     if the file cannot be created.
-     * @throws LoaderException if the document is not valid.
+     * @throws IOException           if the file cannot be created.
+     * @throws GeometryDataException if the document is not valid.
      */
-    private GLTFDocument open(final byte[] data) throws IOException, LoaderException {
-        return GLTFDocument.open(reader(data), data.length);
+    private GLTFDocument open(final byte[] data) throws IOException, GeometryDataException {
+        return GLTFDocument.open(fileAccess(data), data.length);
     }
 
     /**
-     * Creates a reader of some bytes, which is closed after the test.
+     * Creates a file access to some bytes, which is closed after the test.
      *
      * @param data content of the file.
-     * @return reader.
+     * @return file access.
      * @throws IOException if the file cannot be created.
      */
-    private AbstractFileReaderAndWriter reader(final byte[] data) throws IOException {
+    private AbstractFileAccess fileAccess(final byte[] data) throws IOException {
         final var file = Files.createTempFile(tempDir, "gltf", ".bin").toFile();
         Files.write(file.toPath(), data);
-        final var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
-        readers.add(reader);
-        return reader;
+        final var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY);
+        fileAccesses.add(fileAccess);
+        return fileAccess;
     }
 
     /**

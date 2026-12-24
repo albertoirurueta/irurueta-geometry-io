@@ -180,43 +180,43 @@ public class SPZWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the splats are written.
      */
-    public SPZWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public SPZWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public SPZWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public SPZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the splats are written.
      */
-    public SPZWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public SPZWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public SPZWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public SPZWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**
@@ -268,17 +268,17 @@ public class SPZWriter extends AbstractSplatWriter {
     }
 
     /**
-     * Loads the splats and writes them. The temporary files of the arrays are deleted when writing ends, also after a
+     * Reads the splats and writes them. The temporary files of the arrays are deleted when writing ends, also after a
      * failure.
      *
-     * @throws LoaderException   if loading fails, there are more than 2^31 - 1 splats, writing fails or a lost
-     *                           feature is found and this writer is strict.
-     * @throws IOException       if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException if a loader or an output has not been provided.
-     * @throws LockedException   if this writer is locked processing a file.
+     * @throws GeometryDataException if reading fails, there are more than 2^31 - 1 splats, writing fails or a lost
+     *                               feature is found and this writer is strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         try {
             super.write();
         } finally {
@@ -292,13 +292,14 @@ public class SPZWriter extends AbstractSplatWriter {
      *
      * @param out     output.
      * @param summary totals found while staging the points.
-     * @throws LoaderException if there are more than 2^31 - 1 splats, or a strict writer loses harmonics.
-     * @throws IOException     if the temporary files cannot be created.
+     * @throws GeometryDataException if there are more than 2^31 - 1 splats, or a strict writer loses harmonics.
+     * @throws IOException           if the temporary files cannot be created.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         if (summary.getPointCount() > Integer.MAX_VALUE) {
-            throw new LoaderException("SPZ holds at most " + Integer.MAX_VALUE + " splats, but there are "
+            throw new GeometryDataException("SPZ holds at most " + Integer.MAX_VALUE + " splats, but there are "
                     + summary.getPointCount());
         }
         release();

@@ -16,13 +16,13 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.ProjectiveTransformation3D;
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.VertexAttribute;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -118,9 +118,9 @@ public final class ChunkSplitter {
     private static final int MAP_LOAD_FACTOR_INVERSE = 2;
 
     /**
-     * Reader of the file.
+     * File access to the file.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Stored chunk to be split.
@@ -135,7 +135,7 @@ public final class ChunkSplitter {
     /**
      * Reusable buffer to read from the file.
      */
-    private final byte[] buffer = new byte[BinaryV3Reader.BUFFER_SIZE];
+    private final byte[] buffer = new byte[BinaryV3Decoder.BUFFER_SIZE];
 
     /**
      * View of the buffer, in the byte order of the file.
@@ -221,17 +221,17 @@ public final class ChunkSplitter {
     /**
      * Constructor.
      *
-     * @param reader      reader of the file.
+     * @param fileAccess  file access to the file.
      * @param stored      stored chunk to be split.
      * @param maxVertices maximum number of vertices of the resulting chunks.
-     * @throws LoaderException if the stored chunk has no positions, the number
+     * @throws GeometryDataException if the stored chunk has no positions, the number
      *                         of indices is not a multiple of the size of the
      *                         primitive, or a chunk of triangles cannot hold
      *                         a single triangle.
      */
-    public ChunkSplitter(final AbstractFileReaderAndWriter reader, final StoredChunk stored, final int maxVertices)
-            throws LoaderException {
-        this.reader = reader;
+    public ChunkSplitter(final AbstractFileAccess fileAccess, final StoredChunk stored, final int maxVertices)
+            throws GeometryDataException {
+        this.fileAccess = fileAccess;
         this.stored = stored;
         this.maxVertices = maxVertices;
         primitiveSize = stored.primitiveType().verticesPerPrimitive();
@@ -239,18 +239,18 @@ public final class ChunkSplitter {
         indexed = stored.indices() != null && stored.indexCount() > 0;
 
         if (stored.positions() == null) {
-            throw new LoaderException("Chunk without positions cannot be split");
+            throw new GeometryDataException("Chunk without positions cannot be split");
         }
         if (indexed) {
             if (stored.indexCount() % primitiveSize != 0) {
-                throw new LoaderException("Number of indices is not a multiple of the primitive size");
+                throw new GeometryDataException("Number of indices is not a multiple of the primitive size");
             }
             total = stored.indexCount();
         } else {
             total = stored.vertexCount();
         }
         if (maxVertices < primitiveSize) {
-            throw new LoaderException("The limit of vertices cannot hold a primitive");
+            throw new GeometryDataException("The limit of vertices cannot hold a primitive");
         }
 
         final var capacity = ChunkArrays.initialCapacity(maxVertices);
@@ -292,10 +292,10 @@ public final class ChunkSplitter {
      * Builds the next chunk.
      *
      * @return next chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is corrupted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is corrupted.
      */
-    public DataChunk next() throws IOException, LoaderException {
+    public DataChunk next() throws IOException, GeometryDataException {
         if (indexed) {
             takeTriangles();
         } else {
@@ -308,9 +308,9 @@ public final class ChunkSplitter {
      * Takes the next consecutive range of vertices of a chunk without indices,
      * made of whole primitives.
      *
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private void takeRange() throws LoaderException {
+    private void takeRange() throws GeometryDataException {
         final var count = (int) Math.min(maxVertices - maxVertices % primitiveSize,
                 total - nextPosition);
         ensureVertexCapacity(count);
@@ -325,13 +325,13 @@ public final class ChunkSplitter {
     /**
      * Takes the next whole primitives in order, while their new vertices fit.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
-    private void takeTriangles() throws IOException, LoaderException {
+    private void takeTriangles() throws IOException, GeometryDataException {
         final var indices = stored.indices();
         final var size = indices.componentSize();
-        final var primitivesPerBlock = BinaryV3Reader.BUFFER_SIZE / size / primitiveSize;
+        final var primitivesPerBlock = BinaryV3Decoder.BUFFER_SIZE / size / primitiveSize;
         final var group = new int[primitiveSize];
 
         vertexCount = 0;
@@ -341,7 +341,7 @@ public final class ChunkSplitter {
         while (nextPosition < total && !full) {
             final var primitives = (int) Math.min(primitivesPerBlock, (total - nextPosition) / primitiveSize);
             final var elements = primitives * primitiveSize;
-            reader.seek(indices.offset() + nextPosition * size);
+            fileAccess.seek(indices.offset() + nextPosition * size);
             readFully(elements * size);
 
             for (var p = 0; p < primitives && !full; p++) {
@@ -361,13 +361,13 @@ public final class ChunkSplitter {
      *
      * @param group stored indices of the primitive.
      * @return true if the primitive has been added, false if it does not fit.
-     * @throws LoaderException if an index is out of range.
+     * @throws GeometryDataException if an index is out of range.
      */
-    private boolean addPrimitive(final int[] group) throws LoaderException {
+    private boolean addPrimitive(final int[] group) throws GeometryDataException {
         var needed = 0;
         for (var k = 0; k < group.length; k++) {
             if (group[k] < 0 || group[k] >= stored.vertexCount()) {
-                throw new LoaderException("Index " + group[k] + " out of range");
+                throw new GeometryDataException("Index " + group[k] + " out of range");
             }
             if (lookup(group[k]) == EMPTY && !isRepeated(group, k)) {
                 needed++;
@@ -409,9 +409,9 @@ public final class ChunkSplitter {
      *
      * @param storedVertex stored index of the vertex.
      * @return new index of the vertex.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private int addVertex(final int storedVertex) throws LoaderException {
+    private int addVertex(final int storedVertex) throws GeometryDataException {
         ensureVertexCapacity(vertexCount + 1);
         final var newVertex = vertexCount++;
         storedVertices[newVertex] = storedVertex;
@@ -430,9 +430,9 @@ public final class ChunkSplitter {
      * Makes room for vertices.
      *
      * @param required number of vertices required.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private void ensureVertexCapacity(final int required) throws LoaderException {
+    private void ensureVertexCapacity(final int required) throws GeometryDataException {
         if (required > storedVertices.length) {
             final var capacity = ChunkArrays.grow(storedVertices.length, required, maxVertices);
             storedVertices = Arrays.copyOf(storedVertices, capacity);
@@ -443,9 +443,9 @@ public final class ChunkSplitter {
      * Makes room for indices.
      *
      * @param required number of indices required.
-     * @throws LoaderException if the chunk is too large.
+     * @throws GeometryDataException if the chunk is too large.
      */
-    private void ensureIndexCapacity(final int required) throws LoaderException {
+    private void ensureIndexCapacity(final int required) throws GeometryDataException {
         if (required > newIndices.length) {
             final var capacity = ChunkArrays.grow(newIndices.length, required, ChunkArrays.MAX_ARRAY_LENGTH);
             newIndices = Arrays.copyOf(newIndices, capacity);
@@ -529,15 +529,15 @@ public final class ChunkSplitter {
      * Reads bytes into the buffer.
      *
      * @param length number of bytes to be read.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private void readFully(final int length) throws IOException, LoaderException {
+    private void readFully(final int length) throws IOException, GeometryDataException {
         var read = 0;
         while (read < length) {
-            final var n = reader.read(buffer, read, length - read);
+            final var n = fileAccess.read(buffer, read, length - read);
             if (n <= 0) {
-                throw new LoaderException("Unexpected end of file");
+                throw new GeometryDataException("Unexpected end of file");
             }
             read += n;
         }
@@ -552,10 +552,10 @@ public final class ChunkSplitter {
      * @param array array of the element.
      * @param k     position of the vertex in the sorted vertices.
      * @return position of the element in the buffer.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private int locate(final StoredArray array, final int k) throws IOException, LoaderException {
+    private int locate(final StoredArray array, final int k) throws IOException, GeometryDataException {
         final var elementSize = array.components() * array.componentSize();
         final var start = array.constant() ? array.offset()
                 : array.offset() + (sortedVertices[k] >>> Integer.SIZE) * elementSize;
@@ -570,7 +570,7 @@ public final class ChunkSplitter {
                 }
                 end = nextEnd;
             }
-            reader.seek(start);
+            fileAccess.seek(start);
             readFully((int) (end - start));
             windowStart = start;
             windowEnd = end;
@@ -590,10 +590,10 @@ public final class ChunkSplitter {
      * Reads the arrays of the chunk being built.
      *
      * @return built chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private DataChunk buildChunk() throws IOException, LoaderException {
+    private DataChunk buildChunk() throws IOException, GeometryDataException {
         if (sortedVertices.length < vertexCount) {
             sortedVertices = new long[storedVertices.length];
         }
@@ -632,10 +632,10 @@ public final class ChunkSplitter {
      * when the stored chunk has them.
      *
      * @param chunk chunk to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private void readAdditionalArrays(final DataChunk chunk) throws IOException, LoaderException {
+    private void readAdditionalArrays(final DataChunk chunk) throws IOException, GeometryDataException {
         if (stored.secondTexCoords() != null) {
             chunk.setSecondTextureCoordinatesData(readFloats(stored.secondTexCoords()));
         }
@@ -657,10 +657,10 @@ public final class ChunkSplitter {
      * without colors are white.
      *
      * @return colors with 4 components for the vertices of the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private float[] readColorsWithOpacities() throws IOException, LoaderException {
+    private float[] readColorsWithOpacities() throws IOException, GeometryDataException {
         final var result = new float[vertexCount * RGBA_COMPONENTS];
         final var colors = stored.floatColors();
         if (colors != null) {
@@ -693,10 +693,10 @@ public final class ChunkSplitter {
      * box.
      *
      * @param chunk chunk to be updated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private void readPositions(final DataChunk chunk) throws IOException, LoaderException {
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
         final var array = stored.positions();
         final var result = new float[vertexCount * XYZ_COMPONENTS];
         var minX = Float.POSITIVE_INFINITY;
@@ -737,10 +737,10 @@ public final class ChunkSplitter {
      *
      * @param array array to be read.
      * @return values for the vertices of the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private float[] readFloats(final StoredArray array) throws IOException, LoaderException {
+    private float[] readFloats(final StoredArray array) throws IOException, GeometryDataException {
         final var components = array.components();
         final var result = new float[vertexCount * components];
         resetWindow();
@@ -760,10 +760,10 @@ public final class ChunkSplitter {
      *
      * @param array array of colors, stored as unsigned bytes.
      * @return colors for the vertices of the chunk.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the end of the file is reached.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the end of the file is reached.
      */
-    private short[] readColors(final StoredArray array) throws IOException, LoaderException {
+    private short[] readColors(final StoredArray array) throws IOException, GeometryDataException {
         final var components = array.components();
         final var result = new short[vertexCount * components];
         resetWindow();

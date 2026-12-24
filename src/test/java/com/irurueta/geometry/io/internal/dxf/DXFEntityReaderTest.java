@@ -15,11 +15,11 @@
  */
 package com.irurueta.geometry.io.internal.dxf;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.FileReaderAndWriter;
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.FileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MappedFileAccess;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
@@ -290,13 +290,13 @@ class DXFEntityReaderTest {
      * Checks a triangle with all the encodings: it has the name of the layer and no material.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenTriangle_returnsOneTriangle(final Encoding encoding) throws IOException, LoaderException {
-        final var chunks = load(entities(DXFTestFile.face("L1", TRIANGLE)), encoding);
+    void read_whenTriangle_returnsOneTriangle(final Encoding encoding) throws IOException, GeometryDataException {
+        final var chunks = read(entities(DXFTestFile.face("L1", TRIANGLE)), encoding);
 
         assertEquals(1, chunks.size());
         assertEquals("L1", chunks.get(0).getName());
@@ -309,14 +309,14 @@ class DXFEntityReaderTest {
      * Checks a quad and a triangle written as a quad whose last corners are equal, with all the encodings.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
     void read_whenQuadAndDegenerateQuad_returnsThreeTriangles(final Encoding encoding)
-            throws IOException, LoaderException {
-        final var chunks = load(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", DEGENERATE_QUAD)),
+            throws IOException, GeometryDataException {
+        final var chunks = read(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", DEGENERATE_QUAD)),
                 encoding);
 
         assertEquals(1, chunks.size());
@@ -326,12 +326,12 @@ class DXFEntityReaderTest {
     /**
      * Checks that the equal corners of consecutive faces are joined.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenConsecutiveQuadsShareAnEdge_joinsTheirVertices() throws IOException, LoaderException {
-        final var chunks = load(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", NEXT_QUAD)),
+    void read_whenConsecutiveQuadsShareAnEdge_joinsTheirVertices() throws IOException, GeometryDataException {
+        final var chunks = read(entities(DXFTestFile.face("0", QUAD) + DXFTestFile.face("0", NEXT_QUAD)),
                 Encoding.TEXT);
 
         assertEquals(FOUR_TRIANGLES, triangles(chunks));
@@ -341,12 +341,12 @@ class DXFEntityReaderTest {
     /**
      * Checks that faces of several layers give a chunk for each one, however they are interleaved.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInterleavedLayers_returnsOneChunkForEachLayer() throws IOException, LoaderException {
-        final var chunks = load(entities(DXFTestFile.face("A", TRIANGLE) + DXFTestFile.face("B", TRIANGLE)
+    void read_whenInterleavedLayers_returnsOneChunkForEachLayer() throws IOException, GeometryDataException {
+        final var chunks = read(entities(DXFTestFile.face("A", TRIANGLE) + DXFTestFile.face("B", TRIANGLE)
                 + DXFTestFile.face("A", TRIANGLE)), Encoding.TEXT);
 
         assertEquals(2, chunks.size());
@@ -360,11 +360,11 @@ class DXFEntityReaderTest {
      * Checks that releasing the buffers of many interleaved layers, again and again, gives the same chunks as
      * keeping them: every face is there and each layer is still one chunk.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenManyInterleavedLayersExceedTheLimit_returnsAllTheirFaces() throws IOException, LoaderException {
+    void read_whenManyInterleavedLayersExceedTheLimit_returnsAllTheirFaces() throws IOException, GeometryDataException {
         final var body = new StringBuilder();
         for (var i = 0; i < FACES_PER_LAYER; i++) {
             for (var layer = 0; layer < MANY_LAYERS; layer++) {
@@ -394,17 +394,17 @@ class DXFEntityReaderTest {
      * Checks the colours of the layers, with names that ignore the case.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenLayersAreDefined_usesTheirColors(final Encoding encoding) throws IOException, LoaderException {
+    void read_whenLayersAreDefined_usesTheirColors(final Encoding encoding) throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(LAYERS, ENTITIES, DXFTestFile.face("RED", TRIANGLE),
                 DXFTestFile.face("off", TRIANGLE), DXFTestFile.face("rich", TRIANGLE),
                 DXFTestFile.face("Plain", TRIANGLE), DXFTestFile.face("Weird", TRIANGLE),
                 DXFTestFile.face("Missing", TRIANGLE), END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertColors(chunks, new int[]{RED, BLUE, LAYER_TRUE_COLOR, WHITE, WHITE, NONE});
     }
@@ -412,18 +412,18 @@ class DXFEntityReaderTest {
     /**
      * Checks that the colour of an entity wins over the one of its layer, and the true colour over both.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenEntityHasColor_usesItInsteadOfTheLayer() throws IOException, LoaderException {
+    void read_whenEntityHasColor_usesItInsteadOfTheLayer() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(LAYER_L, ENTITIES,
                 DXFTestFile.face("L", TRIANGLE), "62 3",
                 DXFTestFile.face("L", TRIANGLE), "62 256",
                 DXFTestFile.face("L", TRIANGLE), "62 3", "420 1122867",
                 DXFTestFile.face("L", TRIANGLE), "62 999",
                 END, EOF);
-        final var chunks = load(content, Encoding.BINARY_NARROW);
+        final var chunks = read(content, Encoding.BINARY_NARROW);
 
         assertColors(chunks, new int[]{GREEN, RED, ENTITY_TRUE_COLOR});
         assertEquals(2, triangles(List.of(chunks.get(1))));
@@ -433,18 +433,18 @@ class DXFEntityReaderTest {
      * Checks a polyface mesh with an invisible edge, a line and a point, with all the encodings.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenPolyfaceMesh_returnsItsFaces(final Encoding encoding) throws IOException, LoaderException {
+    void read_whenPolyfaceMesh_returnsItsFaces(final Encoding encoding) throws IOException, GeometryDataException {
         final var body = POLYFACE + vertex(new double[]{0, 0, 0}) + vertex(new double[]{1, 0, 0})
                 + vertex(new double[]{1, 1, 0}) + vertex(new double[]{0, 1, 0})
                 + faceVertex(new int[]{1, 2, 3, 4}) + faceVertex(new int[]{-1, 3, 4, 0})
                 + faceVertex(new int[]{1, -2, 0, 0}) + faceVertex(new int[]{4, 0, 0, 0})
                 + faceVertex(new int[]{0, 0, 0, 0}) + "0 SEQEND\n";
-        final var chunks = load(entities(body), encoding);
+        final var chunks = read(entities(body), encoding);
 
         assertEquals("P", chunks.get(0).getName());
         assertEquals(THREE_TRIANGLES, triangles(chunks));
@@ -455,16 +455,16 @@ class DXFEntityReaderTest {
      * Checks that polylines that are not polyface meshes are skipped, and that a polyface mesh without
      * {@code SEQEND} is ended by the next entity.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenPolylineIsNotPolyfaceOrHasNoSeqend_skipsItOrEndsIt() throws IOException, LoaderException {
+    void read_whenPolylineIsNotPolyfaceOrHasNoSeqend_skipsItOrEndsIt() throws IOException, GeometryDataException {
         final var body = "0 POLYLINE\n8 0\n70 8\n0 VERTEX\n10 1.0\n20 1.0\n30 1.0\n70 32\n0 SEQEND\n"
                 + "0 POLYLINE\n8 0\n70 64\n" + vertex(new double[]{0, 0, 0}) + vertex(new double[]{1, 0, 0})
                 + vertex(new double[]{0, 1, 0}) + faceVertex(new int[]{1, 2, 3, 0})
                 + DXFTestFile.face("F", TRIANGLE);
-        final var chunks = load(entities(body), Encoding.TEXT);
+        final var chunks = read(entities(body), Encoding.TEXT);
 
         assertEquals(2, chunks.size());
         assertEquals(2, triangles(chunks));
@@ -474,26 +474,26 @@ class DXFEntityReaderTest {
      * Checks the wrong indices of polyface meshes.
      */
     @Test
-    void read_whenPolyfaceIndexIsOutOfRange_throwsLoaderException() {
+    void read_whenPolyfaceIndexIsOutOfRange_throwsGeometryDataException() {
         final var content = entities("0 POLYLINE\n8 0\n70 64\n" + vertex(new double[]{0, 0, 0})
                 + vertex(new double[]{1, 0, 0}) + vertex(new double[]{0, 1, 0})
                 + faceVertex(new int[]{1, 2, 4, 0}));
 
-        assertThrows(LoaderException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
      * Checks a {@code MESH} with triangles, a quad, a line and a point, with all the encodings.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenMesh_returnsItsFaces(final Encoding encoding) throws IOException, LoaderException {
+    void read_whenMesh_returnsItsFaces(final Encoding encoding) throws IOException, GeometryDataException {
         final var content = entities(mesh(new int[]{4, 15}, new int[]{4, 0, 1, 2, 3, 3, 0, 2, 3, 2, 0, 1, 1, 2, 0}));
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertEquals("M", chunks.get(0).getName());
         assertEquals(THREE_TRIANGLES, triangles(chunks));
@@ -503,13 +503,13 @@ class DXFEntityReaderTest {
     /**
      * Checks a {@code MESH} with a face of 6 corners, more than the array of corners starts with.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenMeshFaceHasManyCorners_triangulatesIt() throws IOException, LoaderException {
+    void read_whenMeshFaceHasManyCorners_triangulatesIt() throws IOException, GeometryDataException {
         final var content = entities(mesh(new int[]{6, 7}, new int[]{6, 0, 1, 3, 5, 4, 2}));
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(HEXAGON_TRIANGLES, triangles(chunks));
     }
@@ -518,15 +518,15 @@ class DXFEntityReaderTest {
      * Checks that the groups that follow the list of faces of a {@code MESH} (edges, creases and overrides) are
      * ignored, as is a {@code MESH} of the paper space.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenMeshHasEdgesAndOverrides_ignoresThem() throws IOException, LoaderException {
+    void read_whenMeshHasEdgesAndOverrides_ignoresThem() throws IOException, GeometryDataException {
         final var content = entities(mesh(new int[]{3, 4}, new int[]{3, 0, 1, 2})
                 + "94 1\n90 0\n90 1\n95 1\n140 1.0\n90 1\n91 1\n92 2\n90 0\n"
                 + "0 MESH\n8 M\n67 1\n92 3\n10 0.0\n20 0.0\n30 0.0\n93 4\n90 3\n90 0\n90 0\n90 0\n");
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(1, chunks.size());
         assertEquals(1, triangles(chunks));
@@ -536,7 +536,7 @@ class DXFEntityReaderTest {
      * Checks the errors of a {@code MESH}.
      */
     @Test
-    void read_whenMeshIsWrong_throwsLoaderException() {
+    void read_whenMeshIsWrong_throwsGeometryDataException() {
         final var sizes = new int[]{3, 4};
         final var indexTooHigh = entities(mesh(sizes, new int[]{3, 0, 1, 3}));
         final var negativeIndex = entities(mesh(sizes, new int[]{3, 0, 1, -1}));
@@ -544,23 +544,23 @@ class DXFEntityReaderTest {
         final var negativeCorners = entities(mesh(new int[]{3, 1}, new int[]{-1}));
         final var negativeVertices = entities(mesh(new int[]{-1, 0}, new int[0]));
 
-        assertThrows(LoaderException.class, () -> load(indexTooHigh, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(negativeIndex, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(truncatedList, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(negativeCorners, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(negativeVertices, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(indexTooHigh, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeIndex, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(truncatedList, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeCorners, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(negativeVertices, Encoding.TEXT));
     }
 
     /**
      * Checks the translation, scale, rotation and base point of an insert, with all the encodings.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenInsert_appliesItsTransform(final Encoding encoding) throws IOException, LoaderException {
+    void read_whenInsert_appliesItsTransform(final Encoding encoding) throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS,
                 DXFTestFile.block("B", new double[]{1, 0, 0}, DXFTestFile.face("0", TRIANGLE)), END,
                 ENTITIES,
@@ -568,7 +568,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("b", ORIGIN, "41 2.0", "42 3.0", "43 4.0"),
                 DXFTestFile.insert("B", ORIGIN, "50 90.0"),
                 END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertBounds(chunks, new float[][]{{9, 20, 30, 10, 21, 30}, {-2, 0, 0, 0, 3, 0}, {-1, -1, 0, 0, 0, 0}});
     }
@@ -576,14 +576,14 @@ class DXFEntityReaderTest {
     /**
      * Checks that a negative scale mirrors the block and keeps the winding of its faces.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInsertIsMirrored_keepsTheOrientationOfTheFaces() throws IOException, LoaderException {
+    void read_whenInsertIsMirrored_keepsTheOrientationOfTheFaces() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("B", ORIGIN, DXFTestFile.face("0", TRIANGLE)),
                 END, ENTITIES, DXFTestFile.insert("B", ORIGIN, "41 -1.0"), END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertBounds(chunks, new float[][]{{-1, 0, 0, 0, 1, 0}});
         assertTrue(signedAreaZ(chunks.get(0)) > 0.0f);
@@ -592,17 +592,17 @@ class DXFEntityReaderTest {
     /**
      * Checks an array of an insert, and another one that is rotated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInsertIsAnArray_returnsAnInstanceForEachCell() throws IOException, LoaderException {
+    void read_whenInsertIsAnArray_returnsAnInstanceForEachCell() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("B", ORIGIN, DXFTestFile.face("0", TRIANGLE)),
                 END, ENTITIES,
                 DXFTestFile.insert("B", ORIGIN, "70 2", "71 3", "44 5.0", "45 7.0"),
                 DXFTestFile.insert("B", ORIGIN, "70 2", "44 5.0", "50 90.0"),
                 END, EOF);
-        final var chunks = load(content, Encoding.BINARY_WIDE);
+        final var chunks = read(content, Encoding.BINARY_WIDE);
 
         assertEquals(ARRAY_CHUNKS, chunks.size());
         assertBounds(chunks, new float[][]{
@@ -613,18 +613,18 @@ class DXFEntityReaderTest {
     /**
      * Checks the extrusion of an insert, with both branches of the arbitrary axis algorithm and a null vector.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInsertHasExtrusion_usesTheArbitraryAxisAlgorithm() throws IOException, LoaderException {
+    void read_whenInsertHasExtrusion_usesTheArbitraryAxisAlgorithm() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("B", ORIGIN, DXFTestFile.face("0", TRIANGLE)),
                 END, ENTITIES,
                 DXFTestFile.insert("B", new double[]{1, 2, 3}, "210 0.0", "220 0.0", "230 -1.0"),
                 DXFTestFile.insert("B", ORIGIN, "210 1.0", "220 0.0", "230 0.0"),
                 DXFTestFile.insert("B", ORIGIN, "210 0.0", "220 0.0", "230 0.0"),
                 END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(THREE_CHUNKS, chunks.size());
         assertBounds(chunks, new float[][]{{-2, 2, -3, -1, 3, -3}, {0, 0, 0, 0, 1, 1}, {0, 0, 0, 1, 1, 0}});
@@ -634,11 +634,11 @@ class DXFEntityReaderTest {
      * Checks nested inserts, whose transforms compose, and the colour of the entities that take the one of their
      * block.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInsertsAreNested_composesTransformsAndColors() throws IOException, LoaderException {
+    void read_whenInsertsAreNested_composesTransformsAndColors() throws IOException, GeometryDataException {
         final var byBlockFace = DXFTestFile.face("0", TRIANGLE) + "62 0\n";
         final var content = DXFTestFile.of(LAYER_L, BLOCKS,
                 DXFTestFile.block("INNER", ORIGIN, byBlockFace),
@@ -650,7 +650,7 @@ class DXFEntityReaderTest {
                 DXFTestFile.insert("OUTER", new double[]{0, 30, 0}),
                 byBlockFace,
                 END, EOF);
-        final var chunks = load(content, Encoding.TEXT);
+        final var chunks = read(content, Encoding.TEXT);
 
         assertEquals(NESTED_CHUNKS, chunks.size());
         assertColors(chunks, new int[]{NONE, GREEN, GREEN, RED, RED, NONE, NONE});
@@ -662,24 +662,24 @@ class DXFEntityReaderTest {
     /**
      * Checks that an insert of a block that does not exist, and a block that is never inserted, give nothing.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenBlockIsMissingOrUnused_returnsNothing() throws IOException, LoaderException {
+    void read_whenBlockIsMissingOrUnused_returnsNothing() throws IOException, GeometryDataException {
         final var content = DXFTestFile.of(BLOCKS,
                 DXFTestFile.block("UNUSED", ORIGIN, DXFTestFile.face("0", TRIANGLE)),
                 DXFTestFile.block("EMPTY", ORIGIN, ""), END,
                 ENTITIES, DXFTestFile.insert("NOPE", ORIGIN), DXFTestFile.insert("EMPTY", ORIGIN), END, EOF);
 
-        assertEquals(0, load(content, Encoding.TEXT).size());
+        assertEquals(0, read(content, Encoding.TEXT).size());
     }
 
     /**
      * Checks that a cycle of inserts is an error.
      */
     @Test
-    void read_whenInsertsHaveACycle_throwsLoaderException() {
+    void read_whenInsertsHaveACycle_throwsGeometryDataException() {
         final var content = DXFTestFile.of(BLOCKS,
                 DXFTestFile.block("A", ORIGIN, DXFTestFile.insert("B", ORIGIN) + DXFTestFile.face("0", TRIANGLE)),
                 DXFTestFile.block("B", ORIGIN, DXFTestFile.insert("A", ORIGIN)), END,
@@ -687,43 +687,44 @@ class DXFEntityReaderTest {
         final var self = DXFTestFile.of(BLOCKS, DXFTestFile.block("S", ORIGIN, DXFTestFile.insert("S", ORIGIN)), END,
                 ENTITIES, DXFTestFile.insert("S", ORIGIN), END, EOF);
 
-        assertThrows(LoaderException.class, () -> load(content, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(self, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(self, Encoding.TEXT));
     }
 
     /**
      * Checks the limit of the depth of nested inserts.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenInsertsAreNestedTooDeeply_throwsLoaderException() throws IOException, LoaderException {
-        assertEquals(1, load(chain(DEEP_ENOUGH), Encoding.TEXT).size());
-        assertThrows(LoaderException.class, () -> load(chain(TOO_DEEP), Encoding.TEXT));
+    void read_whenInsertsAreNestedTooDeeply_throwsGeometryDataException() throws IOException, GeometryDataException {
+        assertEquals(1, read(chain(DEEP_ENOUGH), Encoding.TEXT).size());
+        assertThrows(GeometryDataException.class, () -> read(chain(TOO_DEEP), Encoding.TEXT));
     }
 
     /**
      * Checks the limit of the number of instances, even if the block that is inserted is empty.
      */
     @Test
-    void read_whenArrayHasTooManyCells_throwsLoaderException() {
+    void read_whenArrayHasTooManyCells_throwsGeometryDataException() {
         final var content = DXFTestFile.of(BLOCKS, DXFTestFile.block("E", ORIGIN, ""), END, ENTITIES,
                 DXFTestFile.insert("E", ORIGIN, "70 2000", "71 1000"), END, EOF);
 
-        assertThrows(LoaderException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
      * Checks that unknown entities, comments, other sections and the paper space are skipped.
      *
      * @param encoding encoding.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenUnknownEntitiesAndComments_skipsThem(final Encoding encoding) throws IOException, LoaderException {
+    void read_whenUnknownEntitiesAndComments_skipsThem(final Encoding encoding)
+            throws IOException, GeometryDataException {
         final var content = DXFTestFile.of("999 comment", "0 SECTION", "2 HEADER", "9 $ACADVER", "1 AC1009", END,
                 "999 another comment", ENTITIES,
                 "0 LINE", "8 0", "10 5.0", "20 5.0", "30 5.0", "11 6.0", "21 6.0", "31 6.0",
@@ -734,7 +735,7 @@ class DXFEntityReaderTest {
                 "0 INSERT", "2 X", "67 1",
                 "0 TEXT", "1 hello",
                 END, "0 SECTION", "2 OBJECTS", "0 DICTIONARY", END, EOF);
-        final var chunks = load(content, encoding);
+        final var chunks = read(content, encoding);
 
         assertEquals(1, chunks.size());
         assertEquals(1, triangles(chunks));
@@ -744,28 +745,28 @@ class DXFEntityReaderTest {
      * Checks that a file that does not have {@code EOF} but closes its sections is read, and one that does not
      * close them is truncated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenSectionIsNotClosed_throwsLoaderException() throws IOException, LoaderException {
+    void read_whenSectionIsNotClosed_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var closed = DXFTestFile.of(ENTITIES, DXFTestFile.face("0", TRIANGLE), END);
         final var open = DXFTestFile.of(ENTITIES, DXFTestFile.face("0", TRIANGLE));
 
-        assertEquals(1, load(closed, Encoding.TEXT).size());
-        assertThrows(LoaderException.class, () -> load(open, Encoding.TEXT));
-        assertThrows(LoaderException.class, () -> load(open, Encoding.BINARY_WIDE));
+        assertEquals(1, read(closed, Encoding.TEXT).size());
+        assertThrows(GeometryDataException.class, () -> read(open, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(open, Encoding.BINARY_WIDE));
     }
 
     /**
-     * Checks that files cut anywhere are either read or a {@link LoaderException}, and some are errors.
+     * Checks that files cut anywhere are either read or a {@link GeometryDataException}, and some are errors.
      *
      * @param encoding encoding.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @EnumSource(Encoding.class)
-    void read_whenFileIsTruncated_throwsLoaderException(final Encoding encoding) throws IOException {
+    void read_whenFileIsTruncated_throwsGeometryDataException(final Encoding encoding) throws IOException {
         final var bytes = entities(DXFTestFile.face("0", QUAD) + "62 3\n" + DXFTestFile.face("1", TRIANGLE))
                 .encode(encoding);
         var failures = 0;
@@ -774,7 +775,7 @@ class DXFEntityReaderTest {
             Files.write(file, Arrays.copyOf(bytes, length));
             try {
                 readFile(file.toFile(), false);
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -785,20 +786,20 @@ class DXFEntityReaderTest {
      * Checks the errors of a face.
      */
     @Test
-    void read_whenFaceHasTwoCorners_throwsLoaderException() {
+    void read_whenFaceHasTwoCorners_throwsGeometryDataException() {
         final var content = entities(DXFTestFile.face("0", new double[]{0, 0, 0, 1, 0, 0}));
 
-        assertThrows(LoaderException.class, () -> load(content, Encoding.TEXT));
+        assertThrows(GeometryDataException.class, () -> read(content, Encoding.TEXT));
     }
 
     /**
      * Checks that the progress is notified, and that it is optional.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenManyGroups_notifiesProgress() throws IOException, LoaderException {
+    void read_whenManyGroups_notifiesProgress() throws IOException, GeometryDataException {
         final var body = new StringBuilder();
         for (var i = 0; i < MANY_FACES; i++) {
             body.append(DXFTestFile.face("0", TRIANGLE));
@@ -812,13 +813,13 @@ class DXFEntityReaderTest {
     }
 
     /**
-     * Checks the sample with a quad, a triangle and a line, with both readers.
+     * Checks the sample with a quad, a triangle and a line, with both file accesses.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenLineTestSample_returnsItsThreeTriangles() throws IOException, LoaderException {
+    void read_whenLineTestSample_returnsItsThreeTriangles() throws IOException, GeometryDataException {
         final var file = TestFiles.get("dxf/assimp-lineTest.dxf");
 
         assertEquals(THREE_TRIANGLES, triangles(readFile(file, false)));
@@ -828,11 +829,11 @@ class DXFEntityReaderTest {
     /**
      * Checks the sample of 288 quads that share vertices.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     @Test
-    void read_whenPinkEggSample_returnsItsTriangles() throws IOException, LoaderException {
+    void read_whenPinkEggSample_returnsItsTriangles() throws IOException, GeometryDataException {
         final var chunks = readFile(TestFiles.get("dxf/assimp-PinkEggFromLW.dxf"), true);
 
         assertEquals(PINK_EGG_TRIANGLES, triangles(chunks));
@@ -1002,16 +1003,16 @@ class DXFEntityReaderTest {
     }
 
     /**
-     * Encodes a file and reads it with both readers, which must give the same chunks.
+     * Encodes a file and reads it with both file accesses, which must give the same chunks.
      *
      * @param content  content.
      * @param encoding encoding.
      * @return chunks, with the transforms of their instances applied.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private List<DataChunk> load(final DXFTestFile content, final Encoding encoding)
-            throws IOException, LoaderException {
+    private List<DataChunk> read(final DXFTestFile content, final Encoding encoding)
+            throws IOException, GeometryDataException {
         final var file = content.write(folder, "test-" + System.nanoTime() + ".dxf", encoding);
         final var streamed = readFile(file, false);
         final var mapped = readFile(file, true);
@@ -1026,11 +1027,11 @@ class DXFEntityReaderTest {
      * @param file   file.
      * @param mapped whether to map the file.
      * @return chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     private static List<DataChunk> readFile(final File file, final boolean mapped)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return readFile(file, mapped, null);
     }
 
@@ -1041,16 +1042,16 @@ class DXFEntityReaderTest {
      * @param mapped   whether to map the file.
      * @param listener receives the progress, or {@code null}.
      * @return chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
     private static List<DataChunk> readFile(final File file, final boolean mapped, final DoubleConsumer listener)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         try (var scene = new StagedScene();
-             AbstractFileReaderAndWriter reader = mapped
-                     ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                     : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            new DXFEntityReader(new DXFGroupReader(reader), file.length(), listener).read(scene);
+             AbstractFileAccess fileAccess = mapped
+                     ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                     : new FileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            new DXFEntityReader(new DXFGroupReader(fileAccess), file.length(), listener).read(scene);
             final var result = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
                 collect(instance, result);
@@ -1065,13 +1066,14 @@ class DXFEntityReaderTest {
      * @param file  file.
      * @param limit limit in bytes.
      * @return chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
      */
-    private static List<DataChunk> readFile(final File file, final long limit) throws IOException, LoaderException {
+    private static List<DataChunk> readFile(final File file, final long limit)
+            throws IOException, GeometryDataException {
         try (var scene = new StagedScene();
-             var reader = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
-            new DXFEntityReader(new DXFGroupReader(reader), file.length(), null, limit).read(scene);
+             var fileAccess = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
+            new DXFEntityReader(new DXFGroupReader(fileAccess), file.length(), null, limit).read(scene);
             final var result = new ArrayList<DataChunk>();
             for (final var instance : scene.getInstances()) {
                 collect(instance, result);
@@ -1086,11 +1088,11 @@ class DXFEntityReaderTest {
      * @param instance instance.
      * @param result   receives the chunks.
      * @param <K>      type of the keys of the groups.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
     private static <K> void collect(final StagedScene.Instance<K> instance, final List<DataChunk> result)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(), MAX_VERTICES);
         while (builder.hasNext()) {
             final var chunk = builder.next();

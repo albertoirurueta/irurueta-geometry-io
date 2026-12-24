@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -71,11 +71,11 @@ class X3DXmlParserTest {
     /**
      * Checks the events of a shape, with the attributes before and after its children, comments and CDATA.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenShape_givesEvents() throws IOException, LoaderException {
+    void parse_whenShape_givesEvents() throws IOException, GeometryDataException {
         final var text = "<?xml version='1.0'?><!-- c --><X3D><head><meta name='a'/></head><Scene><![CDATA[x]]>"
                 + "<Shape DEF='A'><IndexedFaceSet coordIndex='0, 1 2 -1' solid='true' DEF='B'>"
                 + "<Coordinate point='1e0 2 3'/></IndexedFaceSet></Shape></Scene></X3D>";
@@ -89,11 +89,11 @@ class X3DXmlParserTest {
     /**
      * Checks that the events do not depend on where the buffer of the stream ends.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, LoaderException {
+    void parse_whenBufferIsCutAtEveryPosition_givesTheSameEvents() throws IOException, GeometryDataException {
         final var text = X3DEvents.read("x3d/authored-cube.x3d");
         final var expected = xml(text, BUFFER);
         for (var size = 1; size <= MAX_BUFFER; size++) {
@@ -105,11 +105,11 @@ class X3DXmlParserTest {
     /**
      * Checks that the DOCTYPE of the samples is skipped and the attributes with quotes are read.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenSampleWithDoctype_skipsTheDoctype() throws IOException, LoaderException {
+    void parse_whenSampleWithDoctype_skipsTheDoctype() throws IOException, GeometryDataException {
         final var log = xml(X3DEvents.read("x3d/assimp-IndexedLineSet.x3d"), 1);
         assertTrue(log.contains("beginNode(IndexedLineSet)"));
         assertTrue(log.contains("string(EXAMINE)"));
@@ -119,11 +119,11 @@ class X3DXmlParserTest {
     /**
      * Checks that an internal subset of the DOCTYPE, with quotes, comments and a declaration of an entity, is skipped.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenDoctypeHasInternalSubset_skipsIt() throws IOException, LoaderException {
+    void parse_whenDoctypeHasInternalSubset_skipsIt() throws IOException, GeometryDataException {
         final var text = "<!DOCTYPE X3D [ <!-- it's > a comment --> <!ENTITY e \"a>b\"> <!ELEMENT x (#PCDATA)> ]>"
                 + document("<Group/>");
         assertEquals(events("beginNode(Group)", "endNode", "endDocument"), xml(text, 2));
@@ -132,11 +132,11 @@ class X3DXmlParserTest {
     /**
      * Checks that the predefined entities and the character references are decoded.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenPredefinedEntities_decodesThem() throws IOException, LoaderException {
+    void parse_whenPredefinedEntities_decodesThem() throws IOException, GeometryDataException {
         final var text = document("<ImageTexture url='a&amp;b&lt;&gt;&quot;&apos;&#65;&#x42;&#x1F600;.png'/>");
         assertEquals(events("beginNode(ImageTexture)", "beginField(url)", "string(a&b<>\"'AB\uD83D\uDE00.png)",
                 "endField", "endNode", "endDocument"), xml(text, SMALL_BUFFER));
@@ -146,22 +146,22 @@ class X3DXmlParserTest {
      * Checks that entities that are not predefined and malformed references are rejected.
      */
     @Test
-    void parse_whenOtherEntities_throwsLoaderException() {
+    void parse_whenOtherEntities_throwsGeometryDataException() {
         final var texts = List.of("<Group name='&e;'/>", "<Group name='&#xZZ;'/>", "<Group name='&#0;'/>",
                 "<Group name='&#1114112;'/>", "<Group name='&aaaaaaaaaaaaaaaaaaaaaaa;'/>", "<Group name='&#;'/>");
         for (final var text : texts) {
-            assertThrows(LoaderException.class, () -> xml(document(text), BUFFER), text);
+            assertThrows(GeometryDataException.class, () -> xml(document(text), BUFFER), text);
         }
     }
 
     /**
      * Checks strings that are quoted, with escapes, and whole text of the attributes that are strings.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenStringsAreQuotedOrWhole_givesStrings() throws IOException, LoaderException {
+    void parse_whenStringsAreQuotedOrWhole_givesStrings() throws IOException, GeometryDataException {
         final var text = document("<ImageTexture url='\"a b.png\", \"c\\\"d\" \"e\\\\f\" \"g\\nh\"' "
                 + "description='  two words  '/><Group info='' name='x'/>");
         assertEquals(events("beginNode(ImageTexture)", "beginField(url)", "string(a b.png)", "string(c\"d)",
@@ -173,11 +173,11 @@ class X3DXmlParserTest {
     /**
      * Checks that a string longer than the maximum is truncated.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenStringIsTooLong_truncatesIt() throws IOException, LoaderException {
+    void parse_whenStringIsTooLong_truncatesIt() throws IOException, GeometryDataException {
         final var text = document("<Group info=\"" + "a".repeat(LONG_STRING) + "\" name='" + "b".repeat(LONG_STRING)
                 + "' type='\"" + "c".repeat(LONG_STRING) + "\"'/>");
         final var log = xml(text, BUFFER);
@@ -188,11 +188,11 @@ class X3DXmlParserTest {
     /**
      * Checks that words that are not numbers are strings and that invalid numbers are strings too.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenTokensAreWords_givesStrings() throws IOException, LoaderException {
+    void parse_whenTokensAreWords_givesStrings() throws IOException, GeometryDataException {
         final var text = document("<Group a='FOO FALSE 1x -' b=\"TRUE\"/>");
         assertEquals(events("beginNode(Group)", "beginField(a)", "string(FOO)", "bool(false)", "string(1x)",
                 "string(-)", "endField", "beginField(b)", "bool(true)", "endField", "endNode", "endDocument"),
@@ -203,11 +203,11 @@ class X3DXmlParserTest {
      * Checks that the elements that are not nodes, the attributes that are not fields and the children of a
      * {@code USE} give no events.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenSkippedElements_givesNoEvents() throws IOException, LoaderException {
+    void parse_whenSkippedElements_givesNoEvents() throws IOException, GeometryDataException {
         final var text = document("<ProtoDeclare name='P'><ProtoInterface><field name='f'/></ProtoInterface>"
                 + "<ProtoBody><Shape/></ProtoBody></ProtoDeclare><ExternProtoDeclare name='E'/>"
                 + "<Group containerField='children' class='c' xsi:schemaLocation='x' xmlns:xsi='y'>"
@@ -221,11 +221,11 @@ class X3DXmlParserTest {
     /**
      * Checks that a namespace prefix of the elements is ignored and end tags can have spaces.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenPrefixesAndSpaces_readsTheNodes() throws IOException, LoaderException {
+    void parse_whenPrefixesAndSpaces_readsTheNodes() throws IOException, GeometryDataException {
         final var text = "<x:X3D><x:Scene ><x:Group  DEF = 'a' ></x:Group ></x:Scene></x:X3D>";
         assertEquals(events("beginNode(Group)", "nodeName(a)", "endNode", "endDocument"), xml(text, BUFFER));
     }
@@ -234,7 +234,7 @@ class X3DXmlParserTest {
      * Checks that malformed documents are rejected.
      */
     @Test
-    void parse_whenMalformed_throwsLoaderException() {
+    void parse_whenMalformed_throwsGeometryDataException() {
         final var texts = List.of("<Scene/>", "<X3D/><X3D/>", "<X3D><Scene></X3D>", "<X3D><Scene>", "", "<X3D",
                 "<X3D><Group a/></X3D>", "<X3D><Group a=b/></X3D>", "<X3D><Group a='1/></X3D>",
                 "<X3D><Group / ></X3D>", "</X3D>", "<X3D><Shape coordIndex='1' USE='a'/></X3D>",
@@ -242,7 +242,7 @@ class X3DXmlParserTest {
                 "<X3D><Group a='" + "1".repeat(X3DXmlParser.MAX_NAME_LENGTH + 1) + "'/></X3D>", "<X3D><!-- x",
                 "<X3D><!DOCTYPE", "<X3D><?x", "<X3D><Group a='&amp", "<X3D><Group a=");
         for (final var text : texts) {
-            assertThrows(LoaderException.class, () -> xml(text, BUFFER), text);
+            assertThrows(GeometryDataException.class, () -> xml(text, BUFFER), text);
         }
     }
 
@@ -250,24 +250,24 @@ class X3DXmlParserTest {
      * Checks that elements nested too deep are rejected.
      */
     @Test
-    void parse_whenNestedTooDeep_throwsLoaderException() {
+    void parse_whenNestedTooDeep_throwsGeometryDataException() {
         final var text = "<X3D>" + "<Group>".repeat(X3DXmlParser.MAX_DEPTH + 1);
-        assertThrows(LoaderException.class, () -> xml(text, BUFFER));
+        assertThrows(GeometryDataException.class, () -> xml(text, BUFFER));
     }
 
     /**
      * Checks that the handler can reject an event.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the handler cannot be stubbed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the handler cannot be stubbed.
      */
     @Test
-    void parse_whenHandlerFails_propagatesTheException() throws IOException, LoaderException {
+    void parse_whenHandlerFails_propagatesTheException() throws IOException, GeometryDataException {
         final var handler = mock(X3DHandler.class);
-        doThrow(new LoaderException("rejected")).when(handler).endDocument();
+        doThrow(new GeometryDataException("rejected")).when(handler).endDocument();
         final var stream = new ByteArrayInputStream(document("").getBytes(StandardCharsets.UTF_8));
         final var parser = new X3DXmlParser(stream, handler);
-        assertThrows(LoaderException.class, parser::parse);
+        assertThrows(GeometryDataException.class, parser::parse);
     }
 
     /**

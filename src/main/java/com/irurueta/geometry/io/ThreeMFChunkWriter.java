@@ -50,13 +50,14 @@ import java.util.Set;
  * <li>coordinates are {@code vertex} elements. Equal positions of a chunk are joined, with {@code -0.0} equal to
  * {@code 0.0}, and the triangles that repeat a vertex are dropped, because 3MF forbids them. A chunk without
  * triangles left is skipped. Positions are not joined across chunks, so that memory stays bounded. A coordinate that
- * is not finite is a {@link LoaderException};</li>
+ * is not finite is a {@link GeometryDataException};</li>
  * <li>properties belong to the corners of the triangles. The texture is written if there is one
  * ({@code m:texture2d} and {@code m:texture2dgroup}, with the scale and offset of the texture applied to the
  * coordinates and its wrap modes as tile styles), otherwise the colours ({@code m:colorgroup}), otherwise the base
  * material ({@code basematerials}, from the diffuse or base colour and the transparency). Multiproperties are never
  * written. Base materials and textures are stored once by content;</li>
- * <li>colours of 8 bits are written as they are, and floating point colours as 8-bit sRGB when there are no others;</li>
+ * <li>colours of 8 bits are written as they are, and floating point colours as 8-bit sRGB when there are no
+ *     others;</li>
  * <li>the transform of a chunk is the {@code transform} of its component or item when it is affine, finite and has a
  * positive determinant (and it is omitted when it is the identity); otherwise it is applied to the coordinates;</li>
  * <li>the name of a chunk is the {@code name} of its object.</li>
@@ -355,11 +356,11 @@ class ThreeMFChunkWriter {
      *
      * @param chunk chunk to write.
      * @return features of the chunk that 3MF cannot hold, which is empty if nothing is lost or the chunk is skipped.
-     * @throws LoaderException       if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
      * @throws IOException           if the data cannot be written.
      * @throws IllegalStateException if the document has not been started or has ended.
      */
-    Set<GeometryFeature> writeChunk(final DataChunk chunk) throws LoaderException, IOException {
+    Set<GeometryFeature> writeChunk(final DataChunk chunk) throws GeometryDataException, IOException {
         if (!begun || ended) {
             throw new IllegalStateException(NOT_OPEN);
         }
@@ -488,12 +489,12 @@ class ThreeMFChunkWriter {
      * Checks that every coordinate is finite.
      *
      * @param coords coordinates.
-     * @throws LoaderException if a coordinate is not finite.
+     * @throws GeometryDataException if a coordinate is not finite.
      */
-    private static void checkFinite(final float[] coords) throws LoaderException {
+    private static void checkFinite(final float[] coords) throws GeometryDataException {
         for (var i = 0; i < coords.length; i++) {
             if (!Float.isFinite(coords[i])) {
-                throw new LoaderException("The coordinates of the vertex " + i / XYZ
+                throw new GeometryDataException("The coordinates of the vertex " + i / XYZ
                         + " of a chunk are not finite, and 3MF cannot hold them");
             }
         }
@@ -883,8 +884,8 @@ class ThreeMFChunkWriter {
 
     /**
      * Chooses the texture that is written: the diffuse map, otherwise the base colour map, whose image must be
-     * registered and whose set of texture coordinates (0 or 1) must be present. The other maps, and those that cannot be
-     * written, are reported as lost textures.
+     * registered and whose set of texture coordinates (0 or 1) must be present. The other maps, and those that cannot
+     * be written, are reported as lost textures.
      *
      * @param material material of the chunk, which can be null.
      * @param chunk    chunk without a transform that has to be applied.

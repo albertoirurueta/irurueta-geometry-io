@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 
 /**
  * Splits text, received in pieces of any size, into numbers that are given to a {@link Sink}.
@@ -128,10 +128,10 @@ public final class NumberTokenizer {
      * @param chars  array containing the text.
      * @param offset index of the first character.
      * @param count  number of characters.
-     * @throws LoaderException if a number is malformed or longer than {@link #MAX_TOKEN_LENGTH}, or the sink
+     * @throws GeometryDataException if a number is malformed or longer than {@link #MAX_TOKEN_LENGTH}, or the sink
      *                         fails.
      */
-    public void accept(final char[] chars, final int offset, final int count) throws LoaderException {
+    public void accept(final char[] chars, final int offset, final int count) throws GeometryDataException {
         final var end = offset + count;
         for (var i = offset; i < end; i++) {
             final var c = chars[i];
@@ -140,7 +140,7 @@ public final class NumberTokenizer {
             } else {
                 if (length == MAX_TOKEN_LENGTH) {
                     length = 0;
-                    throw new LoaderException("Number is longer than " + MAX_TOKEN_LENGTH + " characters");
+                    throw new GeometryDataException("Number is longer than " + MAX_TOKEN_LENGTH + " characters");
                 }
                 token[length++] = c;
             }
@@ -150,18 +150,18 @@ public final class NumberTokenizer {
     /**
      * Ends the text, giving the pending number, if any.
      *
-     * @throws LoaderException if the pending number is malformed or the sink fails.
+     * @throws GeometryDataException if the pending number is malformed or the sink fails.
      */
-    public void end() throws LoaderException {
+    public void end() throws GeometryDataException {
         flush();
     }
 
     /**
      * Gives the pending token to the sink.
      *
-     * @throws LoaderException if the token is malformed or the sink fails.
+     * @throws GeometryDataException if the token is malformed or the sink fails.
      */
-    private void flush() throws LoaderException {
+    private void flush() throws GeometryDataException {
         if (length == 0) {
             return;
         }
@@ -174,9 +174,9 @@ public final class NumberTokenizer {
      * Parses the first characters of the token buffer.
      *
      * @param n number of characters.
-     * @throws LoaderException if the token is malformed or the sink fails.
+     * @throws GeometryDataException if the token is malformed or the sink fails.
      */
-    private void parse(final int n) throws LoaderException {
+    private void parse(final int n) throws GeometryDataException {
         var pos = 0;
         var negative = false;
         if (token[0] == '-' || token[0] == '+') {
@@ -302,9 +302,9 @@ public final class NumberTokenizer {
      * @param start    index of the first letter.
      * @param n        number of characters.
      * @param negative true if there was a minus sign.
-     * @throws LoaderException if the text is not one of them or the sink fails.
+     * @throws GeometryDataException if the text is not one of them or the sink fails.
      */
-    private void parseSpecial(final int start, final int n, final boolean negative) throws LoaderException {
+    private void parseSpecial(final int start, final int n, final boolean negative) throws GeometryDataException {
         final var count = n - start;
         if (count == NAN_LENGTH && matches(start, "nan")) {
             sink.onDouble(Double.NaN);
@@ -338,8 +338,8 @@ public final class NumberTokenizer {
      * @param n number of characters of the token.
      * @return exception.
      */
-    private LoaderException malformed(final int n) {
-        return new LoaderException("Malformed number: " + new String(token, 0, Math.min(n, MAX_MESSAGE_TOKEN)));
+    private GeometryDataException malformed(final int n) {
+        return new GeometryDataException("Malformed number: " + new String(token, 0, Math.min(n, MAX_MESSAGE_TOKEN)));
     }
 
     /**
@@ -371,16 +371,16 @@ public final class NumberTokenizer {
          * Receives an integer that fits in a {@code long}.
          *
          * @param value value.
-         * @throws LoaderException if the value is not acceptable.
+         * @throws GeometryDataException if the value is not acceptable.
          */
-        void onLong(long value) throws LoaderException;
+        void onLong(long value) throws GeometryDataException;
 
         /**
          * Receives a number that is not an integer or does not fit in a {@code long}.
          *
          * @param value value (may be NaN or infinite).
-         * @throws LoaderException if the value is not acceptable.
+         * @throws GeometryDataException if the value is not acceptable.
          */
-        void onDouble(double value) throws LoaderException;
+        void onDouble(double value) throws GeometryDataException;
     }
 }

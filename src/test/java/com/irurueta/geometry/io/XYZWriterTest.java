@@ -52,7 +52,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
- * Tests for {@link XYZWriter}. Files are read back with {@link XYZLoader}.
+ * Tests for {@link XYZWriter}. Files are read back with {@link XYZReader}.
  */
 class XYZWriterTest {
 
@@ -203,12 +203,12 @@ class XYZWriterTest {
     private File folder;
 
     /**
-     * Stream where the writers created by {@link #createWriter(GeometryLoader)} write.
+     * Stream where the writers created by {@link #createWriter(GeometryReader)} write.
      */
     private final ByteArrayOutputStream stream = new ByteArrayOutputStream();
 
     /**
-     * Checks that every layout of the mapping is written by default and read back by the loader with equal data.
+     * Checks that every layout of the mapping is written by default and read back by the reader with equal data.
      *
      * @param intensity true to have intensity.
      * @param colors    true to have colors.
@@ -222,13 +222,13 @@ class XYZWriterTest {
             final boolean normals, final XYZColumn[] columns) throws Exception {
         final var chunk = chunk(intensity, colors, normals);
         final var output = new File(folder, OUTPUT_NAME);
-        final var writer = new XYZWriter(createLoader(chunk), output);
+        final var writer = new XYZWriter(createReader(chunk), output);
 
         writer.write();
 
         assertTrue(writer.getLostFeatures().isEmpty());
-        final var loader = new XYZLoader(output);
-        final var read = readAll(loader);
+        final var reader = new XYZReader(output);
+        final var read = readAll(reader);
         assertArrayEquals(columns, usedColumns(output));
         assertArrayEquals(THREE_POINTS, read.getVerticesCoordinatesData(), FLOAT_DELTA);
         if (normals) {
@@ -255,7 +255,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenIntensityAndNormalsWithoutColors_writesWhiteColors() throws Exception {
-        final var text = run(createWriter(createLoader(chunk(true, false, true))));
+        final var text = run(createWriter(createReader(chunk(true, false, true))));
 
         assertEquals("0.0 1.0 2.0 100.0 255 255 255 0.0 0.0 1.0\n3.0 4.0 5.0 200.5 255 255 255 0.0 1.0 0.0\n"
                 + "-1.0 -2.0 -3.0 300.25 255 255 255 1.0 0.0 0.0\n", text);
@@ -268,7 +268,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenOnlyCoordinates_writesThreeColumns() throws Exception {
-        final var text = run(createWriter(createLoader(chunk(false, false, false))));
+        final var text = run(createWriter(createReader(chunk(false, false, false))));
 
         assertEquals("0.0 1.0 2.0\n3.0 4.0 5.0\n-1.0 -2.0 -3.0\n", text);
     }
@@ -280,7 +280,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenExplicitColumns_writesThemInOrderWithDefaultsForMissingData() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
         writer.setColumns(XYZColumn.Z, XYZColumn.INTENSITY, XYZColumn.SKIP, XYZColumn.X, XYZColumn.RED,
                 XYZColumn.GREEN, XYZColumn.BLUE, XYZColumn.Y, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y,
                 XYZColumn.NORMAL_Z);
@@ -301,7 +301,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenExplicitColumnsAreFewerThanData_dropsTheRest() throws Exception {
-        final var writer = createWriter(createLoader(chunk(true, true, true)));
+        final var writer = createWriter(createReader(chunk(true, true, true)));
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
 
         assertEquals("0.0 1.0 2.0\n3.0 4.0 5.0\n-1.0 -2.0 -3.0\n", run(writer));
@@ -314,7 +314,7 @@ class XYZWriterTest {
      */
     @Test
     void setColumns_whenNull_restoresDetectedLayout() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
         assertNull(writer.getColumns());
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
         assertNotNull(writer.getColumns());
@@ -331,7 +331,7 @@ class XYZWriterTest {
      */
     @Test
     void getColumns_whenModified_doesNotChangeWriter() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
 
         writer.getColumns()[0] = XYZColumn.Z;
@@ -346,7 +346,7 @@ class XYZWriterTest {
      */
     @Test
     void setColumns_whenNotValid_throwsIllegalArgumentException() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
 
         assertThrows(IllegalArgumentException.class, () -> writer.setColumns(XYZColumn.X, XYZColumn.Y));
         assertThrows(IllegalArgumentException.class,
@@ -355,7 +355,7 @@ class XYZWriterTest {
     }
 
     /**
-     * Checks the supported separators, which are read back by the loader.
+     * Checks the supported separators, which are read back by the reader.
      *
      * @param separator separator.
      * @throws Exception if something fails.
@@ -364,14 +364,14 @@ class XYZWriterTest {
     @MethodSource("separators")
     void write_whenSeparator_usesItAndIsReadBack(final char separator) throws Exception {
         final var output = new File(folder, OUTPUT_NAME);
-        final var writer = new XYZWriter(createLoader(chunk(true, true, true)), output);
+        final var writer = new XYZWriter(createReader(chunk(true, true, true)), output);
         writer.setSeparator(separator);
 
         writer.write();
 
-        final var loader = new XYZLoader(output);
-        loader.setSeparators(String.valueOf(separator));
-        final var read = readAll(loader);
+        final var reader = new XYZReader(output);
+        reader.setSeparators(String.valueOf(separator));
+        final var read = readAll(reader);
         assertArrayEquals(THREE_POINTS, read.getVerticesCoordinatesData(), FLOAT_DELTA);
         assertArrayEquals(COLORS, read.getColorData());
         final var firstLine = Files.readAllLines(output.toPath()).getFirst();
@@ -385,7 +385,7 @@ class XYZWriterTest {
      */
     @Test
     void setSeparator_whenNotValid_throwsIllegalArgumentException() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
 
         for (final var invalid : new char[]{'0', '9', '+', '-', '.', 'e', 'X', '\n', '\r', '\u00e9', '\0'}) {
             assertThrows(IllegalArgumentException.class, () -> writer.setSeparator(invalid), "char " + (int) invalid);
@@ -394,14 +394,14 @@ class XYZWriterTest {
     }
 
     /**
-     * Checks the PTS point count header, which the loader skips.
+     * Checks the PTS point count header, which the reader skips.
      *
      * @throws Exception if something fails.
      */
     @Test
     void write_whenPointCountHeader_writesCountFirstAndIsReadBack() throws Exception {
         final var output = new File(folder, OUTPUT_NAME);
-        final var writer = new XYZWriter(createLoader(chunk(true, true, false)), output);
+        final var writer = new XYZWriter(createReader(chunk(true, true, false)), output);
         assertFalse(writer.isPointCountHeader());
         writer.setPointCountHeader(true);
         assertTrue(writer.isPointCountHeader());
@@ -410,7 +410,7 @@ class XYZWriterTest {
 
         assertEquals("3\n0.0 1.0 2.0 100.0 10 20 30\n3.0 4.0 5.0 200.5 40 50 60\n-1.0 -2.0 -3.0 300.25 70 80 90\n",
                 Files.readString(output.toPath()));
-        final var read = readAll(new XYZLoader(output));
+        final var read = readAll(new XYZReader(output));
         assertEquals(POINT_COUNT, read.getVerticesCoordinatesData().length / POINT_COUNT);
         assertArrayEquals(COLORS, read.getColorData());
     }
@@ -427,7 +427,7 @@ class XYZWriterTest {
         chunk.setVerticesCoordinatesData(new float[]{1.5f, -0.001f, 0.125f});
         chunk.setNormalsData(new float[]{0.5f, -1.0f, 0.0f});
         chunk.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{7.0f}));
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
         writer.setDecimals(TWO_DECIMALS);
         assertEquals(TWO_DECIMALS, writer.getDecimals());
 
@@ -444,7 +444,7 @@ class XYZWriterTest {
     @Test
     void write_whenZeroDecimals_keepsDecimalPointOnlyInNormalsAndIntensity() throws Exception {
         final var chunk = chunk(true, false, true);
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
         writer.setDecimals(0);
 
         final var lines = run(writer).split("\n");
@@ -464,14 +464,14 @@ class XYZWriterTest {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(new float[]{0.0f, 0.0f, 0.0f});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
         writer.setOrigin(HUGE_ORIGIN, -HUGE_ORIGIN, 0.0);
         writer.setDecimals(MAX_DECIMALS_TEST);
 
         assertEquals("1000000000000.000000000000000 -1000000000000.000000000000000 0.000000000000000\n", run(writer));
 
         stream.reset();
-        final var whole = createWriter(createLoader(chunk));
+        final var whole = createWriter(createReader(chunk));
         whole.setOrigin(HUGE_ORIGIN, -HUGE_ORIGIN, 0.0);
         whole.setDecimals(0);
 
@@ -489,7 +489,7 @@ class XYZWriterTest {
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(new float[]{HUGE_VALUE, TINY_VALUE, 0.0f});
         chunk.setNormalsData(new float[]{HUGE_VALUE, TINY_VALUE, 0.0f});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
 
         final var text = run(writer);
 
@@ -508,7 +508,7 @@ class XYZWriterTest {
      */
     @Test
     void setDecimals_whenNotValid_throwsIllegalArgumentException() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
 
         assertThrows(IllegalArgumentException.class, () -> writer.setDecimals(BELOW_MINIMUM));
         assertThrows(IllegalArgumentException.class, () -> writer.setDecimals(XYZWriter.MAX_DECIMALS + 1));
@@ -522,7 +522,7 @@ class XYZWriterTest {
      */
     @Test
     void setLineSeparator_whenCrLf_endsLinesWithIt() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, false, false)));
+        final var writer = createWriter(createReader(chunk(false, false, false)));
         assertEquals("\n", writer.getLineSeparator());
         writer.setLineSeparator("\r\n");
 
@@ -542,8 +542,8 @@ class XYZWriterTest {
      */
     @Test
     void setters_whenLocked_throwLockedException() throws Exception {
-        final var loader = createLoader(chunk(false, false, false));
-        final var writer = createWriter(loader);
+        final var reader = createReader(chunk(false, false, false));
+        final var writer = createWriter(reader);
         doAnswer(invocation -> {
             assertThrows(LockedException.class, () -> writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z));
             assertThrows(LockedException.class, () -> writer.setSeparator(','));
@@ -551,7 +551,7 @@ class XYZWriterTest {
             assertThrows(LockedException.class, () -> writer.setDecimals(1));
             assertThrows(LockedException.class, () -> writer.setLineSeparator("\r"));
             return iteratorOf(chunk(false, false, false));
-        }).when(loader).load();
+        }).when(reader).read();
 
         writer.write();
 
@@ -569,14 +569,14 @@ class XYZWriterTest {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(new float[]{0.25f, 0.125f, -0.5f});
-        final var loader = createPointCloudLoader(chunk);
+        final var reader = createPointCloudReader(chunk);
         final var output = new File(folder, OUTPUT_NAME);
-        final var writer = new XYZWriter(loader, output);
+        final var writer = new XYZWriter(reader, output);
 
         writer.write();
 
         assertEquals("500000.25 4500000.125 24999.5\n", Files.readString(output.toPath()));
-        final var read = new XYZLoader(output);
+        final var read = new XYZReader(output);
         final var readChunk = readAll(read);
         final var origin = read.getOrigin();
         final var coords = readChunk.getVerticesCoordinatesData();
@@ -595,7 +595,7 @@ class XYZWriterTest {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(new float[]{0.25f, 0.5f, 0.75f});
-        final var writer = createWriter(createPointCloudLoader(chunk));
+        final var writer = createWriter(createPointCloudReader(chunk));
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
 
         assertEquals("500000.25 4500000.5 25000.75\n", run(writer));
@@ -617,14 +617,14 @@ class XYZWriterTest {
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(coords);
         final var first = new File(folder, "first.xyz");
-        final var writer = new XYZWriter(createLoader(chunk), first);
+        final var writer = new XYZWriter(createReader(chunk), first);
         writer.setOrigin(ORIGIN_X, ORIGIN_Y, ORIGIN_Z);
         writer.write();
 
-        final var loader = new XYZLoader(first);
-        final var read = readAll(loader);
+        final var reader = new XYZReader(first);
+        final var read = readAll(reader);
         final var second = new File(folder, "second.xyz");
-        final var again = new XYZWriter(loader, second);
+        final var again = new XYZWriter(reader, second);
         again.write();
 
         final var firstLines = Files.readAllLines(first.toPath());
@@ -652,7 +652,7 @@ class XYZWriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setVerticesCoordinatesData(MESH);
         chunk.setIndicesData(new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
 
         final var text = run(writer);
 
@@ -667,7 +667,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenColumnsOmitData_reportsLostFeatures() throws Exception {
-        final var writer = createWriter(createLoader(chunk(true, true, true)));
+        final var writer = createWriter(createReader(chunk(true, true, true)));
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
 
         final var text = run(writer);
@@ -684,7 +684,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenColumnsHoldAllData_reportsNothing() throws Exception {
-        final var writer = createWriter(createLoader(chunk(true, true, true)));
+        final var writer = createWriter(createReader(chunk(true, true, true)));
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY, XYZColumn.RED,
                 XYZColumn.GREEN, XYZColumn.BLUE, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z);
 
@@ -700,7 +700,7 @@ class XYZWriterTest {
      */
     @Test
     void write_whenColumnsOmitDataAndStrict_throwsLostDataException() throws Exception {
-        final var writer = createWriter(createLoader(chunk(false, true, false)));
+        final var writer = createWriter(createReader(chunk(false, true, false)));
         writer.setColumns(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);
         writer.setStrict(true);
 
@@ -717,7 +717,7 @@ class XYZWriterTest {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(new float[]{Float.POSITIVE_INFINITY, Float.NaN, 1.0f});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
         writer.setDecimals(TWO_DECIMALS);
 
         assertEquals("Infinity NaN 1.00\n", run(writer));
@@ -734,7 +734,7 @@ class XYZWriterTest {
         chunk.setPrimitiveType(PrimitiveType.TRIANGLES);
         chunk.setVerticesCoordinatesData(MESH);
         chunk.setIndicesData(new int[]{0, 1, 2});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
         writer.setStrict(true);
 
         assertThrows(LostDataException.class, writer::write);
@@ -751,7 +751,7 @@ class XYZWriterTest {
         chunk.addVertexAttribute(new VertexAttribute(SCALAR, 1, new float[POINT_COUNT]));
         chunk.setColorComponents(RGBA);
         chunk.setColorData(new short[]{1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0});
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
 
         final var text = run(writer);
 
@@ -769,7 +769,7 @@ class XYZWriterTest {
     void write_whenNamedChunk_reportsNamesAsLost() throws Exception {
         final var chunk = chunk(false, false, false);
         chunk.setName("cloud");
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
 
         run(writer);
 
@@ -792,7 +792,7 @@ class XYZWriterTest {
         second.setColorComponents(RGB);
         second.setColorData(new short[]{1, 2, 3});
         second.addVertexAttribute(new VertexAttribute(INTENSITY, 1, new float[]{9.0f}));
-        final var writer = createWriter(createLoader(first, second));
+        final var writer = createWriter(createReader(first, second));
 
         assertEquals("1.0 2.0 3.0 0.0 255 255 255\n4.0 5.0 6.0 9.0 1 2 3\n", run(writer));
     }
@@ -806,7 +806,7 @@ class XYZWriterTest {
     void write_whenFileStreamAndListener_writesAndNotifies() throws Exception {
         final var listener = mock(GeometryWriterListener.class);
         final var out = new ByteArrayOutputStream();
-        final var streamWriter = new XYZWriter(createLoader(chunk(false, false, false)), out, listener);
+        final var streamWriter = new XYZWriter(createReader(chunk(false, false, false)), out, listener);
         assertTrue(streamWriter.isReady());
 
         streamWriter.write();
@@ -819,7 +819,7 @@ class XYZWriterTest {
 
         final var output = new File(folder, OUTPUT_NAME);
         final var fileListener = mock(GeometryWriterListener.class);
-        final var fileWriter = new XYZWriter(createLoader(chunk(false, false, false)), output, fileListener);
+        final var fileWriter = new XYZWriter(createReader(chunk(false, false, false)), output, fileListener);
         assertEquals(output, fileWriter.getFile());
 
         fileWriter.write();
@@ -844,7 +844,7 @@ class XYZWriterTest {
         final var chunk = new DataChunk();
         chunk.setPrimitiveType(PrimitiveType.POINTS);
         chunk.setVerticesCoordinatesData(coords);
-        final var writer = createWriter(createLoader(chunk));
+        final var writer = createWriter(createReader(chunk));
 
         final var lines = run(writer).split("\n");
 
@@ -859,7 +859,7 @@ class XYZWriterTest {
      */
     @Test
     void isReady_whenNoOutput_returnsFalse() throws Exception {
-        final var writer = new XYZWriter(createLoader(chunk(false, false, false)), (File) null);
+        final var writer = new XYZWriter(createReader(chunk(false, false, false)), (File) null);
 
         assertFalse(writer.isReady());
     }
@@ -925,36 +925,36 @@ class XYZWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
-    private static GeometryLoader createLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(GeometryLoader.class,
+    private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(GeometryReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
-        doReturn(iteratorOf(chunks)).when(loader).load();
-        return loader;
+        doReturn(true).when(reader).isReady();
+        doReturn(iteratorOf(chunks)).when(reader).read();
+        return reader;
     }
 
     /**
-     * Creates a point cloud loader that resolves a LAS-like origin and returns the given chunks.
+     * Creates a point cloud reader that resolves a LAS-like origin and returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
-    private static PointCloudLoader createPointCloudLoader(final DataChunk... chunks) throws Exception {
-        final var loader = mock(PointCloudLoader.class,
+    private static PointCloudReader createPointCloudReader(final DataChunk... chunks) throws Exception {
+        final var reader = mock(PointCloudReader.class,
                 withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
-        doReturn(true).when(loader).isReady();
+        doReturn(true).when(reader).isReady();
         doAnswer(invocation -> {
-            loader.resolveOrigin(ORIGIN_X + ORIGIN_FRACTION, ORIGIN_Y + ORIGIN_FRACTION, ORIGIN_Z + ORIGIN_FRACTION);
+            reader.resolveOrigin(ORIGIN_X + ORIGIN_FRACTION, ORIGIN_Y + ORIGIN_FRACTION, ORIGIN_Z + ORIGIN_FRACTION);
             return iteratorOf(chunks);
-        }).when(loader).load();
-        return loader;
+        }).when(reader).read();
+        return reader;
     }
 
     /**
@@ -964,8 +964,8 @@ class XYZWriterTest {
      * @return mocked iterator.
      * @throws Exception if something fails.
      */
-    private static GeometryLoaderIterator iteratorOf(final DataChunk... chunks) throws Exception {
-        final var iterator = mock(GeometryLoaderIterator.class);
+    private static DataChunkIterator iteratorOf(final DataChunk... chunks) throws Exception {
+        final var iterator = mock(DataChunkIterator.class);
         final var index = new int[1];
         when(iterator.hasNext()).thenAnswer(invocation -> index[0] < chunks.length);
         when(iterator.next()).thenAnswer(invocation -> chunks[index[0]++]);
@@ -975,15 +975,15 @@ class XYZWriterTest {
     /**
      * Creates a writer to {@link #stream}.
      *
-     * @param loader loader of the source.
+     * @param reader reader of the source.
      * @return writer.
      */
-    private XYZWriter createWriter(final GeometryLoader loader) {
-        return new XYZWriter(loader, stream);
+    private XYZWriter createWriter(final GeometryReader reader) {
+        return new XYZWriter(reader, stream);
     }
 
     /**
-     * Runs a writer created with {@link #createWriter(GeometryLoader)}.
+     * Runs a writer created with {@link #createWriter(GeometryReader)}.
      *
      * @param writer writer.
      * @return written text.
@@ -995,14 +995,14 @@ class XYZWriterTest {
     }
 
     /**
-     * Reads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param loader loader.
+     * @param reader reader.
      * @return first chunk, which holds all the points of small files.
      * @throws Exception if something fails.
      */
-    private static DataChunk readAll(final XYZLoader loader) throws Exception {
-        final var iterator = loader.load();
+    private static DataChunk readAll(final XYZReader reader) throws Exception {
+        final var iterator = reader.read();
         final var chunk = iterator.next();
         while (iterator.hasNext()) {
             iterator.next();

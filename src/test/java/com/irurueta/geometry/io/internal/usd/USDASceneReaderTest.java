@@ -19,7 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation3D;
 import com.irurueta.geometry.io.AlphaMode;
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.Texture;
@@ -560,7 +560,7 @@ class USDASceneReaderTest {
      * Invalid units and up axis fail.
      */
     @Test
-    void read_whenInvalidMetadata_throwsLoaderException() {
+    void read_whenInvalidMetadata_throwsGeometryDataException() {
         assertTrue(failure("#usda 1.0\n(\n    metersPerUnit = -1\n)\n").contains("metersPerUnit"));
         assertTrue(failure("#usda 1.0\n(\n    metersPerUnit = \"x\"\n)\n").contains("metersPerUnit"));
         assertTrue(failure("#usda 1.0\n(\n    upAxis = \"X\"\n)\n").contains("upAxis"));
@@ -952,7 +952,7 @@ class USDASceneReaderTest {
      * A texture that reads a primvar that is not {@code st} or {@code st1} fails.
      */
     @Test
-    void read_whenTextureReadsOtherPrimvar_throwsLoaderException() {
+    void read_whenTextureReadsOtherPrimvar_throwsGeometryDataException() {
         final var text = START + material("""
                             color3f inputs:diffuseColor.connect = </Root/Material/Tex.outputs:rgb>
                         """, """
@@ -979,7 +979,7 @@ class USDASceneReaderTest {
      * A prim bound to something that is not a material of the layer fails with its path and line.
      */
     @Test
-    void read_whenMaterialDoesNotExist_throwsLoaderException() {
+    void read_whenMaterialDoesNotExist_throwsGeometryDataException() {
         final var message = failure(START + MESH_WITH_MATERIAL + END);
 
         assertTrue(message.contains("/Root/m"));
@@ -991,10 +991,10 @@ class USDASceneReaderTest {
      * A USDC layer is rejected with a clear message, and the text of a layer is not mistaken for one.
      */
     @Test
-    void read_whenCrateLayer_throwsLoaderException() {
+    void read_whenCrateLayer_throwsGeometryDataException() {
         final var bytes = ("PXR-USDC" + "\0".repeat(MATRIX * XYZ)).getBytes(StandardCharsets.ISO_8859_1);
 
-        final var e = assertThrows(LoaderException.class,
+        final var e = assertThrows(GeometryDataException.class,
                 () -> new USDASceneReader().read(new ByteArrayInputStream(bytes)));
 
         assertTrue(e.getMessage().contains("USDC"));
@@ -1004,7 +1004,7 @@ class USDASceneReaderTest {
      * A layer that is not USDA fails.
      */
     @Test
-    void read_whenNotALayer_throwsLoaderException() {
+    void read_whenNotALayer_throwsGeometryDataException() {
         assertTrue(failure("hello").contains("USDA"));
         assertTrue(failure("").contains("USDA"));
     }
@@ -1013,7 +1013,7 @@ class USDASceneReaderTest {
      * Primvars that are not per vertex or constant fail, with the name of the array, the prim and the line.
      */
     @Test
-    void read_whenFaceVaryingOrUniformPrimvar_throwsLoaderException() {
+    void read_whenFaceVaryingOrUniformPrimvar_throwsGeometryDataException() {
         final var faceVarying = failure(meshWith("""
                         texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "faceVarying")
                 """));
@@ -1036,7 +1036,7 @@ class USDASceneReaderTest {
      * Indexed primvars fail.
      */
     @Test
-    void read_whenIndexedPrimvar_throwsLoaderException() {
+    void read_whenIndexedPrimvar_throwsGeometryDataException() {
         final var message = failure(meshWith("""
                         texCoord2f[] primvars:st = [(0, 0), (1, 0)]
                         int[] primvars:st:indices = [0, 1, 0]
@@ -1050,7 +1050,7 @@ class USDASceneReaderTest {
      * Faces that are not triangles fail, whatever the position of the count.
      */
     @Test
-    void read_whenFaceIsNotTriangle_throwsLoaderException() {
+    void read_whenFaceIsNotTriangle_throwsGeometryDataException() {
         final var message = failure(START + """
                     def Mesh "quad"
                     {
@@ -1069,7 +1069,7 @@ class USDASceneReaderTest {
      * Counts and indices that are not integers, or invalid, fail.
      */
     @Test
-    void read_whenCountsOrIndicesAreNotIntegers_throwsLoaderException() {
+    void read_whenCountsOrIndicesAreNotIntegers_throwsGeometryDataException() {
         assertTrue(failure(START + """
                     def Mesh "m"
                     {
@@ -1100,7 +1100,7 @@ class USDASceneReaderTest {
      * Meshes whose arrays are missing or inconsistent fail.
      */
     @Test
-    void read_whenMeshIsInconsistent_throwsLoaderException() {
+    void read_whenMeshIsInconsistent_throwsGeometryDataException() {
         final var points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]";
         assertTrue(failure(prim("Mesh", "int[] faceVertexCounts = [3]\nint[] faceVertexIndices = [0, 1, 2]"))
                 .contains("Missing points"));
@@ -1121,7 +1121,7 @@ class USDASceneReaderTest {
      * Arrays with a type that does not fit are rejected, and values that are not finite too.
      */
     @Test
-    void read_whenArrayTypeOrValueIsInvalid_throwsLoaderException() {
+    void read_whenArrayTypeOrValueIsInvalid_throwsGeometryDataException() {
         assertTrue(failure(prim("Mesh", "double3[] points = [(0, 0, 0)]")).contains("double3[]"));
         assertTrue(failure(prim("Mesh", "float2[] points = [(0, 0)]")).contains("3 components"));
         assertTrue(failure(prim("Mesh", "float[] faceVertexIndices = [0]")).contains("int[]"));
@@ -1134,7 +1134,7 @@ class USDASceneReaderTest {
      * Curves that are not linear, or have segments of more than two points, fail.
      */
     @Test
-    void read_whenCurvesAreNotLinear_throwsLoaderException() {
+    void read_whenCurvesAreNotLinear_throwsGeometryDataException() {
         final var points = "point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]";
         final var cubic = failure(prim("BasisCurves", points + "\nint[] curveVertexCounts = [4]\n"
                 + "uniform token type = \"cubic\""));
@@ -1156,7 +1156,7 @@ class USDASceneReaderTest {
      * Transform operations other than {@code xformOp:transform} fail, in any prim.
      */
     @Test
-    void read_whenOtherTransformOperation_throwsLoaderException() {
+    void read_whenOtherTransformOperation_throwsGeometryDataException() {
         final var translate = failure(START + """
                     double3 xformOp:translate = (1, 2, 3)
                 """ + END);
@@ -1177,7 +1177,7 @@ class USDASceneReaderTest {
      * A matrix that is not valid fails.
      */
     @Test
-    void read_whenTransformIsNotAMatrix_throwsLoaderException() {
+    void read_whenTransformIsNotAMatrix_throwsGeometryDataException() {
         assertTrue(failure(START + "    matrix4d xformOp:transform = ((1, 0), (0, 1))\n" + END).contains("16"));
         assertTrue(failure(START + "    matrix4d xformOp:transform = \"x\"\n" + END).contains("matrix"));
         assertTrue(failure(START + "    matrix4d xformOp:transform = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), "
@@ -1188,7 +1188,7 @@ class USDASceneReaderTest {
      * Composition arcs, variants and time samples fail, naming the construct and the prim.
      */
     @Test
-    void read_whenUnsupportedConstruct_throwsLoaderException() {
+    void read_whenUnsupportedConstruct_throwsGeometryDataException() {
         final var references = failure(START + "    def Xform \"a\" (\n        references = @other.usda@\n    )\n"
                 + "    {\n    }\n" + END);
         final var samples = failure(START + """
@@ -1217,7 +1217,7 @@ class USDASceneReaderTest {
      * A malformed layer fails with the location of the parser.
      */
     @Test
-    void read_whenMalformedLayer_throwsLoaderException() {
+    void read_whenMalformedLayer_throwsGeometryDataException() {
         assertTrue(failure(START + "    def Mesh \"m\" {\n").contains("Line "));
     }
 
@@ -1406,7 +1406,7 @@ class USDASceneReaderTest {
         try (final var read = new USDASceneReader().read(input)) {
             assertNotNull(read);
             return "";
-        } catch (final LoaderException e) {
+        } catch (final GeometryDataException e) {
             return e.getMessage();
         } catch (final IOException e) {
             throw new IllegalStateException(e);
@@ -1432,7 +1432,7 @@ class USDASceneReaderTest {
      * @throws Exception if the staging cannot be read.
      */
     private float[] floats(final USDAModel.StagedArray array) throws Exception {
-        model.getStaging().openReader();
+        model.getStaging().openFileAccess();
         return model.getStaging().readFloats(array.offset(), (int) array.count());
     }
 
@@ -1444,7 +1444,7 @@ class USDASceneReaderTest {
      * @throws Exception if the staging cannot be read.
      */
     private int[] ints(final USDAModel.StagedArray array) throws Exception {
-        model.getStaging().openReader();
+        model.getStaging().openFileAccess();
         return model.getStaging().readInts(array.offset(), Integer.BYTES, (int) array.count());
     }
 

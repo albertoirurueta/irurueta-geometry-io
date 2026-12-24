@@ -1037,20 +1037,20 @@ public class ThreeDSChunk {
     }
 
     /**
-     * Reads a chunk header from the current position of provided reader. The start position is the position of the
-     * reader before reading, followed by the identifier (unsigned 16-bit) and the size (unsigned 32-bit), both little
-     * endian. The end position is computed as the start position plus the size. The reader is left positioned right
-     * after the header.
+     * Reads a chunk header from the current position of provided file access. The start position is the position of the
+     * file access before reading, followed by the identifier (unsigned 16-bit) and the size (unsigned 32-bit), both
+     * little endian. The end position is computed as the start position plus the size. The file access is left
+     * positioned right after the header.
      *
-     * @param reader reader to read the chunk header from.
-     * @return loaded chunk header.
+     * @param fileAccess file access to read the chunk header from.
+     * @return header of the chunk read.
      * @throws IOException if an I/O error occurs.
      */
-    public static ThreeDSChunk load(final AbstractFileReaderAndWriter reader) throws IOException {
+    public static ThreeDSChunk read(final AbstractFileAccess fileAccess) throws IOException {
         final var chunk = new ThreeDSChunk();
-        chunk.startStreamPosition = reader.getPosition();
-        chunk.chunkId = reader.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
-        chunk.size = reader.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
+        chunk.startStreamPosition = fileAccess.getPosition();
+        chunk.chunkId = fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE);
+        chunk.size = fileAccess.readUnsignedInt(EndianType.LITTLE_ENDIAN_TYPE);
         chunk.endStreamPosition = chunk.startStreamPosition + chunk.size;
 
         return chunk;

@@ -19,7 +19,7 @@ import java.io.IOException;
 
 /**
  * Iterator over the images of a structure-from-motion reconstruction. Images are read one at a time from the file,
- * so that millions of observations never stay in memory. It must be closed to release the file and the loader.
+ * so that millions of observations never stay in memory. It must be closed to release the file and the reader.
  */
 public interface SfMImageIterator extends AutoCloseable {
 
@@ -34,13 +34,13 @@ public interface SfMImageIterator extends AutoCloseable {
      * Reads the next image.
      *
      * @return next image.
-     * @throws LoaderException if the file is malformed.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     * @throws IOException           if an I/O error occurs.
      */
-    SfMImage next() throws LoaderException, IOException;
+    SfMImage next() throws GeometryDataException, IOException;
 
     /**
-     * Releases the file and unlocks the loader.
+     * Releases the file and unlocks the reader.
      *
      * @throws IOException if an I/O error occurs.
      */

@@ -92,7 +92,7 @@ public final class X3DFormat {
 
     /**
      * Indicates whether the leading bytes of a file, decompressed when it is gzip, are those of a VRML 2.0 or X3D
-     * file. VRML 1.0 and the binary encoding are recognised too, so that loading them gives a clear error.
+     * file. VRML 1.0 and the binary encoding are recognised too, so that reading them gives a clear error.
      *
      * @param head leading bytes of the file, decompressed.
      * @param name name of the file.
@@ -139,7 +139,7 @@ public final class X3DFormat {
     }
 
     /**
-     * Encodings of the files that this loader recognises.
+     * Encodings of the files that this reader recognises.
      */
     public enum Encoding {
 

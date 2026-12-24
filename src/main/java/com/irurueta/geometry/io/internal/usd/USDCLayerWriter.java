@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import com.irurueta.geometry.io.internal.core.UTF8Encoder;
 import java.io.ByteArrayOutputStream;
@@ -777,7 +777,7 @@ public class USDCLayerWriter extends USDLayerWriter {
 
     @Override
     public void begin(final String defaultPrim, final double metersPerUnit, final USDUpAxis upAxis)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (begun) {
             throw new IllegalStateException("The layer was already started");
         }
@@ -842,7 +842,7 @@ public class USDCLayerWriter extends USDLayerWriter {
 
     @Override
     public void attribute(final String type, final String name, final boolean uniform, final Object value)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         checkInPrim();
         requireIdentifier(type, true);
         requireIdentifier(name, true);
@@ -854,7 +854,7 @@ public class USDCLayerWriter extends USDLayerWriter {
 
     @Override
     public void floatArray(final String type, final String name, final int tupleSize, final float[] values,
-                    final int count, final String interpolation) throws IOException, LoaderException {
+                    final int count, final String interpolation) throws IOException, GeometryDataException {
         checkInPrim();
         requireIdentifier(type, true);
         requireIdentifier(name, true);
@@ -870,7 +870,7 @@ public class USDCLayerWriter extends USDLayerWriter {
         }
         for (var i = 0; i < count; i++) {
             if (!Float.isFinite(values[i])) {
-                throw new LoaderException(NOT_FINITE);
+                throw new GeometryDataException(NOT_FINITE);
             }
         }
         final long rep;
@@ -889,7 +889,8 @@ public class USDCLayerWriter extends USDLayerWriter {
     }
 
     @Override
-    public void intArray(final String name, final int[] values, final int count) throws IOException, LoaderException {
+    public void intArray(final String name, final int[] values, final int count)
+            throws IOException, GeometryDataException {
         checkInPrim();
         requireIdentifier(name, true);
         if (count < 0 || count > values.length) {
@@ -1021,11 +1022,11 @@ public class USDCLayerWriter extends USDLayerWriter {
      * Checks that a number is finite.
      *
      * @param value number to check.
-     * @throws LoaderException if it is not.
+     * @throws GeometryDataException if it is not.
      */
-    private static void checkFinite(final double value) throws LoaderException {
+    private static void checkFinite(final double value) throws GeometryDataException {
         if (!Double.isFinite(value)) {
-            throw new LoaderException(NOT_FINITE);
+            throw new GeometryDataException(NOT_FINITE);
         }
     }
 
@@ -1651,11 +1652,11 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @param value value.
      * @param type  USD type name, for messages.
      * @return representation.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if a number is not finite.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a number is not finite.
      */
     private long packScalar(final TypeInfo info, final Object value, final String type)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         return switch (info.kind()) {
             case BOOL -> {
                 if (!(value instanceof Boolean flag)) {
@@ -1738,11 +1739,11 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @param value components, in a {@code float[]}, a {@code double[]} or an {@code int[]}.
      * @param type  USD type name, for messages.
      * @return representation.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if a component is not finite.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a component is not finite.
      */
     private long packTuple(final TypeInfo info, final Object value, final String type)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var size = info.tupleSize();
         final var components = componentsOf(value, type);
         if (components.length != size) {
@@ -1817,9 +1818,9 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @param value {@code float[]} or {@code double[]}.
      * @param type  USD type name, for messages.
      * @return the components.
-     * @throws LoaderException if a component is not finite.
+     * @throws GeometryDataException if a component is not finite.
      */
-    private static double[] componentsOf(final Object value, final String type) throws LoaderException {
+    private static double[] componentsOf(final Object value, final String type) throws GeometryDataException {
         final double[] result;
         switch (value) {
             case float[] floats -> {
@@ -1886,11 +1887,11 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @param value {@code int[]}, {@code float[]}, {@code double[]} or {@code String[]}.
      * @param type  USD type name, for messages.
      * @return representation.
-     * @throws IOException     if the file cannot be written.
-     * @throws LoaderException if a number is not finite.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a number is not finite.
      */
     private long packSmallArray(final TypeInfo info, final Object value, final String type)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var bytes = arrayBytes(info, value, type);
         final var count = bytes.length / elementBytes(info);
         if (count == 0) {
@@ -1926,9 +1927,9 @@ public class USDCLayerWriter extends USDLayerWriter {
      * @param value {@code int[]}, {@code float[]}, {@code double[]} or {@code String[]}.
      * @param type  USD type name, for messages.
      * @return the little-endian bytes of the elements.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
-    private byte[] arrayBytes(final TypeInfo info, final Object value, final String type) throws LoaderException {
+    private byte[] arrayBytes(final TypeInfo info, final Object value, final String type) throws GeometryDataException {
         final var kind = info.kind();
         final ByteBuffer out;
         switch (kind) {

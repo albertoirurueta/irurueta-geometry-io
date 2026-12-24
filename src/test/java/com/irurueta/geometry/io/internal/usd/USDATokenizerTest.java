@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -166,11 +166,11 @@ class USDATokenizerTest {
     /**
      * Checks that identifiers can contain colons and dots.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenIdentifier_returnsItWithColonsAndDots() throws IOException, LoaderException {
+    void next_whenIdentifier_returnsItWithColonsAndDots() throws IOException, GeometryDataException {
         final var t = tokenizer("inputs:diffuseColor.connect _x1 é");
 
         assertEquals(USDATokenizer.Token.IDENTIFIER, t.next());
@@ -185,11 +185,11 @@ class USDATokenizerTest {
     /**
      * Checks that integers are parsed as long values.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenInteger_returnsLong() throws IOException, LoaderException {
+    void next_whenInteger_returnsLong() throws IOException, GeometryDataException {
         final var t = tokenizer("42 -7 +3 0 -0 999999999999999999");
 
         assertInteger(t, POSITIVE_INTEGER);
@@ -203,11 +203,11 @@ class USDATokenizerTest {
     /**
      * Checks that an integer too large for the accumulator is a double.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenIntegerOverEighteenDigits_returnsDouble() throws IOException, LoaderException {
+    void next_whenIntegerOverEighteenDigits_returnsDouble() throws IOException, GeometryDataException {
         final var t = tokenizer("12345678901234567890");
 
         assertEquals(USDATokenizer.Token.NUMBER, t.next());
@@ -218,11 +218,11 @@ class USDATokenizerTest {
     /**
      * Checks decimals, exponents and numbers without digits before the point.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenDecimal_returnsDouble() throws IOException, LoaderException {
+    void next_whenDecimal_returnsDouble() throws IOException, GeometryDataException {
         final var t = tokenizer("1.5 -0.25 .5 -.5 2. 1e3 1E-3 -2.5e+2 0.1 0.01");
 
         assertDouble(t, ONE_AND_HALF);
@@ -241,13 +241,13 @@ class USDATokenizerTest {
      * Checks that numbers that do not fit the fast path give the same value as the JDK.
      *
      * @param text number.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"0.1234567890123456789", "1e30", "1e-30", "123456789012345678901234567890.5",
             "3.4028235e38", "1e400", "-1e-400", "0.000000000000000000000001", "9007199254740993.5"})
-    void next_whenNumberNeedsFallback_equalsDoubleParse(final String text) throws IOException, LoaderException {
+    void next_whenNumberNeedsFallback_equalsDoubleParse(final String text) throws IOException, GeometryDataException {
         final var t = tokenizer(text);
 
         assertEquals(USDATokenizer.Token.NUMBER, t.next());
@@ -257,11 +257,11 @@ class USDATokenizerTest {
     /**
      * Checks {@code inf}, {@code -inf}, {@code +inf} and {@code nan}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenInfinityOrNan_returnsNumber() throws IOException, LoaderException {
+    void next_whenInfinityOrNan_returnsNumber() throws IOException, GeometryDataException {
         final var t = tokenizer("inf -inf +inf nan -nan");
 
         assertDouble(t, Double.POSITIVE_INFINITY);
@@ -280,30 +280,30 @@ class USDATokenizerTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"-", "+x", "1e", "1e+", "-.", "1abc", ".e3", "- 1"})
-    void next_whenNumberMalformed_throwsLoaderException(final String text) {
+    void next_whenNumberMalformed_throwsGeometryDataException(final String text) {
         final var t = tokenizer(text);
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks that a number over the limit of characters is rejected.
      */
     @Test
-    void next_whenNumberTooLong_throwsLoaderException() {
+    void next_whenNumberTooLong_throwsGeometryDataException() {
         final var t = tokenizer("1".repeat(LONG_NUMBER));
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks strings with one, two and three quotes.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenStrings_returnsTheirText() throws IOException, LoaderException {
+    void next_whenStrings_returnsTheirText() throws IOException, GeometryDataException {
         final var t = tokenizer("\"a b\" 'c\"d' \"\" '' \"\"\"x\ny\"\"\" '''a''b'c''' \"\"\"q\"\"\"");
 
         assertString(t, "a b");
@@ -318,11 +318,11 @@ class USDATokenizerTest {
     /**
      * Checks that escapes of strings are resolved.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenEscapes_resolvesThem() throws IOException, LoaderException {
+    void next_whenEscapes_resolvesThem() throws IOException, GeometryDataException {
         final var t = tokenizer("\"\\n\\t\\r\\b\\f\\v\\a\\0\\\\\\'\\\"\\?\\x41\\u00f1\\U0001F600\\uD800\"");
 
         assertString(t, "\n\t\r\b\f\u000B\u0007\0\\'\"?A\u00f1\uD83D\uDE00\uFFFD");
@@ -331,11 +331,11 @@ class USDATokenizerTest {
     /**
      * Checks that a line continuation in a string is dropped.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenEscapedNewline_continuesTheString() throws IOException, LoaderException {
+    void next_whenEscapedNewline_continuesTheString() throws IOException, GeometryDataException {
         final var t = tokenizer("\"ab\\\ncd\"");
 
         assertString(t, "abcd");
@@ -345,11 +345,11 @@ class USDATokenizerTest {
     /**
      * Checks that UTF-8 text is decoded.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenUtf8String_decodesIt() throws IOException, LoaderException {
+    void next_whenUtf8String_decodesIt() throws IOException, GeometryDataException {
         final var text = "ñ€\uD83D\uDE00 日本";
         final var t = tokenizer("\"" + text + "\"");
 
@@ -364,34 +364,34 @@ class USDATokenizerTest {
     @ParameterizedTest
     @ValueSource(strings = {"\"abc", "'abc\ndef'", "\"abc\rdef\"", "\"\"\"abc", "\"\\q\"", "\"\\xZZ\"", "\"\\u12\"",
             "\"\\"})
-    void next_whenStringMalformed_throwsLoaderException(final String text) {
+    void next_whenStringMalformed_throwsGeometryDataException(final String text) {
         final var t = tokenizer(text);
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks that a string over the limit of bytes is rejected.
      */
     @Test
-    void next_whenStringTooLong_throwsLoaderException() {
+    void next_whenStringTooLong_throwsGeometryDataException() {
         final var bytes = new byte[OVER_LIMIT + 2];
         Arrays.fill(bytes, (byte) 'a');
         bytes[0] = '"';
         bytes[bytes.length - 1] = '"';
         final var t = new USDATokenizer(new ByteArrayInputStream(bytes));
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks asset paths with one and three delimiters.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenAssets_returnsTheirPath() throws IOException, LoaderException {
+    void next_whenAssets_returnsTheirPath() throws IOException, GeometryDataException {
         final var t = tokenizer("@./a b.png@ @@ @@@x@y@@@ @@@@@@");
 
         assertEquals(USDATokenizer.Token.ASSET, t.next());
@@ -411,20 +411,20 @@ class USDATokenizerTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"@abc", "@abc\n@", "@@@abc"})
-    void next_whenAssetMalformed_throwsLoaderException(final String text) {
+    void next_whenAssetMalformed_throwsGeometryDataException(final String text) {
         final var t = tokenizer(text);
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks paths.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenPath_returnsItWithoutDelimiters() throws IOException, LoaderException {
+    void next_whenPath_returnsItWithoutDelimiters() throws IOException, GeometryDataException {
         final var t = tokenizer("</root/mat/s.outputs:surface>");
 
         assertEquals(USDATokenizer.Token.PATH, t.next());
@@ -438,20 +438,20 @@ class USDATokenizerTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"</a", "</a\n>"})
-    void next_whenPathMalformed_throwsLoaderException(final String text) {
+    void next_whenPathMalformed_throwsGeometryDataException(final String text) {
         final var t = tokenizer(text);
 
-        assertThrows(LoaderException.class, t::next);
+        assertThrows(GeometryDataException.class, t::next);
     }
 
     /**
      * Checks punctuation and comments.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenPunctuationAndComments_skipsComments() throws IOException, LoaderException {
+    void next_whenPunctuationAndComments_skipsComments() throws IOException, GeometryDataException {
         final var t = tokenizer("( ) # comment ( ]\n[ ]{ }=,;#end");
 
         for (final var c : "()[]{}=,;".toCharArray()) {
@@ -465,11 +465,11 @@ class USDATokenizerTest {
     /**
      * Checks that peek does not consume and consume does.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void peek_whenNotConsumed_returnsSameToken() throws IOException, LoaderException {
+    void peek_whenNotConsumed_returnsSameToken() throws IOException, GeometryDataException {
         final var t = tokenizer("a b");
 
         assertEquals(USDATokenizer.Token.IDENTIFIER, t.peek());
@@ -484,11 +484,11 @@ class USDATokenizerTest {
     /**
      * Checks that LF, CRLF and a lone CR end lines, counted once.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void getLine_whenDifferentLineEndings_countsEachOnce() throws IOException, LoaderException {
+    void getLine_whenDifferentLineEndings_countsEachOnce() throws IOException, GeometryDataException {
         final var t = tokenizer("a\nb\r\nc\rd\n\ne");
 
         final var lines = new ArrayList<Long>();
@@ -503,11 +503,11 @@ class USDATokenizerTest {
     /**
      * Checks the positions of tokens and of errors.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void getTokenPosition_whenTokens_givesStartOfEachToken() throws IOException, LoaderException {
+    void getTokenPosition_whenTokens_givesStartOfEachToken() throws IOException, GeometryDataException {
         final var t = tokenizer("ab  \"cd\"\n 12");
 
         t.next();
@@ -525,11 +525,11 @@ class USDATokenizerTest {
     /**
      * Checks that the tokens do not depend on the size of the buffer.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenBufferEndsInsideTokens_returnsSameTokens() throws IOException, LoaderException {
+    void next_whenBufferEndsInsideTokens_returnsSameTokens() throws IOException, GeometryDataException {
         final var expected = describeAll(new USDATokenizer(
                 new ByteArrayInputStream(MIXED.getBytes(StandardCharsets.UTF_8))));
 
@@ -553,11 +553,11 @@ class USDATokenizerTest {
     /**
      * Checks that a byte order mark and the end of the first line are skipped.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void readFirstLine_whenBom_returnsLineWithoutIt() throws IOException, LoaderException {
+    void readFirstLine_whenBom_returnsLineWithoutIt() throws IOException, GeometryDataException {
         final var bytes = "\uFEFF#usda 1.0\r\nabc".getBytes(StandardCharsets.UTF_8);
         final var t = new USDATokenizer(new ByteArrayInputStream(bytes));
 
@@ -571,30 +571,30 @@ class USDATokenizerTest {
      * Checks that a header over the limit is rejected.
      */
     @Test
-    void readFirstLine_whenTooLong_throwsLoaderException() {
+    void readFirstLine_whenTooLong_throwsGeometryDataException() {
         final var t = tokenizer("#".repeat(USDATokenizer.MAX_HEADER_LENGTH + 1));
 
-        assertThrows(LoaderException.class, t::readFirstLine);
+        assertThrows(GeometryDataException.class, t::readFirstLine);
     }
 
     /**
      * Checks that an incomplete byte order mark is rejected.
      */
     @Test
-    void readFirstLine_whenIncompleteBom_throwsLoaderException() {
+    void readFirstLine_whenIncompleteBom_throwsGeometryDataException() {
         final var t = new USDATokenizer(new ByteArrayInputStream(new byte[]{(byte) 0xEF, (byte) 0xBB, '#'}));
 
-        assertThrows(LoaderException.class, t::readFirstLine);
+        assertThrows(GeometryDataException.class, t::readFirstLine);
     }
 
     /**
      * Checks that an empty input gives the end.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void next_whenEmptyInput_returnsEnd() throws IOException, LoaderException {
+    void next_whenEmptyInput_returnsEnd() throws IOException, GeometryDataException {
         final var t = tokenizer("");
 
         assertEquals(USDATokenizer.Token.END, t.next());
@@ -616,10 +616,11 @@ class USDATokenizerTest {
      *
      * @param t        tokenizer.
      * @param expected expected value.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private static void assertInteger(final USDATokenizer t, final long expected) throws IOException, LoaderException {
+    private static void assertInteger(final USDATokenizer t, final long expected)
+            throws IOException, GeometryDataException {
         assertEquals(USDATokenizer.Token.NUMBER, t.next());
         assertTrue(t.isInteger());
         assertEquals(expected, t.getLongValue());
@@ -631,10 +632,11 @@ class USDATokenizerTest {
      *
      * @param t        tokenizer.
      * @param expected expected value.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private static void assertDouble(final USDATokenizer t, final double expected) throws IOException, LoaderException {
+    private static void assertDouble(final USDATokenizer t, final double expected)
+            throws IOException, GeometryDataException {
         assertEquals(USDATokenizer.Token.NUMBER, t.next());
         assertFalse(t.isInteger());
         if (Double.isInfinite(expected)) {
@@ -649,10 +651,11 @@ class USDATokenizerTest {
      *
      * @param t        tokenizer.
      * @param expected expected text.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private static void assertString(final USDATokenizer t, final String expected) throws IOException, LoaderException {
+    private static void assertString(final USDATokenizer t, final String expected)
+            throws IOException, GeometryDataException {
         assertEquals(USDATokenizer.Token.STRING, t.next());
         assertEquals(expected, t.getText());
     }
@@ -662,10 +665,10 @@ class USDATokenizerTest {
      *
      * @param t tokenizer.
      * @return description.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
-    private static String describeAll(final USDATokenizer t) throws IOException, LoaderException {
+    private static String describeAll(final USDATokenizer t) throws IOException, GeometryDataException {
         final var result = new StringBuilder();
         USDATokenizer.Token kind;
         while ((kind = t.next()) != USDATokenizer.Token.END) {

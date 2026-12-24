@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.GeometryLoader;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.IOException;
@@ -137,9 +137,9 @@ class IndexedChunkBuilderTest {
      * @throws Exception if something fails.
      */
     @Test
-    void constructor_whenLimitCannotHoldTriangle_throwsLoaderException() throws Exception {
+    void constructor_whenLimitCannotHoldTriangle_throwsGeometryDataException() throws Exception {
         try (var mesh = square()) {
-            assertThrows(LoaderException.class, () -> new IndexedChunkBuilder<>(mesh, null, 2));
+            assertThrows(GeometryDataException.class, () -> new IndexedChunkBuilder<>(mesh, null, 2));
         }
     }
 
@@ -175,7 +175,7 @@ class IndexedChunkBuilderTest {
     void next_whenSharedVertices_returnsOneChunkWithSetData() throws Exception {
         final var material = new Material();
         try (var mesh = square()) {
-            final var builder = new IndexedChunkBuilder<>(mesh, key -> material, GeometryLoader.UNLIMITED_VERTICES);
+            final var builder = new IndexedChunkBuilder<>(mesh, key -> material, GeometryReader.UNLIMITED_VERTICES);
 
             assertTrue(builder.hasNext());
             final var chunk = builder.next();
@@ -208,8 +208,8 @@ class IndexedChunkBuilderTest {
     @Test
     void next_whenNoMaterial_chunkHasNone() throws Exception {
         try (var mesh = square()) {
-            final var first = new IndexedChunkBuilder<>(mesh, null, GeometryLoader.UNLIMITED_VERTICES).next();
-            final var second = new IndexedChunkBuilder<>(mesh, key -> null, GeometryLoader.UNLIMITED_VERTICES)
+            final var first = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
+            final var second = new IndexedChunkBuilder<>(mesh, key -> null, GeometryReader.UNLIMITED_VERTICES)
                     .next();
 
             assertFalse(first.isMaterialAvailable());
@@ -234,7 +234,7 @@ class IndexedChunkBuilderTest {
             stager.addPolygon("k", new int[]{0, 0, 1, 0, 2, 0}, TRIANGLE_CORNERS);
             stager.addPolygon("k", new int[]{0, 1, 2, 0, 3, 1}, TRIANGLE_CORNERS);
             try (var mesh = stager.endMesh()) {
-                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryLoader.UNLIMITED_VERTICES).next();
+                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
 
                 assertEquals(SPLIT_VERTICES, chunk.getVerticesCoordinatesData().length / XYZ);
                 assertArrayEquals(new int[]{0, 1, 2, 3, 2, 4}, chunk.getIndicesData());
@@ -312,7 +312,7 @@ class IndexedChunkBuilderTest {
             }
             stager.addPolygon("k", new int[]{1, 1, 2, 2, 2, 3, 3, 3, 1}, TRIANGLE_CORNERS);
             try (var mesh = stager.endMesh()) {
-                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryLoader.UNLIMITED_VERTICES).next();
+                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
 
                 assertArrayEquals(new float[]{1, 0, 0, 1, 1, 0, 0, 1, 0}, chunk.getVerticesCoordinatesData());
                 assertArrayEquals(new float[]{1, 1, 1, 2, 2, 2, 3, 3, 3}, chunk.getNormalsData());
@@ -342,7 +342,7 @@ class IndexedChunkBuilderTest {
             }
             stager.addPolygon("k", new int[]{0, 1, 2}, TRIANGLE_CORNERS);
             try (var mesh = stager.endMesh()) {
-                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryLoader.UNLIMITED_VERTICES).next();
+                final var chunk = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES).next();
 
                 assertEquals(XYZ, chunk.getColorComponents());
                 assertArrayEquals(new short[]{0, 0, 0, 1, 2, 3, 2, 4, 6}, chunk.getColorData());
@@ -442,7 +442,7 @@ class IndexedChunkBuilderTest {
             stager.beginMesh(NAME, 1);
             addPositions(stager);
             try (var mesh = stager.endMesh()) {
-                final var builder = new IndexedChunkBuilder<>(mesh, null, GeometryLoader.UNLIMITED_VERTICES);
+                final var builder = new IndexedChunkBuilder<>(mesh, null, GeometryReader.UNLIMITED_VERTICES);
 
                 assertFalse(builder.hasNext());
                 assertEquals(0L, builder.getTotalPrimitives());
@@ -470,10 +470,10 @@ class IndexedChunkBuilderTest {
      * Creates a mesh of a square made of two triangles that share an edge.
      *
      * @return staged mesh.
-     * @throws IOException     if something fails.
-     * @throws LoaderException if something fails.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
      */
-    private static StagedMesh<String> square() throws IOException, LoaderException {
+    private static StagedMesh<String> square() throws IOException, GeometryDataException {
         try (var stager = new MeshStager<String>(LIMIT)) {
             stager.beginMesh(NAME, 1);
             addPositions(stager);
@@ -501,11 +501,11 @@ class IndexedChunkBuilderTest {
      *
      * @param builder builder.
      * @return chunks.
-     * @throws IOException     if something fails.
-     * @throws LoaderException if something fails.
+     * @throws IOException           if something fails.
+     * @throws GeometryDataException if something fails.
      */
     private static List<DataChunk> chunksOf(final IndexedChunkBuilder<String> builder)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var result = new ArrayList<DataChunk>();
         while (builder.hasNext()) {
             result.add(builder.next());

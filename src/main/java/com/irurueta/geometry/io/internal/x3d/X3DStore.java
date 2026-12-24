@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.ChunkStaging;
 import java.io.IOException;
 
@@ -55,7 +55,7 @@ final class X3DStore implements AutoCloseable {
     private boolean readable;
 
     /**
-     * Indicates whether the reader is open.
+     * Indicates whether the file access is open.
      */
     private boolean opened;
 
@@ -126,10 +126,10 @@ final class X3DStore implements AutoCloseable {
      * @param offset index of the first value.
      * @param n      number of values, which must exist.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the values are not there.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the values are not there.
      */
-    float[] readFloats(final long offset, final int n) throws IOException, LoaderException {
+    float[] readFloats(final long offset, final int n) throws IOException, GeometryDataException {
         open();
         return staging.readFloats(offset * Float.BYTES, n);
     }
@@ -140,20 +140,20 @@ final class X3DStore implements AutoCloseable {
      * @param offset index of the first value.
      * @param n      number of values, which must exist.
      * @return the values.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the values are not there.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the values are not there.
      */
-    int[] readInts(final long offset, final int n) throws IOException, LoaderException {
+    int[] readInts(final long offset, final int n) throws IOException, GeometryDataException {
         open();
         return staging.readInts(offset * Integer.BYTES, Integer.BYTES, n);
     }
 
     /**
-     * Closes the reader, which is opened again by the next read.
+     * Closes the file access, which is opened again by the next read.
      */
-    void closeReader() {
+    void closeFileAccess() {
         if (staging != null) {
-            staging.closeReader();
+            staging.closeFileAccess();
         }
         opened = false;
     }
@@ -175,7 +175,7 @@ final class X3DStore implements AutoCloseable {
     }
 
     /**
-     * Opens the reader if needed.
+     * Opens the file access if needed.
      *
      * @throws IOException if the file cannot be opened.
      */
@@ -185,7 +185,7 @@ final class X3DStore implements AutoCloseable {
             throw new IllegalStateException("the store has no values");
         }
         if (!opened) {
-            staging.openReader();
+            staging.openFileAccess();
             opened = true;
         }
     }

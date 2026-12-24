@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import com.irurueta.geometry.io.internal.core.UTF8Encoder;
 import java.io.IOException;
@@ -27,7 +27,7 @@ import java.io.OutputStream;
  * <p>
  * Floating point numbers are written with the shortest text that reads back equal (what
  * {@link StringBuilder#append(float)} gives, reusing one builder), without the trailing {@code .0}; negative zero
- * keeps its sign, as in the crate encoding. Values that are not finite are a {@link LoaderException}. The output
+ * keeps its sign, as in the crate encoding. Values that are not finite are a {@link GeometryDataException}. The output
  * stream is never closed: the caller owns it. This class is not thread safe.
  * <p>
  * A local implementation of the number code is used instead of the one of {@code ThreeMFChunkWriter}, which builds a
@@ -212,14 +212,14 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param metersPerUnit number of meters of a unit of the scene; positive and finite.
      * @param upAxis        up axis of the scene.
      * @throws IOException              if the data cannot be written.
-     * @throws LoaderException          if {@code metersPerUnit} is not finite.
+     * @throws GeometryDataException    if {@code metersPerUnit} is not finite.
      * @throws IllegalArgumentException if the default prim is not an identifier or {@code metersPerUnit} is not
      *                                  positive.
      * @throws IllegalStateException    if the layer was already started.
      */
     @Override
     public void begin(final String defaultPrim, final double metersPerUnit, final USDUpAxis upAxis)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (begun) {
             throw new IllegalStateException("The layer was already started");
         }
@@ -320,13 +320,13 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param uniform true for a uniform attribute.
      * @param value   value, of the Java type that the description of the class gives for {@code type}.
      * @throws IOException              if the data cannot be written, or a number is not finite
-     *                                  ({@link LoaderException}).
+     *                                  ({@link GeometryDataException}).
      * @throws IllegalArgumentException if a name is not valid or the value does not fit the type.
      * @throws IllegalStateException    if the layer is not open.
      */
     @Override
     public void attribute(final String type, final String name, final boolean uniform, final Object value)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         checkOpen();
         requireIdentifier(type, true);
         requireIdentifier(name, true);
@@ -360,13 +360,13 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param count         number of floats to write, a multiple of {@code tupleSize}.
      * @param interpolation interpolation of a primvar, or {@code null} for none.
      * @throws IOException              if the data cannot be written, or a value is not finite
-     *                                  ({@link LoaderException}).
+     *                                  ({@link GeometryDataException}).
      * @throws IllegalArgumentException if a name is not valid or the count does not fit.
      * @throws IllegalStateException    if the layer is not open.
      */
     @Override
     public void floatArray(final String type, final String name, final int tupleSize, final float[] values,
-                    final int count, final String interpolation) throws IOException, LoaderException {
+                    final int count, final String interpolation) throws IOException, GeometryDataException {
         checkOpen();
         requireIdentifier(type, true);
         requireIdentifier(name, true);
@@ -390,12 +390,13 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param values values; only the first {@code count} are used.
      * @param count  number of values to write.
      * @throws IOException              if the data cannot be written.
-     * @throws LoaderException          never in practice for integers; part of the common contract.
+     * @throws GeometryDataException    never in practice for integers; part of the common contract.
      * @throws IllegalArgumentException if the name is not valid or the count does not fit.
      * @throws IllegalStateException    if the layer is not open.
      */
     @Override
-    public void intArray(final String name, final int[] values, final int count) throws IOException, LoaderException {
+    public void intArray(final String name, final int[] values, final int count)
+            throws IOException, GeometryDataException {
         checkOpen();
         requireIdentifier(name, true);
         if (count < 0 || count > values.length) {
@@ -528,11 +529,11 @@ public class USDALayerWriter extends USDLayerWriter {
      * Checks that a number is finite.
      *
      * @param value value to check.
-     * @throws LoaderException if it is not finite.
+     * @throws GeometryDataException if it is not finite.
      */
-    private static void checkFinite(final double value) throws LoaderException {
+    private static void checkFinite(final double value) throws GeometryDataException {
         if (!Double.isFinite(value)) {
-            throw new LoaderException("A USD layer cannot hold a value that is not finite");
+            throw new GeometryDataException("A USD layer cannot hold a value that is not finite");
         }
     }
 
@@ -603,10 +604,10 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param tupleSize number of components of each element.
      * @param count     number of components to write.
      * @throws IOException if the data cannot be written.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
     private void writeElements(final String base, final Object array, final int tupleSize, final int count)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (count % tupleSize != 0) {
             throw new IllegalArgumentException("The number of components does not fit the tuples");
         }
@@ -631,9 +632,10 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param size  number of components.
      * @throws IOException              if the data cannot be written.
      * @throws IllegalArgumentException if the array is too short.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
-    private void writeTuple(final Object array, final int start, final int size) throws IOException, LoaderException {
+    private void writeTuple(final Object array, final int start, final int size)
+            throws IOException, GeometryDataException {
         if (start + size > lengthOf(array)) {
             throw new IllegalArgumentException("The tuple does not fit the array");
         }
@@ -663,10 +665,10 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param index index of the component.
      * @param asset true to write the strings as asset paths.
      * @throws IOException if the data cannot be written.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
     private void writeComponent(final Object array, final int index, final boolean asset)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (array) {
             case int[] a -> number(a[index]);
             case float[] a -> number(a[index]);
@@ -683,9 +685,9 @@ public class USDALayerWriter extends USDLayerWriter {
      * @param value value to write.
      * @throws IOException              if the data cannot be written.
      * @throws IllegalArgumentException if the value is of an unsupported type.
-     * @throws LoaderException if a number is not finite.
+     * @throws GeometryDataException if a number is not finite.
      */
-    private void writeScalar(final String base, final Object value) throws IOException, LoaderException {
+    private void writeScalar(final String base, final Object value) throws IOException, GeometryDataException {
         switch (value) {
             case Boolean b -> put(b ? '1' : '0');
             case Integer i -> number(i);
@@ -724,9 +726,9 @@ public class USDALayerWriter extends USDLayerWriter {
      * Writes a {@code float} with the shortest text that reads back equal.
      *
      * @param value value to write.
-     * @throws IOException if the data cannot be written or the value is not finite ({@link LoaderException}).
+     * @throws IOException if the data cannot be written or the value is not finite ({@link GeometryDataException}).
      */
-    private void number(final float value) throws IOException, LoaderException {
+    private void number(final float value) throws IOException, GeometryDataException {
         checkFinite(value);
         digits.setLength(0);
         digits.append(value);
@@ -738,9 +740,9 @@ public class USDALayerWriter extends USDLayerWriter {
      * Writes a {@code double} with the shortest text that reads back equal.
      *
      * @param value value to write.
-     * @throws IOException if the data cannot be written or the value is not finite ({@link LoaderException}).
+     * @throws IOException if the data cannot be written or the value is not finite ({@link GeometryDataException}).
      */
-    private void number(final double value) throws IOException, LoaderException {
+    private void number(final double value) throws IOException, GeometryDataException {
         checkFinite(value);
         digits.setLength(0);
         digits.append(value);

@@ -33,14 +33,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Writes the points of a loaded geometry into a PCD file (Point Cloud Library), version 0.7, as
+ * Writes the points of a geometry that is read into a PCD file (Point Cloud Library), version 0.7, as
  * {@code DATA ascii} or {@code DATA binary} ({@code binary_compressed} is not written).
  * <p>
  * The fields are {@code x y z}, {@code normal_x normal_y normal_z} when there are normals, {@code rgb} (4 bytes of
  * type {@code F} holding {@code 0x00RRGGBB}) or {@code rgba} (4 bytes of type {@code U} holding {@code 0xAARRGGBB},
  * when some alpha is not opaque) when there are colors, and each attribute as a 4 byte {@code F} field whose
  * components are its {@code COUNT}. White space in an attribute name becomes {@code _}, and two fields with the same
- * name are a {@link LoaderException}. {@code x y z} are 4 byte fields, or 8 byte fields when the origin (see
+ * name are a {@link GeometryDataException}. {@code x y z} are 4 byte fields, or 8 byte fields when the origin (see
  * {@link #getOrigin()}) is not zero, so that coordinates with large values keep their precision. The cloud is
  * unorganized: {@code WIDTH} is the number of points, {@code HEIGHT} is 1 and the viewpoint is the identity.
  * <p>
@@ -124,43 +124,43 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the PCD is written.
      */
-    public PCDWriter(final GeometryLoader loader, final File file) {
-        super(loader, file);
+    public PCDWriter(final GeometryReader reader, final File file) {
+        super(reader, file);
     }
 
     /**
      * Constructor to write into a file.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PCDWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, file, listener);
+    public PCDWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, file, listener);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the PCD is written.
      */
-    public PCDWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public PCDWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
     }
 
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param loader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
-    public PCDWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public PCDWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
     }
 
     /**
@@ -215,11 +215,12 @@ public class PCDWriter extends PointCloudWriter {
      *
      * @param out     stream to write to.
      * @param summary summary of the data.
-     * @throws LoaderException if two fields have the same name.
-     * @throws IOException     if an I/O error occurs.
+     * @throws GeometryDataException if two fields have the same name.
+     * @throws IOException           if an I/O error occurs.
      */
     @Override
-    protected void writeHeader(final OutputStream out, final Summary summary) throws LoaderException, IOException {
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
         final var fields = fields(summary);
         final var kind = storageMode == PCDStorageMode.ASCII ? PCDDataKind.ASCII : PCDDataKind.BINARY;
         final var count = summary.getPointCount();
@@ -277,9 +278,9 @@ public class PCDWriter extends PointCloudWriter {
      *
      * @param summary summary of the data.
      * @return fields of each record.
-     * @throws LoaderException if two fields have the same name.
+     * @throws GeometryDataException if two fields have the same name.
      */
-    private static ArrayList<PCDField> fields(final Summary summary) throws LoaderException {
+    private static ArrayList<PCDField> fields(final Summary summary) throws GeometryDataException {
         final var names = new HashSet<String>();
         final var result = new ArrayList<PCDField>();
         final var size = isWide(summary.getOrigin()) ? PCDFormat.SIZE_8 : PCDFormat.SIZE_4;
@@ -314,12 +315,12 @@ public class PCDWriter extends PointCloudWriter {
      * @param size   size in bytes of each element.
      * @param type   type of the elements.
      * @param count  number of elements.
-     * @throws LoaderException if the name is already used.
+     * @throws GeometryDataException if the name is already used.
      */
     private static void add(final ArrayList<PCDField> fields, final Set<String> names, final String name,
-                            final int size, final char type, final int count) throws LoaderException {
+                            final int size, final char type, final int count) throws GeometryDataException {
         if (!names.add(name)) {
-            throw new LoaderException("PCD field name is repeated: " + name);
+            throw new GeometryDataException("PCD field name is repeated: " + name);
         }
         fields.add(new PCDField(name, size, type, count, 0));
     }

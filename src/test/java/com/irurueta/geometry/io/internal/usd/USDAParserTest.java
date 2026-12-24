@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -133,11 +133,11 @@ class USDAParserTest {
     /**
      * Checks the text printed by {@code usdcat}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenUsdcatScene_callsHandlerInOrder() throws IOException, LoaderException {
+    void parse_whenUsdcatScene_callsHandlerInOrder() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
         final var counts = mock(USDAParser.ArraySink.class);
         final var indices = mock(USDAParser.ArraySink.class);
@@ -171,12 +171,12 @@ class USDAParserTest {
      * Checks that every kind of line ending gives the same events.
      *
      * @param ending line ending.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @ParameterizedTest
     @ValueSource(strings = {"\n", "\r\n", "\r"})
-    void parse_whenLineEnding_givesSameEvents(final String ending) throws IOException, LoaderException {
+    void parse_whenLineEnding_givesSameEvents(final String ending) throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
 
         parse(USDCAT_SCENE.replace("\n", ending), handler);
@@ -188,11 +188,11 @@ class USDAParserTest {
     /**
      * Checks that a buffer that ends inside tokens does not change the events.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenTinyBuffer_givesSameEvents() throws IOException, LoaderException {
+    void parse_whenTinyBuffer_givesSameEvents() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
         final var points = mock(USDAParser.ArraySink.class);
         when(handler.arrayAttribute("point3f[]", "points", false)).thenReturn(points);
@@ -207,11 +207,11 @@ class USDAParserTest {
     /**
      * Checks a layer written by {@link USDALayerWriter}.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenLayerOfTheWriter_readsWhatWasWritten() throws IOException, LoaderException {
+    void parse_whenLayerOfTheWriter_readsWhatWasWritten() throws IOException, GeometryDataException {
         final var out = new ByteArrayOutputStream();
         try (var writer = new USDALayerWriter(out)) {
             writer.begin("Root", 1.0, USDUpAxis.Y);
@@ -249,11 +249,11 @@ class USDAParserTest {
     /**
      * Checks connections, relationships, schemas with list operations, matrices, and attributes without value.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenMaterialsAndRelationships_callsHandler() throws IOException, LoaderException {
+    void parse_whenMaterialsAndRelationships_callsHandler() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
 
         parse(HEADER + """
@@ -302,11 +302,11 @@ class USDAParserTest {
     /**
      * Checks that the matrix of a transform is given as nested lists.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenMatrix_givesNestedLists() throws IOException, LoaderException {
+    void parse_whenMatrix_givesNestedLists() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
 
         parse(HEADER + "def Mesh \"m\" { matrix2d a = ((1, 2.5), (-inf, nan)) }", handler);
@@ -323,11 +323,11 @@ class USDAParserTest {
     /**
      * Checks specifiers, prims without type, nested prims, and statements that are skipped.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenSpecifiersAndReorder_callsHandler() throws IOException, LoaderException {
+    void parse_whenSpecifiersAndReorder_callsHandler() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
 
         parse(HEADER + """
@@ -365,11 +365,11 @@ class USDAParserTest {
     /**
      * Checks the values of a handler that skips an array and of arrays that are not numeric.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenArrayKinds_streamsNumericOnesOnly() throws IOException, LoaderException {
+    void parse_whenArrayKinds_streamsNumericOnesOnly() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
         final var sink = mock(USDAParser.ArraySink.class);
         when(handler.arrayAttribute("float[]", "kept", true)).thenReturn(sink);
@@ -401,11 +401,11 @@ class USDAParserTest {
     /**
      * Checks that an array of one million values is streamed through a small buffer without being kept.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenMillionValues_streamsThemInOneLine() throws IOException, LoaderException {
+    void parse_whenMillionValues_streamsThemInOneLine() throws IOException, GeometryDataException {
         final var text = new StringBuilder(HEADER).append("def Points \"p\"\n{\n  float[] v = [");
         for (var i = 0; i < MILLION; i++) {
             text.append(i % 2 == 0 ? "0.5" : "7").append(',');
@@ -427,11 +427,11 @@ class USDAParserTest {
      * Checks that an array kept in memory over the limit is rejected.
      */
     @Test
-    void parse_whenSmallArrayOverLimit_throwsLoaderException() {
+    void parse_whenSmallArrayOverLimit_throwsGeometryDataException() {
         final var text = HEADER + "def X \"x\" { string[] s = ["
                 + "\"a\",".repeat(USDAParser.MAX_IN_MEMORY_ELEMENTS + 1) + "] }";
 
-        assertThrows(LoaderException.class, () -> parse(text, mock(USDAParser.Handler.class)));
+        assertThrows(GeometryDataException.class, () -> parse(text, mock(USDAParser.Handler.class)));
     }
 
     /**
@@ -451,10 +451,10 @@ class USDAParserTest {
             "def X \"x\" (variantSets = [\"a\"]) { }|variantSets",
             "def X \"x\" (variants = {string a = \"b\"}) { }|variants",
             "def X \"x\" { rel r.timeSamples = </a> }|timeSamples"})
-    void parse_whenUnsupportedConstruct_throwsLoaderExceptionNamingIt(final String construct) {
+    void parse_whenUnsupportedConstruct_throwsGeometryDataExceptionNamingIt(final String construct) {
         final var parts = construct.split("\\|");
 
-        final var e = assertThrows(LoaderException.class, () -> parse(HEADER + "\n\n" + parts[0],
+        final var e = assertThrows(GeometryDataException.class, () -> parse(HEADER + "\n\n" + parts[0],
                 mock(USDAParser.Handler.class)));
 
         assertTrue(e.getMessage().contains(parts[1]), e.getMessage());
@@ -465,8 +465,8 @@ class USDAParserTest {
      * Checks that the metadata of the layer cannot have sub layers.
      */
     @Test
-    void parse_whenSubLayers_throwsLoaderException() {
-        final var e = assertThrows(LoaderException.class,
+    void parse_whenSubLayers_throwsGeometryDataException() {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> parse(HEADER + "( subLayers = [@a.usda@] )", mock(USDAParser.Handler.class)));
 
         assertTrue(e.getMessage().contains("subLayers"));
@@ -479,18 +479,18 @@ class USDAParserTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"", "PXR-USDC", "#usda", "#usda 2.0\n", "# usda 1.0\n", "#sdf 1.0\n"})
-    void parse_whenHeaderInvalid_throwsLoaderException(final String text) {
-        assertThrows(LoaderException.class, () -> parse(text, mock(USDAParser.Handler.class)));
+    void parse_whenHeaderInvalid_throwsGeometryDataException(final String text) {
+        assertThrows(GeometryDataException.class, () -> parse(text, mock(USDAParser.Handler.class)));
     }
 
     /**
      * Checks that an empty layer is accepted.
      *
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     @Test
-    void parse_whenOnlyHeader_callsNothing() throws IOException, LoaderException {
+    void parse_whenOnlyHeader_callsNothing() throws IOException, GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
 
         parse("#usda 1.0", handler);
@@ -529,8 +529,8 @@ class USDAParserTest {
             "def X \"x\" { reorder 5 }",
             "def X \"x\" { float a = (1, 2 }",
             "def X \"x\" { float[] a = [(1, 2] }"})
-    void parse_whenMalformed_throwsLoaderExceptionWithLine(final String text) {
-        final var e = assertThrows(LoaderException.class,
+    void parse_whenMalformed_throwsGeometryDataExceptionWithLine(final String text) {
+        final var e = assertThrows(GeometryDataException.class,
                 () -> parse(HEADER + text, mock(USDAParser.Handler.class)));
 
         assertTrue(e.getMessage().startsWith("Line "), e.getMessage());
@@ -540,30 +540,30 @@ class USDAParserTest {
      * Checks that nesting of prims and of values has a limit.
      */
     @Test
-    void parse_whenNestingTooDeep_throwsLoaderException() {
+    void parse_whenNestingTooDeep_throwsGeometryDataException() {
         final var prims = HEADER + "def X \"x\" { ".repeat(USDAParser.MAX_PRIM_DEPTH + 1);
         final var values = HEADER + "def X \"x\" { float a = " + "[".repeat(USDAParser.MAX_VALUE_DEPTH + 1);
         final var tuples = HEADER + "def X \"x\" { float[] a = [" + "(".repeat(USDAParser.MAX_VALUE_DEPTH + 1);
         final var handler = mock(USDAParser.Handler.class);
 
-        assertThrows(LoaderException.class, () -> parse(prims, handler));
-        assertThrows(LoaderException.class, () -> parse(values, handler));
-        assertThrows(LoaderException.class, () -> parse(tuples, handler));
+        assertThrows(GeometryDataException.class, () -> parse(prims, handler));
+        assertThrows(GeometryDataException.class, () -> parse(values, handler));
+        assertThrows(GeometryDataException.class, () -> parse(tuples, handler));
     }
 
     /**
      * Checks that an exception of the handler is propagated.
      *
-     * @throws LoaderException if the handler fails.
+     * @throws GeometryDataException if the handler fails.
      */
     @Test
-    void parse_whenHandlerThrows_propagatesIt() throws LoaderException {
+    void parse_whenHandlerThrows_propagatesIt() throws GeometryDataException {
         final var handler = mock(USDAParser.Handler.class);
         doAnswer(invocation -> {
-            throw new LoaderException("rejected");
+            throw new GeometryDataException("rejected");
         }).when(handler).beginPrim(anyString(), any(), anyString(), any());
 
-        final var e = assertThrows(LoaderException.class, () -> parse(HEADER + "def X \"x\" { }", handler));
+        final var e = assertThrows(GeometryDataException.class, () -> parse(HEADER + "def X \"x\" { }", handler));
 
         assertEquals("rejected", e.getMessage());
     }
@@ -573,11 +573,11 @@ class USDAParserTest {
      *
      * @param text    text of the layer.
      * @param handler handler.
-     * @throws IOException     if reading fails.
-     * @throws LoaderException if the text is malformed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
      */
     private static void parse(final String text, final USDAParser.Handler handler)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         new USDAParser(stream(text), handler).parse();
     }
 

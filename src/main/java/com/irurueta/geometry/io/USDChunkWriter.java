@@ -54,8 +54,8 @@ import java.util.Set;
  * has both kinds, the 8-bit ones are lost ({@link GeometryFeature#VERTEX_COLORS}), as in glTF. Non-finite values of
  * the attributes are written as zero and the feature is lost.</li>
  * </ul>
- * Coordinates that are not finite are a {@link LoaderException}. Arrays are written from those of the chunk, and only
- * the arrays that have to be gathered or converted are copied, so memory is bounded by the size of a chunk. Chunks
+ * Coordinates that are not finite are a {@link GeometryDataException}. Arrays are written from those of the chunk, and
+ * only the arrays that have to be gathered or converted are copied, so memory is bounded by the size of a chunk. Chunks
  * without vertices or without primitives are skipped.
  */
 class USDChunkWriter {
@@ -244,11 +244,11 @@ class USDChunkWriter {
      * @param doubleSided  true to mark the prim as double sided.
      * @param colorFactor  red, green, blue and alpha factors applied to the colours, or {@code null} for none.
      * @return features of the chunk that cannot be written, which is empty if nothing is lost or the chunk is skipped.
-     * @throws LoaderException if the arrays of the chunk are not consistent or a coordinate is not finite.
-     * @throws IOException     if the data cannot be written.
+     * @throws GeometryDataException if the arrays of the chunk are not consistent or a coordinate is not finite.
+     * @throws IOException           if the data cannot be written.
      */
     Set<GeometryFeature> writeChunk(final DataChunk chunk, final String materialPath, final boolean doubleSided,
-                                    final float[] colorFactor) throws LoaderException, IOException {
+                                    final float[] colorFactor) throws GeometryDataException, IOException {
         final var vertexCount = ChunkChecks.check(chunk);
         final var lost = EnumSet.noneOf(GeometryFeature.class);
         final var originalIndices = chunk.getIndicesData();
@@ -307,11 +307,11 @@ class USDChunkWriter {
      * @param indices     indices of the chunk, or null.
      * @param count       number of points written.
      * @param vertexCount number of vertices of the chunk.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
      */
     private void writeTopology(final PrimitiveType type, final int[] indices, final int count, final int vertexCount)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         switch (type) {
             case TRIANGLES -> {
                 final var corners = indices != null ? indices.length : vertexCount;
@@ -338,11 +338,11 @@ class USDChunkWriter {
      * @param type      type of the primitives.
      * @param gathering vertices that are written, and factors applied to their colours.
      * @param lost      receives the features that cannot be written.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
      */
     private void writeAttributes(final DataChunk chunk, final PrimitiveType type, final Gathering gathering,
-                                 final Set<GeometryFeature> lost) throws IOException, LoaderException {
+                                 final Set<GeometryFeature> lost) throws IOException, GeometryDataException {
         final var order = gathering.order();
         final var count = gathering.count();
         if (chunk.isNormalsDataAvailable() && type != PrimitiveType.LINES) {
@@ -392,12 +392,12 @@ class USDChunkWriter {
      * @param count     number of vertices written.
      * @param feature   feature reported as lost when a value is not finite.
      * @param lost      receives the feature when a value is not finite.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
      */
     private void writeVertexArray(final ArrayTarget target, final int tupleSize, final float[] values,
                                   final int[] order, final int count, final GeometryFeature feature,
-                                  final Set<GeometryFeature> lost) throws IOException, LoaderException {
+                                  final Set<GeometryFeature> lost) throws IOException, GeometryDataException {
         final var gathered = gather(values, tupleSize, order, count);
         layer.floatArray(target.type(), target.name(), tupleSize, finite(gathered, count * tupleSize, feature, lost),
                 count * tupleSize, USDFormat.INTERPOLATION_VERTEX);
@@ -411,12 +411,12 @@ class USDChunkWriter {
      * @param components number of components of each colour: 1 (grey), 2 (grey and alpha), 3 or 4.
      * @param gathering  vertices that are written, and factors applied to their colours.
      * @param lost       receives the features that cannot be written.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value cannot be written.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value cannot be written.
      */
     private void writeColors(final float[] floats, final short[] shorts, final int components,
                              final Gathering gathering, final Set<GeometryFeature> lost)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         if (components < 1) {
             return;
         }
@@ -500,10 +500,10 @@ class USDChunkWriter {
      * Writes the transform that is kept in the prim.
      *
      * @param matrix 4x4 matrix with column vectors.
-     * @throws IOException     if the data cannot be written.
-     * @throws LoaderException if a value is not finite.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException if a value is not finite.
      */
-    private void writeTransform(final double[][] matrix) throws IOException, LoaderException {
+    private void writeTransform(final double[][] matrix) throws IOException, GeometryDataException {
         final var values = new double[MATRIX_VALUES];
         for (var r = 0; r < MATRIX_SIZE; r++) {
             for (var c = 0; c < MATRIX_SIZE; c++) {
@@ -661,9 +661,9 @@ class USDChunkWriter {
      * @param points coordinates.
      * @param count  number of points.
      * @return minimum and maximum of each coordinate, 6 values.
-     * @throws LoaderException if a coordinate is not finite.
+     * @throws GeometryDataException if a coordinate is not finite.
      */
-    private static float[] extentOf(final float[] points, final int count) throws LoaderException {
+    private static float[] extentOf(final float[] points, final int count) throws GeometryDataException {
         final var extent = new float[2 * XYZ];
         for (var c = 0; c < XYZ; c++) {
             extent[c] = Float.POSITIVE_INFINITY;
@@ -672,7 +672,7 @@ class USDChunkWriter {
         for (var i = 0; i < count * XYZ; i++) {
             final var value = points[i];
             if (!Float.isFinite(value)) {
-                throw new LoaderException("The coordinates of the vertex " + i / XYZ
+                throw new GeometryDataException("The coordinates of the vertex " + i / XYZ
                         + " of a chunk are not finite, and USD cannot hold them");
             }
             final var c = i % XYZ;

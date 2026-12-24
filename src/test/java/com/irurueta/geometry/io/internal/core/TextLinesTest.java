@@ -15,9 +15,9 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.FileReaderAndWriter;
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.FileAccess;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -53,94 +53,94 @@ class TextLinesTest {
     /**
      * Checks that a plain line is returned as is.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenPlainLine_returnsLine(final boolean mapped) throws IOException {
-        try (var reader = reader("v 1 2 3\nv 4 5 6\n", mapped)) {
-            assertEquals("v 1 2 3", TextLines.readLogicalLine(reader));
-            assertEquals("v 4 5 6", TextLines.readLogicalLine(reader));
-            assertNull(TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess("v 1 2 3\nv 4 5 6\n", mapped)) {
+            assertEquals("v 1 2 3", TextLines.readLogicalLine(fileAccess));
+            assertEquals("v 4 5 6", TextLines.readLogicalLine(fileAccess));
+            assertNull(TextLines.readLogicalLine(fileAccess));
         }
     }
 
     /**
-     * Checks that one continuation joins two lines and leaves the reader after the last one.
+     * Checks that one continuation joins two lines and leaves the file access after the last one.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenOneContinuation_joinsLinesAndAdvancesReader(final boolean mapped) throws IOException {
         final var content = "f 1 2 \\\n3 4\nv 1 2 3\n";
-        try (var reader = reader(content, mapped)) {
-            assertEquals("f 1 2  3 4", TextLines.readLogicalLine(reader));
-            assertEquals(content.indexOf("v 1"), reader.getPosition());
-            assertEquals("v 1 2 3", TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess(content, mapped)) {
+            assertEquals("f 1 2  3 4", TextLines.readLogicalLine(fileAccess));
+            assertEquals(content.indexOf("v 1"), fileAccess.getPosition());
+            assertEquals("v 1 2 3", TextLines.readLogicalLine(fileAccess));
         }
     }
 
     /**
      * Checks that several continuations are joined.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenSeveralContinuations_joinsAllLines(final boolean mapped) throws IOException {
-        try (var reader = reader("f 1\\\n2\\\n3\\\n4\nnext\n", mapped)) {
-            assertEquals("f 1 2 3 4", TextLines.readLogicalLine(reader));
-            assertEquals("next", TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess("f 1\\\n2\\\n3\\\n4\nnext\n", mapped)) {
+            assertEquals("f 1 2 3 4", TextLines.readLogicalLine(fileAccess));
+            assertEquals("next", TextLines.readLogicalLine(fileAccess));
         }
     }
 
     /**
      * Checks that whitespace after the backslash is tolerated and CRLF is handled.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenCrlfAndSpaceAfterBackslash_joinsLines(final boolean mapped) throws IOException {
-        try (var reader = reader("f 1\\ \t\r\n2\r\nnext\r\n", mapped)) {
-            assertEquals("f 1 2", TextLines.readLogicalLine(reader));
-            assertEquals("next", TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess("f 1\\ \t\r\n2\r\nnext\r\n", mapped)) {
+            assertEquals("f 1 2", TextLines.readLogicalLine(fileAccess));
+            assertEquals("next", TextLines.readLogicalLine(fileAccess));
         }
     }
 
     /**
      * Checks that a continuation at the end of the file ends the line.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenContinuationAtEndOfFile_returnsTextBeforeBackslash(final boolean mapped)
             throws IOException {
-        try (var reader = reader("f 1 2\\\n", mapped)) {
-            assertEquals("f 1 2", TextLines.readLogicalLine(reader));
-            assertNull(TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess("f 1 2\\\n", mapped)) {
+            assertEquals("f 1 2", TextLines.readLogicalLine(fileAccess));
+            assertNull(TextLines.readLogicalLine(fileAccess));
         }
     }
 
     /**
      * Checks that comments are never continued.
      *
-     * @param mapped true to use the mapped reader.
+     * @param mapped true to use the mapped file access.
      * @throws IOException if an I/O error occurs.
      */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void readLogicalLine_whenCommentEndsInBackslash_doesNotJoinNextLine(final boolean mapped) throws IOException {
-        try (var reader = reader("  # saved in C:\\models\\\nv 1 2 3\n", mapped)) {
-            assertEquals("  # saved in C:\\models\\", TextLines.readLogicalLine(reader));
-            assertEquals("v 1 2 3", TextLines.readLogicalLine(reader));
+        try (var fileAccess = fileAccess("  # saved in C:\\models\\\nv 1 2 3\n", mapped)) {
+            assertEquals("  # saved in C:\\models\\", TextLines.readLogicalLine(fileAccess));
+            assertEquals("v 1 2 3", TextLines.readLogicalLine(fileAccess));
         }
     }
 
@@ -207,15 +207,15 @@ class TextLinesTest {
      * Writes content to a file and opens it.
      *
      * @param content content to write.
-     * @param mapped  true to use the mapped reader.
-     * @return reader of the file.
+     * @param mapped  true to use the mapped file access.
+     * @return file access to the file.
      * @throws IOException if an I/O error occurs.
      */
-    private AbstractFileReaderAndWriter reader(final String content, final boolean mapped) throws IOException {
+    private AbstractFileAccess fileAccess(final String content, final boolean mapped) throws IOException {
         final var file = new File(tempDir.toFile(), FILE_NAME);
         Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
         return mapped
-                ? new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)
-                : new FileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY);
+                ? new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)
+                : new FileAccess(file, FileChannel.MapMode.READ_ONLY);
     }
 }

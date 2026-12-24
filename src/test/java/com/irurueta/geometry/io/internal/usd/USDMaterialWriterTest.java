@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.usd;
 
 import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.GeometryFeature;
-import com.irurueta.geometry.io.LoaderException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.OBJMaterial;
 import com.irurueta.geometry.io.Texture;
@@ -186,11 +186,11 @@ class USDMaterialWriterTest {
     /**
      * Creates a layer with the root prim open and a writer of materials.
      *
-     * @throws IOException     if the layer cannot be written.
-     * @throws LoaderException if the layer cannot be started.
+     * @throws IOException           if the layer cannot be written.
+     * @throws GeometryDataException if the layer cannot be started.
      */
     @BeforeEach
-    void setUp() throws IOException, LoaderException {
+    void setUp() throws IOException, GeometryDataException {
         out = new ByteArrayOutputStream();
         layer = new USDALayerWriter(out);
         layer.begin(USDFormat.ROOT_PRIM, USDFormat.DEFAULT_METERS_PER_UNIT, USDUpAxis.Y);
@@ -201,11 +201,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a chunk without material and without colors needs no binding.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenNoMaterialAndNoColors_returnsNullAndWritesNothing() throws IOException, LoaderException {
+    void write_whenNoMaterialAndNoColors_returnsNullAndWritesNothing() throws IOException, GeometryDataException {
         assertNull(writer.write(null, true, true, false, false));
 
         assertFalse(text().contains("Material"));
@@ -214,11 +214,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that chunks with colors and no material share one material that reads {@code displayColor}.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenNoMaterialAndColors_writesOneColorMaterial() throws IOException, LoaderException {
+    void write_whenNoMaterialAndColors_writesOneColorMaterial() throws IOException, GeometryDataException {
         final var first = writer.write(null, false, false, true, false);
         final var second = writer.write(null, true, false, true, false);
 
@@ -261,11 +261,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the material reads the colors, and that the constant base color is given as their factor.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenColorsAndConstantBaseColor_returnsColorFactor() throws IOException, LoaderException {
+    void write_whenColorsAndConstantBaseColor_returnsColorFactor() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
@@ -285,11 +285,11 @@ class USDMaterialWriterTest {
      * Checks that the opacity reads the one of the vertices when they are translucent, and that the alpha of the base
      * color is part of the factor.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenTranslucentColorsAndBlend_readsDisplayOpacity() throws IOException, LoaderException {
+    void write_whenTranslucentColorsAndBlend_readsDisplayOpacity() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
@@ -307,11 +307,12 @@ class USDMaterialWriterTest {
     /**
      * Checks that a mask also reads the opacity of the vertices, without factors when there is no base color.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenTranslucentColorsAndMask_readsDisplayOpacityWithThreshold() throws IOException, LoaderException {
+    void write_whenTranslucentColorsAndMask_readsDisplayOpacityWithThreshold()
+            throws IOException, GeometryDataException {
         final var material = new Material();
         material.setAlphaMode(AlphaMode.MASK);
         material.setAlphaCutoff(CUTOFF);
@@ -326,11 +327,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the opacity of the vertices is not used by an opaque material, as in glTF.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenTranslucentColorsAndOpaque_hasNoOpacity() throws IOException, LoaderException {
+    void write_whenTranslucentColorsAndOpaque_hasNoOpacity() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setAlphaMode(AlphaMode.OPAQUE);
 
@@ -343,11 +344,12 @@ class USDMaterialWriterTest {
      * Checks that translucent chunks without a material share one that reads their opacity, different from the one of
      * the opaque chunks.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenNoMaterialAndTranslucentColors_writesOneMaterialWithOpacity() throws IOException, LoaderException {
+    void write_whenNoMaterialAndTranslucentColors_writesOneMaterialWithOpacity()
+            throws IOException, GeometryDataException {
         final var first = writer.write(null, false, false, true, true);
         final var second = writer.write(null, false, false, true, true);
         final var opaque = writer.write(null, false, false, true, false);
@@ -363,11 +365,11 @@ class USDMaterialWriterTest {
      * Checks that a black base color is a factor of the colors when it is physically based, but not when it comes
      * from a Phong material.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenColorsAndBlackColor_onlyPhongIsIgnored() throws IOException, LoaderException {
+    void write_whenColorsAndBlackColor_onlyPhongIsIgnored() throws IOException, GeometryDataException {
         final var pbr = new Material();
         pbr.setBaseColor(0.0f, 0.0f, 0.0f, 1.0f);
         final var phong = new Material();
@@ -382,11 +384,11 @@ class USDMaterialWriterTest {
      * Checks that the factors that a physically based material lacks are written as 1, because the fallbacks of USD
      * are different.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenMetallicAndRoughnessAreMissing_writesOnes() throws IOException, LoaderException {
+    void write_whenMetallicAndRoughnessAreMissing_writesOnes() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, 1.0f);
 
@@ -399,11 +401,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a base color texture wins over the colors of the chunk.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenColorsAndBaseColorTexture_textureWins() throws IOException, LoaderException {
+    void write_whenColorsAndBaseColorTexture_textureWins() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
@@ -417,11 +419,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a black base color does not hide the base color texture, and that the opacity is kept.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenBlackBaseColorAndTexture_textureIsNotHidden() throws IOException, LoaderException {
+    void write_whenBlackBaseColorAndTexture_textureIsNotHidden() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(0.0f, 0.0f, 0.0f, ALPHA);
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
@@ -434,11 +436,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that colors are used when the base color texture is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenColorsAndLostBaseColorTexture_colorsAreUsed() throws IOException, LoaderException {
+    void write_whenColorsAndLostBaseColorTexture_colorsAreUsed() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColorTextureMap(new Texture(IMAGE_A, ID_A));
 
@@ -451,11 +453,11 @@ class USDMaterialWriterTest {
     /**
      * Checks the constant values of a material, including the clamping of the factors.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenConstantValues_writesValues() throws IOException, LoaderException {
+    void write_whenConstantValues_writesValues() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setMetallicFactor(METALLIC);
@@ -482,11 +484,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that factors out of range are clamped, and the emissive color is not limited to 1.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenFactorsOutOfRange_clampsThem() throws IOException, LoaderException {
+    void write_whenFactorsOutOfRange_clampsThem() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setMetallicFactor(TOO_BIG);
         material.setRoughnessFactor(0.0f);
@@ -503,11 +505,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a material without any property writes a surface without inputs.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenMaterialIsEmpty_writesSurfaceWithoutInputs() throws IOException, LoaderException {
+    void write_whenMaterialIsEmpty_writesSurfaceWithoutInputs() throws IOException, GeometryDataException {
         writer.write(new Material(), false, false, false, false);
 
         assertTrue(text().contains("""
@@ -522,11 +524,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a material is written once for each instance.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenSameInstanceRepeated_writesOnce() throws IOException, LoaderException {
+    void write_whenSameInstanceRepeated_writesOnce() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setMetallicFactor(METALLIC);
 
@@ -541,12 +543,12 @@ class USDMaterialWriterTest {
     /**
      * Checks that equal materials that are different instances are written separately, with unique names.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
     void write_whenEqualMaterialsAreDifferentInstances_writesEachWithUniqueName()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var first = writer.write(new Material(), false, false, false, false);
         final var second = writer.write(new Material(), false, false, false, false);
 
@@ -558,11 +560,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the same material is written again when the chunk has different sets of coordinates.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenSameInstanceWithDifferentSets_writesAgain() throws IOException, LoaderException {
+    void write_whenSameInstanceWithDifferentSets_writesAgain() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
@@ -577,11 +579,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the name of an OBJ material becomes an identifier and the original goes to the display name.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenObjMaterialHasName_usesIdentifierAndDisplayName() throws IOException, LoaderException {
+    void write_whenObjMaterialHasName_usesIdentifierAndDisplayName() throws IOException, GeometryDataException {
         final var binding = writer.write(new OBJMaterial("wood floor"), false, false, false, false);
 
         assertEquals("/Root/wood_floor", binding.path());
@@ -591,11 +593,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a name that is already an identifier has no display name.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenThreeDSMaterialNameIsIdentifier_hasNoDisplayName() throws IOException, LoaderException {
+    void write_whenThreeDSMaterialNameIsIdentifier_hasNoDisplayName() throws IOException, GeometryDataException {
         final var binding = writer.write(new ThreeDSMaterial("steel"), false, false, false, false);
 
         assertEquals("/Root/steel", binding.path());
@@ -605,11 +607,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that materials with the same name get different prims.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenNamesRepeat_givesUniqueNames() throws IOException, LoaderException {
+    void write_whenNamesRepeat_givesUniqueNames() throws IOException, GeometryDataException {
         final var first = writer.write(new OBJMaterial("m"), false, false, false, false);
         final var second = writer.write(new OBJMaterial("m"), false, false, false, false);
 
@@ -620,11 +622,11 @@ class USDMaterialWriterTest {
     /**
      * Checks the shaders written for a material with all its maps.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAllMaps_writesTexturesAndConnections() throws IOException, LoaderException {
+    void write_whenAllMaps_writesTexturesAndConnections() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
@@ -755,11 +757,12 @@ class USDMaterialWriterTest {
     /**
      * Checks that metallic and roughness maps that are different images are read each from its own channel.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenMetallicAndRoughnessAreDifferentImages_writesTwoTextures() throws IOException, LoaderException {
+    void write_whenMetallicAndRoughnessAreDifferentImages_writesTwoTextures()
+            throws IOException, GeometryDataException {
         final var material = new Material();
         material.setMetallicFactor(METALLIC);
         material.setRoughnessFactor(ROUGHNESS);
@@ -781,11 +784,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that metallic and roughness maps of the same image with different sampling are not merged.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenSameImageWithDifferentSampling_writesTwoTextures() throws IOException, LoaderException {
+    void write_whenSameImageWithDifferentSampling_writesTwoTextures() throws IOException, GeometryDataException {
         final var metallic = register(new Texture(IMAGE_A, ID_A));
         final var roughness = register(new Texture(IMAGE_A, ID_A));
         roughness.setWrapModeU(TextureWrapMode.MIRRORED_REPEAT);
@@ -802,11 +805,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that only a metallic map is written when there is no roughness map, whose factor is 1.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenOnlyMetallicMap_connectsOnlyMetallic() throws IOException, LoaderException {
+    void write_whenOnlyMetallicMap_connectsOnlyMetallic() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setMetallicTextureMap(register(new Texture(IMAGE_A, ID_A)));
 
@@ -820,12 +823,12 @@ class USDMaterialWriterTest {
     /**
      * Checks that a map of the metallic and roughness image that is lost leaves the constant value.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
     void write_whenMetallicAndRoughnessImagesAreMissing_writesConstantsAndReportsTextures()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var material = new Material();
         material.setMetallicFactor(METALLIC);
         material.setRoughnessFactor(ROUGHNESS);
@@ -842,11 +845,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a texture whose image was not registered is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenImageIsNotRegistered_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenImageIsNotRegistered_reportsLostTextures() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, 1.0f);
         material.setBaseColorTextureMap(new Texture(IMAGE_A, ID_A));
@@ -865,11 +868,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a texture registered by its identifier (no file name) is found.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void registerImage_whenTextureHasNoFileName_isFoundById() throws IOException, LoaderException {
+    void registerImage_whenTextureHasNoFileName_isFoundById() throws IOException, GeometryDataException {
         final var texture = new Texture(ID_A);
         writer.registerImage(texture, FOLDER + "image_1.png");
         final var material = new Material();
@@ -884,11 +887,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that registering an image twice keeps the first path.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void registerImage_whenAlreadyRegistered_keepsFirstPath() throws IOException, LoaderException {
+    void registerImage_whenAlreadyRegistered_keepsFirstPath() throws IOException, GeometryDataException {
         final var texture = new Texture(IMAGE_A, ID_A);
         writer.registerImage(texture, FOLDER + IMAGE_A);
         writer.registerImage(texture, FOLDER + IMAGE_B);
@@ -904,11 +907,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a texture of the second set of coordinates reads {@code st1}.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenTextureUsesSecondSet_readsSt1() throws IOException, LoaderException {
+    void write_whenTextureUsesSecondSet_readsSt1() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         texture.setTextureCoordinatesSet(1);
         final var other = register(new Texture(IMAGE_B, ID_B));
@@ -930,11 +933,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a texture whose set of coordinates the chunk lacks is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenChunkLacksTheSet_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenChunkLacksTheSet_reportsLostTextures() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         texture.setTextureCoordinatesSet(1);
         final var material = new Material();
@@ -949,11 +952,11 @@ class USDMaterialWriterTest {
     /**
      * Checks the tokens of the wrap modes.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenWrapModesAreSet_writesTokens() throws IOException, LoaderException {
+    void write_whenWrapModesAreSet_writesTokens() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         texture.setWrapModeU(TextureWrapMode.CLAMP_TO_EDGE);
         texture.setWrapModeV(TextureWrapMode.MIRRORED_REPEAT);
@@ -969,11 +972,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a texture with scale and offset reads its coordinates through a {@code UsdTransform2d}.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenTextureHasScaleAndOffset_writesTransform2d() throws IOException, LoaderException {
+    void write_whenTextureHasScaleAndOffset_writesTransform2d() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         texture.setScaleU(SCALE_U);
         texture.setOffsetV(OFFSET_V);
@@ -1004,11 +1007,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a scale that is not finite is written as 0.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenScaleIsNotFinite_writesZero() throws IOException, LoaderException {
+    void write_whenScaleIsNotFinite_writesZero() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         texture.setScaleU(Float.POSITIVE_INFINITY);
         texture.setOffsetU(Float.NaN);
@@ -1024,11 +1027,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the opaque mode writes no opacity, even when the base color has alpha.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaModeIsOpaque_writesNoOpacity() throws IOException, LoaderException {
+    void write_whenAlphaModeIsOpaque_writesNoOpacity() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.OPAQUE);
@@ -1041,11 +1044,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a base color alpha is ignored when no alpha mode is available.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenNoAlphaMode_writesNoOpacity() throws IOException, LoaderException {
+    void write_whenNoAlphaMode_writesNoOpacity() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
 
@@ -1057,11 +1060,11 @@ class USDMaterialWriterTest {
     /**
      * Checks the blend mode: opacity from the alpha and no threshold.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaModeIsBlend_writesOpacityWithoutThreshold() throws IOException, LoaderException {
+    void write_whenAlphaModeIsBlend_writesOpacityWithoutThreshold() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.BLEND);
@@ -1075,11 +1078,11 @@ class USDMaterialWriterTest {
     /**
      * Checks the mask mode: opacity and the cutoff as threshold.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaModeIsMask_writesOpacityAndThreshold() throws IOException, LoaderException {
+    void write_whenAlphaModeIsMask_writesOpacityAndThreshold() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColor(RED, GREEN, BLUE, ALPHA);
         material.setAlphaMode(AlphaMode.MASK);
@@ -1094,11 +1097,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the mask mode without a cutoff uses 0.5.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaModeIsMaskWithoutCutoff_usesDefaultThreshold() throws IOException, LoaderException {
+    void write_whenAlphaModeIsMaskWithoutCutoff_usesDefaultThreshold() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setAlphaMode(AlphaMode.MASK);
 
@@ -1111,11 +1114,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that a base color texture feeds the opacity from its alpha channel.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaModeIsBlendWithBaseColorTexture_readsAlphaChannel() throws IOException, LoaderException {
+    void write_whenAlphaModeIsBlendWithBaseColorTexture_readsAlphaChannel() throws IOException, GeometryDataException {
         final var texture = register(new Texture(IMAGE_A, ID_A));
         final var material = new Material();
         material.setAlphaMode(AlphaMode.BLEND);
@@ -1131,11 +1134,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that an alpha map that is not the image of the base color is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaMapIsAnotherImage_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenAlphaMapIsAnotherImage_reportsLostTextures() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColorTextureMap(register(new Texture(IMAGE_A, ID_A)));
         material.setAlphaTextureMap(register(new Texture(IMAGE_B, ID_B)));
@@ -1148,11 +1151,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that an alpha map without base color map is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaMapHasNoBaseColorMap_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenAlphaMapHasNoBaseColorMap_reportsLostTextures() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setAlphaTextureMap(register(new Texture(IMAGE_B, ID_B)));
 
@@ -1164,11 +1167,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that an alpha map of an image that is not registered is lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAlphaMapImageIsNotRegistered_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenAlphaMapImageIsNotRegistered_reportsLostTextures() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setBaseColorTextureMap(new Texture(IMAGE_A, ID_A));
         material.setAlphaTextureMap(new Texture(IMAGE_A, ID_A));
@@ -1181,11 +1184,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that ambient, specular and bump maps are lost.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenAmbientSpecularOrBumpMaps_reportsLostTextures() throws IOException, LoaderException {
+    void write_whenAmbientSpecularOrBumpMaps_reportsLostTextures() throws IOException, GeometryDataException {
         final var ambient = new Material();
         ambient.setAmbientTextureMap(register(new Texture(IMAGE_A, ID_A)));
         final var specular = new Material();
@@ -1202,11 +1205,11 @@ class USDMaterialWriterTest {
      * Checks that a Phong material is converted and reported as an approximation, and that its diffuse map becomes
      * the base color map.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenPhongMaterial_convertsAndReportsMaterials() throws IOException, LoaderException {
+    void write_whenPhongMaterial_convertsAndReportsMaterials() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setDiffuseRedColor(DIFFUSE);
         material.setDiffuseGreenColor((short) 0);
@@ -1224,11 +1227,11 @@ class USDMaterialWriterTest {
     /**
      * Checks that the material is never modified.
      *
-     * @throws IOException     never.
-     * @throws LoaderException never.
+     * @throws IOException           never.
+     * @throws GeometryDataException never.
      */
     @Test
-    void write_whenPhongMaterial_doesNotModifyIt() throws IOException, LoaderException {
+    void write_whenPhongMaterial_doesNotModifyIt() throws IOException, GeometryDataException {
         final var material = new Material();
         material.setDiffuseRedColor(DIFFUSE);
 

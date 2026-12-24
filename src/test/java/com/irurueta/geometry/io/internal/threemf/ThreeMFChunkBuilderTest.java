@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.threemf;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.Material;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TextureWrapMode;
@@ -180,17 +180,18 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that a limit that cannot hold a triangle is rejected.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void constructor_whenLimitCannotHoldATriangle_throwsLoaderException() throws IOException, LoaderException {
+    void constructor_whenLimitCannotHoldATriangle_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "", triangle(0, 1, 2, "")));
         final var staged = read(xml);
         try (staged) {
             final var instance = staged.getScene().iterator().next();
             final var resources = new ThreeMFChunkBuilder.Resources();
-            assertThrows(LoaderException.class, () -> new ThreeMFChunkBuilder(staged, instance.object(),
+            assertThrows(GeometryDataException.class, () -> new ThreeMFChunkBuilder(staged, instance.object(),
                     instance.mesh(), MIN_VERTICES - 1, resources));
         }
     }
@@ -198,11 +199,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks a mesh without properties: positions, indices, bounding box, name and no material.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenNoProperties_buildsChunkWithBoundingBox() throws IOException, LoaderException {
+    void next_whenNoProperties_buildsChunkWithBoundingBox() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "name=\"cube\"", triangle(0, 1, 2, "") + triangle(0, 1, 3, "")));
 
         final var chunks = chunks(xml, MAX_VERTICES);
@@ -226,11 +227,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that a limit of three vertices makes a chunk for each triangle that shares no vertex.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenLimitIsThreeVertices_buildsOneChunkForEachTriangle() throws IOException, LoaderException {
+    void next_whenLimitIsThreeVertices_buildsOneChunkForEachTriangle() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "", triangle(0, 1, 2, "") + triangle(0, 1, 3, "")
                 + triangle(1, 2, 3, "")));
 
@@ -248,11 +249,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that triangles that share vertices stay together while their new vertices fit.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenLimitIsFourVertices_joinsTrianglesThatShareVertices() throws IOException, LoaderException {
+    void next_whenLimitIsFourVertices_joinsTrianglesThatShareVertices() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "", triangle(0, 1, 2, "") + triangle(0, 1, 3, "")
                 + triangle(1, 2, 3, "")));
 
@@ -265,12 +266,12 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks the diffuse color and the transparency of base materials, and that chunks of a material share it.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
     void next_whenBaseMaterials_setsDiffuseColorAndTransparencyAndSharesMaterial()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "pid=\"1\" pindex=\"0\"", triangle(0, 1, 2, "")
                 + triangle(0, 1, 3, "pid=\"1\" p1=\"1\"") + triangle(1, 2, 3, "") + triangle(1, 3, 2, "")));
 
@@ -294,12 +295,12 @@ class ThreeMFChunkBuilderTest {
      * Checks that a position with several colors becomes several vertices, and that colors have 3 components when
      * all are opaque.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
     void next_whenVertexHasSeveralOpaqueColors_splitsVertexAndKeepsThreeComponents()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var xml = model("<resources><m:colorgroup id=\"2\"><m:color color=\"#102030\"/>"
                 + "<m:color color=\"#405060\"/></m:colorgroup>" + object(10, "pid=\"2\"",
                 triangle(0, 1, 2, "p1=\"0\" p2=\"0\" p3=\"0\"") + triangle(0, 1, 3, "p1=\"1\" p2=\"0\" p3=\"0\""))
@@ -321,11 +322,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that colors with a translucent one have 4 components.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenAnyColorIsTranslucent_buildsFourComponents() throws IOException, LoaderException {
+    void next_whenAnyColorIsTranslucent_buildsFourComponents() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "pid=\"2\"", triangle(0, 1, 2, "p1=\"0\" p2=\"1\" p3=\"0\"")));
 
         final var chunks = chunks(xml, MAX_VERTICES);
@@ -339,11 +340,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks the coordinates, the diffuse map and the wrap modes of a texture.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenTexture_setsCoordinatesAndDiffuseMapWithWrapModes() throws IOException, LoaderException {
+    void next_whenTexture_setsCoordinatesAndDiffuseMapWithWrapModes() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "pid=\"4\"", triangle(0, 1, 2, "p1=\"0\" p2=\"1\" p3=\"0\"")
                 + triangle(0, 1, 3, "p1=\"1\"")));
 
@@ -366,11 +367,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that wrap, mirror, clamp and none map to the wrap modes.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenTileStylesVary_mapsWrapModes() throws IOException, LoaderException {
+    void next_whenTileStylesVary_mapsWrapModes() throws IOException, GeometryDataException {
         final var xml = model("<m:texture2d id=\"3\" path=\"/3D/Textures/a.png\" contenttype=\"image/png\" "
                 + "tilestyleu=\"wrap\" tilestylev=\"none\"/><m:texture2dgroup id=\"4\" texid=\"3\">"
                 + "<m:tex2coord u=\"0\" v=\"0\"/></m:texture2dgroup>" + object(10, "pid=\"4\" pindex=\"0\"",
@@ -385,11 +386,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that multiproperties give the base material, the texture and the colors.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenMultiProperties_setsMaterialTextureAndColors() throws IOException, LoaderException {
+    void next_whenMultiProperties_setsMaterialTextureAndColors() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "pid=\"5\"", triangle(0, 1, 2, "p1=\"0\" p2=\"1\" p3=\"0\"")));
 
         final var chunks = chunks(xml, MAX_VERTICES);
@@ -408,12 +409,12 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that multiproperties that only have a base material give a material and nothing per vertex.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
     void next_whenMultiPropertiesOnlyHaveBaseMaterial_buildsMaterialWithoutVertexData()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var xml = model("<basematerials id=\"1\"><base name=\"a\" displaycolor=\"#0000FF\"/></basematerials>"
                 + "<m:colorgroup id=\"2\"><m:color color=\"#000000\"/></m:colorgroup>"
                 + "<m:multiproperties id=\"5\" pids=\"1\"><m:multi pindices=\"0\"/></m:multiproperties>"
@@ -430,12 +431,12 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that multiproperties with a texture and colors, but no base material, give both per vertex.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
     void next_whenMultiPropertiesHaveTextureAndColorOnly_buildsBothWithoutDiffuseColor()
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var xml = model("<m:colorgroup id=\"2\"><m:color color=\"#102030\"/></m:colorgroup>"
                 + "<m:texture2d id=\"3\" path=\"/3D/Textures/a.png\" contenttype=\"image/png\"/>"
                 + "<m:texture2dgroup id=\"4\" texid=\"3\"><m:tex2coord u=\"1\" v=\"1\"/></m:texture2dgroup>"
@@ -452,11 +453,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that interleaved materials give chunks of one material each.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenMaterialsAreInterleaved_buildsChunksOfOneMaterial() throws IOException, LoaderException {
+    void next_whenMaterialsAreInterleaved_buildsChunksOfOneMaterial() throws IOException, GeometryDataException {
         final var bases = new StringBuilder("<basematerials id=\"1\">");
         for (var m = 0; m < MATERIALS; m++) {
             bases.append("<base name=\"m").append(m).append("\" displaycolor=\"#0000").append("%02X".formatted(m))
@@ -483,11 +484,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that the same material is shared by chunks of different meshes that use the same resources.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenResourcesAreShared_sharesMaterialBetweenMeshes() throws IOException, LoaderException {
+    void next_whenResourcesAreShared_sharesMaterialBetweenMeshes() throws IOException, GeometryDataException {
         final var xml = model(RESOURCES + object(10, "pid=\"4\" pindex=\"0\"", triangle(0, 1, 2, ""))
                 + object(11, "pid=\"4\" pindex=\"1\"", triangle(0, 1, 3, "")));
 
@@ -509,11 +510,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that asking for a chunk when there are none is rejected, and that a mesh without triangles has none.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenNoMoreChunks_throwsNoSuchElementException() throws IOException, LoaderException {
+    void next_whenNoMoreChunks_throwsNoSuchElementException() throws IOException, GeometryDataException {
         final var xml = model(object(10, "", triangle(0, 1, 2, "")));
 
         try (var staged = read(xml)) {
@@ -533,11 +534,11 @@ class ThreeMFChunkBuilderTest {
     /**
      * Checks that a triangle that refers to a vertex outside the mesh is rejected.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenVertexIsOutOfRange_throwsLoaderException() throws IOException, LoaderException {
+    void next_whenVertexIsOutOfRange_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var xml = model(object(10, "", triangle(0, 1, 2, "")));
 
         try (var staged = read(xml)) {
@@ -547,7 +548,7 @@ class ThreeMFChunkBuilderTest {
                     mesh.trianglePosition(), mesh.pid(), mesh.pindex());
             final var builder = new ThreeMFChunkBuilder(staged, instance.object(), shorter, MAX_VERTICES,
                     new ThreeMFChunkBuilder.Resources());
-            assertThrows(LoaderException.class, builder::next);
+            assertThrows(GeometryDataException.class, builder::next);
         }
     }
 
@@ -555,11 +556,11 @@ class ThreeMFChunkBuilderTest {
      * Checks that faces in random order, with vertices far from each other, give the same triangles as the same
      * faces in order, in chunks over the limit, whatever the limit is.
      *
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
     @Test
-    void next_whenFacesAreInRandomOrder_buildsSameTrianglesAsFacesInOrder() throws IOException, LoaderException {
+    void next_whenFacesAreInRandomOrder_buildsSameTrianglesAsFacesInOrder() throws IOException, GeometryDataException {
         final var random = new Random(SEED);
         final var faces = new ArrayList<int[]>();
         for (var t = 0; t < RANDOM_TRIANGLES; t++) {
@@ -659,10 +660,10 @@ class ThreeMFChunkBuilderTest {
      * @param xml         text of the model.
      * @param maxVertices limit of vertices of a chunk.
      * @return chunks.
-     * @throws IOException     if the model cannot be written or read.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the model cannot be written or read.
+     * @throws GeometryDataException if the model is rejected.
      */
-    private List<DataChunk> chunks(final String xml, final int maxVertices) throws IOException, LoaderException {
+    private List<DataChunk> chunks(final String xml, final int maxVertices) throws IOException, GeometryDataException {
         try (var staged = read(xml)) {
             final var instance = staged.getScene().iterator().next();
             final var builder = new ThreeMFChunkBuilder(staged, instance.object(), instance.mesh(), maxVertices,
@@ -718,10 +719,10 @@ class ThreeMFChunkBuilderTest {
      *
      * @param model text of the model.
      * @return staged model.
-     * @throws IOException     if the package cannot be written or the data cannot be staged.
-     * @throws LoaderException if the model is rejected.
+     * @throws IOException           if the package cannot be written or the data cannot be staged.
+     * @throws GeometryDataException if the model is rejected.
      */
-    private ThreeMFStagedModel read(final String model) throws IOException, LoaderException {
+    private ThreeMFStagedModel read(final String model) throws IOException, GeometryDataException {
         final var entries = new LinkedHashMap<String, byte[]>();
         entries.put(ThreeMFFormat.ENTRY_ROOT_RELS, ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\""
                 + ThreeMFFormat.NS_RELATIONSHIPS + "\"><Relationship Target=\"/" + ThreeMFFormat.ENTRY_MODEL

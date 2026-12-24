@@ -22,8 +22,8 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Class containing a piece of 3D data loaded from a file.
- * This class is used along with a GeometryLoaderIterator so that very large 3D files
+ * Class containing a piece of 3D data read from a file.
+ * This class is used along with a DataChunkIterator so that very large 3D files
  * can be read in a step-by-step process returning consecutive DataChunk's of
  * the file.
  */
@@ -751,7 +751,7 @@ public class DataChunk {
     }
 
     /**
-     * Applies the node transformation to the data of this chunk, for loaders
+     * Applies the node transformation to the data of this chunk, for readers
      * that flatten a hierarchy. Coordinates and normals are transformed in
      * place (arrays are modified, not replaced), the bounding box is computed
      * again from the vertices, and the transform is cleared. If the

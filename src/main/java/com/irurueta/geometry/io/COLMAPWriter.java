@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Writes the structure-from-motion data of any {@link SfMLoader} (COLMAP, NVM, Bundler, Meshroom or E57) as a COLMAP
+ * Writes the structure-from-motion data of any {@link SfMReader} (COLMAP, NVM, Bundler, Meshroom or E57) as a COLMAP
  * sparse model: the files {@code cameras}, {@code images} and {@code points3D}, in text or binary form
  * ({@link COLMAPStorageMode}), inside a directory.
  * <p>
@@ -46,20 +46,20 @@ import java.util.Map;
  * the order of the source and points from 1 in the order of their tracks.
  * <p>
  * COLMAP stores the observations of each image, while NVM, Bundler and Meshroom store them for each point. When the
- * source has no per-image observations ({@link SfMLoader#hasImageObservations()} is false) the observations are
+ * source has no per-image observations ({@link SfMReader#hasImageObservations()} is false) the observations are
  * sorted on disk with a counting sort: a first pass over the tracks counts the observations of each image, a second
  * one writes the points and puts each observation in its slot of a temporary file, and a third one writes the images
  * reading the slots in order. The time is linear and the memory is proportional to the number of images only.
  * <p>
- * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the loader added back.
- * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPLoader}) gets them from the
- * points chunks of the loader, which keep the precision of a {@code float} relative to the origin of the loader.
+ * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the reader added back.
+ * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPReader}) gets them from the
+ * points chunks of the reader, which keep the precision of a {@code float} relative to the origin of the reader.
  * <p>
  * Camera models of the source that COLMAP cannot hold are converted to the closest COLMAP model, and
  * {@link GeometryFeature#LENS_DISTORTION} is reported as lost. Cameras whose size is unknown in the source (0) get
  * the size set with {@link #setDefaultImageSize(int, int)}; without it, writing fails with a
- * {@link LoaderException}. The features that COLMAP cannot hold (normals, triangles, names, extra attributes other
- * than {@code error} and {@code track_length}, alpha, ...) of the points chunks of a source without tracks are
+ * {@link GeometryDataException}. The features that COLMAP cannot hold (normals, triangles, names, extra attributes
+ * other than {@code error} and {@code track_length}, alpha, ...) of the points chunks of a source without tracks are
  * reported as lost. Rigs and frames are not written.
  * <p>
  * Numbers of text files are written with {@link Double#toString(double)}, so they are read back exactly. Colours are
@@ -158,9 +158,9 @@ public class COLMAPWriter extends GeometryWriter {
     private static final int INITIAL_CAPACITY = 16;
 
     /**
-     * Loader of the source to be written.
+     * Reader of the source to be written.
      */
-    private final SfMLoader source;
+    private final SfMReader source;
 
     /**
      * Directory where the model is written.
@@ -185,10 +185,10 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param source    loader of the source to be written.
+     * @param source    reader of the source to be written.
      * @param directory directory where the model is written. It is created if it does not exist.
      */
-    public COLMAPWriter(final SfMLoader source, final File directory) {
+    public COLMAPWriter(final SfMReader source, final File directory) {
         super(source, null);
         this.source = source;
         this.directory = directory;
@@ -197,11 +197,11 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param source    loader of the source to be written.
+     * @param source    reader of the source to be written.
      * @param directory directory where the model is written. It is created if it does not exist.
      * @param listener  listener to be notified of progress changes and lost features.
      */
-    public COLMAPWriter(final SfMLoader source, final File directory, final GeometryWriterListener listener) {
+    public COLMAPWriter(final SfMReader source, final File directory, final GeometryWriterListener listener) {
         super(source, null, listener);
         this.source = source;
         this.directory = directory;
@@ -280,7 +280,7 @@ public class COLMAPWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates if this writer is ready because a loader and a directory have been provided.
+     * Indicates if this writer is ready because a reader and a directory have been provided.
      *
      * @return true if ready.
      */
@@ -292,14 +292,14 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Writes the model of the source in the directory.
      *
-     * @throws LoaderException   if the source cannot be loaded or written, a camera has no size, or a feature is lost
-     *                           and this writer is strict ({@link LostDataException}).
-     * @throws IOException       if an I/O error occurs, or an output file is the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if the source cannot be read or written, a camera has no size, or a feature is
+     *                               lost and this writer is strict ({@link LostDataException}).
+     * @throws IOException           if an I/O error occurs, or an output file is the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         runWriting(() -> new Job().run());
     }
@@ -478,15 +478,15 @@ public class COLMAPWriter extends GeometryWriter {
         /**
          * Writes the model.
          *
-         * @throws GeometryIOException   if loading or writing fails.
+         * @throws GeometryIOException   if reading or writing fails.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
             for (final var name : new String[]{CAMERAS, IMAGES, POINTS}) {
-                if (isLoaderFile(modelFile(name))) {
-                    throw new IOException("The output file is the file read by the loader");
+                if (isReaderFile(modelFile(name))) {
+                    throw new IOException("The output file is the file read by the reader");
                 }
             }
             Files.createDirectories(directory.toPath());
@@ -528,7 +528,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException   if a camera cannot be written.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          */
         private void prepareCameras() throws GeometryIOException, IOException, NotReadyException {
             final var cameras = source.getCameras();
@@ -552,13 +552,13 @@ public class COLMAPWriter extends GeometryWriter {
          * @param camera camera of the source.
          * @param id     id to be written.
          * @return camera to be written.
-         * @throws LoaderException if the camera has no size, or cannot be held by COLMAP.
+         * @throws GeometryDataException if the camera has no size, or cannot be held by COLMAP.
          */
-        private CameraEntry toEntry(final SfMCamera camera, final long id) throws LoaderException {
+        private CameraEntry toEntry(final SfMCamera camera, final long id) throws GeometryDataException {
             final var width = camera.getWidth() > 0 ? camera.getWidth() : defaultImageWidth;
             final var height = camera.getHeight() > 0 ? camera.getHeight() : defaultImageHeight;
             if (width <= 0 || height <= 0) {
-                throw new LoaderException(CAMERA + camera.getId()
+                throw new GeometryDataException(CAMERA + camera.getId()
                         + " has no image size: set a default one with setDefaultImageSize");
             }
             if (!camera.isRepresentable()) {
@@ -574,7 +574,7 @@ public class COLMAPWriter extends GeometryWriter {
                 }
                 return new CameraEntry(id, model.name(), model.getId(), width, height, model.toParameters(sized));
             } catch (final IllegalArgumentException e) {
-                throw new LoaderException(CAMERA + camera.getId() + CANNOT_BE_WRITTEN, e);
+                throw new GeometryDataException(CAMERA + camera.getId() + CANNOT_BE_WRITTEN, e);
             }
         }
 
@@ -586,10 +586,10 @@ public class COLMAPWriter extends GeometryWriter {
          * @param width  width to be written.
          * @param height height to be written.
          * @return camera to be written.
-         * @throws LoaderException if the camera is not of a model of COLMAP.
+         * @throws GeometryDataException if the camera is not of a model of COLMAP.
          */
         private CameraEntry rawEntry(final SfMCamera camera, final long id, final int width, final int height)
-                throws LoaderException {
+                throws GeometryDataException {
             final var raw = camera.getRawParameters().clone();
             final var name = camera.getModelName();
             final var model = COLMAPCameraModel.fromName(name);
@@ -602,9 +602,9 @@ public class COLMAPWriter extends GeometryWriter {
                     return new CameraEntry(id, name, modelId, width, height, raw);
                 }
             } catch (final NumberFormatException e) {
-                throw new LoaderException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN, e);
+                throw new GeometryDataException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN, e);
             }
-            throw new LoaderException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN);
+            throw new GeometryDataException(CAMERA + camera.getId() + OF_MODEL + name + CANNOT_BE_WRITTEN);
         }
 
         /**
@@ -612,7 +612,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the images cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void scanImages() throws GeometryIOException, IOException, NotReadyException {
             try (var images = source.images()) {
@@ -639,12 +639,12 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @param id id of the image in the source.
          * @return index in the order of the source.
-         * @throws LoaderException if there is no such image.
+         * @throws GeometryDataException if there is no such image.
          */
-        private int indexOf(final long id) throws LoaderException {
+        private int indexOf(final long id) throws GeometryDataException {
             final var index = imageIndex.get(id);
             if (index == null) {
-                throw new LoaderException("A track refers to the unknown image " + id);
+                throw new GeometryDataException("A track refers to the unknown image " + id);
             }
             return index;
         }
@@ -665,7 +665,7 @@ public class COLMAPWriter extends GeometryWriter {
          * @return true if the coordinates must be taken from the points chunks.
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private boolean tracksNeedCoordinates() throws GeometryIOException, IOException, NotReadyException {
             try (var tracks = source.tracks()) {
@@ -674,18 +674,18 @@ public class COLMAPWriter extends GeometryWriter {
         }
 
         /**
-         * Stores the coordinates of the points from the chunks of the loader, with the origin added back.
+         * Stores the coordinates of the points from the chunks of the reader, with the origin added back.
          *
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void stageCoordinates() throws GeometryIOException, IOException, NotReadyException,
                 NotAvailableException {
             coordinatesFile = File.createTempFile(TEMPORARY_PREFIX, TEMPORARY_SUFFIX, directory);
             try (var out = new BinaryOutput(coordinatesFile)) {
-                final var iterator = source.load();
+                final var iterator = source.read();
                 while (iterator.hasNext()) {
                     final var chunk = iterator.next();
                     final var origin = source.getOrigin();
@@ -704,7 +704,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void countObservations() throws GeometryIOException, IOException, NotReadyException {
             counts = new int[imageCount];
@@ -773,7 +773,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the images cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void writeImages() throws GeometryIOException, IOException, NotReadyException {
             final var file = modelFile(IMAGES);
@@ -785,11 +785,11 @@ public class COLMAPWriter extends GeometryWriter {
                 while (images.hasNext()) {
                     final var image = images.next();
                     if (index >= imageCount || image.getId() != imageIds[index]) {
-                        throw new LoaderException("The images of the source changed while writing");
+                        throw new GeometryDataException("The images of the source changed while writing");
                     }
                     final var cameraId = cameraIds.get(image.getCameraId());
                     if (cameraId == null) {
-                        throw new LoaderException("Image " + image.getId() + " refers to the unknown camera "
+                        throw new GeometryDataException("Image " + image.getId() + " refers to the unknown camera "
                                 + image.getCameraId());
                     }
                     final var count = sorting ? counts[index] : image.getObservationCount();
@@ -816,7 +816,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void writePoints() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -845,7 +845,7 @@ public class COLMAPWriter extends GeometryWriter {
          * @param staged  coordinates stored apart, null if the tracks hold them.
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void writeTracks(final PointOutput out, final FileChannel channel, final ObservationInput staged)
                 throws GeometryIOException, IOException, NotReadyException {
@@ -890,12 +890,12 @@ public class COLMAPWriter extends GeometryWriter {
          * @param out output.
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void writeChunks(final PointOutput out) throws GeometryIOException, IOException, NotReadyException,
                 NotAvailableException {
-            final var iterator = source.load();
+            final var iterator = source.read();
             var sequence = 0L;
             while (iterator.hasNext()) {
                 final var chunk = iterator.next();
@@ -939,8 +939,8 @@ public class COLMAPWriter extends GeometryWriter {
                     }
                     case EXTRA_ATTRIBUTES -> {
                         for (final var attribute : chunk.getVertexAttributes()) {
-                            if (!SfMLoader.ERROR_ATTRIBUTE.equals(attribute.getName())
-                                    && !SfMLoader.TRACK_LENGTH_ATTRIBUTE.equals(attribute.getName())) {
+                            if (!SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName())
+                                    && !SfMReader.TRACK_LENGTH_ATTRIBUTE.equals(attribute.getName())) {
                                 reportLost(feature);
                             }
                         }
@@ -1011,7 +1011,7 @@ public class COLMAPWriter extends GeometryWriter {
                 return null;
             }
             for (final var attribute : chunk.getVertexAttributes()) {
-                if (SfMLoader.ERROR_ATTRIBUTE.equals(attribute.getName()) && attribute.getComponents() == 1) {
+                if (SfMReader.ERROR_ATTRIBUTE.equals(attribute.getName()) && attribute.getComponents() == 1) {
                     final var values = attribute.getValues();
                     final var result = new double[values.length];
                     for (var i = 0; i < values.length; i++) {

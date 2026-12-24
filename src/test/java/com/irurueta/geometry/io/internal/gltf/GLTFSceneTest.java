@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -99,10 +99,10 @@ class GLTFSceneTest {
     /**
      * Checks that with no nodes every primitive of every mesh is returned once.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenNoNodes_returnsEveryMeshPrimitiveOnce() throws LoaderException {
+    void flatten_whenNoNodes_returnsEveryMeshPrimitiveOnce() throws GeometryDataException {
         final var result = GLTFScene.flatten(List.of(), List.of(new GLTFScene.Mesh(MESH_NAME, 2),
                 new GLTFScene.Mesh(null, 1)), List.of(), GLTFScene.NONE);
 
@@ -118,10 +118,10 @@ class GLTFSceneTest {
     /**
      * Checks that a hierarchy accumulates the transforms of its ancestors and that the name falls back to the mesh.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenHierarchy_composesTransformsAndNames() throws LoaderException {
+    void flatten_whenHierarchy_composesTransformsAndNames() throws GeometryDataException {
         final var nodes = List.of(
                 node(NODE_NAME, GLTFScene.NONE, new int[]{1}, null, TRANSLATION_X, null, null),
                 node(null, 0, new int[0], null, TRANSLATION_Y, null, null));
@@ -139,10 +139,10 @@ class GLTFSceneTest {
     /**
      * Checks that the node name has priority over the mesh name.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenNodeHasName_usesNodeName() throws LoaderException {
+    void flatten_whenNodeHasName_usesNodeName() throws GeometryDataException {
         final var result = GLTFScene.flatten(List.of(node(NODE_NAME, 0, new int[0], null, null, null, null)),
                 List.of(new GLTFScene.Mesh(MESH_NAME, 1)), List.of(), GLTFScene.NONE);
 
@@ -152,10 +152,10 @@ class GLTFSceneTest {
     /**
      * Checks that a mesh used by two nodes is instanced twice and that order is depth-first.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenInstancedMesh_returnsOneInstancePerNodeInDepthFirstOrder() throws LoaderException {
+    void flatten_whenInstancedMesh_returnsOneInstancePerNodeInDepthFirstOrder() throws GeometryDataException {
         final var nodes = List.of(
                 node("a", 0, new int[]{1, 2}, null, null, null, null),
                 node("b", 0, new int[]{3}, null, TRANSLATION_X, null, null),
@@ -178,10 +178,10 @@ class GLTFSceneTest {
     /**
      * Checks that the default scene is selected when it is given.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenDefaultSceneGiven_usesIt() throws LoaderException {
+    void flatten_whenDefaultSceneGiven_usesIt() throws GeometryDataException {
         final var nodes = List.of(node("a", 0, new int[0], null, null, null, null),
                 node("b", 0, new int[0], null, null, null, null));
 
@@ -195,10 +195,10 @@ class GLTFSceneTest {
     /**
      * Checks that the first scene is used when there is no default one.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenNoDefaultScene_usesFirstScene() throws LoaderException {
+    void flatten_whenNoDefaultScene_usesFirstScene() throws GeometryDataException {
         final var nodes = List.of(node("a", 0, new int[0], null, null, null, null),
                 node("b", 0, new int[0], null, null, null, null));
 
@@ -211,10 +211,10 @@ class GLTFSceneTest {
     /**
      * Checks that without scenes the nodes that are not children are the roots.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenNoScenes_usesNodesWithoutParent() throws LoaderException {
+    void flatten_whenNoScenes_usesNodesWithoutParent() throws GeometryDataException {
         final var nodes = List.of(node("a", 0, new int[0], null, null, null, null),
                 node("b", 0, new int[]{0}, null, null, null, null));
 
@@ -230,84 +230,84 @@ class GLTFSceneTest {
      * Checks that a default scene out of range is an error.
      */
     @Test
-    void flatten_whenSceneOutOfRange_throwsLoaderException() {
+    void flatten_whenSceneOutOfRange_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 0, new int[0], null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.of(new int[]{0});
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, 1));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, 1));
     }
 
     /**
      * Checks that a node reached twice is an error.
      */
     @Test
-    void flatten_whenNodeReachedTwice_throwsLoaderException() {
+    void flatten_whenNodeReachedTwice_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 0, new int[]{1, 1}, null, null, null, null),
                 node("b", 0, new int[0], null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.of(new int[]{0});
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
     }
 
     /**
      * Checks that a cycle is an error.
      */
     @Test
-    void flatten_whenCycle_throwsLoaderException() {
+    void flatten_whenCycle_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 0, new int[]{1}, null, null, null, null),
                 node("b", 0, new int[]{0}, null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.of(new int[]{0});
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
     }
 
     /**
      * Checks that a cycle without scenes, hence without roots, is an error.
      */
     @Test
-    void flatten_whenCycleAndNoScenes_throwsLoaderException() {
+    void flatten_whenCycleAndNoScenes_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 0, new int[]{1}, null, null, null, null),
                 node("b", 0, new int[]{0}, null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.<int[]>of();
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
     }
 
     /**
      * Checks that a child that does not exist is an error.
      */
     @Test
-    void flatten_whenChildOutOfRange_throwsLoaderException() {
+    void flatten_whenChildOutOfRange_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 0, new int[]{5}, null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.of(new int[]{0});
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
     }
 
     /**
      * Checks that a mesh that does not exist is an error.
      */
     @Test
-    void flatten_whenMeshOutOfRange_throwsLoaderException() {
+    void flatten_whenMeshOutOfRange_throwsGeometryDataException() {
         final var nodes = List.of(node("a", 3, new int[0], null, null, null, null));
         final var meshes = List.of(new GLTFScene.Mesh(null, 1));
         final var scenes = List.of(new int[]{0});
 
-        assertThrows(LoaderException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
+        assertThrows(GeometryDataException.class, () -> GLTFScene.flatten(nodes, meshes, scenes, GLTFScene.NONE));
     }
 
     /**
      * Checks that a very deep chain does not overflow the stack and accumulates every translation.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void flatten_whenLongChain_doesNotOverflowStack() throws LoaderException {
+    void flatten_whenLongChain_doesNotOverflowStack() throws GeometryDataException {
         final var nodes = new ArrayList<GLTFScene.Node>();
         for (var i = 0; i < CHAIN_DEPTH; i++) {
             final var children = i < CHAIN_DEPTH - 1 ? new int[]{i + 1} : new int[0];

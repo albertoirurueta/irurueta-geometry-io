@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.threemf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -68,10 +68,10 @@ class ThreeMFPackageTest {
      * Checks that the default name of the model part is found.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenDefaultName_returnsEntry() throws IOException, LoaderException {
+    void getModelEntryName_whenDefaultName_returnsEntry() throws IOException, GeometryDataException {
         final var file = write(rels("/3D/3dmodel.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
@@ -88,10 +88,11 @@ class ThreeMFPackageTest {
      * Checks that another name, with a different case and a percent escape, is found.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenOtherNameIgnoringCaseAndEscaped_returnsEntry() throws IOException, LoaderException {
+    void getModelEntryName_whenOtherNameIgnoringCaseAndEscaped_returnsEntry()
+            throws IOException, GeometryDataException {
         final var file = write(rels("/3d/OTHER%20Model.model"), OTHER_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
@@ -103,10 +104,10 @@ class ThreeMFPackageTest {
      * Checks that a relative target is resolved against the root.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenTargetIsRelative_returnsEntry() throws IOException, LoaderException {
+    void getModelEntryName_whenTargetIsRelative_returnsEntry() throws IOException, GeometryDataException {
         final var file = write(rels("3D/./x/../3dmodel.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
@@ -118,14 +119,15 @@ class ThreeMFPackageTest {
      * Checks that missing relationships are an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenNoRelationshipsPart_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenNoRelationshipsPart_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = write(null, ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -133,15 +135,16 @@ class ThreeMFPackageTest {
      * Checks that relationships without a model are an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenNoModelRelationship_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenNoModelRelationship_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = write(relsOfType("http://example.com/other", "/a.xml"), ThreeMFFormat.ENTRY_MODEL,
                 MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -149,16 +152,17 @@ class ThreeMFPackageTest {
      * Checks that a relationship without target is skipped and ends in an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenRelationshipHasNoTarget_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenRelationshipHasNoTarget_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var xml = "<Relationships xmlns=\"" + ThreeMFFormat.NS_RELATIONSHIPS + "\"><Relationship Type=\""
                 + ThreeMFFormat.REL_TYPE_MODEL + "\" Id=\"rel0\"/></Relationships>";
         final var file = write(xml, ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -166,14 +170,15 @@ class ThreeMFPackageTest {
      * Checks that a relationship to a missing model is an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenModelPartIsMissing_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenModelPartIsMissing_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = write(rels("/3D/missing.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -181,14 +186,15 @@ class ThreeMFPackageTest {
      * Checks that malformed relationships are an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenRelationshipsAreMalformed_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenRelationshipsAreMalformed_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = write("<Relationships><Relationship", ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -196,15 +202,16 @@ class ThreeMFPackageTest {
      * Checks that relationships with a DTD are an error.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void getModelEntryName_whenRelationshipsHaveDtd_throwsLoaderException() throws IOException, LoaderException {
+    void getModelEntryName_whenRelationshipsHaveDtd_throwsGeometryDataException()
+            throws IOException, GeometryDataException {
         final var file = write("<!DOCTYPE a [<!ENTITY e \"x\">]>" + rels("/3D/3dmodel.model"),
                 ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
-            assertThrows(LoaderException.class, pkg::getModelEntryName);
+            assertThrows(GeometryDataException.class, pkg::getModelEntryName);
         }
     }
 
@@ -212,17 +219,17 @@ class ThreeMFPackageTest {
      * Checks that a missing part is reported by every accessor.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void open_whenPartIsMissing_throwsLoaderException() throws IOException, LoaderException {
+    void open_whenPartIsMissing_throwsGeometryDataException() throws IOException, GeometryDataException {
         final var file = write(rels("/3D/3dmodel.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
             assertFalse(pkg.hasPart("nothing"));
             assertTrue(pkg.hasPart("3D/3DMODEL.MODEL"));
-            assertThrows(LoaderException.class, () -> pkg.open("nothing"));
-            assertThrows(LoaderException.class, () -> pkg.getSize("nothing"));
+            assertThrows(GeometryDataException.class, () -> pkg.open("nothing"));
+            assertThrows(GeometryDataException.class, () -> pkg.getSize("nothing"));
         }
     }
 
@@ -230,10 +237,10 @@ class ThreeMFPackageTest {
      * Checks that relative targets are resolved against the folder of the referring part.
      *
      * @throws IOException if the package cannot be written or closed.
-     * @throws LoaderException if the package cannot be read.
+     * @throws GeometryDataException if the package cannot be read.
      */
     @Test
-    void resolve_whenTargetsAreRelativeOrAbsolute_returnsEntryNames() throws IOException, LoaderException {
+    void resolve_whenTargetsAreRelativeOrAbsolute_returnsEntryNames() throws IOException, GeometryDataException {
         final var file = write(rels("/3D/3dmodel.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT);
 
         try (var pkg = new ThreeMFPackage(file)) {
@@ -250,11 +257,11 @@ class ThreeMFPackageTest {
     /**
      * Checks that a name with percent escapes or a hash is found as it is stored, which is how packages store it.
      *
-     * @throws IOException     if the package cannot be written or read.
-     * @throws LoaderException if the package is rejected.
+     * @throws IOException           if the package cannot be written or read.
+     * @throws GeometryDataException if the package is rejected.
      */
     @Test
-    void resolve_whenEntryIsStoredAsWritten_returnsEntryWithoutDecoding() throws IOException, LoaderException {
+    void resolve_whenEntryIsStoredAsWritten_returnsEntryWithoutDecoding() throws IOException, GeometryDataException {
         final var file = write(Map.of("3D/Textures/a%20b.png", MODEL_CONTENT, "3D/Textures/a#b.png", MODEL_CONTENT));
 
         try (var pkg = new ThreeMFPackage(file)) {
@@ -265,25 +272,25 @@ class ThreeMFPackageTest {
     }
 
     /**
-     * Checks that a truncated file is a loader error.
+     * Checks that a truncated file is a geometry data error.
      *
      * @throws IOException if the package cannot be written.
      */
     @Test
-    void constructor_whenFileIsTruncated_throwsLoaderException() throws IOException {
+    void constructor_whenFileIsTruncated_throwsGeometryDataException() throws IOException {
         final var file = truncated(write(rels("/3D/3dmodel.model"), ThreeMFFormat.ENTRY_MODEL, MODEL_CONTENT));
 
-        assertThrows(LoaderException.class, () -> new ThreeMFPackage(file));
+        assertThrows(GeometryDataException.class, () -> new ThreeMFPackage(file));
     }
 
     /**
-     * Checks that a missing file is a loader error.
+     * Checks that a missing file is a geometry data error.
      */
     @Test
-    void constructor_whenFileIsMissing_throwsLoaderException() {
+    void constructor_whenFileIsMissing_throwsGeometryDataException() {
         final var file = new File(tempDir, "missing.3mf");
 
-        assertThrows(LoaderException.class, () -> new ThreeMFPackage(file));
+        assertThrows(GeometryDataException.class, () -> new ThreeMFPackage(file));
     }
 
     /**

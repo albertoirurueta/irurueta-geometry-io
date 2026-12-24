@@ -1,18 +1,18 @@
 = OBJ Format
-:description: How to load Wavefront OBJ mesh files in Java with OBJLoader, including automatic mtllib material resolution and related classes.
-:keywords: OBJ format, Wavefront OBJ, OBJLoader, mtllib materials, Java OBJ loader, 3D mesh loading, triangulation
+:description: How to read Wavefront OBJ mesh files in Java with OBJReader, including automatic mtllib material resolution and related classes.
+:keywords: OBJ format, Wavefront OBJ, OBJReader, mtllib materials, Java OBJ reader, 3D mesh reading, triangulation
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-The Wavefront OBJ format is read by `OBJLoader` and written by `OBJWriter` (see <<_writing_an_obj_file>>). What each
+The Wavefront OBJ format is read by `OBJReader` and written by `OBJWriter` (see <<_writing_an_obj_file>>). What each
 conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading an OBJ file
+== Reading an OBJ file
 
 [source,java]
 ----
-final var loader = new OBJLoader(new File("model.obj"));
-final var it = loader.load();
+final var reader = new OBJReader(new File("model.obj"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final float[] vertices = chunk.getVerticesCoordinatesData();
@@ -23,45 +23,45 @@ while (it.hasNext()) {
 }
 ----
 
-The `OBJLoader(File)` constructor throws `IOException`; `load()` throws `LockedException`, `NotReadyException`,
-`IOException` and `LoaderException`; `GeometryLoaderIterator.next()` throws `NotAvailableException`, `LoaderException`
+The `OBJReader(File)` constructor throws `IOException`; `read()` throws `LockedException`, `NotReadyException`,
+`IOException` and `GeometryDataException`; `DataChunkIterator.next()` throws `NotAvailableException`, `GeometryDataException`
 and `IOException` (omitted above for brevity).
 
 == Materials (`mtllib`)
 
-If the OBJ file references a `.mtl` material library, `OBJLoader` resolves and loads it automatically while
+If the OBJ file references a `.mtl` material library, `OBJReader` resolves and reads it automatically while
 scanning the file. Without a listener, an absolute path is used as written and a relative path is resolved against
-the folder that contains the OBJ file (not the working directory). A library that does not exist still fails the load
+the folder that contains the OBJ file (not the working directory). A library that does not exist still fails the read
 with `IOException`. Only one file name per `mtllib` line is supported. To control resolution yourself, implement
-`OBJLoaderListener` and set it on the loader before calling `load()`. The listener receives the path exactly as it is
+`OBJReaderListener` and set it on the reader before calling `read()`. The listener receives the path exactly as it is
 written in the `mtllib` statement and is responsible for resolving it:
 
 [source,java]
 ----
-loader.setListener(new OBJLoaderListener() {
+reader.setListener(new OBJReaderListener() {
     @Override
-    public OBJMaterialLoader onMaterialLoaderRequested(final OBJLoader loader, final String path) {
-        return new OBJMaterialLoader(new File(objFile.getParentFile(), path));
+    public OBJMaterialReader onMaterialReaderRequested(final OBJReader reader, final String path) {
+        return new OBJMaterialReader(new File(objFile.getParentFile(), path));
     }
 
     @Override
-    public void onLoadStart(final GeometryLoader loader) {
+    public void onReadStart(final GeometryReader reader) {
         // optional
     }
 
     @Override
-    public void onLoadEnd(final GeometryLoader loader) {
+    public void onReadEnd(final GeometryReader reader) {
         // optional
     }
 
     @Override
-    public void onLoadProgressChange(final GeometryLoader loader, final float progress) {
+    public void onReadProgressChange(final GeometryReader reader, final float progress) {
         // optional
     }
 });
 ----
 
-Once loaded, materials are available through `loader.getMaterials()`, and any chunk whose faces reference a
+Once read, materials are available through `reader.getMaterials()`, and any chunk whose faces reference a
 material exposes it via `chunk.getMaterial()` / `chunk.isMaterialAvailable()`.
 
 === MTL statements
@@ -71,7 +71,7 @@ material exposes it via `chunk.getMaterial()` / `chunk.isMaterialAvailable()`.
 | Statement | How it is read
 
 | `newmtl`
-| Starts a material. Any other statement before the first `newmtl` fails the load with `LoaderException`.
+| Starts a material. Any other statement before the first `newmtl` fails the read with `GeometryDataException`.
 
 | `Ka`, `Kd`, `Ks`
 | Ambient, diffuse and specular colours (0 to 1 scaled to 0-255).
@@ -105,7 +105,7 @@ with a missing or malformed value is ignored.
 
 | `map_Pm`, `map_Pr`, `map_Ke`, `norm`
 | Metallic, roughness, emissive and normal texture maps, with the same options as the others. They are validated like the
-other maps, but a map rejected by `onValidateTexture` is dropped instead of failing the load (see the note in
+other maps, but a map rejected by `onValidateTexture` is dropped instead of failing the read (see the note in
 xref:index.adoc#_material[Material]), so a listener can get more `onValidateTexture` calls than before.
 
 | `Ni`
@@ -121,33 +121,33 @@ xref:index.adoc#_material[Material]), so a listener can get more `onValidateText
 |===
 | Class | Source | Javadoc
 
-| `OBJLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoader.html[Javadoc]
+| `OBJReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJReader.html[Javadoc]
 
-| `GeometryLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoader.html[Javadoc]
+| `GeometryReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html[Javadoc]
 
-| `GeometryLoaderIterator`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryLoaderIterator.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryLoaderIterator.html[Javadoc]
+| `DataChunkIterator`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunkIterator.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunkIterator.html[Javadoc]
 
 | `DataChunk`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java[Source]
 | https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html[Javadoc]
 
-| `OBJLoaderListener`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJLoaderListener.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJLoaderListener.html[Javadoc]
+| `OBJReaderListener`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJReaderListener.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJReaderListener.html[Javadoc]
 
-| `OBJMaterialLoader`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJMaterialLoader.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJMaterialLoader.html[Javadoc]
+| `OBJMaterialReader`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/OBJMaterialReader.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/OBJMaterialReader.html[Javadoc]
 
-| `LoaderException`
-| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LoaderException.java[Source]
-| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/LoaderException.html[Javadoc]
+| `GeometryDataException`
+| https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryDataException.java[Source]
+| https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryDataException.html[Javadoc]
 
 | `LockedException`
 | https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/LockedException.java[Source]
@@ -164,11 +164,11 @@ xref:index.adoc#_material[Material]), so a listener can get more `onValidateText
 
 == Triangulating polygon faces
 
-Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `OBJLoader` has
-these options, which can only be changed while it is not loading (otherwise `LockedException` is thrown):
+Faces with more than 3 vertices are split into triangles, because the faces of a chunk are triangles. `OBJReader` has
+these options, which can only be changed while it is not reading (otherwise `LockedException` is thrown):
 
 * `triangulationEnabled` (default `true`). When it is `false`, polygon faces are not triangulated: they are skipped
-  and the rest of the file loads.
+  and the rest of the file is read.
 * `triangulatorMethod` (default `TriangulatorMethod.VAN_GOGH_TRIANGULATOR`, ear clipping). Any
   `TriangulatorMethod` of `irurueta-geometry` is accepted. The face boundary is kept (except in huge faces, see below), so concave
   faces do not produce triangles outside the face. `DELAUNAY_TRIANGULATOR` and `CONSTRAINED_DELAUNAY_TRIANGULATOR` work well on
@@ -181,22 +181,22 @@ these options, which can only be changed while it is not loading (otherwise `Loc
   keeps the boundary too. A face with more than 8192 vertices becomes a fan around its first vertex whatever the
   method: it is immediate, but the triangles of a concave face can then overlap or fall outside the face.
 * `continueIfTriangulationError` (default `true`). A face that cannot be triangulated, or that is skipped because
-  triangulation is disabled, is skipped when it is `true`; the load fails with `LoaderException` when it is `false`.
-* `getSkippedFaces()` returns how many polygon faces were skipped during the last `load()`. It is reset by each
-  `load()`.
+  triangulation is disabled, is skipped when it is `true`; the read fails with `GeometryDataException` when it is `false`.
+* `getSkippedFaces()` returns how many polygon faces were skipped during the last `read()`. It is reset by each
+  `read()`.
 
 [source,java]
 ----
-final var loader = new OBJLoader(new File("model.obj"));
-loader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
-// loader.setTriangulationEnabled(false);   // skip polygon faces instead
-// loader.setContinueIfTriangulationError(false);   // fail instead of skipping
-final var it = loader.load();
+final var reader = new OBJReader(new File("model.obj"));
+reader.setTriangulatorMethod(TriangulatorMethod.AUTOMATIC_TRIANGULATOR);
+// reader.setTriangulationEnabled(false);   // skip polygon faces instead
+// reader.setContinueIfTriangulationError(false);   // fail instead of skipping
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     // process the chunk's geometry here
 }
-final long skipped = loader.getSkippedFaces();
+final long skipped = reader.getSkippedFaces();
 ----
 
 NOTE: OpenGL ES, WebGL, Vulkan and Metal only draw triangles, so disabling triangulation drops polygon faces instead
@@ -205,7 +205,7 @@ of keeping them.
 == Names, lines and points
 
 Two settings, both off by default so that the chunks returned by existing code do not change, and which can only be
-changed while the loader is not loading (`LockedException` otherwise):
+changed while the reader is not reading (`LockedException` otherwise):
 
 * `splitByNameEnabled` (`setSplitByNameEnabled`, default `DEFAULT_SPLIT_BY_NAME_ENABLED` = `false`). When it is `true`, a
   face with another object or group name than the faces of the current chunk starts a new chunk, so that every chunk has
@@ -215,22 +215,22 @@ changed while the loader is not loading (`LockedException` otherwise):
   `true`, the chunks of lines and then those of points follow those of faces. A polyline `l 1 2 3` becomes the
   independent segments `1-2` and `2-3`, so each chunk has 2 indices for each segment and `getPrimitiveType()` is `LINES`.
   Each vertex of a `p` statement is a point, in a chunk of `POINTS` (with indices). A chunk of lines or points has the
-  material and the name in force, a line with fewer than 2 vertices makes the load fail with `LoaderException`, and a
+  material and the name in force, a line with fewer than 2 vertices makes the read fail with `GeometryDataException`, and a
   file without faces is valid when it has lines or points.
 
 Because the chunks of lines and points come after all the faces, the file is read once for each kind of statement that it
 has (faces, lines, points: up to three passes), and a pass is skipped when the file has no statement of that kind. The
-loader remembers at the start of each pass the material, the name and the counts used by negative indices. Memory stays
+reader remembers at the start of each pass the material, the name and the counts used by negative indices. Memory stays
 bounded by `maxVerticesInChunk`, but time grows with every pass: in a benchmark an OBJ with 3 million `l` statements took
 2.6 s with the default (lines ignored) and 6.3 s with lines enabled, and returned 276 chunks instead of 92 (lines are
 returned in separate chunks).
 
 [source,java]
 ----
-final var loader = new OBJLoader(new File("model.obj"));
-loader.setSplitByNameEnabled(true);
-loader.setLinesAndPointsEnabled(true);
-final var it = loader.load();
+final var reader = new OBJReader(new File("model.obj"));
+reader.setSplitByNameEnabled(true);
+reader.setLinesAndPointsEnabled(true);
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final var type = chunk.getPrimitiveType();    // TRIANGLES, LINES or POINTS
@@ -323,13 +323,13 @@ coordinates all match the vertex already stored.
 
 == Writing an OBJ file
 
-`OBJWriter` wraps any `GeometryLoader` and writes its chunks as OBJ. Each chunk is written as `g` (when the name changes; a bare
+`OBJWriter` wraps any `GeometryReader` and writes its chunks as OBJ. Each chunk is written as `g` (when the name changes; a bare
 `g` for a chunk without name), `v`, `vt` and `vn`, `usemtl` (when the material changes) and `f`, `l` or `p` lines. Indices
 are 1-based and global to the file. Transforms are applied to a copy of the coordinates and normals.
 
 [source,java]
 ----
-final var writer = new OBJWriter(GeometryLoader.create(new File("model.ply")), new File("model.obj"));
+final var writer = new OBJWriter(GeometryReader.create(new File("model.ply")), new File("model.obj"));
 writer.write();
 ----
 
@@ -366,6 +366,6 @@ materials are reported as lost and textures are only referenced by name.
 
 Phong colours are written as `Kd`, `Ka` and `Ks`, and the PBR base colour is approximated with
 `MaterialConverter.fillPhong` (and still reported as lost, because it is not the same data). Reading lines and points back
-needs `linesAndPointsEnabled` in `OBJLoader`, and names need `splitByNameEnabled`.
+needs `linesAndPointsEnabled` in `OBJReader`, and names need `splitByNameEnabled`.
 
 Memory does not depend on the size of the mesh. Speed and memory with `-Xmx200m` are in xref:reference.adoc#_writers_memory_and_speed[Writers: memory and speed].

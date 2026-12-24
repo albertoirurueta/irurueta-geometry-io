@@ -16,8 +16,8 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import com.irurueta.geometry.io.internal.threemf.ThreeMFChunkBuilder;
 import java.io.IOException;
 import java.util.Arrays;
@@ -61,12 +61,12 @@ public final class StagedGather {
      * @param valuesPerElement  number of values of each element.
      * @param reader            function that reads values from the file.
      * @param target            array that receives the values, of the type that the reader returns.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
      */
     public static void gather(final long base, final int[] indices, final int count, final int elementBytes,
                        final int valuesPerElement, final ArrayReader reader, final Object target)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var keys = new long[count];
         var total = 0;
         for (var i = 0; i < count; i++) {
@@ -84,7 +84,7 @@ public final class StagedGather {
             while (to < total) {
                 final var next = keys[to] >>> Integer.SIZE;
                 if ((next - last - 1) * elementBytes > MAX_WINDOW_GAP
-                        || (next - first + 1) * elementBytes > BinaryV3Reader.BUFFER_SIZE) {
+                        || (next - first + 1) * elementBytes > BinaryV3Decoder.BUFFER_SIZE) {
                     break;
                 }
                 last = next;
@@ -142,9 +142,9 @@ public final class StagedGather {
          * @param offset position of the first value, in bytes.
          * @param count  number of values.
          * @return array of values (floats, ints or shorts).
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the data cannot be read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the data cannot be read.
          */
-        Object read(long offset, int count) throws IOException, LoaderException;
+        Object read(long offset, int count) throws IOException, GeometryDataException;
     }
 }

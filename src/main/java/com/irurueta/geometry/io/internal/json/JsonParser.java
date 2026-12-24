@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.json;
 
-import com.irurueta.geometry.io.AbstractFileReaderAndWriter;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.Base64Sink;
 import com.irurueta.geometry.io.internal.core.ChunkArrays;
 import java.io.IOException;
@@ -40,15 +40,15 @@ import java.util.Arrays;
  * comments, trailing commas, unescaped control characters or unknown escapes. Malformed UTF-8 is rejected, while an
  * unpaired surrogate written as an escape is replaced by {@code U+FFFD}. A byte order mark at the start of the
  * document is skipped. Nesting is limited to {@value #MAX_DEPTH} levels and the length of a string kept in memory to
- * {@value #MAX_STRING_LENGTH} characters. Every error is reported as a {@link LoaderException} that includes the byte
- * position.
+ * {@value #MAX_STRING_LENGTH} characters. Every error is reported as a {@link GeometryDataException} that includes the
+ * byte position.
  * <p>
  * Numbers are parsed with {@code double} arithmetic when the mantissa is at most 2^53 and the decimal exponent is at
  * most 22 in absolute value, which is exact. {@link Float#parseFloat(String)} is used otherwise, when the result is
  * subnormal or out of range, or when the {@code double} is so close to the midpoint of two floats that rounding twice
  * could give a different result than rounding once.
  * <p>
- * Instances are not thread safe. The reader is not closed by the parser.
+ * Instances are not thread safe. The file access is not closed by the parser.
  */
 public final class JsonParser {
 
@@ -483,9 +483,9 @@ public final class JsonParser {
     private static final byte[] BASE64_VALUES = buildBase64Values();
 
     /**
-     * Reader of the bytes.
+     * File access to the bytes.
      */
-    private final AbstractFileReaderAndWriter reader;
+    private final AbstractFileAccess fileAccess;
 
     /**
      * Position of the first byte of the range.
@@ -600,16 +600,16 @@ public final class JsonParser {
     /**
      * Constructor.
      *
-     * @param reader reader of the bytes. It is not closed by the parser and it is moved by it.
-     * @param start  position of the first byte of the range to be parsed.
-     * @param end    position after the last byte of the range to be parsed.
-     * @throws IllegalArgumentException if the reader is null or the range is not valid.
+     * @param fileAccess file access to the bytes. It is not closed by the parser and it is moved by it.
+     * @param start      position of the first byte of the range to be parsed.
+     * @param end        position after the last byte of the range to be parsed.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
      */
-    public JsonParser(final AbstractFileReaderAndWriter reader, final long start, final long end) {
-        if (reader == null || start < 0 || end < start) {
+    public JsonParser(final AbstractFileAccess fileAccess, final long start, final long end) {
+        if (fileAccess == null || start < 0 || end < start) {
             throw new IllegalArgumentException();
         }
-        this.reader = reader;
+        this.fileAccess = fileAccess;
         this.start = start;
         this.end = end;
         this.bufferStart = start;
@@ -621,10 +621,10 @@ public final class JsonParser {
      * the token are consumed.
      *
      * @return type of the next token.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    public Token peek() throws IOException, LoaderException {
+    public Token peek() throws IOException, GeometryDataException {
         if (peeked == null) {
             peeked = doPeek();
         }
@@ -634,10 +634,10 @@ public final class JsonParser {
     /**
      * Consumes the beginning of an object.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not the beginning of an object or the nesting is too deep.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the beginning of an object or the nesting is too deep.
      */
-    public void beginObject() throws IOException, LoaderException {
+    public void beginObject() throws IOException, GeometryDataException {
         expect(Token.BEGIN_OBJECT);
         bufferPos++;
         push(STATE_OBJECT_EMPTY);
@@ -646,10 +646,10 @@ public final class JsonParser {
     /**
      * Consumes the end of an object.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not the end of an object.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the end of an object.
      */
-    public void endObject() throws IOException, LoaderException {
+    public void endObject() throws IOException, GeometryDataException {
         expect(Token.END_OBJECT);
         bufferPos++;
         depth--;
@@ -659,10 +659,10 @@ public final class JsonParser {
     /**
      * Consumes the beginning of an array.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not the beginning of an array or the nesting is too deep.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the beginning of an array or the nesting is too deep.
      */
-    public void beginArray() throws IOException, LoaderException {
+    public void beginArray() throws IOException, GeometryDataException {
         expect(Token.BEGIN_ARRAY);
         bufferPos++;
         push(STATE_ARRAY_EMPTY);
@@ -671,10 +671,10 @@ public final class JsonParser {
     /**
      * Consumes the end of an array.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not the end of an array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the end of an array.
      */
-    public void endArray() throws IOException, LoaderException {
+    public void endArray() throws IOException, GeometryDataException {
         expect(Token.END_ARRAY);
         bufferPos++;
         depth--;
@@ -685,10 +685,10 @@ public final class JsonParser {
      * Checks whether the current array or object has more elements.
      *
      * @return true if the next token is neither the end of an array or object nor the end of the document.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    public boolean hasNext() throws IOException, LoaderException {
+    public boolean hasNext() throws IOException, GeometryDataException {
         final var token = peek();
         return token != Token.END_OBJECT && token != Token.END_ARRAY && token != Token.END_DOCUMENT;
     }
@@ -697,10 +697,10 @@ public final class JsonParser {
      * Consumes the name of a member of an object and the colon that follows it.
      *
      * @return name of the member.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a name or the string is malformed or too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a name or the string is malformed or too long.
      */
-    public String nextName() throws IOException, LoaderException {
+    public String nextName() throws IOException, GeometryDataException {
         expect(Token.NAME);
         text.setLength(0);
         readString(text);
@@ -717,10 +717,10 @@ public final class JsonParser {
      * Consumes a string value.
      *
      * @return the string.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a string or the string is malformed or too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string or the string is malformed or too long.
      */
-    public String nextString() throws IOException, LoaderException {
+    public String nextString() throws IOException, GeometryDataException {
         expect(Token.STRING);
         text.setLength(0);
         readString(text);
@@ -732,10 +732,10 @@ public final class JsonParser {
      * Consumes a boolean value.
      *
      * @return the boolean.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a boolean.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a boolean.
      */
-    public boolean nextBoolean() throws IOException, LoaderException {
+    public boolean nextBoolean() throws IOException, GeometryDataException {
         expect(Token.BOOLEAN);
         final var value = buffer[bufferPos] == 't';
         readLiteral(value ? "true" : "false");
@@ -746,10 +746,10 @@ public final class JsonParser {
     /**
      * Consumes a null value.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not null.
      */
-    public void nextNull() throws IOException, LoaderException {
+    public void nextNull() throws IOException, GeometryDataException {
         expect(Token.NULL);
         readLiteral("null");
         valueDone();
@@ -759,10 +759,10 @@ public final class JsonParser {
      * Consumes an integer value.
      *
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not an integer or it is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an integer or it is out of range.
      */
-    public int nextInt() throws IOException, LoaderException {
+    public int nextInt() throws IOException, GeometryDataException {
         final var value = nextLong();
         if (value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) {
             throw errorAt(numberStart, INTEGER_OUT_OF_RANGE);
@@ -774,10 +774,10 @@ public final class JsonParser {
      * Consumes an integer value.
      *
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not an integer or it is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an integer or it is out of range.
      */
-    public long nextLong() throws IOException, LoaderException {
+    public long nextLong() throws IOException, GeometryDataException {
         expect(Token.NUMBER);
         scanNumber();
         valueDone();
@@ -794,10 +794,10 @@ public final class JsonParser {
      * Consumes a number and converts it to the nearest {@code float}.
      *
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a number or it overflows a {@code float}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a number or it overflows a {@code float}.
      */
-    public float nextFloat() throws IOException, LoaderException {
+    public float nextFloat() throws IOException, GeometryDataException {
         expect(Token.NUMBER);
         scanNumber();
         valueDone();
@@ -808,10 +808,10 @@ public final class JsonParser {
      * Consumes a number and converts it to the nearest {@code double}.
      *
      * @return the value.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a number or it overflows a {@code double}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a number or it overflows a {@code double}.
      */
-    public double nextDouble() throws IOException, LoaderException {
+    public double nextDouble() throws IOException, GeometryDataException {
         expect(Token.NUMBER);
         scanNumber();
         valueDone();
@@ -821,10 +821,10 @@ public final class JsonParser {
     /**
      * Consumes and discards the next value, including every nested element. It is validated as any other value.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a value or the value is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a value or the value is malformed.
      */
-    public void skipValue() throws IOException, LoaderException {
+    public void skipValue() throws IOException, GeometryDataException {
         var nesting = 0;
         do {
             switch (peek()) {
@@ -870,10 +870,10 @@ public final class JsonParser {
     /**
      * Checks that the value has been completely consumed and that only white space follows.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is not complete or there is any data after it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not complete or there is any data after it.
      */
-    public void endDocument() throws IOException, LoaderException {
+    public void endDocument() throws IOException, GeometryDataException {
         expect(Token.END_DOCUMENT);
     }
 
@@ -881,7 +881,7 @@ public final class JsonParser {
      * Gets the position of the next byte to be read, that is, after the last consumed token or, when the next token
      * has been peeked, at the start of it. After {@link #nextName()} it is the position of the value of the member.
      *
-     * @return position in the reader.
+     * @return position in the file access.
      */
     public long getPosition() {
         return bufferStart + bufferPos;
@@ -930,11 +930,11 @@ public final class JsonParser {
      * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
      * @return array containing the values, with exactly the number of elements found.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if the next token is not an array of numbers, or the number of elements is
+     * @throws GeometryDataException    if the next token is not an array of numbers, or the number of elements is
      *                                  not the expected one, or it is impossible given the bytes left in the range.
      * @throws IllegalArgumentException if expected is lower than -1.
      */
-    public float[] nextFloats(final int expected) throws IOException, LoaderException {
+    public float[] nextFloats(final int expected) throws IOException, GeometryDataException {
         var values = new float[beginBulk(expected)];
         var count = 0;
         while (hasNext()) {
@@ -958,11 +958,11 @@ public final class JsonParser {
      * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
      * @return array containing the values, with exactly the number of elements found.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if the next token is not an array of integers, or the number of elements is
+     * @throws GeometryDataException    if the next token is not an array of integers, or the number of elements is
      *                                  not the expected one, or it is impossible given the bytes left in the range.
      * @throws IllegalArgumentException if expected is lower than -1.
      */
-    public int[] nextInts(final int expected) throws IOException, LoaderException {
+    public int[] nextInts(final int expected) throws IOException, GeometryDataException {
         var values = new int[beginBulk(expected)];
         var count = 0;
         while (hasNext()) {
@@ -984,11 +984,11 @@ public final class JsonParser {
      *
      * @param sink receives the decoded bytes.
      * @return media type, including its parameters, or an empty string if it is omitted.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a string, or it is not a base64 data URI, or the base64 is
-     *                         not valid, or the sink fails with it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string, or it is not a base64 data URI, or the base64 is
+     *                               not valid, or the sink fails with it.
      */
-    public String nextDataUri(final Base64Sink sink) throws IOException, LoaderException {
+    public String nextDataUri(final Base64Sink sink) throws IOException, GeometryDataException {
         expect(Token.STRING);
         bufferPos++;
         for (var i = 0; i < DATA_URI_SCHEME.length(); i++) {
@@ -1024,10 +1024,10 @@ public final class JsonParser {
      * @param prefix ASCII text, which must not contain quotes, backslashes nor control characters and must be much
      *               shorter than the internal buffer.
      * @return true if the next token is a string that starts with the prefix, false otherwise.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    public boolean peekStringStartsWith(final String prefix) throws IOException, LoaderException {
+    public boolean peekStringStartsWith(final String prefix) throws IOException, GeometryDataException {
         if (peek() != Token.STRING || !ensure(prefix.length() + 1)) {
             return false;
         }
@@ -1045,12 +1045,12 @@ public final class JsonParser {
      * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
      * @return array containing the values, with exactly the number of elements found.
      * @throws IOException              if an I/O error occurs.
-     * @throws LoaderException          if the next token is not an array of integers between 0 and 255, or the
+     * @throws GeometryDataException    if the next token is not an array of integers between 0 and 255, or the
      *                                  number of elements is not the expected one, or it is impossible given the
      *                                  bytes left in the range.
      * @throws IllegalArgumentException if expected is lower than -1.
      */
-    short[] nextUnsignedBytes(final int expected) throws IOException, LoaderException {
+    short[] nextUnsignedBytes(final int expected) throws IOException, GeometryDataException {
         var values = new short[beginBulk(expected)];
         var count = 0;
         while (hasNext()) {
@@ -1073,11 +1073,11 @@ public final class JsonParser {
      *
      * @param sink receives the decoded bytes.
      * @return number of decoded bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not a string, or it is not valid base64, or the sink fails with
-     *                         it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string, or it is not valid base64, or the sink fails
+     *                               with it.
      */
-    long nextBase64(final Base64Sink sink) throws IOException, LoaderException {
+    long nextBase64(final Base64Sink sink) throws IOException, GeometryDataException {
         expect(Token.STRING);
         bufferPos++;
         return decodeBase64(sink);
@@ -1090,8 +1090,8 @@ public final class JsonParser {
      * @param message  description of the error.
      * @return exception that includes the position.
      */
-    private static LoaderException errorAt(final long position, final String message) {
-        return new LoaderException(message + AT_POSITION + position);
+    private static GeometryDataException errorAt(final long position, final String message) {
+        return new GeometryDataException(message + AT_POSITION + position);
     }
 
     /**
@@ -1154,10 +1154,10 @@ public final class JsonParser {
      * Finds the next token.
      *
      * @return type of the token. Separators have been consumed.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
      */
-    private Token doPeek() throws IOException, LoaderException {
+    private Token doPeek() throws IOException, GeometryDataException {
         var c = skipWhitespace();
         final var state = stack[depth];
         if (state == STATE_TOP_DONE) {
@@ -1207,10 +1207,10 @@ public final class JsonParser {
      *
      * @param message message of the error if the next byte is not a comma.
      * @return next byte without consuming it, or -1 at the end.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next byte is not a comma or the document ends.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next byte is not a comma or the document ends.
      */
-    private int skipSeparator(final String message) throws IOException, LoaderException {
+    private int skipSeparator(final String message) throws IOException, GeometryDataException {
         if (buffer[bufferPos] != ',') {
             throw error(message);
         }
@@ -1227,9 +1227,9 @@ public final class JsonParser {
      *
      * @param c first byte of the value.
      * @return type of token.
-     * @throws LoaderException if the byte cannot start a value.
+     * @throws GeometryDataException if the byte cannot start a value.
      */
-    private Token peekValue(final int c) throws LoaderException {
+    private Token peekValue(final int c) throws GeometryDataException {
         if (c == '-' || isDigit(c)) {
             return Token.NUMBER;
         }
@@ -1248,9 +1248,9 @@ public final class JsonParser {
      *
      * @param c first byte of the token.
      * @return the name type.
-     * @throws LoaderException if the byte is not a quote.
+     * @throws GeometryDataException if the byte is not a quote.
      */
-    private Token peekName(final int c) throws LoaderException {
+    private Token peekName(final int c) throws GeometryDataException {
         if (c != '"') {
             throw error("Expected a name but found byte " + c);
         }
@@ -1261,10 +1261,10 @@ public final class JsonParser {
      * Checks the type of the next token and marks it as consumed.
      *
      * @param token expected type.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token has another type.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token has another type.
      */
-    private void expect(final Token token) throws IOException, LoaderException {
+    private void expect(final Token token) throws IOException, GeometryDataException {
         if (peek() != token) {
             throw error("Expected " + token + " but was " + peeked);
         }
@@ -1275,9 +1275,9 @@ public final class JsonParser {
      * Opens a nesting level.
      *
      * @param state initial state of the level.
-     * @throws LoaderException if the nesting is too deep.
+     * @throws GeometryDataException if the nesting is too deep.
      */
-    private void push(final int state) throws LoaderException {
+    private void push(final int state) throws GeometryDataException {
         if (depth >= MAX_DEPTH) {
             throw error("Nesting deeper than " + MAX_DEPTH + " levels");
         }
@@ -1302,7 +1302,7 @@ public final class JsonParser {
      * @param message description of the error.
      * @return exception that includes the position.
      */
-    private LoaderException error(final String message) {
+    private GeometryDataException error(final String message) {
         return errorAt(getPosition(), message);
     }
 
@@ -1310,10 +1310,10 @@ public final class JsonParser {
      * Reads the literal at the current position.
      *
      * @param literal expected text.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the bytes are different.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the bytes are different.
      */
-    private void readLiteral(final String literal) throws IOException, LoaderException {
+    private void readLiteral(final String literal) throws IOException, GeometryDataException {
         for (var i = 0; i < literal.length(); i++) {
             if (readByte() != literal.charAt(i)) {
                 throw errorAt(getPosition() - 1, "Invalid literal");
@@ -1325,10 +1325,10 @@ public final class JsonParser {
      * Reads a string that starts at the current position, and appends it to a builder.
      *
      * @param out builder where characters are appended, or null to discard them.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed or too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed or too long.
      */
-    private void readString(final StringBuilder out) throws IOException, LoaderException {
+    private void readString(final StringBuilder out) throws IOException, GeometryDataException {
         bufferPos++;
         int unit;
         do {
@@ -1369,10 +1369,10 @@ public final class JsonParser {
      * Reads the next character of a string, decoding escapes and UTF-8.
      *
      * @return code point, or {@link #END_OF_STRING} when the closing quote is consumed.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the string is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
      */
-    private int readStringUnit() throws IOException, LoaderException {
+    private int readStringUnit() throws IOException, GeometryDataException {
         final var b = readByte();
         if (b < 0) {
             throw error(UNTERMINATED_STRING);
@@ -1393,10 +1393,10 @@ public final class JsonParser {
      * Reads an escape sequence after the backslash.
      *
      * @return code point.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the escape is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the escape is not valid.
      */
-    private int readEscape() throws IOException, LoaderException {
+    private int readEscape() throws IOException, GeometryDataException {
         final var e = readByte();
         return switch (e) {
             case '"' -> '"';
@@ -1417,10 +1417,10 @@ public final class JsonParser {
      * Reads a unicode escape after its letter u, joining surrogate pairs.
      *
      * @return code point. Unpaired surrogates are replaced by {@code U+FFFD}.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the escape is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the escape is not valid.
      */
-    private int readUnicodeEscape() throws IOException, LoaderException {
+    private int readUnicodeEscape() throws IOException, GeometryDataException {
         var value = 0;
         for (var i = 0; i < HEX_DIGITS; i++) {
             final var digit = hexValue(readByte());
@@ -1466,10 +1466,10 @@ public final class JsonParser {
      *
      * @param lead first byte of the sequence, over 0x7F.
      * @return code point.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the sequence is malformed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the sequence is malformed.
      */
-    private int readUtf8(final int lead) throws IOException, LoaderException {
+    private int readUtf8(final int lead) throws IOException, GeometryDataException {
         final int continuation;
         int codePoint;
         var minSecond = CONTINUATION_MIN;
@@ -1512,10 +1512,10 @@ public final class JsonParser {
      *
      * @param sink receives the decoded bytes.
      * @return number of decoded bytes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the base64 is not valid, or the sink fails with it.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the base64 is not valid, or the sink fails with it.
      */
-    private long decodeBase64(final Base64Sink sink) throws IOException, LoaderException {
+    private long decodeBase64(final Base64Sink sink) throws IOException, GeometryDataException {
         if (base64Block == null) {
             base64Block = new byte[BASE64_BLOCK_SIZE];
         }
@@ -1565,10 +1565,10 @@ public final class JsonParser {
      * Reads the padding characters that end a base64 string, after finding the first one.
      *
      * @param digits number of digits of the last group.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the padding is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the padding is not valid.
      */
-    private void readBase64Padding(final int digits) throws IOException, LoaderException {
+    private void readBase64Padding(final int digits) throws IOException, GeometryDataException {
         if (digits < BASE64_MIN_PADDED_DIGITS) {
             throw errorAt(getPosition() - 1, INVALID_BASE64);
         }
@@ -1606,10 +1606,10 @@ public final class JsonParser {
      *
      * @param expected expected number of elements, or -1.
      * @return initial capacity of the array to be allocated.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the next token is not an array or the expected number is impossible.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an array or the expected number is impossible.
      */
-    private int beginBulk(final int expected) throws IOException, LoaderException {
+    private int beginBulk(final int expected) throws IOException, GeometryDataException {
         if (expected < -1) {
             throw new IllegalArgumentException();
         }
@@ -1629,9 +1629,9 @@ public final class JsonParser {
      * @param count    number of elements read.
      * @param expected expected number of elements, or -1.
      * @return new capacity.
-     * @throws LoaderException if more elements than expected are found.
+     * @throws GeometryDataException if more elements than expected are found.
      */
-    private int grownBulkCapacity(final int count, final int expected) throws LoaderException {
+    private int grownBulkCapacity(final int count, final int expected) throws GeometryDataException {
         if (expected >= 0) {
             throw error("The array has more than the expected " + expected + " elements");
         }
@@ -1643,10 +1643,10 @@ public final class JsonParser {
      *
      * @param count    number of elements read.
      * @param expected expected number of elements, or -1.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number of elements is not the expected one.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number of elements is not the expected one.
      */
-    private void endBulk(final int count, final int expected) throws IOException, LoaderException {
+    private void endBulk(final int count, final int expected) throws IOException, GeometryDataException {
         endArray();
         if (expected >= 0 && count != expected) {
             throw error("The array has " + count + " elements instead of the expected " + expected);
@@ -1656,10 +1656,10 @@ public final class JsonParser {
     /**
      * Parses the number at the current position, consuming it. The result is left in the fields of the number.
      *
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is malformed or too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed or too long.
      */
-    private void scanNumber() throws IOException, LoaderException {
+    private void scanNumber() throws IOException, GeometryDataException {
         numberStart = getPosition();
         numberLength = 0;
         negative = false;
@@ -1727,10 +1727,10 @@ public final class JsonParser {
      * Consumes the byte at the current position as a part of the number.
      *
      * @return next byte without consuming it, or -1 at the end.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the number is too long.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is too long.
      */
-    private int advanceNumber() throws IOException, LoaderException {
+    private int advanceNumber() throws IOException, GeometryDataException {
         if (numberLength >= MAX_NUMBER_LENGTH) {
             throw errorAt(numberStart, NUMBER_TOO_LONG);
         }
@@ -1774,9 +1774,9 @@ public final class JsonParser {
      * Converts the parsed number to {@code float}.
      *
      * @return the value.
-     * @throws LoaderException if the number is too big for a {@code float}.
+     * @throws GeometryDataException if the number is too big for a {@code float}.
      */
-    private float toFloat() throws LoaderException {
+    private float toFloat() throws GeometryDataException {
         if (!inexact) {
             if (mantissa == 0) {
                 return negative ? NEGATIVE_ZERO_FLOAT : 0.0f;
@@ -1801,9 +1801,9 @@ public final class JsonParser {
      * Converts the parsed number to {@code double}.
      *
      * @return the value.
-     * @throws LoaderException if the number is too big for a {@code double}.
+     * @throws GeometryDataException if the number is too big for a {@code double}.
      */
-    private double toDouble() throws LoaderException {
+    private double toDouble() throws GeometryDataException {
         if (!inexact) {
             if (mantissa == 0) {
                 return negative ? NEGATIVE_ZERO_DOUBLE : 0.0;
@@ -1920,8 +1920,8 @@ public final class JsonParser {
         if (wanted <= 0) {
             return false;
         }
-        reader.seek(position);
-        final var count = reader.read(buffer, bufferLimit, wanted);
+        fileAccess.seek(position);
+        final var count = fileAccess.read(buffer, bufferLimit, wanted);
         if (count <= 0) {
             return false;
         }

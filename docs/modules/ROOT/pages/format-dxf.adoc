@@ -1,18 +1,18 @@
 = DXF Format
-:description: How to load DXF (AutoCAD Drawing Exchange Format) meshes in Java with DXFLoader: 3DFACE, polyface POLYLINE, MESH and INSERT entities, text and binary encodings, layers and colours, and the limits.
-:keywords: DXF format, DXFLoader, AutoCAD, 3DFACE, POLYLINE, MESH, INSERT, binary DXF, Java DXF loader
+:description: How to read DXF (AutoCAD Drawing Exchange Format) meshes in Java with DXFReader: 3DFACE, polyface POLYLINE, MESH and INSERT entities, text and binary encodings, layers and colours, and the limits.
+:keywords: DXF format, DXFReader, AutoCAD, 3DFACE, POLYLINE, MESH, INSERT, binary DXF, Java DXF reader
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
-DXF (Drawing Exchange Format of AutoCAD, `.dxf`) is read by `DXFLoader`, in its text and binary encodings. It is a source of every
+DXF (Drawing Exchange Format of AutoCAD, `.dxf`) is read by `DXFReader`, in its text and binary encodings. It is a source of every
 writer, but there is no DXF writer. What each conversion keeps and loses is in xref:conversion.adoc[].
 
-== Loading a DXF file
+== Reading a DXF file
 
 [source,java]
 ----
-final var loader = new DXFLoader(new File("drawing.dxf"));
-final var it = loader.load();
+final var reader = new DXFReader(new File("drawing.dxf"));
+final var it = reader.read();
 while (it.hasNext()) {
     final var chunk = it.next();
     final String layer = chunk.getName();           // the layer of the entities
@@ -20,7 +20,7 @@ while (it.hasNext()) {
 }
 ----
 
-`DXFLoader` has the same eight constructors as `STLLoader`.
+`DXFReader` has the same eight constructors as `STLReader`.
 
 == Detection
 
@@ -39,7 +39,7 @@ of the code. Sections `TABLES` (`LAYER`: name 2, colour 62, true colour 420), `B
 | `3DFACE` | corners 10-13, 20-23, 30-33; a triangle when the last two are equal, a quad otherwise
 | `POLYLINE` polyface (bit 64 of code 70) | `VERTEX` with bits 128 and 64 is a position; with bit 128 only, a face (71 to 74, 1-based, a negative index is an invisible edge)
 | `MESH` | vertices (92, then 10, 20, 30) and faces (93, then the list of codes 90: count and indices); subdivision level 0
-| `INSERT` | the block 2 expanded with its point, scale, rotation, columns and rows, and extrusion (arbitrary axis algorithm); nested inserts are expanded and a cycle is a `LoaderException`
+| `INSERT` | the block 2 expanded with its point, scale, rotation, columns and rows, and extrusion (arbitrary axis algorithm); nested inserts are expanded and a cycle is a `GeometryDataException`
 |===
 
 Most real files keep their meshes in blocks, which is why `INSERT` is expanded. The name of a chunk is the layer, and its material has
@@ -50,7 +50,7 @@ without colour have no material. Coordinates are returned as stored.
 == What is skipped
 
 Lines, curves, solids (`3DSOLID`), `POLYLINE` M by N meshes, subdivision levels of `MESH` above 0, text, attributes and every
-other entity. Truncated or malformed files, wrong face indices and cycles of inserts are a `LoaderException`.
+other entity. Truncated or malformed files, wrong face indices and cycles of inserts are a `GeometryDataException`.
 
 == Limits
 
@@ -60,7 +60,7 @@ Vertices are staged in temporary files, so the heap does not depend on the numbe
 * At most 1,000,000 inserts read from the file, and at most 1,000,000 instances after blocks and arrays are expanded
 (each mesh of an expanded block and each cell of an array counts).
 
-Exceeding either limit, as a cycle of inserts does, is a `LoaderException`.
+Exceeding either limit, as a cycle of inserts does, is a `GeometryDataException`.
 
 Each layer (of the entities and of every block) has its own mesh, so entities of different layers can be interleaved.
 The data that has not yet been written of all the meshes being filled shares one buffer of 8 MB, whatever the number of
@@ -73,4 +73,4 @@ xref:reference.adoc#_scientific_and_legacy_formats_memory_and_speed[Scientific a
 
 == Related classes
 
-* `DXFLoader`, `GeometryFormat.DXF`.
+* `DXFReader`, `GeometryFormat.DXF`.

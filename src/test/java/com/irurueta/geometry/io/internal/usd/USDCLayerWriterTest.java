@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.usd;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.USDUpAxis;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -375,9 +375,9 @@ class USDCLayerWriterTest {
      * @throws Exception if an error occurs.
      */
     @Test
-    void begin_whenUnitIsNotFinite_throwsLoaderException() throws Exception {
+    void begin_whenUnitIsNotFinite_throwsGeometryDataException() throws Exception {
         try (var writer = new USDCLayerWriter(newFile())) {
-            assertThrows(LoaderException.class, () -> writer.begin(ROOT, Double.NaN, USDUpAxis.Y));
+            assertThrows(GeometryDataException.class, () -> writer.begin(ROOT, Double.NaN, USDUpAxis.Y));
         }
     }
 
@@ -796,13 +796,13 @@ class USDCLayerWriterTest {
      */
     @ParameterizedTest
     @MethodSource("notFiniteValues")
-    void attribute_whenNumberIsNotFinite_throwsLoaderException(final String type, final Object value)
+    void attribute_whenNumberIsNotFinite_throwsGeometryDataException(final String type, final Object value)
             throws Exception {
         try (var writer = new USDCLayerWriter(newFile())) {
             writer.begin(ROOT, UNIT, USDUpAxis.Y);
             writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
 
-            assertThrows(LoaderException.class, () -> writer.attribute(type, "x", false, value));
+            assertThrows(GeometryDataException.class, () -> writer.attribute(type, "x", false, value));
         }
     }
 
@@ -951,13 +951,13 @@ class USDCLayerWriterTest {
      * @throws Exception if an error occurs.
      */
     @Test
-    void floatArray_whenValueIsNotFinite_throwsLoaderException() throws Exception {
+    void floatArray_whenValueIsNotFinite_throwsGeometryDataException() throws Exception {
         final var values = new float[]{1, Float.POSITIVE_INFINITY, 3};
         try (var writer = new USDCLayerWriter(newFile())) {
             writer.begin(ROOT, UNIT, USDUpAxis.Y);
             writer.beginPrim("Mesh", "m", USDLayerWriter.PrimOptions.NONE);
 
-            assertThrows(LoaderException.class,
+            assertThrows(GeometryDataException.class,
                     () -> writer.floatArray("point3f[]", "a", VECTOR_SIZE, values, VECTOR_SIZE, null));
         }
     }
@@ -1603,10 +1603,10 @@ class USDCLayerWriterTest {
      * Makes the calls that use every method of the writer.
      *
      * @param w writer.
-     * @throws IOException     if an error occurs.
-     * @throws LoaderException if an error occurs.
+     * @throws IOException           if an error occurs.
+     * @throws GeometryDataException if an error occurs.
      */
-    private static void everything(final USDLayerWriter w) throws IOException, LoaderException {
+    private static void everything(final USDLayerWriter w) throws IOException, GeometryDataException {
         w.begin(ROOT, SMALL_UNIT, USDUpAxis.Z);
         w.beginPrim("Xform", ROOT, new USDLayerWriter.PrimOptions("component", null, null));
         w.beginPrim("Material", "Mat", USDLayerWriter.PrimOptions.NONE);
@@ -1718,9 +1718,9 @@ class USDCLayerWriterTest {
          * Calls the writer.
          *
          * @param writer writer.
-         * @throws IOException     if an error occurs.
-         * @throws LoaderException if an error occurs.
+         * @throws IOException           if an error occurs.
+         * @throws GeometryDataException if an error occurs.
          */
-        void apply(USDLayerWriter writer) throws IOException, LoaderException;
+        void apply(USDLayerWriter writer) throws IOException, GeometryDataException;
     }
 }

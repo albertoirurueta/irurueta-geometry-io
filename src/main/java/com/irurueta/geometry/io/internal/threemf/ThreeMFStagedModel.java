@@ -51,8 +51,8 @@ import java.util.TreeMap;
  *     <li>{@link MultiProperties#staging()}: 3 integers for each entry, {@link #MULTI_BYTES} bytes: the index of
  *     the base material, of the texture coordinates and of the color, or {@link ThreeMFModel#NO_PROPERTY}.</li>
  * </ul>
- * The stagings have been finished: use {@link ChunkStaging#openReader()} to read them. Instances own the temporary files,
- * which are deleted by {@link #close()}.
+ * The stagings have been finished: use {@link ChunkStaging#openFileAccess()} to read them. Instances own the temporary
+ * files, which are deleted by {@link #close()}.
  */
 public final class ThreeMFStagedModel implements AutoCloseable {
 

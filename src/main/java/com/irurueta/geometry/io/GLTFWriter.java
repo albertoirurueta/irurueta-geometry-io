@@ -40,7 +40,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Writes a mesh as a glTF 2.0 file, either to a file or to a stream. The mesh is read once from the loader, one
+ * Writes a mesh as a glTF 2.0 file, either to a file or to a stream. The mesh is read once from the reader, one
  * chunk at a time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a node
  * with a mesh with a single primitive.
  * <p>
@@ -48,13 +48,14 @@ import java.util.Set;
  * <ul>
  * <li>{@link GLTFStorageMode#GLB} (default): a single binary file. The JSON goes before the data, so the data is
  * staged in a temporary file that needs about the size of the mesh, and is deleted when writing ends (also after a
- * failure). A {@code .glb} cannot exceed 4 GiB (32-bit lengths): writing fails with a {@link LoaderException} as soon
- * as the data exceeds it, and the {@code SEPARATE} mode is recommended instead;</li>
+ * failure). A {@code .glb} cannot exceed 4 GiB (32-bit lengths): writing fails with a {@link GeometryDataException} as
+ * soon as the data exceeds it, and the {@code SEPARATE} mode is recommended instead;</li>
  * <li>{@link GLTFStorageMode#SEPARATE}: a {@code .gltf} file with the data in {@code <name>.bin},
- * {@code <name>_1.bin}... (another one is started before a buffer would exceed 1 GiB, because viewers cannot load larger
- * buffers) and the images next to it. The JSON is written last. When writing to a stream, the listener must be a
+ * {@code <name>_1.bin}... (another one is started before a buffer would exceed 1 GiB, because viewers cannot read
+ * larger buffers) and the images next to it. The JSON is written last. When writing to a stream, the listener must be a
  * {@link GLTFWriterListener}, which gives the streams of the buffers and the images;</li>
- * <li>{@link GLTFStorageMode#EMBEDDED}: a {@code .gltf} file whose single buffer, which contains the images, is a base64
+ * <li>{@link GLTFStorageMode#EMBEDDED}: a {@code .gltf} file whose single buffer, which contains the images, is a
+ *     base64
  * data URI. The JSON has to be written after the data, so the base64 text is staged in a temporary file.</li>
  * </ul>
  * A {@link File} that ends in {@code .gltf} uses {@code SEPARATE} by default, and anything else (also a stream) uses
@@ -62,11 +63,11 @@ import java.util.Set;
  * <p>
  * Images must be PNG or JPEG (found by their signature); other images are reported as lost. In {@code GLB} and
  * {@code EMBEDDED} modes they are copied to the buffer when they arrive, because a listener can delete them afterwards.
- * Images embedded in binary or JSON sources are kept in temporary files that are deleted once copied. Without a listener,
- * the material library and the images of an OBJ source are found next to it, as {@link OBJWriter} does.
+ * Images embedded in binary or JSON sources are kept in temporary files that are deleted once copied. Without a
+ * listener, the material library and the images of an OBJ source are found next to it, as {@link OBJWriter} does.
  * <p>
  * Features that glTF cannot hold are reported through {@link #getLostFeatures()} (see {@link GeometryWriter}). The
- * output is never written over the file read by the loader.
+ * output is never written over the file read by the reader.
  */
 public class GLTFWriter extends GeometryWriter {
 
@@ -106,9 +107,9 @@ public class GLTFWriter extends GeometryWriter {
     private static final String DATA_URI_START = GLTFFormat.DATA_URI_PREFIX + GLTFFormat.MIME_BIN + ";base64,";
 
     /**
-     * Message of the failure when a buffer file would overwrite the file read by the loader.
+     * Message of the failure when a buffer file would overwrite the file read by the reader.
      */
-    private static final String BUFFER_IS_SOURCE = "The buffer file would overwrite the file read by the loader";
+    private static final String BUFFER_IS_SOURCE = "The buffer file would overwrite the file read by the reader";
 
     /**
      * Number of hexadecimal digits of a percent-encoded byte.
@@ -233,47 +234,47 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param file   file where the glTF is written.
      */
-    public GLTFWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public GLTFWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param file     file where the glTF is written.
      * @param listener listener to be notified of events (it can be a {@link GLTFWriterListener}).
      */
-    public GLTFWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public GLTFWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param stream stream where the glTF is written. It is not closed.
      */
-    public GLTFWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param stream   stream where the glTF is written. It is not closed.
-     * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream in
-     *                 {@link GLTFStorageMode#SEPARATE} mode).
+     * @param listener listener to be notified of events (it must be a {@link GLTFWriterListener} to write to a stream
+     *                 in {@link GLTFStorageMode#SEPARATE} mode).
      */
-    public GLTFWriter(final GeometryLoader loader, final OutputStream stream, final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+    public GLTFWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -289,11 +290,11 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Indicates if this writer is ready to write.
      *
-     * @return true if there is a loader and either a file or a stream.
+     * @return true if there is a reader and either a file or a stream.
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -349,16 +350,16 @@ public class GLTFWriter extends GeometryWriter {
     }
 
     /**
-     * Writes the mesh read by the loader.
+     * Writes the mesh read by the reader.
      *
-     * @throws LoaderException   if loading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
-     *                           {@code SEPARATE} mode without a {@link GLTFWriterListener}.
-     * @throws IOException       if an I/O error occurs, or the output would overwrite the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if reading fails, a {@code .glb} exceeds 4 GiB, or writing to a stream in
+     *                               {@code SEPARATE} mode without a {@link GLTFWriterListener}.
+     * @throws IOException           if an I/O error occurs, or the output would overwrite the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         checkTargets();
 
@@ -391,13 +392,13 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Gets the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader loader of the OBJ file.
+     * @param sourceReader reader of the OBJ file.
      * @param path         path of the library, as written by the source.
-     * @return loader of the library, or null if it cannot be read.
+     * @return reader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());
     }
 
     /**
@@ -412,7 +413,7 @@ public class GLTFWriter extends GeometryWriter {
     }
 
     /**
-     * Creates a temporary file where the loader writes an image embedded in the source.
+     * Creates a temporary file where the reader writes an image embedded in the source.
      *
      * @return temporary file, or null if it cannot be created.
      */
@@ -465,37 +466,37 @@ public class GLTFWriter extends GeometryWriter {
      * Checks that nothing will be written over the source and that the listener can provide the streams that are
      * needed, before anything is written.
      *
-     * @throws LoaderException if a stream cannot be provided.
-     * @throws IOException     if an output file is the file read by the loader.
+     * @throws GeometryDataException if a stream cannot be provided.
+     * @throws IOException           if an output file is the file read by the reader.
      */
-    private void checkTargets() throws LoaderException, IOException {
+    private void checkTargets() throws GeometryDataException, IOException {
         final var separate = getStorageMode() == GLTFStorageMode.SEPARATE;
         if (file == null) {
             if (separate && !(listener instanceof GLTFWriterListener)) {
-                throw new LoaderException("A GLTFWriterListener is needed to write to a stream in SEPARATE mode");
+                throw new GeometryDataException("A GLTFWriterListener is needed to write to a stream in SEPARATE mode");
             }
             return;
         }
-        if (isLoaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+        if (isReaderFile(file)) {
+            throw new IOException("The output file is the file read by the reader");
         }
         if (separate) {
             final var first = bufferName(0);
             if (first.equalsIgnoreCase(file.getName())) {
                 throw new IOException("The buffer file would overwrite the output file");
             }
-            if (isLoaderFile(new File(folder(), first))) {
+            if (isReaderFile(new File(folder(), first))) {
                 throw new IOException(BUFFER_IS_SOURCE);
             }
         }
     }
 
     /**
-     * Loads the mesh and writes the glTF.
+     * Reads the mesh and writes the glTF.
      *
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeGltf() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -503,7 +504,7 @@ public class GLTFWriter extends GeometryWriter {
         mode = getStorageMode();
         try {
             open();
-            final var iter = loader.load();
+            final var iter = reader.read();
             writeDeclaredTextures();
             writeChunks(iter);
             output.align();
@@ -554,7 +555,7 @@ public class GLTFWriter extends GeometryWriter {
      * @throws IOException           if the data cannot be written.
      * @throws NotAvailableException if a chunk is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter)
+    private void writeChunks(final DataChunkIterator iter)
             throws GeometryIOException, IOException, NotAvailableException {
         while (iter.hasNext()) {
             final var chunk = iter.next();
@@ -660,9 +661,9 @@ public class GLTFWriter extends GeometryWriter {
     /**
      * Finds out if the limit of the size of a {@code .glb} has been exceeded.
      *
-     * @throws LoaderException if it has.
+     * @throws GeometryDataException if it has.
      */
-    private void checkLimit() throws LoaderException {
+    private void checkLimit() throws GeometryDataException {
         if (limited != null && limited.exceeded) {
             throw limitError(null);
         }
@@ -674,9 +675,9 @@ public class GLTFWriter extends GeometryWriter {
      * @param cause cause, or null.
      * @return error.
      */
-    private static LoaderException limitError(final IOException cause) {
+    private static GeometryDataException limitError(final IOException cause) {
         final var message = "A GLB file cannot exceed 4 GiB: use GLTFStorageMode.SEPARATE for this mesh";
-        return cause != null ? new LoaderException(message, cause) : new LoaderException(message);
+        return cause != null ? new GeometryDataException(message, cause) : new GeometryDataException(message);
     }
 
     /**
@@ -760,7 +761,7 @@ public class GLTFWriter extends GeometryWriter {
         bufferNames.add(name);
         if (file != null) {
             final var target = new File(folder(), name);
-            if (isLoaderFile(target)) {
+            if (isReaderFile(target)) {
                 throw new IOException(BUFFER_IS_SOURCE);
             }
             final var result = new BufferedOutputStream(new FileOutputStream(target), GeometryOutput.BUFFER_SIZE);

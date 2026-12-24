@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.e57;
 
-import com.irurueta.geometry.io.MappedFileReaderAndWriter;
+import com.irurueta.geometry.io.MappedFileAccess;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -184,7 +184,7 @@ class E57VectorEncoderTest {
         final var file = new File(tempDir, "bytes.e57");
         final var values = new double[1][count];
         writeFile(file, List.of(field), values, count);
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var reader = new E57PagedReader(mapped);
             final var packet = new byte[HEADER_PROBE_LENGTH];
             reader.read(FILE_HEADER + E57Format.SECTION_HEADER_LENGTH, packet, 0, packet.length);
@@ -208,7 +208,7 @@ class E57VectorEncoderTest {
         final var file = new File(tempDir, "header.e57");
         final var count = 10;
         writeFile(file, fields, new double[1][count], count, SMALL_PAGE_SIZE);
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var reader = new E57PagedReader(mapped);
             final var header = new byte[E57Format.SECTION_HEADER_LENGTH];
             reader.read(FILE_HEADER, header, 0, header.length);
@@ -239,7 +239,7 @@ class E57VectorEncoderTest {
         }
         final var file = new File(tempDir, "random.e57");
         writeFile(file, fields, values, RECORDS);
-        try (var mapped = new MappedFileReaderAndWriter(file, FileChannel.MapMode.READ_ONLY)) {
+        try (var mapped = new MappedFileAccess(file, FileChannel.MapMode.READ_ONLY)) {
             final var decoder = new E57VectorDecoder(new E57PagedReader(mapped), scan(fields, RECORDS));
             final var block = 777;
             final var result = new double[fields.size()][block];

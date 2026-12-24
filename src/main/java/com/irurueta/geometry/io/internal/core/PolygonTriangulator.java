@@ -35,7 +35,7 @@ import java.util.ArrayList;
  * <p>
  * The time of the ear clipping of irurueta-geometry grows with the cube of the number of corners (measured on star
  * shaped polygons: about 9 ms for 256 corners, 70 ms for 512, 0.5 s for 1024, 4 s for 2000 and 28 s for 4000), so
- * one huge concave polygon could make a load appear to hang. Concave polygons with more than
+ * one huge concave polygon could make reading appear to hang. Concave polygons with more than
  * {@value #MAX_CONCAVE_CORNERS} corners are therefore not delegated: they become a fan around their first corner,
  * which keeps the winding and takes linear time, although triangles of the fan can then overlap or fall outside the
  * polygon. An {@code O(n log n)} triangulation over primitive coordinates is missing in irurueta-geometry.

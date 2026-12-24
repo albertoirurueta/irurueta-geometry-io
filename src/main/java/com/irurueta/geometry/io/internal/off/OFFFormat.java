@@ -40,7 +40,7 @@ public final class OFFFormat {
      * Indicates whether leading bytes of a file are those of an OFF file: after empty lines and comments, the keyword
      * {@code [ST][C][N][4|n]OFF} followed by the end of the head, white space, a digit (the counts can be glued to
      * the keyword) or a comment. The variants that are not supported ({@code 4OFF}, {@code nOFF} and
-     * {@code OFF BINARY}) are recognised too, so that loading them gives a clear error.
+     * {@code OFF BINARY}) are recognised too, so that reading them gives a clear error.
      *
      * @param head   leading bytes of the file.
      * @param length number of valid bytes in {@code head}.

@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.gltf;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -81,10 +81,10 @@ class GLTFIndexExpanderTest {
     /**
      * Checks the type of every mode.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void typeOf_whenMode_returnsPrimitiveType() throws LoaderException {
+    void typeOf_whenMode_returnsPrimitiveType() throws GeometryDataException {
         assertEquals(PrimitiveType.POINTS, GLTFIndexExpander.typeOf(GLTFFormat.MODE_POINTS));
         assertEquals(PrimitiveType.LINES, GLTFIndexExpander.typeOf(GLTFFormat.MODE_LINES));
         assertEquals(PrimitiveType.LINES, GLTFIndexExpander.typeOf(GLTFFormat.MODE_LINE_LOOP));
@@ -92,8 +92,8 @@ class GLTFIndexExpanderTest {
         assertEquals(PrimitiveType.TRIANGLES, GLTFIndexExpander.typeOf(GLTFFormat.MODE_TRIANGLES));
         assertEquals(PrimitiveType.TRIANGLES, GLTFIndexExpander.typeOf(GLTFFormat.MODE_TRIANGLE_STRIP));
         assertEquals(PrimitiveType.TRIANGLES, GLTFIndexExpander.typeOf(GLTFFormat.MODE_TRIANGLE_FAN));
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.typeOf(INVALID_MODE));
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.typeOf(-1));
+        assertThrows(GeometryDataException.class, () -> GLTFIndexExpander.typeOf(INVALID_MODE));
+        assertThrows(GeometryDataException.class, () -> GLTFIndexExpander.typeOf(-1));
     }
 
     /**
@@ -113,10 +113,10 @@ class GLTFIndexExpanderTest {
     /**
      * Checks the number of indices after the conversion.
      *
-     * @throws LoaderException never happens.
+     * @throws GeometryDataException never happens.
      */
     @Test
-    void expandedCount_whenValidNumber_returnsCount() throws LoaderException {
+    void expandedCount_whenValidNumber_returnsCount() throws GeometryDataException {
         assertEquals(VERTICES, GLTFIndexExpander.expandedCount(GLTFFormat.MODE_POINTS, VERTICES));
         assertEquals(TWO_LINES, GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINES, TWO_LINES));
         assertEquals(TWO_TRIANGLES, GLTFIndexExpander.expandedCount(GLTFFormat.MODE_TRIANGLES, TWO_TRIANGLES));
@@ -130,18 +130,19 @@ class GLTFIndexExpanderTest {
      * Checks the numbers that are not valid.
      */
     @Test
-    void expandedCount_whenInvalidNumber_throwsLoaderException() {
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINES, TRIANGLE));
-        assertThrows(LoaderException.class,
+    void expandedCount_whenInvalidNumber_throwsGeometryDataException() {
+        assertThrows(GeometryDataException.class, () ->
+                GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINES, TRIANGLE));
+        assertThrows(GeometryDataException.class,
                 () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_TRIANGLES, NOT_TRIANGLES));
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINE_STRIP, 1));
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINE_LOOP, 1));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class, () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINE_STRIP, 1));
+        assertThrows(GeometryDataException.class, () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_LINE_LOOP, 1));
+        assertThrows(GeometryDataException.class,
                 () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_TRIANGLE_STRIP, 2));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class,
                 () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_TRIANGLE_FAN, 2));
-        assertThrows(LoaderException.class, () -> GLTFIndexExpander.expandedCount(INVALID_MODE, 2));
-        assertThrows(LoaderException.class,
+        assertThrows(GeometryDataException.class, () -> GLTFIndexExpander.expandedCount(INVALID_MODE, 2));
+        assertThrows(GeometryDataException.class,
                 () -> GLTFIndexExpander.expandedCount(GLTFFormat.MODE_TRIANGLE_STRIP, Long.MAX_VALUE));
     }
 
@@ -163,10 +164,10 @@ class GLTFIndexExpanderTest {
      * Checks that the sequence fails when it is read past its end.
      */
     @Test
-    void next_whenSequenceIsExhausted_throwsLoaderException() {
+    void next_whenSequenceIsExhausted_throwsGeometryDataException() {
         final var source = GLTFIndexExpander.source(null, 1, 1);
 
-        assertThrows(LoaderException.class, () -> {
+        assertThrows(GeometryDataException.class, () -> {
             source.next();
             source.next();
         });
@@ -178,10 +179,10 @@ class GLTFIndexExpanderTest {
      * @param mode mode.
      * @param n    number of vertices.
      * @return indices.
-     * @throws IOException     never happens.
-     * @throws LoaderException never happens.
+     * @throws IOException           never happens.
+     * @throws GeometryDataException never happens.
      */
-    private static int[] expand(final int mode, final int n) throws IOException, LoaderException {
+    private static int[] expand(final int mode, final int n) throws IOException, GeometryDataException {
         final var result = new ArrayList<Integer>();
         GLTFIndexExpander.expand(mode, n, GLTFIndexExpander.source(null, n, n), result::add);
         return result.stream().mapToInt(Integer::intValue).toArray();

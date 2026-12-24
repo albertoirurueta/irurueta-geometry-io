@@ -43,7 +43,7 @@ import java.util.Set;
 import java.util.zip.CRC32;
 
 /**
- * Writes a mesh as a USD layer, either to a file or to a stream. The mesh is read once from the loader, one chunk at a
+ * Writes a mesh as a USD layer, either to a file or to a stream. The mesh is read once from the reader, one chunk at a
  * time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a {@code Mesh},
  * {@code Points} or {@code BasisCurves} prim under the root prim, and every material a {@code UsdPreviewSurface}
  * material.
@@ -52,12 +52,13 @@ import java.util.zip.CRC32;
  * <ul>
  * <li>the encoding of the layer ({@link USDLayerEncoding}): {@code USDA} is text and {@code USDC} is the binary crate
  * format;</li>
- * <li>whether the layer is inside a USDZ package ({@link #isPackaged()}): an uncompressed ZIP whose files are aligned to
+ * <li>whether the layer is inside a USDZ package ({@link #isPackaged()}): an uncompressed ZIP whose files are aligned
+ *     to
  * 64 bytes, with the layer as its first file and the images in {@code textures/}. Otherwise only the layer is written
  * and its images go next to it.</li>
  * </ul>
- * By default a file that ends in {@code .usdz}, and any stream, is a package with a USDC layer; {@code .usda} is a plain
- * text layer; and {@code .usdc} and {@code .usd} are plain crate layers. Anything else is a package.
+ * By default a file that ends in {@code .usdz}, and any stream, is a package with a USDC layer; {@code .usda} is a
+ * plain text layer; and {@code .usdc} and {@code .usd} are plain crate layers. Anything else is a package.
  * <p>
  * The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of
  * the package and its CRC must be known before its data), and a USDC layer is staged because its header is completed at
@@ -74,7 +75,7 @@ import java.util.zip.CRC32;
  * Units and the up axis are only declared (see {@link #setMetersPerUnit(double)} and {@link #setUpAxis(USDUpAxis)}):
  * coordinates are never scaled or rotated. Features that USD cannot hold are reported through
  * {@link #getLostFeatures()} (see {@link GeometryWriter}). The output is never written over the file read by the
- * loader.
+ * reader.
  */
 public class USDZWriter extends GeometryWriter {
 
@@ -132,9 +133,9 @@ public class USDZWriter extends GeometryWriter {
     private static final String JPEG_EXTENSION = ".jpg";
 
     /**
-     * Message of the failure when the output would overwrite the file read by the loader.
+     * Message of the failure when the output would overwrite the file read by the reader.
      */
-    private static final String OUTPUT_IS_SOURCE = "The output file is the file read by the loader";
+    private static final String OUTPUT_IS_SOURCE = "The output file is the file read by the reader";
 
     /**
      * Size in bytes of the blocks used to read staged files.
@@ -294,48 +295,48 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param file   file where the layer or package is written.
      */
-    public USDZWriter(final GeometryLoader loader, final File file) {
-        super(loader, null);
+    public USDZWriter(final GeometryReader reader, final File file) {
+        super(reader, null);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param file     file where the layer or package is written.
      * @param listener listener to be notified of events (it can be a {@link USDZWriterListener}).
      */
-    public USDZWriter(final GeometryLoader loader, final File file, final GeometryWriterListener listener) {
-        super(loader, null, listener);
+    public USDZWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+        super(reader, null, listener);
         this.file = file;
     }
 
     /**
      * Constructor.
      *
-     * @param loader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param stream stream where the layer or package is written. It is not closed.
      */
-    public USDZWriter(final GeometryLoader loader, final OutputStream stream) {
-        super(loader, stream);
+    public USDZWriter(final GeometryReader reader, final OutputStream stream) {
+        super(reader, stream);
         this.file = null;
     }
 
     /**
      * Constructor.
      *
-     * @param loader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param stream   stream where the layer or package is written. It is not closed.
      * @param listener listener to be notified of events (it must be a {@link USDZWriterListener} to get the images of
      *                 a plain layer written to a stream).
      */
-    public USDZWriter(final GeometryLoader loader, final OutputStream stream,
+    public USDZWriter(final GeometryReader reader, final OutputStream stream,
                       final GeometryWriterListener listener) {
-        super(loader, stream, listener);
+        super(reader, stream, listener);
         this.file = null;
     }
 
@@ -351,11 +352,11 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Indicates if this writer is ready to write.
      *
-     * @return true if there is a loader and either a file or a stream.
+     * @return true if there is a reader and either a file or a stream.
      */
     @Override
     public boolean isReady() {
-        return loader != null && (file != null || stream != null);
+        return reader != null && (file != null || stream != null);
     }
 
     /**
@@ -516,19 +517,19 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Writes the mesh read by the loader.
+     * Writes the mesh read by the reader.
      *
-     * @throws LoaderException   if loading fails or a value cannot be written, including a {@link LostDataException}
-     *                           in strict mode.
-     * @throws IOException       if an I/O error occurs, a package would exceed its limits, or the output would
-     *                           overwrite the file read by the loader.
-     * @throws NotReadyException if this writer is not ready.
-     * @throws LockedException   if this writer is locked.
+     * @throws GeometryDataException if reading fails or a value cannot be written, including a
+     *                               {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, a package would exceed its limits, or the output would
+     *                               overwrite the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready.
+     * @throws LockedException       if this writer is locked.
      */
     @Override
-    public void write() throws LoaderException, IOException, NotReadyException, LockedException {
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
-        if (file != null && isLoaderFile(file)) {
+        if (file != null && isReaderFile(file)) {
             throw new IOException(OUTPUT_IS_SOURCE);
         }
 
@@ -563,13 +564,13 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Gets the material library of an OBJ source, found next to it.
      *
-     * @param sourceLoader loader of the OBJ file.
+     * @param sourceReader reader of the OBJ file.
      * @param path         path of the library, as written by the source.
-     * @return loader of the library, or null if it cannot be read.
+     * @return reader of the library, or null if it cannot be read.
      */
     @Override
-    OBJMaterialLoader defaultMaterialLoader(final OBJLoader sourceLoader, final String path) {
-        return WriterHooks.materialLoader(sourceLoader.file, path, (MaterialLoaderListener) getInternalListeners());
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+        return WriterHooks.materialReader(sourceReader.file, path, (MaterialReaderListener) getInternalListeners());
     }
 
     /**
@@ -584,7 +585,7 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Creates a temporary file where the loader writes an image embedded in the source.
+     * Creates a temporary file where the reader writes an image embedded in the source.
      *
      * @return temporary file, or null if it cannot be created.
      */
@@ -606,11 +607,11 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes the layer or package.
+     * Reads the mesh and writes the layer or package.
      *
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeUsd() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -618,7 +619,7 @@ public class USDZWriter extends GeometryWriter {
         encoding = getLayerEncoding();
         packagedOutput = isPackaged();
         open();
-        final var iter = loader.load();
+        final var iter = reader.read();
         writeDeclaredTextures();
         writeChunks(iter);
         finishLayer();
@@ -635,10 +636,10 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Creates the destination of the layer and starts it.
      *
-     * @throws IOException     if a file cannot be created.
-     * @throws LoaderException if the metadata of the layer cannot be written.
+     * @throws IOException           if a file cannot be created.
+     * @throws GeometryDataException if the metadata of the layer cannot be written.
      */
-    private void open() throws IOException, LoaderException {
+    private void open() throws IOException, GeometryDataException {
         imageKeys.clear();
         images.clear();
         imagesLength = 0L;
@@ -699,7 +700,7 @@ public class USDZWriter extends GeometryWriter {
      * @throws IOException           if the data cannot be written.
      * @throws NotAvailableException if a chunk is not available.
      */
-    private void writeChunks(final GeometryLoaderIterator iter)
+    private void writeChunks(final DataChunkIterator iter)
             throws GeometryIOException, IOException, NotAvailableException {
         while (iter.hasNext()) {
             final var chunk = iter.next();

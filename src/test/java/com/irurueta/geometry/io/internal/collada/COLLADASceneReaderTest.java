@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io.internal.collada;
 
 import com.irurueta.geometry.io.DataChunk;
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.PrimitiveType;
 import com.irurueta.geometry.io.TestFiles;
 import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
@@ -746,7 +746,7 @@ class COLLADASceneReaderTest {
     }
 
     /**
-     * Verifies that a sample cut at some characters is either read or a {@link LoaderException}, never another
+     * Verifies that a sample cut at some characters is either read or a {@link GeometryDataException}, never another
      * exception.
      *
      * @param name name of the sample.
@@ -754,13 +754,13 @@ class COLLADASceneReaderTest {
      */
     @ParameterizedTest
     @ValueSource(strings = {"collada/assimp-cube_triangulate.dae", "collada/assimp-kwxport_test_vcolors.dae"})
-    void read_whenSampleIsCut_readsItOrThrowsLoaderException(final String name) throws Exception {
+    void read_whenSampleIsCut_readsItOrThrowsGeometryDataException(final String name) throws Exception {
         final var text = Files.readString(TestFiles.get(name).toPath(), StandardCharsets.UTF_8);
         var failures = 0;
         for (var length = 0; length < text.length(); length += CUT_STEP) {
             try {
                 indicesAndVertices(text.substring(0, length));
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 failures++;
             }
         }
@@ -768,81 +768,81 @@ class COLLADASceneReaderTest {
     }
 
     /**
-     * Verifies that documents that cannot be interpreted are a {@link LoaderException}.
+     * Verifies that documents that cannot be interpreted are a {@link GeometryDataException}.
      *
      * @param xml document.
      */
     @ParameterizedTest
     @MethodSource("invalidDocuments")
-    void read_whenDocumentIsNotValid_throwsLoaderException(final String xml) {
+    void read_whenDocumentIsNotValid_throwsGeometryDataException(final String xml) {
         final var reader = new COLLADASceneReader(BUFFERED_INTS);
 
-        assertThrows(LoaderException.class, () -> reader.read(stream(xml)));
+        assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
     }
 
     /**
-     * Verifies that a document with an unexpected end is a {@link LoaderException}.
+     * Verifies that a document with an unexpected end is a {@link GeometryDataException}.
      *
      * @param xml document.
      */
     @ParameterizedTest
     @ValueSource(strings = {"", "<COLLADA>", "<COLLADA><library_geometries><geometry id=\"g\"><mesh>"})
-    void read_whenDocumentIsTruncated_throwsLoaderException(final String xml) {
+    void read_whenDocumentIsTruncated_throwsGeometryDataException(final String xml) {
         final var reader = new COLLADASceneReader(BUFFERED_INTS);
 
-        assertThrows(LoaderException.class, () -> reader.read(stream(xml)));
+        assertThrows(GeometryDataException.class, () -> reader.read(stream(xml)));
     }
 
     /**
-     * Verifies that a cycle of {@code instance_node} is a {@link LoaderException}.
+     * Verifies that a cycle of {@code instance_node} is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenNodesInstanceEachOther_throwsLoaderException() {
+    void read_whenNodesInstanceEachOther_throwsGeometryDataException() {
         final var libraryNodes = "<library_nodes><node id=\"a\"><instance_node url=\"#b\"/></node>"
                 + "<node id=\"b\"><instance_node url=\"#a\"/></node></library_nodes>";
         final var xml = document(libraryNodes + scene("<node id=\"r\"><instance_node url=\"#a\"/></node>"));
 
-        final var e = assertThrows(LoaderException.class, () -> chunksOf(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> chunksOf(xml));
         assertTrue(e.getMessage().contains("contains itself"));
     }
 
     /**
-     * Verifies that a node of the scene that instances its own ancestor is a {@link LoaderException}.
+     * Verifies that a node of the scene that instances its own ancestor is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenNodeInstancesItsAncestor_throwsLoaderException() {
+    void read_whenNodeInstancesItsAncestor_throwsGeometryDataException() {
         final var xml = document(scene("<node id=\"r\"><node id=\"c\"><instance_node url=\"#r\"/></node></node>"));
 
-        assertThrows(LoaderException.class, () -> chunksOf(xml));
+        assertThrows(GeometryDataException.class, () -> chunksOf(xml));
     }
 
     /**
-     * Verifies that a cycle of controllers is a {@link LoaderException}.
+     * Verifies that a cycle of controllers is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenControllersReferToEachOther_throwsLoaderException() {
+    void read_whenControllersReferToEachOther_throwsGeometryDataException() {
         final var controllers = "<library_controllers><controller id=\"a\"><skin source=\"#b\"/></controller>"
                 + "<controller id=\"b\"><skin source=\"#a\"/></controller></library_controllers>";
         final var xml = document(controllers + scene("<node id=\"n\"><instance_controller url=\"#a\"/></node>"));
 
-        assertThrows(LoaderException.class, () -> chunksOf(xml));
+        assertThrows(GeometryDataException.class, () -> chunksOf(xml));
     }
 
     /**
-     * Verifies that nodes nested deeper than the limit are a {@link LoaderException}.
+     * Verifies that nodes nested deeper than the limit are a {@link GeometryDataException}.
      */
     @Test
-    void read_whenNodesAreNestedTooDeep_throwsLoaderException() {
+    void read_whenNodesAreNestedTooDeep_throwsGeometryDataException() {
         final var nodes = "<node>".repeat(TOO_DEEP) + "</node>".repeat(TOO_DEEP);
 
-        assertThrows(LoaderException.class, () -> chunksOf(document(scene(nodes))));
+        assertThrows(GeometryDataException.class, () -> chunksOf(document(scene(nodes))));
     }
 
     /**
-     * Verifies that a chain of instances that would expand without end is a {@link LoaderException}.
+     * Verifies that a chain of instances that would expand without end is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenInstancesExpandWithoutEnd_throwsLoaderException() {
+    void read_whenInstancesExpandWithoutEnd_throwsGeometryDataException() {
         final var library = new StringBuilder("<library_nodes>");
         for (var i = 0; i < BOMB_LEVELS; i++) {
             library.append("<node id=\"n").append(i).append("\">");
@@ -852,53 +852,53 @@ class COLLADASceneReaderTest {
         library.append("<node id=\"n").append(BOMB_LEVELS).append("\"/></library_nodes>");
         final var xml = document(library + scene("<node id=\"r\"><instance_node url=\"#n0\"/></node>"));
 
-        final var e = assertThrows(LoaderException.class, () -> chunksOf(xml));
+        final var e = assertThrows(GeometryDataException.class, () -> chunksOf(xml));
         assertTrue(e.getMessage().contains(String.valueOf(COLLADASceneReader.MAX_INSTANCES)));
     }
 
     /**
-     * Verifies that references to elements that do not exist are a {@link LoaderException}.
+     * Verifies that references to elements that do not exist are a {@link GeometryDataException}.
      *
      * @param body content of the document.
      */
     @ParameterizedTest
     @MethodSource("missingReferences")
-    void read_whenReferenceIsMissing_throwsLoaderException(final String body) {
-        assertThrows(LoaderException.class, () -> chunksOf(document(body)));
+    void read_whenReferenceIsMissing_throwsGeometryDataException(final String body) {
+        assertThrows(GeometryDataException.class, () -> chunksOf(document(body)));
     }
 
     /**
-     * Verifies that primitives with invalid indices are a {@link LoaderException}.
+     * Verifies that primitives with invalid indices are a {@link GeometryDataException}.
      *
      * @param primitives primitives of the mesh.
      */
     @ParameterizedTest
     @MethodSource("invalidPrimitives")
-    void read_whenPrimitivesAreNotValid_throwsLoaderException(final String primitives) {
-        assertThrows(LoaderException.class, () -> chunksOf(squareDocument(primitives)));
+    void read_whenPrimitivesAreNotValid_throwsGeometryDataException(final String primitives) {
+        assertThrows(GeometryDataException.class, () -> chunksOf(squareDocument(primitives)));
     }
 
     /**
-     * Verifies that an accessor that exceeds its array is a {@link LoaderException}.
+     * Verifies that an accessor that exceeds its array is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenAccessorExceedsArray_throwsLoaderException() {
+    void read_whenAccessorExceedsArray_throwsGeometryDataException() {
         final var mesh = source("pos", "0 0 0 1 0 0", 4, 3, 0, "X Y Z")
                 + "<vertices id=\"vtx\"><input semantic=\"POSITION\" source=\"#pos\"/></vertices>" + triangles("0 1 2");
 
-        assertThrows(LoaderException.class, () -> chunksOf(meshDocument(mesh)));
+        assertThrows(GeometryDataException.class, () -> chunksOf(meshDocument(mesh)));
     }
 
     /**
-     * Verifies that a source without array is a {@link LoaderException}.
+     * Verifies that a source without array is a {@link GeometryDataException}.
      */
     @Test
-    void read_whenSourceHasNoArray_throwsLoaderException() {
+    void read_whenSourceHasNoArray_throwsGeometryDataException() {
         final var mesh = "<source id=\"pos\"><technique_common><accessor source=\"#a\" count=\"1\" stride=\"3\">"
                 + "<param name=\"X\"/><param name=\"Y\"/><param name=\"Z\"/></accessor></technique_common></source>"
                 + "<vertices id=\"vtx\"><input semantic=\"POSITION\" source=\"#pos\"/></vertices>" + triangles("0 0 0");
 
-        assertThrows(LoaderException.class, () -> chunksOf(meshDocument(mesh)));
+        assertThrows(GeometryDataException.class, () -> chunksOf(meshDocument(mesh)));
     }
 
     /**
@@ -1145,10 +1145,10 @@ class COLLADASceneReaderTest {
      *
      * @param xml document.
      * @return scene, which the caller closes.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
      */
-    private static StagedScene readScene(final String xml) throws IOException, LoaderException {
+    private static StagedScene readScene(final String xml) throws IOException, GeometryDataException {
         return new COLLADASceneReader(BUFFERED_INTS).read(stream(xml));
     }
 
@@ -1177,10 +1177,10 @@ class COLLADASceneReaderTest {
      *
      * @param xml document.
      * @return chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the document cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be read.
      */
-    private static List<DataChunk> chunksOf(final String xml) throws IOException, LoaderException {
+    private static List<DataChunk> chunksOf(final String xml) throws IOException, GeometryDataException {
         try (var scene = readScene(xml)) {
             return chunksOf(scene);
         }
@@ -1191,10 +1191,10 @@ class COLLADASceneReaderTest {
      *
      * @param scene scene.
      * @return chunks.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staged data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
      */
-    private static List<DataChunk> chunksOf(final StagedScene scene) throws IOException, LoaderException {
+    private static List<DataChunk> chunksOf(final StagedScene scene) throws IOException, GeometryDataException {
         final var result = new ArrayList<DataChunk>();
         for (final var instance : scene.getInstances()) {
             chunksOf(instance, result);
@@ -1208,11 +1208,11 @@ class COLLADASceneReaderTest {
      * @param instance instance.
      * @param result   list where chunks are added.
      * @param <K>      type of the keys of the mesh.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the staged data cannot be read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
      */
     private static <K> void chunksOf(final StagedScene.Instance<K> instance, final List<DataChunk> result)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var builder = new IndexedChunkBuilder<>(instance.mesh(), instance.materials(), MAX_VERTICES);
         while (builder.hasNext()) {
             final var chunk = builder.next();

@@ -15,8 +15,8 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
-import com.irurueta.geometry.io.internal.binary.BinaryV3Reader;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Decoder;
 import java.io.IOException;
 import java.nio.file.Files;
 import org.junit.jupiter.api.Test;
@@ -72,14 +72,14 @@ class ChunkStagingTest {
             for (var i = 1; i < MANY_VALUES; i++) {
                 staging.putInt(i);
             }
-            assertEquals(BinaryV3Reader.BUFFER_SIZE, staging.bufferLength());
+            assertEquals(BinaryV3Decoder.BUFFER_SIZE, staging.bufferLength());
             staging.releaseBuffer();
             staging.releaseBuffer();
             assertEquals(0, staging.bufferLength());
             staging.putInt(MANY_VALUES);
             staging.end();
             assertEquals(0, staging.bufferLength());
-            staging.openReader();
+            staging.openFileAccess();
 
             final var values = staging.readInts(0, Integer.BYTES, MANY_VALUES + 1);
             for (var i = 0; i <= MANY_VALUES; i++) {
@@ -134,7 +134,7 @@ class ChunkStagingTest {
 
             assertNotNull(staging.getPath());
             assertTrue(Files.exists(staging.getPath()));
-            assertNotNull(staging.openReader());
+            assertNotNull(staging.openFileAccess());
 
             final var floats = staging.readFloats(floatsOffset, MANY_VALUES);
             final var ints = staging.readInts(intsOffset, Integer.BYTES, MANY_VALUES);
@@ -158,15 +158,15 @@ class ChunkStagingTest {
      * @throws Exception if something fails.
      */
     @Test
-    void readFloats_whenFileIsShorter_throwsLoaderException() throws Exception {
+    void readFloats_whenFileIsShorter_throwsGeometryDataException() throws Exception {
         final var staging = new ChunkStaging();
         try {
             staging.begin();
             staging.putFloat(FLOAT_VALUE);
             staging.end();
-            staging.openReader();
+            staging.openFileAccess();
 
-            assertThrows(LoaderException.class, () -> staging.readFloats(0, 2));
+            assertThrows(GeometryDataException.class, () -> staging.readFloats(0, 2));
         } finally {
             staging.close();
         }
@@ -186,7 +186,7 @@ class ChunkStagingTest {
             staging.putInt(2);
             staging.end();
             final var path = staging.getPath();
-            staging.openReader();
+            staging.openFileAccess();
 
             staging.begin();
             assertEquals(0, staging.position());
@@ -221,7 +221,7 @@ class ChunkStagingTest {
         staging.begin();
         staging.end();
         assertNotNull(staging.getPath());
-        staging.closeReader();
+        staging.closeFileAccess();
         staging.close();
     }
 }

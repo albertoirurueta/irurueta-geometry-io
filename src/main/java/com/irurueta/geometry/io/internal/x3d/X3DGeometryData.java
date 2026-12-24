@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.x3d;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.MeshStager;
 import com.irurueta.geometry.io.internal.core.StagedMesh;
 import java.io.IOException;
@@ -258,10 +258,10 @@ final class X3DGeometryData {
      *
      * @param stager stager, which must not have a mesh in progress.
      * @return the staged mesh, which the caller must close, or {@code null} if the geometry has no primitives.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is out of range.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
      */
-    StagedMesh<Integer> build(final MeshStager<Integer> stager) throws IOException, LoaderException {
+    StagedMesh<Integer> build(final MeshStager<Integer> stager) throws IOException, GeometryDataException {
         final var points = coordinates == null ? 0 : coordinates.getCount() / VECTOR_COMPONENTS;
         if (points == 0) {
             return null;
@@ -301,11 +301,11 @@ final class X3DGeometryData {
                 return null;
             }
             return stager.endMesh();
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             stager.close();
             throw e;
         } finally {
-            closeReaders();
+            closeFileAccesses();
         }
     }
 
@@ -331,27 +331,27 @@ final class X3DGeometryData {
     }
 
     /**
-     * Closes the readers of all the stores that were read.
+     * Closes the file accesses of all the stores that were read.
      */
-    private void closeReaders() {
-        closeReader(coordIndex);
-        closeReader(normalIndex);
-        closeReader(texCoordIndex);
-        closeReader(colorIndex);
-        closeReader(coordinates);
-        closeReader(normals);
-        closeReader(textureCoordinates);
-        closeReader(colors);
+    private void closeFileAccesses() {
+        closeFileAccess(coordIndex);
+        closeFileAccess(normalIndex);
+        closeFileAccess(texCoordIndex);
+        closeFileAccess(colorIndex);
+        closeFileAccess(coordinates);
+        closeFileAccess(normals);
+        closeFileAccess(textureCoordinates);
+        closeFileAccess(colors);
     }
 
     /**
-     * Closes the reader of a store.
+     * Closes the file access to a store.
      *
      * @param store store, or {@code null}.
      */
-    private static void closeReader(final X3DStore store) {
+    private static void closeFileAccess(final X3DStore store) {
         if (store != null) {
-            store.closeReader();
+            store.closeFileAccess();
         }
     }
 
@@ -362,11 +362,11 @@ final class X3DGeometryData {
      * @param hasNormals true to copy the normals.
      * @param hasTexture true to copy the texture coordinates.
      * @param hasColors  true to copy the colors.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated.
      */
     private void replayArrays(final MeshStager<Integer> stager, final boolean hasNormals, final boolean hasTexture,
-                              final boolean hasColors) throws IOException, LoaderException {
+                              final boolean hasColors) throws IOException, GeometryDataException {
         forEachElement(coordinates, VECTOR_COMPONENTS,
                 v -> stager.addPosition(v[0], v[1], v[2]));
         if (hasNormals) {
@@ -388,11 +388,11 @@ final class X3DGeometryData {
      * @param store      store.
      * @param components number of components of an element.
      * @param consumer   consumer, which receives the components of the element in an array that is reused.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if the file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
      */
     private static void forEachElement(final X3DStore store, final int components, final ElementConsumer consumer)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var elements = store.getCount() / components;
         final var perWindow = Math.max(1, X3DStore.WINDOW / components);
         final var element = new float[components];
@@ -442,11 +442,11 @@ final class X3DGeometryData {
      * @param layout layout of the corners.
      * @param points number of points.
      * @return number of triangles added.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a file is truncated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated.
      */
     private long addTriangles(final MeshStager<Integer> stager, final Layout layout, final long points)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var indexed = type == Type.INDEXED_TRIANGLE_SET;
         final var cursor = new IntCursor(indexed ? coordIndex : null);
         final var cornerCount = indexed ? (coordIndex == null ? 0 : coordIndex.getCount()) : points;
@@ -477,11 +477,11 @@ final class X3DGeometryData {
      * @param stager stager.
      * @param layout layout of the corners.
      * @return number of primitives added.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if a file is truncated or a polygon is too big.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated or a polygon is too big.
      */
     private long addIndexed(final MeshStager<Integer> stager, final Layout layout)
-            throws IOException, LoaderException {
+            throws IOException, GeometryDataException {
         final var lines = type == Type.LINE_SET;
         final var coordCursor = new IntCursor(coordIndex);
         final var normalCursor = new IntCursor(normalIndex);
@@ -500,7 +500,7 @@ final class X3DGeometryData {
                 final var cv = layout.colorMode == Mode.CORNER ? colorCursor.nextOr(v) : v;
                 if (v >= 0) {
                     if (n >= MAX_FACE_CORNERS) {
-                        throw new LoaderException("A polygon has more than " + MAX_FACE_CORNERS + " corners");
+                        throw new GeometryDataException("A polygon has more than " + MAX_FACE_CORNERS + " corners");
                     }
                     if ((n + 1) * layout.cornerInts > corners.length) {
                         corners = Arrays.copyOf(corners, corners.length * 2);
@@ -837,7 +837,7 @@ final class X3DGeometryData {
                 return window[index++];
             } catch (final IOException e) {
                 throw new UncheckedIOException(e);
-            } catch (final LoaderException e) {
+            } catch (final GeometryDataException e) {
                 throw new IllegalStateException(e);
             }
         }

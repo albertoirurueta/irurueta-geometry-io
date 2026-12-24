@@ -15,7 +15,7 @@
  */
 package com.irurueta.geometry.io.internal.core;
 
-import com.irurueta.geometry.io.LoaderException;
+import com.irurueta.geometry.io.GeometryDataException;
 import com.irurueta.geometry.io.internal.core.StagedMesh.ArrayKind;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
 import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveType;
@@ -461,16 +461,16 @@ public final class MeshStager<K> implements AutoCloseable {
      *
      * @return the staged mesh, which the caller must close.
      * @throws IllegalStateException if there is no mesh.
-     * @throws LoaderException       if an index is negative or not lower than the number of elements of its array.
+     * @throws GeometryDataException if an index is negative or not lower than the number of elements of its array.
      * @throws IOException           if an I/O error occurs.
      */
-    public StagedMesh<K> endMesh() throws IOException, LoaderException {
+    public StagedMesh<K> endMesh() throws IOException, GeometryDataException {
         checkMesh();
         try {
             final var mesh = finishMesh();
             release();
             return mesh;
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             close();
             throw e;
         }
@@ -597,10 +597,10 @@ public final class MeshStager<K> implements AutoCloseable {
      * Does the work of {@link #endMesh()}.
      *
      * @return the mesh.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
      */
-    private StagedMesh<K> finishMesh() throws IOException, LoaderException {
+    private StagedMesh<K> finishMesh() throws IOException, GeometryDataException {
         for (final var array : allArrays()) {
             array.staging.end();
         }
@@ -612,7 +612,7 @@ public final class MeshStager<K> implements AutoCloseable {
             output.end();
             polygons.close();
             return new StagedMesh<>(name, cornerInts, stagedArrays(), output, groups);
-        } catch (final IOException | LoaderException | RuntimeException e) {
+        } catch (final IOException | GeometryDataException | RuntimeException e) {
             output.close();
             throw e;
         }
@@ -623,10 +623,10 @@ public final class MeshStager<K> implements AutoCloseable {
      *
      * @param output staging of the result.
      * @return groups of primitives.
-     * @throws IOException     if an I/O error occurs.
-     * @throws LoaderException if an index is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
      */
-    private List<PrimitiveGroup<K>> distribute(final ChunkStaging output) throws IOException, LoaderException {
+    private List<PrimitiveGroup<K>> distribute(final ChunkStaging output) throws IOException, GeometryDataException {
         final var types = PrimitiveType.values();
         final var blocks = new ArrayList<TriangleBlocks<Integer>>(types.length);
         for (final var type : types) {
@@ -707,15 +707,15 @@ public final class MeshStager<K> implements AutoCloseable {
      * @param count     number of corners.
      * @param limits    limit of each slot.
      * @param primitive number of the primitive, for the message.
-     * @throws LoaderException if an index is not valid.
+     * @throws GeometryDataException if an index is not valid.
      */
     private void check(final int[] indices, final int count, final long[] limits, final long primitive)
-            throws LoaderException {
+            throws GeometryDataException {
         for (var corner = 0; corner < count; corner++) {
             for (var slot = 0; slot < cornerInts; slot++) {
                 final var index = indices[corner * cornerInts + slot];
                 if (index < 0 || index >= limits[slot]) {
-                    throw new LoaderException("Index " + index + " out of range (" + limits[slot]
+                    throw new GeometryDataException("Index " + index + " out of range (" + limits[slot]
                             + " elements) in corner " + corner + " of primitive " + primitive);
                 }
             }
@@ -813,7 +813,7 @@ public final class MeshStager<K> implements AutoCloseable {
          * @throws IOException if the staging cannot be opened.
          */
         private PolygonReader() throws IOException {
-            polygons.openReader();
+            polygons.openFileAccess();
         }
 
         /**
@@ -829,10 +829,10 @@ public final class MeshStager<K> implements AutoCloseable {
          * Reads the next integer.
          *
          * @return the integer.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the staging is shorter than expected.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging is shorter than expected.
          */
-        private int next() throws IOException, LoaderException {
+        private int next() throws IOException, GeometryDataException {
             if (cursor == window.length) {
                 final var n = (int) Math.min(WINDOW_INTS, polygonInts - consumed);
                 window = polygons.readInts(consumed * Integer.BYTES, Integer.BYTES, n);
@@ -847,10 +847,10 @@ public final class MeshStager<K> implements AutoCloseable {
          *
          * @param target array where they are written.
          * @param length number of integers.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the staging is shorter than expected.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging is shorter than expected.
          */
-        private void read(final int[] target, final int length) throws IOException, LoaderException {
+        private void read(final int[] target, final int length) throws IOException, GeometryDataException {
             for (var i = 0; i < length; i++) {
                 target[i] = next();
             }
@@ -869,7 +869,7 @@ public final class MeshStager<K> implements AutoCloseable {
         private static final long serialVersionUID = 1L;
 
         /**
-         * Load factor of the map.
+         * Read factor of the map.
          */
         private static final float LOAD_FACTOR = 0.75f;
 
@@ -898,7 +898,7 @@ public final class MeshStager<K> implements AutoCloseable {
         private final BlockMap blocks = new BlockMap();
 
         /**
-         * Whether the reader of the positions is open.
+         * Whether the file access to the positions is open.
          */
         private boolean open;
 
@@ -908,16 +908,16 @@ public final class MeshStager<K> implements AutoCloseable {
          * @param index  index of the position, already checked.
          * @param target array where x, y and z are written.
          * @param offset position of x in the array.
-         * @throws IOException     if an I/O error occurs.
-         * @throws LoaderException if the file is shorter than expected.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is shorter than expected.
          */
         private void read(final int index, final float[] target, final int offset)
-                throws IOException, LoaderException {
+                throws IOException, GeometryDataException {
             final var number = index / CACHE_BLOCK_VERTICES;
             var block = blocks.get(number);
             if (block == null) {
                 if (!open) {
-                    positions.staging.openReader();
+                    positions.staging.openFileAccess();
                     open = true;
                 }
                 final var first = (long) number * CACHE_BLOCK_VERTICES;
@@ -931,12 +931,12 @@ public final class MeshStager<K> implements AutoCloseable {
         }
 
         /**
-         * Releases the cache and the reader.
+         * Releases the cache and the file access.
          */
         private void close() {
             blocks.clear();
             if (open) {
-                positions.staging.closeReader();
+                positions.staging.closeFileAccess();
                 open = false;
             }
         }
