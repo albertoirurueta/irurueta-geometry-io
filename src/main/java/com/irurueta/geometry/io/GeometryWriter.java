@@ -36,7 +36,7 @@ public abstract class GeometryWriter {
     public static final boolean DEFAULT_STRICT = false;
 
     /**
-     * Loader to load a file to be trans-coded.
+     * Reader to read a file to be trans-coded.
      */
     protected final GeometryReader reader;
 
@@ -63,7 +63,7 @@ public abstract class GeometryWriter {
     protected boolean ignoreTextureValidation;
 
     /**
-     * Internal class implementing specific listeners for some specific loader
+     * Internal class implementing specific listeners for some specific reader
      * implementations.
      */
     private final Listeners internalListeners;
@@ -79,12 +79,12 @@ public abstract class GeometryWriter {
     private boolean strict = DEFAULT_STRICT;
 
     /**
-     * Failure found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     * Failure found by a reader callback (which cannot throw) that must be thrown as soon as possible.
      */
     private LostDataException pendingLoss;
 
     /**
-     * I/O error found by a loader callback (which cannot throw) that must be thrown as soon as possible.
+     * I/O error found by a reader callback (which cannot throw) that must be thrown as soon as possible.
      */
     private IOException pendingFailure;
 
@@ -101,7 +101,7 @@ public abstract class GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where trans-coded data will be written to.
      */
     protected GeometryWriter(final GeometryReader reader, final OutputStream stream) {
@@ -116,7 +116,7 @@ public abstract class GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where trans-coded data will be written to.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
@@ -209,7 +209,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Indicates if this mesh writer is ready because a file and a loader have
+     * Indicates if this mesh writer is ready because a file and a reader have
      * been provided.
      *
      * @return true if mesh writer is ready, false otherwise.
@@ -221,10 +221,10 @@ public abstract class GeometryWriter {
     /**
      * Abstract method to process input file and write it into output stream.
      *
-     * @throws GeometryDataException if 3D file loading fails.
+     * @throws GeometryDataException if 3D file reading fails.
      * @throws IOException           if an I/O error occurs.
      * @throws NotReadyException     if mesh writer is not ready because either a
-     *                               loader has not been provided or an output stream has not been provided.
+     *                               reader has not been provided or an output stream has not been provided.
      * @throws LockedException       if this mesh writer is locked processing a file.
      */
     public abstract void write() throws GeometryDataException, IOException, NotReadyException, LockedException;
@@ -253,7 +253,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Gets internal listeners to be attached to loaders.
+     * Gets internal listeners to be attached to readers.
      *
      * @return internal listeners.
      */
@@ -330,7 +330,7 @@ public abstract class GeometryWriter {
 
     /**
      * Throws the failure kept by a callback that cannot throw, if any: an I/O error writing a remote texture, or the
-     * one of {@link #recordLost(GeometryFeature)}. It must be called after loading and before writing each chunk.
+     * one of {@link #recordLost(GeometryFeature)}. It must be called after reading and before writing each chunk.
      *
      * @throws LostDataException if a feature was lost while this writer was strict.
      * @throws IOException       if a remote texture could not be written.
@@ -350,11 +350,11 @@ public abstract class GeometryWriter {
 
     /**
      * Runs the life cycle shared by writers: checks, notification of start, attachment of the internal listeners to
-     * the loader, the operation, and notification of end. Unexpected exceptions are wrapped in a
-     * {@link GeometryDataException}. The loader is abandoned if it was used and the writer is unlocked at the end.
+     * the reader, the operation, and notification of end. Unexpected exceptions are wrapped in a
+     * {@link GeometryDataException}. The reader is abandoned if it was used and the writer is unlocked at the end.
      *
-     * @param operation operation that loads and writes the mesh.
-     * @throws GeometryDataException if 3D file loading or writing fails, including {@link LostDataException}.
+     * @param operation operation that reads and writes the mesh.
+     * @throws GeometryDataException if 3D file reading or writing fails, including {@link LostDataException}.
      * @throws IOException           if an I/O error occurs.
      * @throws NotReadyException     if this writer is not ready.
      * @throws LockedException       if this writer is locked processing a file.
@@ -375,7 +375,7 @@ public abstract class GeometryWriter {
                 listener.onWriteStart(this);
             }
 
-            // fails if the loader is being used elsewhere
+            // fails if the reader is being used elsewhere
             reader.setListener(getInternalListeners());
             readerUsed = true;
 
@@ -398,7 +398,7 @@ public abstract class GeometryWriter {
             throw new GeometryDataException(e);
         } finally {
             if (readerUsed) {
-                // a failure leaves the iterator unfinished, which would keep the loader locked
+                // a failure leaves the iterator unfinished, which would keep the reader locked
                 reader.abandonReading();
             }
             locked = false;
@@ -422,7 +422,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Indicates whether a file is the one read by the loader.
+     * Indicates whether a file is the one read by the reader.
      *
      * @param output file to be checked.
      * @return true if both are the same file.
@@ -437,12 +437,12 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Gets the material loader to be used when there is no listener to provide the material file.
+     * Gets the material reader to be used when there is no listener to provide the material file.
      * By default, there is none and materials are lost.
      *
-     * @param sourceReader OBJ loader requesting the material library.
+     * @param sourceReader OBJ reader requesting the material library.
      * @param path         path of the material library as found in the OBJ file.
-     * @return material loader, or null to ignore materials.
+     * @return material reader, or null to ignore materials.
      */
     OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
         return null;
@@ -459,7 +459,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Gets the file where a loader writes an image embedded in the source (binary or JSON) when there is no listener.
+     * Gets the file where a reader writes an image embedded in the source (binary or JSON) when there is no listener.
      * It is only used by writers that keep these images, which are responsible for deleting the file.
      *
      * @return file where the image is written, or null (default) to discard embedded images.
@@ -479,7 +479,7 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Finds the image of a texture in the folder of the source file of the loader of this writer.
+     * Finds the image of a texture in the folder of the source file of the reader of this writer.
      *
      * @param texture texture to be found.
      * @return image file, or null if not found or outside the folder of the source file.
@@ -500,8 +500,8 @@ public abstract class GeometryWriter {
 
     /**
      * Writes the textures declared by the source file (the header of a PLY file or the materials of a 3DS file). Unlike
-     * OBJ files, they are not announced by a material loader, so they are requested here to the listener once the file
-     * has started loading. Textures that are not provided or are not valid are removed from their material, so the
+     * OBJ files, they are not announced by a material reader, so they are requested here to the listener once the file
+     * has started reading. Textures that are not provided or are not valid are removed from their material, so the
      * output never refers to a texture that it does not contain, unless {@link #keepsTextureNames()} is true and the
      * listener did not reject the texture. Removed textures are recorded as lost.
      *
@@ -524,13 +524,13 @@ public abstract class GeometryWriter {
     }
 
     /**
-     * Indicates whether the loader is a structure-from-motion source with cameras. Cameras that cannot be read (their
+     * Indicates whether the reader is a structure-from-motion source with cameras. Cameras that cannot be read (their
      * file is missing or malformed, as in a COLMAP model that only has its points) are taken as absent, so that the
      * geometry can still be written by a writer that does not hold cameras.
      *
-     * @return true if the loader has cameras.
-     * @throws NotReadyException if the loader is not ready.
-     * @throws LockedException   if the loader is locked.
+     * @return true if the reader has cameras.
+     * @throws NotReadyException if the reader is not ready.
+     * @throws LockedException   if the reader is locked.
      */
     private boolean sourceHasCameras() throws NotReadyException, LockedException {
         if (!(reader instanceof SfMReader sfmReader)) {
@@ -583,18 +583,18 @@ public abstract class GeometryWriter {
     interface WritingOperation {
 
         /**
-         * Loads the mesh and writes it.
+         * Reads the mesh and writes it.
          *
-         * @throws GeometryIOException if loading or writing fails.
+         * @throws GeometryIOException if reading or writing fails.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
     }
 
     /**
-     * Internal class implementing listeners for different specific loaders.
+     * Internal class implementing listeners for different specific readers.
      */
     private class Listeners implements GeometryReaderListener, OBJReaderListener, BinaryReaderListener,
             JsonReaderListener, GLTFReaderListener, ThreeMFReaderListener, USDZReaderListener,
@@ -620,12 +620,12 @@ public abstract class GeometryWriter {
             this.writer = writer;
         }
 
-        //Loader listener
+        //Reader listener
 
         /**
-         * Method called when the loader starts processing a file.
+         * Method called when the reader starts processing a file.
          *
-         * @param sourceReader reference to loader.
+         * @param sourceReader reference to reader.
          */
         @Override
         public void onReadStart(final GeometryReader sourceReader) {
@@ -633,9 +633,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when material loader starts processing materials.
+         * Called when material reader starts processing materials.
          *
-         * @param sourceReader reference to loader.
+         * @param sourceReader reference to reader.
          */
         @Override
         public void onReadStart(final MaterialReader sourceReader) {
@@ -643,9 +643,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Method called when the loader ends processing a file.
+         * Method called when the reader ends processing a file.
          *
-         * @param sourceReader reference to loader.
+         * @param sourceReader reference to reader.
          */
         @Override
         public void onReadEnd(final GeometryReader sourceReader) {
@@ -653,9 +653,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when material loader finishes processing materials.
+         * Called when material reader finishes processing materials.
          *
-         * @param sourceReader reference to loader.
+         * @param sourceReader reference to reader.
          */
         @Override
         public void onReadEnd(final MaterialReader sourceReader) {
@@ -663,9 +663,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Method called when loading progress changes enough to be notified.
+         * Method called when reading progress changes enough to be notified.
          *
-         * @param sourceReader   reference to loader.
+         * @param sourceReader   reference to reader.
          * @param progress progress amount as a value between 0.0 and 1.0.
          */
         @Override
@@ -675,17 +675,17 @@ public abstract class GeometryWriter {
             }
         }
 
-        // OBJ loader listener (requesting a material loader for a given path)
+        // OBJ reader listener (requesting a material reader for a given path)
 
         /**
-         * Called when an OBJ loader requires a material loader to load the
+         * Called when an OBJ reader requires a material reader to read the
          * associated material (MTL) file.
          *
-         * @param sourceReader reference to loader.
+         * @param sourceReader reference to reader.
          * @param path   path where MTL file should be found. It's up to the
          *               final implementation to determine where the file will be finally
          *               found.
-         * @return an instance of a material loader.
+         * @return an instance of a material reader.
          */
         @Override
         public OBJMaterialReader onMaterialReaderRequested(final OBJReader sourceReader, final String path) {
@@ -696,7 +696,7 @@ public abstract class GeometryWriter {
                 if (materialFile != null) {
                     onSourceMaterialFile(materialFile);
                     try {
-                        // when instantiating material loader it checks if file
+                        // when instantiating material reader it checks if file
                         // exists, if not we return null
                         result = new OBJMaterialReader(materialFile, this);
                     } catch (final IOException ex) {
@@ -716,7 +716,7 @@ public abstract class GeometryWriter {
         /**
          * Called when a texture has been found.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image that has been found.
          * @param textureImageHeight height of texture image that has been found.
@@ -729,9 +729,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a JSON loader has found an embedded texture.
+         * Called when a JSON reader has found an embedded texture.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image, or -1 if it is not known.
          * @param textureImageHeight height of texture image, or -1 if it is not known.
@@ -744,10 +744,10 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a glTF loader has found an image used by a material. Without a listener, an image that is an
+         * Called when a glTF reader has found an image used by a material. Without a listener, an image that is an
          * external file is processed where it is, as the images of the other formats that refer to files.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image, or -1 if it is not known.
          * @param textureImageHeight height of texture image, or -1 if it is not known.
@@ -761,11 +761,11 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a 3MF loader has found an image used by a material. Images are always inside the 3MF package, so
+         * Called when a 3MF reader has found an image used by a material. Images are always inside the 3MF package, so
          * files on disk with the same name as their part are never used. Without a listener, an image that the writer
          * has nowhere to store is recorded as lost.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image, or -1 if it is not known.
          * @param textureImageHeight height of texture image, or -1 if it is not known.
@@ -778,11 +778,11 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a USDZ loader has found an image used by a material. Images of a package are always inside it,
+         * Called when a USDZ reader has found an image used by a material. Images of a package are always inside it,
          * so files on disk with the same name are never used, as in 3MF. Images of a plain layer are files next to it
          * and are processed where they are when there is no listener, as in glTF.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture that has been found.
          * @param textureImageWidth  width of texture image, or -1 if it is not known.
          * @param textureImageHeight height of texture image, or -1 if it is not known.
@@ -801,7 +801,7 @@ public abstract class GeometryWriter {
         /**
          * Called when texture data is available to be retrieved.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -817,9 +817,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when texture data of a JSON loader is available to be retrieved.
+         * Called when texture data of a JSON reader is available to be retrieved.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -842,9 +842,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when the data of an image of a glTF loader is available to be retrieved.
+         * Called when the data of an image of a glTF reader is available to be retrieved.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -861,9 +861,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when the data of an image of a 3MF loader is available to be retrieved.
+         * Called when the data of an image of a 3MF reader is available to be retrieved.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -880,9 +880,9 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when the data of an image of a USDZ loader is available to be retrieved.
+         * Called when the data of an image of a USDZ reader is available to be retrieved.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureFile        reference to a File where texture data has been
          *                           temporarily copied.
          * @param textureId          id assigned to the texture.
@@ -899,11 +899,11 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Called when a JSON loader finds a texture that has a remote URL or identifier. When its image was
+         * Called when a JSON reader finds a texture that has a remote URL or identifier. When its image was
          * embedded too, it has already been written (with the remote reference if the output can hold it) and
          * nothing is done.
          *
-         * @param sourceReader       reference to loader.
+         * @param sourceReader       reference to reader.
          * @param textureId          id assigned to the texture.
          * @param textureImageWidth  width of texture image, or -1 if it is not known.
          * @param textureImageHeight height of texture image, or -1 if it is not known.
@@ -929,18 +929,18 @@ public abstract class GeometryWriter {
                     recordLost(GeometryFeature.TEXTURES);
                 }
             } catch (final IOException ex) {
-                // this callback cannot throw: the failure is thrown after loading
+                // this callback cannot throw: the failure is thrown after reading
                 pendingFailure = ex;
             }
         }
 
-        // Material loader listener
+        // Material reader listener
 
         /**
          * Called when a texture assigned to a material must be validated to
          * ensure that texture is valid.
          *
-         * @param sourceReader  reference to loader.
+         * @param sourceReader  reference to reader.
          * @param texture texture reference to be validated.
          * @return true if texture is valid, false otherwise.
          */
@@ -983,7 +983,7 @@ public abstract class GeometryWriter {
         }
 
         /**
-         * Creates the texture of an image that has been found by a loader.
+         * Creates the texture of an image that has been found by a reader.
          *
          * @param textureId          id assigned to the texture.
          * @param fileName           file name of the texture, or null if it has none.
@@ -1019,7 +1019,7 @@ public abstract class GeometryWriter {
                     try {
                         processTextureFile(texture, textureFile);
                     } catch (final IOException ex) {
-                        // this callback cannot throw: the failure is thrown after loading
+                        // this callback cannot throw: the failure is thrown after reading
                         pendingFailure = ex;
                     }
                     return null;

@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 
 /**
- * Listener for glTF loaders. Besides the generic loader notifications, it allows glTF loaders to request files where
+ * Listener for glTF readers. Besides the generic reader notifications, it allows glTF readers to request files where
  * the images used by the materials are stored and to notify when the data of an image is available.
  * <p>
  * Every image used by a material is delivered once, wherever it is stored in the file (in a buffer view, in a
@@ -50,7 +50,7 @@ public interface GLTFReaderListener extends GeometryReaderListener {
      * @param textureImageWidth  Texture image width in pixels, or -1 if it is not known.
      * @param textureImageHeight Texture image height in pixels, or -1 if it is not known.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process by raising a GeometryDataException.
+     * false otherwise. Returning false will halt the reading process by raising a GeometryDataException.
      * @see #onTextureReceived(GLTFReader, int, int, int)
      */
     boolean onTextureDataAvailable(GLTFReader reader, File textureFile, int textureId, int textureImageWidth,

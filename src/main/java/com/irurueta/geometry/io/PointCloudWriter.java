@@ -117,7 +117,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the points are written.
      */
     protected PointCloudWriter(final GeometryReader reader, final File file) {
@@ -128,7 +128,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -140,7 +140,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the points are written.
      */
     protected PointCloudWriter(final GeometryReader reader, final OutputStream stream) {
@@ -151,7 +151,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -171,7 +171,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates if this writer is ready because a loader and an output have been provided.
+     * Indicates if this writer is ready because a reader and an output have been provided.
      *
      * @return true if ready, false otherwise.
      */
@@ -267,19 +267,19 @@ public abstract class PointCloudWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the points and writes them.
+     * Reads the points and writes them.
      *
-     * @throws GeometryDataException if loading fails, writing fails or a lost feature is found and this writer is
+     * @throws GeometryDataException if reading fails, writing fails or a lost feature is found and this writer is
      *                               strict.
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
      * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isReaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+            throw new IOException("The output file is the file read by the reader");
         }
         runWriting(() -> StagedWriting.run(file, stream, temporaryFolder, TEMPORARY_PREFIX, this::stage,
                 this::writeFile));
@@ -440,9 +440,9 @@ public abstract class PointCloudWriter extends GeometryWriter {
      *
      * @param staged temporary file.
      * @return totals and data found.
-     * @throws GeometryIOException   if loading fails or a feature is lost in strict mode.
+     * @throws GeometryIOException   if reading fails or a feature is lost in strict mode.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private Summary stage(final File staged) throws GeometryIOException, IOException, NotReadyException,
@@ -461,7 +461,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
                 final var vertexCount = ChunkChecks.check(chunk);
                 reportLostFeatures(chunk);
                 if (first) {
-                    // loaders resolve their origin when they return their first chunk
+                    // readers resolve their origin when they return their first chunk
                     summary.setOrigin(getOrigin());
                     first = false;
                 }
@@ -572,7 +572,7 @@ public abstract class PointCloudWriter extends GeometryWriter {
      * @param summary totals and data found.
      * @throws GeometryIOException   if reading the temporary file or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeFile(final OutputStream out, final File staged, final Summary summary)

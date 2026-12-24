@@ -32,7 +32,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Writes a mesh as a VTK PolyData file, either to a file or to a stream. The mesh is read once from the loader and
+ * Writes a mesh as a VTK PolyData file, either to a file or to a stream. The mesh is read once from the reader and
  * staged in a temporary file, as {@link AbstractStagedMeshWriter} explains, because VTK files store each array
  * (points, normals, colors...) on its own and need totals before the data. The arrays are produced vertex by vertex
  * and are written in planar order through {@link PlanarOutput}, so memory does not grow with the size of the mesh.
@@ -222,7 +222,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the mesh is written.
      */
     public VTKWriter(final GeometryReader reader, final File file) {
@@ -232,7 +232,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -243,7 +243,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the mesh is written.
      */
     public VTKWriter(final GeometryReader reader, final OutputStream stream) {
@@ -253,7 +253,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -307,7 +307,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
      * @param summary totals and properties found while staging.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     @Override
@@ -372,7 +372,7 @@ public class VTKWriter extends AbstractStagedMeshWriter {
      * @param records  true to write cells as records (count and indices), false to write offsets and connectivity.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void stagePlanar(final PlanarOutput planar, final File staged, final MeshSummary summary,

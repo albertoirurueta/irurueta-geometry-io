@@ -71,7 +71,7 @@ public final class GLTFFormat {
     public static final byte JSON_PADDING = ' ';
 
     /**
-     * Maximum size in bytes of a {@code .bin} file written in the separate mode, because viewers cannot load
+     * Maximum size in bytes of a {@code .bin} file written in the separate mode, because viewers cannot read
      * larger buffers.
      */
     public static final long MAX_BUFFER_BYTES = 1_073_741_824L;

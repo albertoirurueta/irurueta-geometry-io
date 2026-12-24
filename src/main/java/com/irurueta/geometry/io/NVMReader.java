@@ -31,7 +31,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Loads the VisualSfM {@code .nvm} files (version {@code NVM_V3}, text).
+ * Reads the VisualSfM {@code .nvm} files (version {@code NVM_V3}, text).
  * <p>
  * Layout of the file: the line {@code NVM_V3}, optionally followed by {@code FixedK fx cx fy cy}; then one or more
  * models, each with its number of cameras, one line per camera ({@code name f qw qx qy qz cx cy cz r 0}: file name,
@@ -409,7 +409,7 @@ public class NVMReader extends SfMReader {
     }
 
     /**
-     * Gets the format of the files read by this loader.
+     * Gets the format of the files read by this reader.
      *
      * @return {@link GeometryFormat#NVM}.
      */
@@ -505,7 +505,7 @@ public class NVMReader extends SfMReader {
     }
 
     /**
-     * Starts loading the sparse points of the selected model.
+     * Starts reading the sparse points of the selected model.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
      * @throws LockedException       raised if this instance is locked.
@@ -818,7 +818,7 @@ public class NVMReader extends SfMReader {
     }
 
     /**
-     * Gets the cameras of the selected model, reading them once. It does not lock this loader.
+     * Gets the cameras of the selected model, reading them once. It does not lock this reader.
      *
      * @return cameras.
      * @throws IOException           if an I/O error occurs.

@@ -62,7 +62,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * Unit tests for the iterator returned by {@link PLYReader}, along with the configuration of the loader.
+ * Unit tests for the iterator returned by {@link PLYReader}, along with the configuration of the reader.
  */
 class PLYReaderIteratorTest {
 
@@ -189,12 +189,12 @@ class PLYReaderIteratorTest {
     private static final int SMALL_CHUNK_VERTICES = 3;
 
     /**
-     * Maximum number of vertices in a chunk used to configure loaders.
+     * Maximum number of vertices in a chunk used to configure readers.
      */
     private static final int MAX_VERTICES_IN_CHUNK = 21423;
 
     /**
-     * Maximum number of stream positions used to configure loaders.
+     * Maximum number of stream positions used to configure readers.
      */
     private static final long MAX_STREAM_POSITIONS = 500L;
 
@@ -469,21 +469,21 @@ class PLYReaderIteratorTest {
     private static final long DEFAULT_STREAMS = PLYReader.DEFAULT_MAX_STREAM_POSITIONS;
 
     /**
-     * Chunks loaded from the files containing the same data using every storage mode, by name of the set of files.
-     * They are shared between tests on purpose, because loading the big files again in every test is slow. Tests must
+     * Chunks read from the files containing the same data using every storage mode, by name of the set of files.
+     * They are shared between tests on purpose, because reading the big files again in every test is slow. Tests must
      * only read them.
      */
     private static final Map<String, ReadStorageModes> READED = new HashMap<>();
 
     /**
-     * Loaders and listeners used to load once the big files that are not iterated again with a listener in other
+     * Readers and listeners used to read once the big files that are not iterated again with a listener in other
      * tests, by file. They are shared between tests on purpose, for the same reason as {@link #READED}. Tests must only
      * verify the notifications that were already received.
      */
     private static final Map<File, ListenedRead> LISTENED = new HashMap<>();
 
     /**
-     * Checks that the files used in tests exist and loads the big files containing the same data in every storage
+     * Checks that the files used in tests exist and reads the big files containing the same data in every storage
      * mode only once.
      *
      * @throws Exception if any unexpected error occurs.
@@ -521,7 +521,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a loader is ready only when constructed with a file.
+     * Checks that a reader is ready only when constructed with a file.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -535,7 +535,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a new loader provides the PLY mesh format and is not locked.
+     * Checks that a new reader provides the PLY mesh format and is not locked.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -551,7 +551,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a new loader only has a listener when constructed with one.
+     * Checks that a new reader only has a listener when constructed with one.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -572,7 +572,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that validating a loader constructed without a file fails.
+     * Checks that validating a reader constructed without a file fails.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -587,7 +587,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that loading a loader constructed without a file fails.
+     * Checks that reading a reader constructed without a file fails.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -632,7 +632,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a new loader has no file.
+     * Checks that a new reader has no file.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -644,7 +644,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a new loader is not ready.
+     * Checks that a new reader is not ready.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -656,9 +656,9 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a loader has a file once it is set.
+     * Checks that a reader has a file once it is set.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -671,9 +671,9 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a loader is ready once a file is set.
+     * Checks that a reader is ready once a file is set.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -700,7 +700,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that a new size limit to keep files in memory is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -713,7 +713,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a new loader has no listener.
+     * Checks that a new reader has no listener.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -727,7 +727,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that the listener that has been set is returned.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -756,7 +756,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that a new maximum number of vertices in a chunk is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -796,7 +796,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that allowing duplicate vertices is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -823,7 +823,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that a new maximum number of stream positions is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -851,7 +851,7 @@ class PLYReaderIteratorTest {
      * Checks that a valid file is reported as valid.
      *
      * @param file file to be checked.
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @ParameterizedTest
@@ -863,10 +863,10 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that loading a valid file returns an iterator and notifies the start of the load once, while the
-     * loader is locked.
+     * Checks that reading a valid file returns an iterator and notifies the start of the reading once, while the
+     * reader is locked.
      *
-     * @param file        file to be loaded.
+     * @param file        file to be read.
      * @param maxVertices maximum number of vertices in a chunk.
      * @throws Exception if any unexpected error occurs.
      */
@@ -886,10 +886,10 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that iterating over a whole file notifies the end of the load once, and that the loader is unlocked
+     * Checks that iterating over a whole file notifies the end of the reading once, and that the reader is unlocked
      * afterwards.
      *
-     * @param file        file to be loaded.
+     * @param file        file to be read.
      * @param maxVertices maximum number of vertices in a chunk.
      * @throws Exception if any unexpected error occurs.
      */
@@ -916,7 +916,7 @@ class PLYReaderIteratorTest {
     /**
      * Checks that the progress reported to the listener is within range and never decreases.
      *
-     * @param file        file to be loaded.
+     * @param file        file to be read.
      * @param maxVertices maximum number of vertices in a chunk.
      * @throws Exception if any unexpected error occurs.
      */
@@ -946,10 +946,10 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that iterating over a whole real file notified the start and the end of the load once, and that the
-     * loader was unlocked afterwards.
+     * Checks that iterating over a whole real file notified the start and the end of the reading once, and that the
+     * reader was unlocked afterwards.
      *
-     * @param file file that was loaded once in the setup of the class.
+     * @param file file that was read once in the setup of the class.
      */
     @ParameterizedTest
     @MethodSource("listenedPilarFiles")
@@ -965,7 +965,7 @@ class PLYReaderIteratorTest {
      * Checks that the progress reported while iterating over a whole real file was within range and never
      * decreased.
      *
-     * @param file file that was loaded once in the setup of the class.
+     * @param file file that was read once in the setup of the class.
      */
     @ParameterizedTest
     @MethodSource("listenedPilarFiles")
@@ -982,7 +982,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that the same data is loaded from ASCII, little endian and big endian files, producing the same
+     * Checks that the same data is read from ASCII, little endian and big endian files, producing the same
      * number of chunks.
      *
      * @param files files containing the same data using every storage mode.
@@ -1025,7 +1025,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that the same vertices are loaded in every storage mode.
+     * Checks that the same vertices are read in every storage mode.
      *
      * @param files files containing the same data using every storage mode.
      * @throws Exception if any unexpected error occurs.
@@ -1042,7 +1042,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that the same colors, within range, are loaded in every storage mode.
+     * Checks that the same colors, within range, are read in every storage mode.
      *
      * @param files files containing the same data using every storage mode.
      * @throws Exception if any unexpected error occurs.
@@ -1063,7 +1063,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that the same valid indices are loaded in every storage mode.
+     * Checks that the same valid indices are read in every storage mode.
      *
      * @param files files containing the same data using every storage mode.
      * @throws Exception if any unexpected error occurs.
@@ -1238,7 +1238,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that files using every data type for coordinates, colors, normals and faces can be loaded in every
+     * Checks that files using every data type for coordinates, colors, normals and faces can be read in every
      * storage mode, so that all value readers are executed.
      *
      * @param format storage format name.
@@ -1281,7 +1281,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that files without optional properties can be loaded in every storage mode.
+     * Checks that files without optional properties can be read in every storage mode.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1504,7 +1504,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that loading fails on a polygon when triangulation is disabled and loading must not continue.
+     * Checks that reading fails on a polygon when triangulation is disabled and reading must not continue.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1528,7 +1528,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a degenerate polygon is skipped and counted when loading continues after triangulation errors.
+     * Checks that a degenerate polygon is skipped and counted when reading continues after triangulation errors.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1550,7 +1550,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a degenerate polygon makes loading fail when loading must not continue after triangulation errors.
+     * Checks that a degenerate polygon makes reading fail when reading must not continue after triangulation errors.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1899,7 +1899,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that faces without a list of vertex indices cannot be loaded.
+     * Checks that faces without a list of vertex indices cannot be read.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1939,7 +1939,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a file without a face element is loaded as a point cloud.
+     * Checks that a file without a face element is read as a point cloud.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1967,7 +1967,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a file whose face element has no instances is loaded as a point cloud.
+     * Checks that a file whose face element has no instances is read as a point cloud.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -1987,7 +1987,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a point cloud having colors, normals and unknown properties is loaded.
+     * Checks that a point cloud having colors, normals and unknown properties is read.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -2045,7 +2045,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that loading a point cloud notifies the end once, reports valid progress and unlocks the loader.
+     * Checks that reading a point cloud notifies the end once, reports valid progress and unlocks the reader.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -2079,7 +2079,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a point cloud truncated inside its vertices cannot be loaded and the loader is unlocked.
+     * Checks that a point cloud truncated inside its vertices cannot be read and the reader is unlocked.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -2101,7 +2101,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a file without vertices cannot be loaded.
+     * Checks that a file without vertices cannot be read.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
@@ -2117,7 +2117,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a file without vertex element cannot be loaded.
+     * Checks that a file without vertex element cannot be read.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
@@ -2705,7 +2705,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a file with triangle strips and no faces fails instead of being loaded as a point cloud.
+     * Checks that a file with triangle strips and no faces fails instead of being read as a point cloud.
      *
      * @param faceElement face element of the header, may be empty.
      * @param dir         temporary directory.
@@ -2927,12 +2927,12 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Loads all chunks of a file.
+     * Reads all chunks of a file.
      *
-     * @param file                    file to be loaded.
+     * @param file                    file to be read.
      * @param maxVerticesInChunk      maximum number of vertices in a chunk.
      * @param allowDuplicateVertices  true to allow duplicate vertices in a chunk.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if any error occurs.
      */
     private static List<DataChunk> readAll(final File file, final int maxVerticesInChunk,
@@ -2948,13 +2948,13 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Loads all chunks of a file while a listener checks that the loader is locked every time it is notified, and
-     * keeps the loader and listener to be verified later without loading the file again.
+     * Reads all chunks of a file while a listener checks that the reader is locked every time it is notified, and
+     * keeps the reader and listener to be verified later without reading the file again.
      *
-     * @param file                   file to be loaded.
+     * @param file                   file to be read.
      * @param maxVerticesInChunk     maximum number of vertices in a chunk.
      * @param allowDuplicateVertices true to allow duplicate vertices in a chunk.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if any error occurs.
      */
     private static List<DataChunk> readAllListened(final File file, final int maxVerticesInChunk,
@@ -2977,7 +2977,7 @@ class PLYReaderIteratorTest {
      *
      * @param chunk      chunk to be checked.
      * @param components number of color components.
-     * @param checkBlue  true to check blue component (int typed blue components are not read by the loader).
+     * @param checkBlue  true to check blue component (int typed blue components are not read by the reader).
      */
     private static void checkDefaultChunk(final DataChunk chunk, final int components,
                                           final boolean checkBlue) {
@@ -3043,7 +3043,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Provides every constructor of the loader with its expected configuration.
+     * Provides every constructor of the reader with its expected configuration.
      *
      * @return constructors.
      */
@@ -3207,7 +3207,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Provides the real ASCII and little endian files, which are loaded only once with a listener.
+     * Provides the real ASCII and little endian files, which are read only once with a listener.
      *
      * @return files.
      */
@@ -3216,7 +3216,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Provides files to be loaded along with the maximum number of vertices in a chunk to be used.
+     * Provides files to be read along with the maximum number of vertices in a chunk to be used.
      *
      * @return files and maximum number of vertices.
      */
@@ -3246,7 +3246,7 @@ class PLYReaderIteratorTest {
     /**
      * Gets the chunks of a set of files containing the same data using every storage mode.
      *
-     * @param files files to be loaded.
+     * @param files files to be read.
      * @return chunks grouped by position, containing the chunk of each storage mode.
      */
     private static List<StorageModeChunks> readChunksInEveryStorageMode(final StorageModeFiles files) {
@@ -3265,7 +3265,7 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Loads the chunks of the files containing normals.
+     * Reads the chunks of the files containing normals.
      *
      * @return chunks grouped by position, containing the ASCII chunk and the binary one.
      * @throws Exception if any error occurs.
@@ -3315,9 +3315,9 @@ class PLYReaderIteratorTest {
      * Checks that bounding boxes of chunks match the vertices of the binary chunk, are consistent among them and
      * their minimum values do not exceed their maximum ones.
      *
-     * @param ascii  chunk loaded from an ASCII file (it can differ because of the loss of precision).
-     * @param binary chunk loaded from a binary file used as a reference.
-     * @param others other chunks loaded from binary files, whose values must be exactly the same as the reference.
+     * @param ascii  chunk read from an ASCII file (it can differ because of the loss of precision).
+     * @param binary chunk read from a binary file used as a reference.
+     * @param others other chunks read from binary files, whose values must be exactly the same as the reference.
      */
     private static void assertBoundingBoxesAreConsistent(final DataChunk ascii, final DataChunk binary,
                                                          final DataChunk... others) {
@@ -3344,8 +3344,8 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Creates a listener mock that checks that the loader is locked every time it is notified.
-     * Assertion errors thrown by the checks are not caught by the loader, hence they make the test fail.
+     * Creates a listener mock that checks that the reader is locked every time it is notified.
+     * Assertion errors thrown by the checks are not caught by the reader, hence they make the test fail.
      *
      * @return listener mock.
      */
@@ -3367,9 +3367,9 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Checks that a loader is locked and does not allow to change its configuration.
+     * Checks that a reader is locked and does not allow to change its configuration.
      *
-     * @param reader loader to be checked.
+     * @param reader reader to be checked.
      */
     private static void checkLocked(final PLYReader reader) {
         assertTrue(reader.isLocked());
@@ -3387,7 +3387,7 @@ class PLYReaderIteratorTest {
      * @param ascii       ASCII file.
      * @param little      little endian file.
      * @param big         big endian file.
-     * @param maxVertices maximum number of vertices in a chunk to be used to load the files.
+     * @param maxVertices maximum number of vertices in a chunk to be used to read the files.
      */
     private record StorageModeFiles(String name, File ascii, File little, File big, int maxVertices) {
 
@@ -3398,30 +3398,30 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * All chunks loaded from files containing the same data using every storage mode.
+     * All chunks read from files containing the same data using every storage mode.
      *
-     * @param ascii  chunks loaded from the ASCII file.
-     * @param little chunks loaded from the little endian file.
-     * @param big    chunks loaded from the big endian file.
+     * @param ascii  chunks read from the ASCII file.
+     * @param little chunks read from the little endian file.
+     * @param big    chunks read from the big endian file.
      */
     private record ReadStorageModes(List<DataChunk> ascii, List<DataChunk> little, List<DataChunk> big) {
     }
 
     /**
-     * Loader and listener used to load a file once.
+     * Reader and listener used to read a file once.
      *
-     * @param reader   loader used to load the file.
-     * @param listener listener notified by the loader.
+     * @param reader   reader used to read the file.
+     * @param listener listener notified by the reader.
      */
     private record ListenedRead(PLYReader reader, GeometryReaderListener listener) {
     }
 
     /**
-     * Chunks containing the same data, loaded from files using every storage mode.
+     * Chunks containing the same data, read from files using every storage mode.
      *
-     * @param ascii  chunk loaded from the ASCII file.
-     * @param little chunk loaded from the little endian file.
-     * @param big    chunk loaded from the big endian file.
+     * @param ascii  chunk read from the ASCII file.
+     * @param little chunk read from the little endian file.
+     * @param big    chunk read from the big endian file.
      */
     private record StorageModeChunks(DataChunk ascii, DataChunk little, DataChunk big) {
 
@@ -3436,36 +3436,36 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Chunks containing the same data, loaded from an ASCII file and from a binary one.
+     * Chunks containing the same data, read from an ASCII file and from a binary one.
      *
-     * @param ascii  chunk loaded from the ASCII file.
-     * @param binary chunk loaded from the binary file.
+     * @param ascii  chunk read from the ASCII file.
+     * @param binary chunk read from the binary file.
      */
     private record BooksChunks(DataChunk ascii, DataChunk binary) {
     }
 
     /**
-     * Creates a loader using a given constructor.
+     * Creates a reader using a given constructor.
      */
     @FunctionalInterface
     private interface ReaderFactory {
 
         /**
-         * Creates a loader.
+         * Creates a reader.
          *
          * @param file     file to be provided to constructors receiving it (ignored otherwise).
          * @param listener listener to be provided to constructors receiving it (ignored otherwise).
-         * @return created loader.
+         * @return created reader.
          * @throws IOException if the file cannot be read.
          */
         PLYReader create(File file, GeometryReaderListener listener) throws IOException;
     }
 
     /**
-     * Constructor of the loader along with the configuration it is expected to produce.
+     * Constructor of the reader along with the configuration it is expected to produce.
      *
      * @param name               name of the constructor.
-     * @param factory            creates a loader using the constructor.
+     * @param factory            creates a reader using the constructor.
      * @param hasFile            true if the constructor receives a file.
      * @param hasListener        true if the constructor receives a listener.
      * @param maxVertices        expected maximum number of vertices in a chunk.
@@ -3482,10 +3482,10 @@ class PLYReaderIteratorTest {
     }
 
     /**
-     * Call to a constructor of the loader.
+     * Call to a constructor of the reader.
      *
      * @param name    name of the constructor call.
-     * @param factory creates a loader using the constructor.
+     * @param factory creates a reader using the constructor.
      */
     private record ConstructorCall(String name, ReaderFactory factory) {
 

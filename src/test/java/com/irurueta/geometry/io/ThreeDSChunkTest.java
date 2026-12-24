@@ -59,7 +59,7 @@ class ThreeDSChunkTest {
     private static final int UNAVAILABLE = -1;
 
     /**
-     * Name of the file used to test loading.
+     * Name of the file used to test reading.
      */
     private static final String FILE_NAME = "chunk.3ds";
 

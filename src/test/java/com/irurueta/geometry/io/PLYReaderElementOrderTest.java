@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests that PLY files are loaded whatever the order of their elements is, in every storage mode.
+ * Tests that PLY files are read whatever the order of their elements is, in every storage mode.
  */
 class PLYReaderElementOrderTest {
 
@@ -85,7 +85,7 @@ class PLYReaderElementOrderTest {
     private static final int[][] FACES = {{0, 1, 2}, {1, 3, 2}};
 
     /**
-     * Vertex indices of the edges of the file. Their third property is dropped by the loader.
+     * Vertex indices of the edges of the file. Their third property is dropped by the reader.
      */
     private static final int[][] EDGES = {{0, 1, 5}, {1, 3, 5}, {3, 2, 5}};
 
@@ -100,12 +100,12 @@ class PLYReaderElementOrderTest {
     private static final int[] EXPECTED_EDGE_INDICES = {0, 1, 1, 2, 2, 3};
 
     /**
-     * Coordinates of the loaded vertices.
+     * Coordinates of the vertices read.
      */
     private static final float[] EXPECTED_COORDINATES = {0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 5};
 
     /**
-     * Loaded indices.
+     * Indices read.
      */
     private static final int[] EXPECTED_INDICES = {0, 1, 2, 1, 3, 2};
 
@@ -131,7 +131,7 @@ class PLYReaderElementOrderTest {
     private Path tempDir;
 
     /**
-     * Checks that vertices and faces are the expected ones, also when the same loader loads the file again.
+     * Checks that vertices and faces are the expected ones, also when the same reader reads the file again.
      *
      * @param format   storage format.
      * @param elements elements of the file, in order.
@@ -157,7 +157,7 @@ class PLYReaderElementOrderTest {
     }
 
     /**
-     * Checks that a point cloud is loaded when unknown elements are located before the vertices.
+     * Checks that a point cloud is read when unknown elements are located before the vertices.
      *
      * @param format storage format.
      * @throws Exception if any unexpected error occurs.

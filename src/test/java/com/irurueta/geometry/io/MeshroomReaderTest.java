@@ -277,7 +277,7 @@ class MeshroomReaderTest {
     private static final double NORMALISED_Y = -0.2;
 
     /**
-     * Checks that the constructor without arguments leaves the loader without file.
+     * Checks that the constructor without arguments leaves the reader without file.
      */
     @Test
     void constructor_whenNoArguments_hasNoFile() {
@@ -839,7 +839,7 @@ class MeshroomReaderTest {
     }
 
     /**
-     * Checks that the loader can be used again after loading and that setting another file discards what was read.
+     * Checks that the reader can be used again after reading and that setting another file discards what was read.
      *
      * @param directory directory of the files.
      * @throws Exception if the test fails.
@@ -921,7 +921,7 @@ class MeshroomReaderTest {
 
     /**
      * Checks that a malformed document is a GeometryDataException with the position of the error and releases the
-     * loader.
+     * reader.
      *
      * @param directory directory of the files.
      * @throws Exception if the test fails.
@@ -1134,11 +1134,11 @@ class MeshroomReaderTest {
     }
 
     /**
-     * Reads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final MeshroomReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
@@ -1150,9 +1150,9 @@ class MeshroomReaderTest {
     }
 
     /**
-     * Reads every image of a loader.
+     * Reads every image of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return images.
      * @throws Exception if reading fails.
      */
@@ -1167,9 +1167,9 @@ class MeshroomReaderTest {
     }
 
     /**
-     * Reads every track of a loader.
+     * Reads every track of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
@@ -1210,7 +1210,7 @@ class MeshroomReaderTest {
     /**
      * Checks that every observation of the tracks reprojects its point through the images and cameras read.
      *
-     * @param reader loader of the scene.
+     * @param reader reader of the scene.
      * @param scene  scene.
      * @throws Exception if reading fails.
      */

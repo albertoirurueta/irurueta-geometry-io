@@ -26,7 +26,7 @@ import java.io.IOException;
  * Parser of a JSON mesh document, whatever its version: {@link JsonV1Parser} reads version 1 and
  * {@link JsonV2Parser} reads version 2 (see {@link JsonV2Format}).
  * <p>
- * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
+ * The document is read in the order that a reader needs: {@link #readStructure()} checks the document and finds where
  * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
  * {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time. Every violation of the format is
  * reported as a {@link GeometryDataException}. Instances are not thread safe, and the textures and materials must not

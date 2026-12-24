@@ -143,7 +143,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a loader without a file is not ready.
+     * Checks that a reader without a file is not ready.
      *
      * @throws Exception if something fails.
      */
@@ -156,7 +156,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a loader that is loading cannot load again.
+     * Checks that a reader that is reading cannot read again.
      *
      * @throws Exception if something fails.
      */
@@ -239,7 +239,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a mesh larger than the limit of vertices is returned in several chunks, and the loader keeps the
+     * Checks that a mesh larger than the limit of vertices is returned in several chunks, and the reader keeps the
      * chunks of an instance together.
      *
      * @throws Exception if something fails.
@@ -297,7 +297,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a scene without geometry ends at once, and that the loader can load again.
+     * Checks that a scene without geometry ends at once, and that the reader can read again.
      *
      * @throws Exception if something fails.
      */
@@ -339,7 +339,7 @@ class AbstractStagedReaderTest {
 
     /**
      * Checks that the materials of the groups are given to the chunks and that the materials with textures are
-     * available after loading.
+     * available after reading.
      *
      * @throws Exception if something fails.
      */
@@ -362,7 +362,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a failure while staging unlocks the loader and keeps no files.
+     * Checks that a failure while staging unlocks the reader and keeps no files.
      *
      * @throws Exception if something fails.
      */
@@ -397,7 +397,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that a failure reading the staged data deletes the files and unlocks the loader.
+     * Checks that a failure reading the staged data deletes the files and unlocks the reader.
      *
      * @throws Exception if something fails.
      */
@@ -418,7 +418,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that closing the loader deletes the temporary files.
+     * Checks that closing the reader deletes the temporary files.
      *
      * @throws Exception if something fails.
      */
@@ -440,7 +440,7 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Checks that abandoning the load deletes the temporary files and allows loading again.
+     * Checks that abandoning the reading deletes the temporary files and allows reading again.
      *
      * @throws Exception if something fails.
      */
@@ -458,11 +458,11 @@ class AbstractStagedReaderTest {
     }
 
     /**
-     * Creates a mocked loader that stages the given scene.
+     * Creates a mocked reader that stages the given scene.
      *
      * @param listener listener, or null.
      * @param scene    scene to be staged, which can be null if the test stubs {@code stage}.
-     * @return mocked loader with a file.
+     * @return mocked reader with a file.
      * @throws Exception if something fails.
      */
     private AbstractStagedReader createReader(final GeometryReaderListener listener, final StagedScene scene)

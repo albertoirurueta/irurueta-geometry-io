@@ -207,7 +207,7 @@ class XYZReaderTest {
     /**
      * Checks the getters and setters of the settings.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void setters_whenValid_storeValues() throws LockedException {
@@ -233,7 +233,7 @@ class XYZReaderTest {
     /**
      * Checks that the columns are copied.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void getColumns_whenModifiedReturnedArray_returnsCopy() throws LockedException {
@@ -260,9 +260,9 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that the settings cannot change while loading.
+     * Checks that the settings cannot change while reading.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void setters_whenLocked_throwLockedException() throws Exception {
@@ -281,7 +281,7 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that loading without a file fails.
+     * Checks that reading without a file fails.
      */
     @Test
     void read_whenNoFile_throwsNotReadyException() {
@@ -293,7 +293,7 @@ class XYZReaderTest {
      * Checks the layout of three columns.
      *
      * @param mapped true to use the mapped file access.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -319,7 +319,7 @@ class XYZReaderTest {
     /**
      * Checks the layout with intensity.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFourColumns_readsIntensity() throws Exception {
@@ -333,7 +333,7 @@ class XYZReaderTest {
     /**
      * Checks the layout with colours.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenSixWholeColumns_readsColors() throws Exception {
@@ -347,7 +347,7 @@ class XYZReaderTest {
     /**
      * Checks the layout with normals.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenSixDecimalColumns_readsNormals() throws Exception {
@@ -360,7 +360,7 @@ class XYZReaderTest {
     /**
      * Checks the PTS layout with intensity and colours.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenPtsWithCount_readsIntensityAndColors() throws Exception {
@@ -375,7 +375,7 @@ class XYZReaderTest {
     /**
      * Checks the layout with colours and normals, in both orders.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenNineColumns_readsColorsAndNormals() throws Exception {
@@ -391,7 +391,7 @@ class XYZReaderTest {
     /**
      * Checks the layout with ten columns.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenTenColumns_readsEverything() throws Exception {
@@ -405,7 +405,7 @@ class XYZReaderTest {
     /**
      * Checks that other columns are scalar attributes.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenOtherColumns_readsScalarAttributes() throws Exception {
@@ -418,7 +418,7 @@ class XYZReaderTest {
     /**
      * Checks that extra attributes can be disabled.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenExtraAttributesDisabled_readsNoAttributes() throws Exception {
@@ -433,7 +433,7 @@ class XYZReaderTest {
     /**
      * Checks explicit columns with skipped columns.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenExplicitColumnsWithSkip_usesThem() throws Exception {
@@ -449,7 +449,7 @@ class XYZReaderTest {
     /**
      * Checks that extra columns of a line are ignored with explicit columns.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenLineHasMoreColumnsThanExplicit_ignoresExtra() throws Exception {
@@ -464,7 +464,7 @@ class XYZReaderTest {
      * Checks each separator.
      *
      * @param separator separator of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @ValueSource(strings = {" ", "\t", ",", ";", "  ", " , "})
@@ -478,7 +478,7 @@ class XYZReaderTest {
     /**
      * Checks custom separators.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenCustomSeparators_readsPoints() throws Exception {
@@ -492,7 +492,7 @@ class XYZReaderTest {
     /**
      * Checks a line of names with attributes.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenNamesLine_usesNames() throws Exception {
@@ -505,9 +505,9 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that a line of names that starts with a hash is read as names and its points are loaded.
+     * Checks that a line of names that starts with a hash is read as names and its points are read.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenNamesLineStartsWithHash_readsPoints() throws Exception {
@@ -539,7 +539,7 @@ class XYZReaderTest {
     /**
      * Checks that a line of names is skipped with explicit columns.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenNamesLineAndExplicitColumns_skipsNames() throws Exception {
@@ -553,7 +553,7 @@ class XYZReaderTest {
     /**
      * Checks comments and empty lines.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenCommentsAndEmptyLines_skipsThem() throws Exception {
@@ -566,7 +566,7 @@ class XYZReaderTest {
     /**
      * Checks CRLF and CR line endings.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenCrlfAndCr_readsPoints() throws Exception {
@@ -580,7 +580,7 @@ class XYZReaderTest {
     /**
      * Checks exponents and the leading plus.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenExponentsAndPlus_parsesThem() throws Exception {
@@ -592,7 +592,7 @@ class XYZReaderTest {
     /**
      * Checks colours from 0 to 1, and that they are limited to 0 to 255.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenUnitColors_scalesColors() throws Exception {
@@ -605,9 +605,9 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that UTM coordinates are loaded with the automatic origin.
+     * Checks that UTM coordinates are read with the automatic origin.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenUtmCoordinates_subtractsAutomaticOrigin() throws Exception {
@@ -634,7 +634,7 @@ class XYZReaderTest {
     /**
      * Checks a fixed origin.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFixedOrigin_subtractsIt() throws Exception {
@@ -650,7 +650,7 @@ class XYZReaderTest {
     /**
      * Checks that the origin can be turned off.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenOriginOff_keepsCoordinates() throws Exception {
@@ -666,7 +666,7 @@ class XYZReaderTest {
     /**
      * Checks that points that are not finite are skipped.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenPointsNotFinite_skipsThem() throws Exception {
@@ -680,7 +680,7 @@ class XYZReaderTest {
     /**
      * Checks that a file where only the first point is not finite uses the first finite point for the origin.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFirstPointNotFinite_usesFirstFiniteForOrigin() throws Exception {
@@ -695,7 +695,7 @@ class XYZReaderTest {
      * Checks that a big file is split in chunks.
      *
      * @param mapped true to use the mapped file access.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -719,7 +719,7 @@ class XYZReaderTest {
     /**
      * Checks that a file with an exact multiple of the chunk size does not return an empty chunk.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenExactMultipleOfChunk_hasNoEmptyChunk() throws Exception {
@@ -733,10 +733,10 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that the loader can be loaded twice.
+     * Checks that the reader can be read twice.
      *
      * @param mapped true to use the mapped file access.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -748,7 +748,7 @@ class XYZReaderTest {
 
         final var first = drain(reader);
         if (!mapped) {
-            // like in the other loaders, the stream file access is closed once the file is fully read
+            // like in the other readers, the stream file access is closed once the file is fully read
             reader.setFile(file);
         }
         final var second = drain(reader);
@@ -763,7 +763,7 @@ class XYZReaderTest {
     /**
      * Checks that the listener is notified.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenListener_notifiesStartProgressAndEnd() throws Exception {
@@ -784,7 +784,7 @@ class XYZReaderTest {
     /**
      * Checks that asking for another chunk when there are none fails.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void next_whenNoMoreChunks_throwsNotAvailableException() throws Exception {
@@ -799,7 +799,7 @@ class XYZReaderTest {
     }
 
     /**
-     * Checks that a file without points is rejected and the loader is released.
+     * Checks that a file without points is rejected and the reader is released.
      *
      * @throws Exception if an error occurs.
      */
@@ -819,7 +819,7 @@ class XYZReaderTest {
     /**
      * Checks that a line with fewer columns reports its line number.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void next_whenLineHasFewerColumns_throwsGeometryDataExceptionWithLine() throws Exception {
@@ -836,7 +836,7 @@ class XYZReaderTest {
     /**
      * Checks that a value that is not a number reports its line number, also when it is the first line.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void next_whenValueNotNumber_throwsGeometryDataExceptionWithLine() throws Exception {
@@ -858,7 +858,7 @@ class XYZReaderTest {
     /**
      * Checks that a file with too few columns to detect a layout is rejected.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenTwoColumns_throwsGeometryDataException() throws Exception {
@@ -901,7 +901,7 @@ class XYZReaderTest {
 
     /**
      * Checks that only the first lines are examined, that the file access is left at the start and that the file can be
-     * loaded afterwards.
+     * read afterwards.
      *
      * @throws Exception if validation fails.
      */
@@ -947,13 +947,13 @@ class XYZReaderTest {
     }
 
     /**
-     * Loads a file with a new loader.
+     * Reads a file with a new reader.
      *
-     * @param file     file to be loaded.
+     * @param file     file to be read.
      * @param mapped   true to use the mapped file access.
      * @param listener unused, always null.
      * @return chunks of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private List<DataChunk> read(final File file, final boolean mapped, final GeometryReaderListener listener)
             throws Exception {
@@ -961,13 +961,13 @@ class XYZReaderTest {
     }
 
     /**
-     * Loads a file with a loader.
+     * Reads a file with a reader.
      *
-     * @param reader loader to be used.
-     * @param file   file to be loaded.
+     * @param reader reader to be used.
+     * @param file   file to be read.
      * @param mapped true to use the mapped file access.
      * @return chunks of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private List<DataChunk> read(final XYZReader reader, final File file, final boolean mapped) throws Exception {
         reader.setFileSizeLimitToKeepInMemory(mapped ? Long.MAX_VALUE : 0);
@@ -978,11 +978,11 @@ class XYZReaderTest {
     }
 
     /**
-     * Loads all the chunks of the file of a loader.
+     * Reads all the chunks of the file of a reader.
      *
-     * @param reader loader with a file.
+     * @param reader reader with a file.
      * @return chunks of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> drain(final XYZReader reader) throws Exception {
         final var iterator = reader.read();

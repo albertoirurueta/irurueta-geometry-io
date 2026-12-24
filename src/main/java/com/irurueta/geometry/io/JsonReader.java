@@ -28,7 +28,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Loads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@code JsonV2Format}) or in the
+ * Reads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@code JsonV2Format}) or in the
  * version 1 that it writes with {@link JsonWriter#VERSION_1}. The version is detected from the start of the file.
  * <p>
  * The structure of the document is read when {@link #read()} is called: textures are delivered to the listener (when
@@ -43,18 +43,18 @@ import java.util.Arrays;
  * When {@link #getMaxVerticesInChunk()} is not {@link #UNLIMITED_VERTICES}, a chunk with more vertices than the limit
  * is returned in several chunks, as {@link BinaryReader} does: its arrays are copied by blocks from the document to a
  * temporary file (so a chunk is never held in the heap, whatever its size), and a {@link ChunkSplitter} reads the
- * pieces from it. The same file is reused by every chunk, and it is deleted when the loading ends, when it fails, and
- * when {@link #close()} is called or the loading is abandoned. A chunk of a document that does not tell its number of
+ * pieces from it. The same file is reused by every chunk, and it is deleted when the reading ends, when it fails, and
+ * when {@link #close()} is called or the reading is abandoned. A chunk of a document that does not tell its number of
  * vertices before its first array (version 1) is copied before it is compared with the limit. Using a limit lower
  * than the vertices of a primitive fails with a {@link GeometryDataException}.
  * <p>
- * The loader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
+ * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
  * again afterwards.
  */
 public class JsonReader extends GeometryReader {
 
     /**
-     * Last progress notified while loading. Progress never goes back.
+     * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
 
@@ -69,7 +69,7 @@ public class JsonReader extends GeometryReader {
     private String textureRemoteId;
 
     /**
-     * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no loading has
+     * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no reading has
      * started.
      */
     private ChunkStaging staging;
@@ -88,7 +88,7 @@ public class JsonReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public JsonReader(final File f) throws IOException {
@@ -101,7 +101,7 @@ public class JsonReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     public JsonReader(final GeometryReaderListener listener) {
         super(listener);
@@ -113,8 +113,8 @@ public class JsonReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     public JsonReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -123,10 +123,10 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -134,7 +134,7 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Returns the mesh format of this loader.
+     * Returns the mesh format of this reader.
      *
      * @return {@link GeometryFormat#JSON}.
      */
@@ -164,11 +164,11 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -179,7 +179,7 @@ public class JsonReader extends GeometryReader {
         prepareReading();
         lastProgress = 0.0f;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without chunks ends at once
@@ -189,7 +189,7 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Closes the file provided to this loader, and deletes the temporary file used to divide chunks, if any.
+     * Closes the file provided to this reader, and deletes the temporary file used to divide chunks, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -223,14 +223,14 @@ public class JsonReader extends GeometryReader {
      * Gets the temporary file used to divide chunks.
      *
      * @return path of the file, or null if it does not exist, which is the case when no chunk has been divided yet,
-     * and after the loading ends, fails, is abandoned or the loader is closed.
+     * and after the reading ends, fails, is abandoned or the reader is closed.
      */
     Path getStagingPath() {
         return staging == null ? null : staging.getPath();
     }
 
     /**
-     * Abandons the loading process, if any, deleting the temporary file used to divide chunks.
+     * Abandons the reading process, if any, deleting the temporary file used to divide chunks.
      */
     @Override
     void abandonReading() {
@@ -351,7 +351,7 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, which never goes back.
+     * Notifies the listener of the progress of the reading, which never goes back.
      *
      * @param progress progress, between 0 and 1.
      */
@@ -363,7 +363,7 @@ public class JsonReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of loading the chunks of a document, one by one and in order.
+     * Reader iterator in charge of reading the chunks of a document, one by one and in order.
      */
     private class JsonReaderIterator implements DataChunkIterator {
 
@@ -415,7 +415,7 @@ public class JsonReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -425,7 +425,7 @@ public class JsonReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -439,7 +439,7 @@ public class JsonReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();

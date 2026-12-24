@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Abstract class defining the interface for file loaders.
+ * Abstract class defining the interface for file readers.
  * Specific implementations must be done for each file format to be supported.
  */
 public abstract class GeometryReader extends AbstractFileReader {
@@ -131,12 +131,12 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Creates a loader for provided file, choosing its format from the file
+     * Creates a reader for provided file, choosing its format from the file
      * content and, if the content is not recognised, from the file extension.
-     * The caller must close the returned loader once it is no longer needed.
+     * The caller must close the returned reader once it is no longer needed.
      *
-     * @param file file to be loaded.
-     * @return a loader ready to load provided file.
+     * @param file file to be read.
+     * @return a reader ready to read provided file.
      * @throws IOException           if file does not exist or an I/O error occurs.
      * @throws GeometryDataException if the file format cannot be determined.
      */
@@ -145,13 +145,13 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Creates a loader for provided file, choosing its format from the file
+     * Creates a reader for provided file, choosing its format from the file
      * content and, if the content is not recognised, from the file extension.
-     * The caller must close the returned loader once it is no longer needed.
+     * The caller must close the returned reader once it is no longer needed.
      *
-     * @param file     file to be loaded.
+     * @param file     file to be read.
      * @param listener listener to notify start, end and progress events.
-     * @return a loader ready to load provided file.
+     * @return a reader ready to read provided file.
      * @throws IOException           if file does not exist or an I/O error occurs.
      * @throws GeometryDataException if the file format cannot be determined.
      */
@@ -215,7 +215,7 @@ public abstract class GeometryReader extends AbstractFileReader {
 
     /**
      * Returns maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
+     * Once this value is exceeded when reading a file, a new chunk of data is
      * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
      * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
      *
@@ -227,7 +227,7 @@ public abstract class GeometryReader extends AbstractFileReader {
 
     /**
      * Sets maximum number of vertices allowed in a chunk.
-     * Once this value is exceeded when loading a file, a new chunk of data is
+     * Once this value is exceeded when reading a file, a new chunk of data is
      * created. See {@link #MAX_VERTICES_16_BIT_INDICES},
      * {@link #MAX_VERTICES_24_BIT_INDICES} and {@link #UNLIMITED_VERTICES}.
      *
@@ -244,16 +244,16 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Determines whether enough parameters have been set so that the loading
+     * Determines whether enough parameters have been set so that the reading
      * process can start.
      *
-     * @return True if this instance is ready to start loading a file, false
+     * @return True if this instance is ready to start reading a file, false
      * otherwise.
      */
     public abstract boolean isReady();
 
     /**
-     * Returns mesh format this instance is capable of loading.
+     * Returns mesh format this instance is capable of reading.
      *
      * @return Mesh format.
      */
@@ -261,7 +261,7 @@ public abstract class GeometryReader extends AbstractFileReader {
 
     /**
      * Determines if provided file is a valid file that can be read by this
-     * loader.
+     * reader.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -270,11 +270,11 @@ public abstract class GeometryReader extends AbstractFileReader {
     public abstract boolean isValidFile() throws LockedException, IOException;
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -284,15 +284,15 @@ public abstract class GeometryReader extends AbstractFileReader {
             throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
-     * Runs a step of the loading process (started while this loader is
-     * locked) and releases the lock if the step fails, so that this loader
+     * Runs a step of the reading process (started while this reader is
+     * locked) and releases the lock if the step fails, so that this reader
      * can be reused after a corrupted or unreadable file.
      * A premature end of data ({@link BufferUnderflowException}) is reported
      * as a {@link GeometryDataException}, since it means that file is corrupted.
      *
-     * @param operation loading step to be executed.
-     * @param <T>       type of result returned by the loading step.
-     * @return result of the loading step.
+     * @param operation reading step to be executed.
+     * @param <T>       type of result returned by the reading step.
+     * @return result of the reading step.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
@@ -312,7 +312,7 @@ public abstract class GeometryReader extends AbstractFileReader {
 
     /**
      * Reads a chunk of data while iterating a file and releases the lock of
-     * this loader if reading fails, so that this loader can be reused after a
+     * this reader if reading fails, so that this reader can be reused after a
      * corrupted or unreadable file.
      * A premature end of data ({@link BufferUnderflowException}) is reported
      * as a {@link GeometryDataException}, since it means that file is corrupted.
@@ -366,17 +366,17 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Gets the materials that declare a diffuse texture by file name in the source file, which no material loader
+     * Gets the materials that declare a diffuse texture by file name in the source file, which no material reader
      * announces (PLY and 3DS files). Writers request the image of each one.
      *
-     * @return materials of the last load that have a texture, empty by default.
+     * @return materials of the last reading that have a texture, empty by default.
      */
     List<Material> getTextureMaterials() {
         return List.of();
     }
 
     /**
-     * Checks that a file has been set and that this loader is not locked, so
+     * Checks that a file has been set and that this reader is not locked, so
      * that the file can be validated.
      *
      * @throws LockedException raised if this instance is already locked.
@@ -392,7 +392,7 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Prepares the loading process: checks that this loader is neither locked
+     * Prepares the reading process: checks that this reader is neither locked
      * nor not ready, locks it and notifies the listener.
      *
      * @throws LockedException   raised if this instance is already locked.
@@ -413,21 +413,21 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Gets the features whose invalid data was replaced by valid values while loading, which a writer reports as lost.
-     * By default, loaders do not repair data.
+     * Gets the features whose invalid data was replaced by valid values while reading, which a writer reports as lost.
+     * By default, readers do not repair data.
      *
-     * @return features repaired by the loading in progress or by the last one.
+     * @return features repaired by the reading in progress or by the last one.
      */
     Set<GeometryFeature> getRepairedFeatures() {
         return Set.of();
     }
 
     /**
-     * Indicates whether a file is read by this loader besides the main file, such as the external buffers of a glTF
-     * file. A writer must not write over it. By default, a loader reads only its main file.
+     * Indicates whether a file is read by this reader besides the main file, such as the external buffers of a glTF
+     * file. A writer must not write over it. By default, a reader reads only its main file.
      *
      * @param output file to be checked, which exists.
-     * @return true if the loader reads the file.
+     * @return true if the reader reads the file.
      * @throws IOException if files cannot be compared.
      */
     boolean readsFile(final File output) throws IOException {
@@ -435,8 +435,8 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Abandons the loading process, if any, so that this loader can be
-     * configured and the file can be loaded again from its start, although
+     * Abandons the reading process, if any, so that this reader can be
+     * configured and the file can be read again from its start, although
      * there are chunks left to read.
      */
     void abandonReading() {
@@ -449,7 +449,7 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Creates a listener that restarts the stream and unlocks this loader
+     * Creates a listener that restarts the stream and unlocks this reader
      * once an iterator finishes.
      *
      * @return listener to be set to the iterator.
@@ -459,17 +459,17 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Step of the loading process executed while this loader is locked.
+     * Step of the reading process executed while this reader is locked.
      *
-     * @param <T> type of result returned by the loading step.
+     * @param <T> type of result returned by the reading step.
      */
     @FunctionalInterface
     protected interface ReadOperation<T> {
 
         /**
-         * Executes loading step.
+         * Executes reading step.
          *
-         * @return result of the loading step.
+         * @return result of the reading step.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if file is corrupted or cannot be
          *                               interpreted.
@@ -497,20 +497,20 @@ public abstract class GeometryReader extends AbstractFileReader {
     }
 
     /**
-     * Internal listener to be notified when loading process finishes.
-     * This listener is used to free resources when loading process finishes.
+     * Internal listener to be notified when reading process finishes.
+     * This listener is used to free resources when reading process finishes.
      */
     private class RestartingIteratorListener implements DataChunkIteratorListener {
 
         /**
-         * Method to be notified when the loading process finishes.
+         * Method to be notified when the reading process finishes.
          *
-         * @param iterator iterator loading the file in chunks.
+         * @param iterator iterator reading the file in chunks.
          */
         @Override
         public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
-            // load method
+            // read method
             try {
                 // attempt restart stream to initial position
                 fileAccess.seek(0);

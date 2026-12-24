@@ -129,7 +129,7 @@ class GeometryWriterTest {
     private File tempDir;
 
     /**
-     * Loader provided to the writer.
+     * Reader provided to the writer.
      */
     private GeometryReader reader;
 
@@ -211,7 +211,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that the writer is ready with a loader and a stream.
+     * Checks that the writer is ready with a reader and a stream.
      */
     @Test
     void isReady_whenReaderAndStream_returnsTrue() {
@@ -227,7 +227,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that the writer is not ready without a loader.
+     * Checks that the writer is not ready without a reader.
      */
     @Test
     void isReady_whenNoReader_returnsFalse() {
@@ -257,7 +257,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that load start and end notifications of loaders and material loaders are ignored.
+     * Checks that read start and end notifications of readers and material readers are ignored.
      */
     @Test
     void onReadStartAndEnd_whenCalled_doNothing() {
@@ -274,7 +274,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a material loader is created for an existing material file.
+     * Checks that a material reader is created for an existing material file.
      *
      * @throws IOException if the file cannot be created.
      */
@@ -288,7 +288,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that no material loader is created when the file does not exist.
+     * Checks that no material reader is created when the file does not exist.
      */
     @Test
     void onMaterialReaderRequested_whenFileMissing_returnsNull() {
@@ -299,7 +299,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that no material loader is created when the listener provides no file.
+     * Checks that no material reader is created when the listener provides no file.
      */
     @Test
     void onMaterialReaderRequested_whenNoFileProvided_returnsNull() {
@@ -307,7 +307,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that no material loader is created without a listener.
+     * Checks that no material reader is created without a listener.
      */
     @Test
     void onMaterialReaderRequested_whenNoListener_returnsNull() {
@@ -747,7 +747,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a failure writing a remote texture is thrown after loading instead of being reported as a lost
+     * Checks that a failure writing a remote texture is thrown after reading instead of being reported as a lost
      * texture, and that no more remote textures are written.
      *
      * @throws Exception never happens.
@@ -1178,7 +1178,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a plain loader does not report cameras as lost.
+     * Checks that a plain reader does not report cameras as lost.
      *
      * @throws Exception never happens.
      */
@@ -1210,7 +1210,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a writer without loader is not ready.
+     * Checks that a writer without reader is not ready.
      */
     @Test
     void runWriting_whenNotReady_throwsNotReadyException() {
@@ -1232,7 +1232,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that the loader is not abandoned when it could not be used.
+     * Checks that the reader is not abandoned when it could not be used.
      *
      * @throws LockedException never happens.
      */
@@ -1272,7 +1272,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a loss recorded while loading is thrown after the operation and everything is unlocked.
+     * Checks that a loss recorded while reading is thrown after the operation and everything is unlocked.
      *
      * @throws LockedException never happens.
      */
@@ -1291,7 +1291,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a strict loss thrown by the operation unlocks loader and writer.
+     * Checks that a strict loss thrown by the operation unlocks reader and writer.
      *
      * @throws LockedException never happens.
      */
@@ -1323,7 +1323,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that a file that is not the one read by the loader is detected.
+     * Checks that a file that is not the one read by the reader is detected.
      *
      * @throws IOException if the file cannot be created.
      */
@@ -1336,7 +1336,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that the file read by the loader is detected.
+     * Checks that the file read by the reader is detected.
      *
      * @throws Exception if the file cannot be created.
      */
@@ -1353,7 +1353,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that by default there are no material loader, texture file nor texture names.
+     * Checks that by default there are no material reader, texture file nor texture names.
      */
     @Test
     void defaultHooks_whenNotOverridden_keepCurrentBehaviour() {
@@ -1363,7 +1363,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that materials are recorded as lost when no material loader is created.
+     * Checks that materials are recorded as lost when no material reader is created.
      */
     @Test
     void onMaterialReaderRequested_whenNoMaterialReader_recordsMaterials() {
@@ -1374,7 +1374,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that materials are not lost when a material loader is created.
+     * Checks that materials are not lost when a material reader is created.
      *
      * @throws IOException if the file cannot be created.
      */
@@ -1390,7 +1390,7 @@ class GeometryWriterTest {
     }
 
     /**
-     * Checks that the default material loader is used without listener.
+     * Checks that the default material reader is used without listener.
      *
      * @throws IOException if the file cannot be created.
      */
@@ -1734,70 +1734,70 @@ class GeometryWriterTest {
     }
 
     /**
-     * Gets the OBJ loader listener of a writer.
+     * Gets the OBJ reader listener of a writer.
      *
      * @param target writer.
-     * @return OBJ loader listener.
+     * @return OBJ reader listener.
      */
     private static OBJReaderListener objListener(final GeometryWriter target) {
         return assertInstanceOf(OBJReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the binary loader listener of a writer.
+     * Gets the binary reader listener of a writer.
      *
      * @param target writer.
-     * @return binary loader listener.
+     * @return binary reader listener.
      */
     private static BinaryReaderListener binaryListener(final GeometryWriter target) {
         return assertInstanceOf(BinaryReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the JSON loader listener of a writer.
+     * Gets the JSON reader listener of a writer.
      *
      * @param target writer.
-     * @return JSON loader listener.
+     * @return JSON reader listener.
      */
     private static JsonReaderListener jsonListener(final GeometryWriter target) {
         return assertInstanceOf(JsonReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the glTF loader listener of a writer.
+     * Gets the glTF reader listener of a writer.
      *
      * @param target writer.
-     * @return glTF loader listener.
+     * @return glTF reader listener.
      */
     private static GLTFReaderListener gltfListener(final GeometryWriter target) {
         return assertInstanceOf(GLTFReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the 3MF loader listener of a writer.
+     * Gets the 3MF reader listener of a writer.
      *
      * @param target writer.
-     * @return 3MF loader listener.
+     * @return 3MF reader listener.
      */
     private static ThreeMFReaderListener threeMFListener(final GeometryWriter target) {
         return assertInstanceOf(ThreeMFReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the USDZ loader listener of a writer.
+     * Gets the USDZ reader listener of a writer.
      *
      * @param target writer.
-     * @return USDZ loader listener.
+     * @return USDZ reader listener.
      */
     private static USDZReaderListener usdzListener(final GeometryWriter target) {
         return assertInstanceOf(USDZReaderListener.class, target.getInternalListeners());
     }
 
     /**
-     * Gets the material loader listener of a writer.
+     * Gets the material reader listener of a writer.
      *
      * @param target writer.
-     * @return material loader listener.
+     * @return material reader listener.
      */
     private static MaterialReaderListener materialListener(final GeometryWriter target) {
         return assertInstanceOf(MaterialReaderListener.class, target.getInternalListeners());
@@ -1813,10 +1813,10 @@ class GeometryWriterTest {
     }
 
     /**
-     * Creates a mocked structure-from-motion loader that returns the cameras.
+     * Creates a mocked structure-from-motion reader that returns the cameras.
      *
      * @param cameras cameras to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception never happens.
      */
     private static SfMReader sfmReaderWithCameras(final List<SfMCamera> cameras) throws Exception {
@@ -1828,7 +1828,7 @@ class GeometryWriterTest {
     /**
      * Creates a mocked writer that executes the concrete methods of the abstract class.
      *
-     * @param source         loader to be used.
+     * @param source         reader to be used.
      * @param target         stream to be used.
      * @param writerListener listener to be used.
      * @return mocked writer.

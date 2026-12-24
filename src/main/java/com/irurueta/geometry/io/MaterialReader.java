@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.util.Set;
 
 /**
- * Abstract class defining the interface for classes in charge of loading
+ * Abstract class defining the interface for classes in charge of reading
  * materials.
  */
 public abstract class MaterialReader extends AbstractFileReader {
@@ -141,20 +141,20 @@ public abstract class MaterialReader extends AbstractFileReader {
     }
 
     /**
-     * Determines whether enough parameters have been set so that the loading
+     * Determines whether enough parameters have been set so that the reading
      * process can start.
      *
-     * @return True if this instance is ready to start loading a file, false
+     * @return True if this instance is ready to start reading a file, false
      * otherwise.
      */
     public abstract boolean isReady();
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a set containing all the materials that have been
-     * loaded.
+     * read.
      *
-     * @return a set containing all the materials that have been loaded.
+     * @return a set containing all the materials that have been read.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -163,13 +163,13 @@ public abstract class MaterialReader extends AbstractFileReader {
     public abstract Set<Material> read() throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
-     * Runs a step of the loading process (started while this loader is
-     * locked) and releases the lock if the step fails, so that this loader
+     * Runs a step of the reading process (started while this reader is
+     * locked) and releases the lock if the step fails, so that this reader
      * can be reused after a corrupted or unreadable file.
      *
-     * @param operation loading step to be executed.
-     * @param <T>       type of result returned by the loading step.
-     * @return result of the loading step.
+     * @param operation reading step to be executed.
+     * @param <T>       type of result returned by the reading step.
+     * @return result of the reading step.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */

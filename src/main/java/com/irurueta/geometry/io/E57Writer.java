@@ -37,7 +37,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Writes the points of a loaded geometry into an E57 file (ASTM E2807) with one scan.
+ * Writes the points of a geometry that is read into an E57 file (ASTM E2807) with one scan.
  * <p>
  * The file is written in order and without going back: the header, the binary section of the points and the XML.
  * The fields of the scan are {@code cartesianX}, {@code cartesianY} and {@code cartesianZ} (single precision floats,
@@ -138,7 +138,7 @@ public class E57Writer extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the E57 is written.
      */
     public E57Writer(final GeometryReader reader, final File file) {
@@ -148,7 +148,7 @@ public class E57Writer extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the E57 is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -159,7 +159,7 @@ public class E57Writer extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the E57 is written.
      */
     public E57Writer(final GeometryReader reader, final OutputStream stream) {
@@ -169,7 +169,7 @@ public class E57Writer extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the E57 is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */

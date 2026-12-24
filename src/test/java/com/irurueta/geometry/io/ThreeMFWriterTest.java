@@ -815,7 +815,7 @@ class ThreeMFWriterTest {
     }
 
     /**
-     * Checks that the writer never writes over the file read by the loader.
+     * Checks that the writer never writes over the file read by the reader.
      *
      * @throws Exception if writing fails.
      */
@@ -860,7 +860,7 @@ class ThreeMFWriterTest {
     }
 
     /**
-     * Checks that the hook of the material loader gives no loader when the library does not exist.
+     * Checks that the hook of the material reader gives no reader when the library does not exist.
      *
      * @throws Exception never happens.
      */
@@ -874,7 +874,7 @@ class ThreeMFWriterTest {
     }
 
     /**
-     * Checks that the hook of the textures finds nothing for a mock loader.
+     * Checks that the hook of the textures finds nothing for a mock reader.
      */
     @Test
     void defaultTextureFile_whenReaderHasNoFile_returnsNull() {
@@ -1117,11 +1117,11 @@ class ThreeMFWriterTest {
     }
 
     /**
-     * Loads a file and matches the images that it delivers with the textures of its chunks by identifier.
+     * Reads a file and matches the images that it delivers with the textures of its chunks by identifier.
      *
      * @param file 3MF, binary or JSON file.
      * @return width in pixels of the image of each chunk, by the name of the chunk.
-     * @throws Exception if the file cannot be loaded.
+     * @throws Exception if the file cannot be read.
      */
     private static Map<String, Integer> imageWidths(final File file) throws Exception {
         final var widths = new HashMap<Integer, Integer>();
@@ -1178,10 +1178,10 @@ class ThreeMFWriterTest {
     }
 
     /**
-     * Creates a loader that returns chunks.
+     * Creates a reader that returns chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      */
     private static GeometryReader createReader(final DataChunk... chunks) {
         final var reader = mock(GeometryReader.class);

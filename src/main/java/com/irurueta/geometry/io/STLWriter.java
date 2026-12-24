@@ -54,7 +54,7 @@ import java.util.EnumSet;
  * <p>
  * ASCII files hold a solid for each run of chunks with the same name, and no colours.
  * <p>
- * If writing fails, the output is left incomplete. When writing to a file, it can not be the file read by the loader.
+ * If writing fails, the output is left incomplete. When writing to a file, it can not be the file read by the reader.
  */
 public class STLWriter extends GeometryWriter {
 
@@ -193,7 +193,7 @@ public class STLWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
     public STLWriter(final GeometryReader reader, final File file) {
@@ -204,7 +204,7 @@ public class STLWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where trans-coded data will be written to. It is truncated if it exists.
      * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
      *                 starts or finishes.
@@ -217,7 +217,7 @@ public class STLWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where trans-coded data will be written to. It is flushed but never closed.
      */
     public STLWriter(final GeometryReader reader, final OutputStream stream) {
@@ -228,7 +228,7 @@ public class STLWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where trans-coded data will be written to. It is flushed but never closed.
      * @param listener listener to be notified of progress changes, of lost features, or when transcoding process
      *                 starts or finishes.
@@ -248,7 +248,7 @@ public class STLWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates whether this writer has a loader and either a file or a stream.
+     * Indicates whether this writer has a reader and either a file or a stream.
      *
      * @return true if ready to write, false otherwise.
      */
@@ -326,16 +326,16 @@ public class STLWriter extends GeometryWriter {
     }
 
     /**
-     * Processes input file provided to loader and writes it trans-coded into the output.
+     * Processes input file provided to reader and writes it trans-coded into the output.
      * <p>
-     * If writing fails, the output is left incomplete. The loader is unlocked when this method ends, so it can be
+     * If writing fails, the output is left incomplete. The reader is unlocked when this method ends, so it can be
      * configured and used again also after a failure.
      *
-     * @throws GeometryDataException if 3D file loading fails, a chunk is inconsistent, a binary file would need more
+     * @throws GeometryDataException if 3D file reading fails, a chunk is inconsistent, a binary file would need more
      *                               than 2^32 - 1 facets, or a feature is lost and this writer is strict
      *                               ({@link LostDataException}).
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException     if this writer is not ready because either a loader or an output has not been
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if this writer is not ready because either a reader or an output has not been
      *                               provided.
      * @throws LockedException       if this writer is locked processing a file.
      */
@@ -343,7 +343,7 @@ public class STLWriter extends GeometryWriter {
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isReaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+            throw new IOException("The output file is the file read by the reader");
         }
 
         runWriting(() -> {
@@ -373,9 +373,9 @@ public class STLWriter extends GeometryWriter {
      * Gets the material library of an OBJ file from the folder of the source file when there is no listener, so
      * the materials of the source are found and reported as lost, as STL holds none of them.
      *
-     * @param sourceReader OBJ loader requesting the material library.
+     * @param sourceReader OBJ reader requesting the material library.
      * @param path         path of the material library as found in the OBJ file.
-     * @return material loader, or null if the library does not exist.
+     * @return material reader, or null if the library does not exist.
      */
     @Override
     OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
@@ -391,9 +391,9 @@ public class STLWriter extends GeometryWriter {
      * Writes an ASCII file.
      *
      * @param output destination.
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeAscii(final GeometryOutput output) throws GeometryIOException, IOException, NotReadyException,
@@ -409,9 +409,9 @@ public class STLWriter extends GeometryWriter {
      * Writes a binary file, whose facet count is patched at the end.
      *
      * @param output destination.
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeBinaryToFile(final GeometryOutput output) throws GeometryIOException, IOException,
@@ -435,9 +435,9 @@ public class STLWriter extends GeometryWriter {
      * Writes a binary file to a stream, staging the facets in a temporary file to know their count.
      *
      * @param output destination.
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeBinaryToStream(final GeometryOutput output) throws GeometryIOException, IOException,
@@ -463,12 +463,12 @@ public class STLWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes the facets of every chunk of triangles.
+     * Reads the mesh and writes the facets of every chunk of triangles.
      *
      * @param sink destination of facets.
-     * @throws GeometryIOException if loading or writing fails.
+     * @throws GeometryIOException if reading or writing fails.
      * @throws IOException         if an I/O error occurs.
-     * @throws NotReadyException   if the loader is not ready.
+     * @throws NotReadyException   if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeChunks(final FacetSink sink) throws GeometryIOException, IOException, NotReadyException,

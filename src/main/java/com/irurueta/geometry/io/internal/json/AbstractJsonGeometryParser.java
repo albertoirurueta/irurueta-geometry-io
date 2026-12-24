@@ -46,7 +46,7 @@ import java.util.Set;
  * Common part of the parsers of the JSON mesh documents ({@link JsonV1Parser} and {@link JsonV2Parser}), which read a
  * document through a {@link JsonParser}.
  * <p>
- * The document is read in the order that a loader needs: {@link #readStructure()} checks the document and finds where
+ * The document is read in the order that a reader needs: {@link #readStructure()} checks the document and finds where
  * the textures and the chunks are, {@link #readTextures(TextureHandler)} and {@link #readMaterials()} read them, and
  * {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time. What differs between versions (the keys
  * of the chunks, where the materials are and how they refer to the textures) is provided by the subclasses, and the

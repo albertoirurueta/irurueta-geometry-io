@@ -286,7 +286,7 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the points are written.
      */
     public LASWriter(final GeometryReader reader, final File file) {
@@ -296,7 +296,7 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -307,7 +307,7 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the points are written.
      */
     public LASWriter(final GeometryReader reader, final OutputStream stream) {
@@ -317,7 +317,7 @@ public class LASWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the points are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -379,12 +379,12 @@ public class LASWriter extends PointCloudWriter {
     }
 
     /**
-     * Loads the points and writes them.
+     * Reads the points and writes them.
      *
-     * @throws GeometryDataException if loading fails, writing fails, a lost feature is found and this writer is strict,
+     * @throws GeometryDataException if reading fails, writing fails, a lost feature is found and this writer is strict,
      *                               or the points cannot be written in the requested version or with the scale.
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
      * @throws LockedException       if this writer is locked processing a file.
      */
     @Override

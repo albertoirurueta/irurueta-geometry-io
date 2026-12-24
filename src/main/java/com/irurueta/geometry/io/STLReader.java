@@ -26,9 +26,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Loads 3D meshes stored in STL (stereolithography) files, in either ASCII or
+ * Reads 3D meshes stored in STL (stereolithography) files, in either ASCII or
  * binary format.
- * Data is loaded in chunks containing a limited number of vertices.
+ * Data is read in chunks containing a limited number of vertices.
  * <p>
  * Binary files can store a colour for each facet in the attribute bytes of the
  * facet, and a colour or material for the whole object in the 80 byte header
@@ -50,7 +50,7 @@ public class STLReader extends GeometryReader {
     public static final boolean DEFAULT_MERGE_VERTICES_ENABLED = false;
 
     /**
-     * Iterator in charge of loading file data in chunks.
+     * Iterator in charge of reading file data in chunks.
      */
     private STLReaderIterator readerIterator;
 
@@ -71,7 +71,7 @@ public class STLReader extends GeometryReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -84,7 +84,7 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public STLReader(final File f) throws IOException {
@@ -95,9 +95,9 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -112,8 +112,8 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public STLReader(final GeometryReaderListener listener) {
         super(listener);
@@ -122,10 +122,10 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -139,9 +139,9 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public STLReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -152,11 +152,11 @@ public class STLReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -194,7 +194,7 @@ public class STLReader extends GeometryReader {
      *
      * @param mergeVerticesEnabled true to merge identical vertices, false
      *                             otherwise.
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setMergeVerticesEnabled(final boolean mergeVerticesEnabled) throws LockedException {
         if (isLocked()) {
@@ -204,10 +204,10 @@ public class STLReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -226,14 +226,14 @@ public class STLReader extends GeometryReader {
 
     /**
      * Determines if provided file is a valid file that can be read by this
-     * loader.
+     * reader.
      * A file is valid if it is a binary STL file (its length is at least the
      * one declared by its header) or an ASCII STL file (it starts with
      * {@code solid} and is followed by a facet or the end of the solid).
      * A binary file that declares no triangles is only valid if nothing follows
      * the triangle count, because any file with zeros there would match.
      * The file access is left at the start of the file, so the file can be validated
-     * several times and loaded afterwards.
+     * several times and read afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -255,11 +255,11 @@ public class STLReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -269,7 +269,7 @@ public class STLReader extends GeometryReader {
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareReading();
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readerIterator = readReleasingLockOnFailure(
                 () -> new STLReaderIterator(this));
         readerIterator.setListener(createRestartingIteratorListener());
@@ -418,7 +418,7 @@ public class STLReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of loading file data in small chunks.
+     * Reader iterator in charge of reading file data in small chunks.
      * Usually data is divided in chunks small enough that can be directly
      * loaded by graphical layers such as OpenGL (which has a limit of 65535
      * indices when using Vertex Buffer Objects, which increase graphical
@@ -561,7 +561,7 @@ public class STLReader extends GeometryReader {
         private static final double ZERO_LENGTH_SQUARED = 1e-12;
 
         /**
-         * Reference to loader loading STL file.
+         * Reference to reader reading STL file.
          */
         private final STLReader reader;
 
@@ -634,8 +634,8 @@ public class STLReader extends GeometryReader {
         private float maxZ;
 
         /**
-         * Reference to the listener of this loader iterator. This listener will
-         * be notified when the loading process finishes so that resources can
+         * Reference to the listener of this reader iterator. This listener will
+         * be notified when the reading process finishes so that resources can
          * be freed.
          */
         private DataChunkIteratorListener listener;
@@ -769,7 +769,7 @@ public class STLReader extends GeometryReader {
         /**
          * Constructor.
          *
-         * @param reader reference to loader loading binary file.
+         * @param reader reference to reader reading binary file.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
@@ -799,17 +799,17 @@ public class STLReader extends GeometryReader {
         }
 
         /**
-         * Method to set listener of this loader iterator.
-         * This listener will be notified when the loading process finishes.
+         * Method to set listener of this reader iterator.
+         * This listener will be notified when the reading process finishes.
          *
-         * @param listener listener of this loader iterator.
+         * @param listener listener of this reader iterator.
          */
         public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -823,7 +823,7 @@ public class STLReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -842,7 +842,7 @@ public class STLReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             return readChunkReleasingLockOnFailure(this::readNextChunk);
         }
 
@@ -1182,7 +1182,7 @@ public class STLReader extends GeometryReader {
         }
 
         /**
-         * Adds data of last vertex being loaded to current chunk of data. When
+         * Adds data of last vertex being read to current chunk of data. When
          * merging vertices, a vertex with the same position and colour that is
          * already in the chunk is reused and the normal of the facet is added
          * to its normal. Otherwise a new vertex is added.
@@ -1281,7 +1281,7 @@ public class STLReader extends GeometryReader {
         }
 
         /**
-         * Adds data of last vertex being loaded to current chunk of data as a
+         * Adds data of last vertex being read to current chunk of data as a
          * new vertex.
          *
          * @throws GeometryDataException if the chunk cannot hold more vertices.
@@ -1392,7 +1392,7 @@ public class STLReader extends GeometryReader {
 
         /**
          * Trims arrays of data to reduce size of arrays to fit chunk data. This
-         * method is loaded just before copying data to chunk being returned.
+         * method is called just before copying data to chunk being returned.
          */
         private void trimArrays() {
             if (reader.mergeVerticesEnabled) {
@@ -1440,7 +1440,7 @@ public class STLReader extends GeometryReader {
         }
 
         /**
-         * Setups loader iterator. This method is called when constructing
+         * Setups reader iterator. This method is called when constructing
          * this iterator.
          *
          * @throws IOException           if an I/O error occurs.
@@ -1459,7 +1459,7 @@ public class STLReader extends GeometryReader {
                 if (fileAccess.isEndOfStream()) {
                     throw new GeometryDataException();
                 }
-                // load name of first solid and skip it if it is empty and
+                // read name of first solid and skip it if it is empty and
                 // other solids follow
                 openSolid(readNameOfCurrentLine(), true);
                 solidName = nextSolidName;

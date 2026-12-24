@@ -321,7 +321,7 @@ class GaussianSplatConversionTest {
      * Opens a PLY with its extra attributes.
      *
      * @param file file.
-     * @return loader.
+     * @return reader.
      * @throws Exception if something fails.
      */
     private static PLYReader openPly(final File file) throws Exception {
@@ -468,7 +468,7 @@ class GaussianSplatConversionTest {
          * Opens a file with the extra attributes enabled if it is a PLY.
          *
          * @param file file.
-         * @return loader.
+         * @return reader.
          * @throws Exception if something fails.
          */
         private static GeometryReader openAny(final File file) throws Exception {

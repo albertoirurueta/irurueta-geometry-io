@@ -34,7 +34,7 @@ import java.util.EnumSet;
  * Version 2 is kept to write files for old readers, and it fails with a {@link GeometryDataException} when a chunk has
  * more than {@link GeometryReader#MAX_VERTICES_16_BIT_INDICES} vertices, instead of silently truncating its indices.
  * <p>
- * The file can not be the one that the loader is reading.
+ * The file can not be the one that the reader is reading.
  */
 public class BinaryWriter extends GeometryWriter {
 
@@ -149,7 +149,7 @@ public class BinaryWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where trans-coded data will be written to. It is truncated if it exists.
      */
     public BinaryWriter(final GeometryReader reader, final File file) {
@@ -160,7 +160,7 @@ public class BinaryWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where trans-coded data will be written to. It is truncated if it exists.
      * @param listener listener to be notified of progress changes or when
      *                 transcoding process starts or finishes.
@@ -190,7 +190,7 @@ public class BinaryWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates whether this writer has a loader and a file.
+     * Indicates whether this writer has a reader and a file.
      *
      * @return true if ready to write, false otherwise.
      */
@@ -270,17 +270,17 @@ public class BinaryWriter extends GeometryWriter {
     }
 
     /**
-     * Processes input file provided to loader and writes it trans-coded into
+     * Processes input file provided to reader and writes it trans-coded into
      * the output file.
      * <p>
      * If writing fails, the file is left incomplete, and readers reject it.
-     * The loader is unlocked when this method ends, so it can be configured and
+     * The reader is unlocked when this method ends, so it can be configured and
      * used again also after a failure.
      *
-     * @throws GeometryDataException if 3D file loading fails, or a chunk cannot be stored in the version to write.
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
+     * @throws GeometryDataException if 3D file reading fails, or a chunk cannot be stored in the version to write.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
      * @throws NotReadyException     if mesh writer is not ready because either a
-     *                               loader has not been provided or an output file has not been provided.
+     *                               reader has not been provided or an output file has not been provided.
      * @throws LockedException       if this mesh writer is locked processing a file.
      */
     @Override
@@ -288,7 +288,7 @@ public class BinaryWriter extends GeometryWriter {
 
         checkCanWrite();
         if (isReaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+            throw new IOException("The output file is the file read by the reader");
         }
 
         try {
@@ -350,9 +350,9 @@ public class BinaryWriter extends GeometryWriter {
     /**
      * Writes version 3.
      *
-     * @throws GeometryIOException if loading or writing a chunk fails, or the loader is locked.
+     * @throws GeometryIOException if reading or writing a chunk fails, or the reader is locked.
      * @throws IOException        if an I/O error occurs.
-     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotReadyException  if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeVersion3() throws GeometryIOException, IOException, NotReadyException,
@@ -385,9 +385,9 @@ public class BinaryWriter extends GeometryWriter {
     /**
      * Writes version 2.
      *
-     * @throws GeometryIOException if loading fails, a chunk does not fit in version 2, or the loader is locked.
+     * @throws GeometryIOException if reading fails, a chunk does not fit in version 2, or the reader is locked.
      * @throws IOException        if an I/O error occurs.
-     * @throws NotReadyException  if the loader is not ready.
+     * @throws NotReadyException  if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeVersion2() throws GeometryIOException, IOException, NotReadyException,

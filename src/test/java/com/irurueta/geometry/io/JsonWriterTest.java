@@ -67,7 +67,7 @@ import static org.mockito.Mockito.verify;
 class JsonWriterTest {
 
     /**
-     * Value over the maximum of a colour, as loaded from an OBJ material whose colour is 1.5.
+     * Value over the maximum of a colour, as read from an OBJ material whose colour is 1.5.
      */
     private static final short OVER_RANGE = 382;
 
@@ -401,7 +401,7 @@ class JsonWriterTest {
      * @param inputFile name of the mesh file to be written.
      * @throws IOException           if an I/O error occurs.
      * @throws LockedException       if the writer is locked.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
@@ -457,7 +457,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that a writer without loader is not ready and cannot write.
+     * Checks that a writer without reader is not ready and cannot write.
      */
     @Test
     void write_whenReaderIsNull_throwsNotReadyException() {
@@ -471,7 +471,7 @@ class JsonWriterTest {
      * Checks that a material using every kind of texture map is written when a listener provides the files.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -498,7 +498,7 @@ class JsonWriterTest {
      * Checks that materials and textures are ignored when no listener is set.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -518,7 +518,7 @@ class JsonWriterTest {
      * Checks that a listener returning no material file results in the material being ignored.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -540,7 +540,7 @@ class JsonWriterTest {
      * Checks that a listener returning a material file that does not exist results in the material being ignored.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -559,7 +559,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that an invalid texture makes the material loader, and hence the writer, fail.
+     * Checks that an invalid texture makes the material reader, and hence the writer, fail.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LockedException if the writer is locked.
@@ -585,7 +585,7 @@ class JsonWriterTest {
      * Checks that a listener providing no texture file is accepted and the texture is skipped.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -610,7 +610,7 @@ class JsonWriterTest {
      * Checks that texture data coming from a binary file is dispatched to the listener.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -633,7 +633,7 @@ class JsonWriterTest {
      * Checks that a listener that does not provide files for received textures is not asked for texture data.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -654,7 +654,7 @@ class JsonWriterTest {
      * Checks that texture data is not processed when the listener returns no converted file.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -673,10 +673,10 @@ class JsonWriterTest {
 
     /**
      * Checks that a converted file that does not exist makes the embedded texture unreadable, which is reported as a
-     * loader failure.
+     * reader failure.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -698,7 +698,7 @@ class JsonWriterTest {
      * Checks that a binary mesh with textures is written when no listener is set.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -731,13 +731,13 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that the writer and its loader are unlocked after a failure that leaves chunks without reading, and that
-     * the loader loads the whole file again.
+     * Checks that the writer and its reader are unlocked after a failure that leaves chunks without reading, and that
+     * the reader reads the whole file again.
      *
-     * @param extension extension of the file to be loaded.
+     * @param extension extension of the file to be read.
      * @throws IOException           if an I/O error occurs.
      * @throws LockedException       never, as nothing is locked after the failure.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     never, as the writer is ready.
      */
     @ParameterizedTest
@@ -768,12 +768,12 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that a loader that is being used elsewhere is not unlocked, but the writer is.
+     * Checks that a reader that is being used elsewhere is not unlocked, but the writer is.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       never, as the loader is not locked when it starts loading.
-     * @throws GeometryDataException if the mesh cannot be loaded.
-     * @throws NotReadyException     never, as the loader is ready.
+     * @throws LockedException       never, as the reader is not locked when it starts reading.
+     * @throws GeometryDataException if the mesh cannot be read.
+     * @throws NotReadyException     never, as the reader is ready.
      */
     @Test
     void write_whenReaderIsLocked_keepsItLockedAndUnlocksWriter() throws IOException, LockedException,
@@ -808,7 +808,7 @@ class JsonWriterTest {
      * Checks that non finite values are replaced by the maximum float value when a custom charset is used.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -832,7 +832,7 @@ class JsonWriterTest {
      * Checks that remote urls, remote ids and embedded data are written for textures.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -862,7 +862,7 @@ class JsonWriterTest {
      * Checks that remote url and id are omitted when the listener returns no value.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -886,10 +886,10 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that a missing texture file is reported as a loader failure when embedding textures.
+     * Checks that a missing texture file is reported as a reader failure when embedding textures.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -904,7 +904,7 @@ class JsonWriterTest {
         final var writer = new JsonWriter(new OBJReader(objFile), out, listener);
         writer.setEmbedTexturedEnabled(true);
 
-        // texture cannot be read and the material loader reports it as invalid
+        // texture cannot be read and the material reader reports it as invalid
         assertThrows(GeometryDataException.class, writer::write);
         assertTrue(count(listener, ON_VALIDATE_TEXTURE) > 0);
     }
@@ -1571,7 +1571,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that a failure of the stream in version 2 unlocks the writer and its loader, and that it can be used
+     * Checks that a failure of the stream in version 2 unlocks the writer and its reader, and that it can be used
      * again.
      *
      * @throws Exception if the test setup fails.
@@ -1797,7 +1797,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Checks that the colours and the transparency of a material are limited to the range that the loader accepts.
+     * Checks that the colours and the transparency of a material are limited to the range that the reader accepts.
      *
      * @param version version to write.
      * @throws Exception if something fails.
@@ -1829,7 +1829,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Writes chunks as version 2 through a mocked loader.
+     * Writes chunks as version 2 through a mocked reader.
      *
      * @param base64 true to write arrays as base64.
      * @param chunks chunks to be written.
@@ -1908,11 +1908,11 @@ class JsonWriterTest {
     }
 
     /**
-     * Creates a mocked loader returning the given chunks.
+     * Creates a mocked reader returning the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
-     * @throws Exception if the loader cannot be stubbed.
+     * @return mocked reader.
+     * @throws Exception if the reader cannot be stubbed.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
         final var reader = mock(GeometryReader.class);
@@ -1932,10 +1932,10 @@ class JsonWriterTest {
     }
 
     /**
-     * Creates the loader matching the extension of a mesh file.
+     * Creates the reader matching the extension of a mesh file.
      *
      * @param file mesh file.
-     * @return created loader.
+     * @return created reader.
      * @throws IOException if an I/O error occurs.
      */
     private static GeometryReader createReader(final File file) throws IOException {
@@ -1950,10 +1950,10 @@ class JsonWriterTest {
     }
 
     /**
-     * Creates a JSON loader over a document.
+     * Creates a JSON reader over a document.
      *
      * @param json document.
-     * @return loader.
+     * @return reader.
      * @throws IOException if the document cannot be stored.
      */
     private JsonReader jsonReader(final String json) throws IOException {
@@ -2003,7 +2003,7 @@ class JsonWriterTest {
     }
 
     /**
-     * Writes chunks into JSON through a mocked loader.
+     * Writes chunks into JSON through a mocked reader.
      *
      * @param chunks chunks to be written.
      * @return resulting JSON text.
@@ -2184,7 +2184,7 @@ class JsonWriterTest {
      *
      * @return created binary file.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */

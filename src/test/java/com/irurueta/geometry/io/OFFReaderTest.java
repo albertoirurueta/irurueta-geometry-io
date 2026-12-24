@@ -162,7 +162,7 @@ class OFFReaderTest {
     Path folder;
 
     /**
-     * Checks that the default constructor creates a loader without file.
+     * Checks that the default constructor creates a reader without file.
      */
     @Test
     void constructor_whenNoArguments_createsNotReadyReader() {
@@ -224,7 +224,7 @@ class OFFReaderTest {
     }
 
     /**
-     * Checks that a file with the keyword is valid and that it can be loaded after validating it.
+     * Checks that a file with the keyword is valid and that it can be read after validating it.
      *
      * @throws Exception if something fails.
      */
@@ -282,7 +282,7 @@ class OFFReaderTest {
     }
 
     /**
-     * Checks that loading needs a file.
+     * Checks that reading needs a file.
      */
     @Test
     void read_whenNoFile_throwsNotReady() {
@@ -292,7 +292,7 @@ class OFFReaderTest {
     }
 
     /**
-     * Checks that a plain triangle is loaded with its indices.
+     * Checks that a plain triangle is read with its indices.
      *
      * @throws Exception if something fails.
      */
@@ -853,7 +853,7 @@ class OFFReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after a failure and does not keep temporary files.
+     * Checks that a reader can read again after a failure and does not keep temporary files.
      *
      * @throws Exception if something fails.
      */
@@ -872,7 +872,7 @@ class OFFReaderTest {
     }
 
     /**
-     * Checks that files that cannot be interpreted are a loader exception.
+     * Checks that files that cannot be interpreted are a geometry data exception.
      *
      * @param name    description of the case.
      * @param content content of the file.
@@ -957,10 +957,10 @@ class OFFReaderTest {
     }
 
     /**
-     * Writes content to a file and loads it.
+     * Writes content to a file and reads it.
      *
      * @param content content of the file.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private List<DataChunk> readContent(final String content) throws Exception {
@@ -1004,10 +1004,10 @@ class OFFReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader to load from.
-     * @return loaded chunks.
+     * @param reader reader to read from.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final OFFReader reader) throws Exception {
@@ -1020,11 +1020,11 @@ class OFFReaderTest {
     }
 
     /**
-     * Loads a file with a memory limit.
+     * Reads a file with a memory limit.
      *
-     * @param f     file to load.
+     * @param f     file to read.
      * @param limit limit to keep files in memory.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readWithLimit(final File f, final long limit) throws Exception {

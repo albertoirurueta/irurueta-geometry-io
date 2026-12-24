@@ -401,7 +401,7 @@ class OFFWriterTest {
     /**
      * Writes a mesh to a stream.
      *
-     * @param reader loader of the mesh.
+     * @param reader reader of the mesh.
      * @return written text.
      * @throws Exception if something fails.
      */
@@ -430,10 +430,10 @@ class OFFWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {

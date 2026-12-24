@@ -238,11 +238,11 @@ public final class TextureOutput {
     }
 
     /**
-     * Finds the image of a texture in the folder of the source file of a loader. The image is only returned if it is
+     * Finds the image of a texture in the folder of the source file of a reader. The image is only returned if it is
      * a file that stays inside that folder, so a mesh cannot make a writer copy other files of the disk.
      *
-     * @param reader  loader of the source mesh, or null.
-     * @param source  source file of the loader, or null if it has none.
+     * @param reader  reader of the source mesh, or null.
+     * @param source  source file of the reader, or null if it has none.
      * @param texture texture to be found.
      * @return image file, or null if not found or outside the folder of the source file.
      */

@@ -215,7 +215,7 @@ final class PLYTestFileBuilder {
     private String extraVertexType = "float";
 
     /**
-     * Names of extra vertex scalar properties, which the loader does not interpret.
+     * Names of extra vertex scalar properties, which the reader does not interpret.
      */
     private final List<String> extraVertexNames = new ArrayList<>();
 
@@ -361,7 +361,7 @@ final class PLYTestFileBuilder {
     }
 
     /**
-     * Adds scalar vertex properties that the loader does not interpret.
+     * Adds scalar vertex properties that the reader does not interpret.
      *
      * @param type  data type name.
      * @param names property names.
@@ -669,7 +669,7 @@ final class PLYTestFileBuilder {
     }
 
     /**
-     * Extra face property that the loader does not interpret, either scalar or list.
+     * Extra face property that the reader does not interpret, either scalar or list.
      *
      * @param name       property name.
      * @param lengthType data type of list length, or null for a scalar.

@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 
 /**
- * Listener for binary loaders. Besides the generic loader notifications, it allows binary loaders to request files
+ * Listener for binary readers. Besides the generic reader notifications, it allows binary readers to request files
  * where embedded textures are stored and to notify when texture data is available.
  */
 public interface BinaryReaderListener extends GeometryReaderListener {
@@ -48,8 +48,8 @@ public interface BinaryReaderListener extends GeometryReaderListener {
      * @param textureImageWidth  Texture image width in pixels.
      * @param textureImageHeight Texture image height in pixels.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process for a
-     * binary loader by raising a GeometryDataException.
+     * false otherwise. Returning false will halt the reading process for a
+     * binary reader by raising a GeometryDataException.
      * @see #onTextureReceived(BinaryReader, int, int, int)
      */
     boolean onTextureDataAvailable(BinaryReader reader, File textureFile, int textureId,

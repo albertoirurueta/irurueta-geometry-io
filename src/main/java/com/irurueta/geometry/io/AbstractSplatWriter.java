@@ -75,7 +75,7 @@ abstract class AbstractSplatWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the splats are written.
      */
     protected AbstractSplatWriter(final GeometryReader reader, final File file) {
@@ -85,7 +85,7 @@ abstract class AbstractSplatWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -97,7 +97,7 @@ abstract class AbstractSplatWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the splats are written.
      */
     protected AbstractSplatWriter(final GeometryReader reader, final OutputStream stream) {
@@ -107,7 +107,7 @@ abstract class AbstractSplatWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */

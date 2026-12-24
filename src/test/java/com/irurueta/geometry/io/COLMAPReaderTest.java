@@ -312,7 +312,7 @@ class COLMAPReaderTest {
     private static final String POINT_LINE = "1 1 2 3 10 20 30 0.5\n";
 
     /**
-     * Checks that the constructor without arguments leaves the loader without file.
+     * Checks that the constructor without arguments leaves the reader without file.
      */
     @Test
     void constructor_whenNoArguments_hasNoFile() {
@@ -408,7 +408,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks the format reported by the loader.
+     * Checks the format reported by the reader.
      */
     @Test
     void getGeometryFormat_whenCalled_returnsColmap() {
@@ -699,7 +699,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that validating while loading fails.
+     * Checks that validating while reading fails.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -807,7 +807,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that an unknown model id of a binary file is a loader exception.
+     * Checks that an unknown model id of a binary file is a geometry data exception.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -828,7 +828,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that malformed camera lines are loader exceptions.
+     * Checks that malformed camera lines are geometry data exceptions.
      *
      * @param line   line of the cameras file.
      * @param folder temporary directory.
@@ -853,7 +853,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a truncated binary cameras file is a loader exception.
+     * Checks that a truncated binary cameras file is a geometry data exception.
      *
      * @param cut    number of bytes removed from the end.
      * @param folder temporary directory.
@@ -872,7 +872,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a count that the file cannot hold is a loader exception.
+     * Checks that a count that the file cannot hold is a geometry data exception.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -960,7 +960,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that counting while loading fails, and works after the load finishes.
+     * Checks that counting while reading fails, and works after the reading finishes.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -986,7 +986,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks the points loaded from a text model.
+     * Checks the points read from a text model.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1003,7 +1003,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks the points loaded from a binary model.
+     * Checks the points read from a binary model.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1156,7 +1156,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a model without points loads no chunk and finishes the load.
+     * Checks that a model without points gives no chunk and finishes the reading.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1177,7 +1177,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that an empty binary points file loads no chunk.
+     * Checks that an empty binary points file gives no chunk.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1253,7 +1253,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after finishing.
+     * Checks that a reader can read again after finishing.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1271,7 +1271,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a truncated binary points file fails while loading, and unlocks the loader.
+     * Checks that a truncated binary points file fails while reading, and unlocks the reader.
      *
      * @param cut    number of bytes removed from the end.
      * @param folder temporary directory.
@@ -1327,7 +1327,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that malformed text points are loader exceptions, when loading and when reading tracks.
+     * Checks that malformed text points are geometry data exceptions, when reading and when reading tracks.
      *
      * @param line   line of the points file.
      * @param folder temporary directory.
@@ -1352,7 +1352,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that a track with a malformed element fails when tracks are read, while loading skips tracks.
+     * Checks that a track with a malformed element fails when tracks are read, while reading skips tracks.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1444,7 +1444,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that the loader is locked while the images are iterated and released when closed.
+     * Checks that the reader is locked while the images are iterated and released when closed.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -1498,7 +1498,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that malformed text images are loader exceptions, found when iterating.
+     * Checks that malformed text images are geometry data exceptions, found when iterating.
      *
      * @param content content of the images file.
      * @param folder  temporary directory.
@@ -1645,7 +1645,7 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Checks that the loader is locked while the tracks are iterated and released when closed.
+     * Checks that the reader is locked while the tracks are iterated and released when closed.
      *
      * @param directory temporary directory.
      * @throws Exception if the model cannot be written.
@@ -2019,11 +2019,11 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Reads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final COLMAPReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
@@ -2035,9 +2035,9 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Reads all the images of a loader.
+     * Reads all the images of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return images.
      * @throws Exception if reading fails.
      */
@@ -2052,9 +2052,9 @@ class COLMAPReaderTest {
     }
 
     /**
-     * Reads all the tracks of a loader.
+     * Reads all the tracks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
@@ -2127,7 +2127,7 @@ class COLMAPReaderTest {
     /**
      * Checks that every observation of the images reprojects exactly its 3D point.
      *
-     * @param reader loader of the model.
+     * @param reader reader of the model.
      * @param model  model.
      * @throws Exception if reading fails.
      */
@@ -2188,7 +2188,7 @@ class COLMAPReaderTest {
      * Checks the points of the chunks against the model.
      *
      * @param model  model.
-     * @param chunks chunks loaded.
+     * @param chunks chunks read.
      */
     private static void assertPoints(final Model model, final List<DataChunk> chunks) {
         var index = 0;

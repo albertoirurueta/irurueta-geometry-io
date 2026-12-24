@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 
 /**
- * Listener for JSON loaders. Besides the generic loader notifications, it allows JSON loaders to request files
+ * Listener for JSON readers. Besides the generic reader notifications, it allows JSON readers to request files
  * where embedded textures are stored, to notify when texture data is available and to notify the textures that are
  * not embedded but referenced by a remote URL or identifier.
  */
@@ -48,7 +48,7 @@ public interface JsonReaderListener extends GeometryReaderListener {
      * @param textureImageWidth  Texture image width in pixels, or -1 if it is not known.
      * @param textureImageHeight Texture image height in pixels, or -1 if it is not known.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process by raising a GeometryDataException.
+     * false otherwise. Returning false will halt the reading process by raising a GeometryDataException.
      * @see #onTextureReceived(JsonReader, int, int, int)
      */
     boolean onTextureDataAvailable(JsonReader reader, File textureFile, int textureId, int textureImageWidth,

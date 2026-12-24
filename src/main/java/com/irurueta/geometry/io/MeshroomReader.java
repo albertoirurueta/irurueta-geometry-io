@@ -38,7 +38,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Loads the Meshroom / AliceVision structure-from-motion files ({@code cameras.sfm}, {@code sfm.json} and other
+ * Reads the Meshroom / AliceVision structure-from-motion files ({@code cameras.sfm}, {@code sfm.json} and other
  * {@code .sfm} or {@code .json} files of the same layout), built on {@link JsonParser}.
  * <p>
  * The document is a JSON object with the members {@code version}, {@code views}, {@code intrinsics}, {@code poses}
@@ -353,7 +353,7 @@ public class MeshroomReader extends SfMReader {
     }
 
     /**
-     * Gets the format of the files read by this loader.
+     * Gets the format of the files read by this reader.
      *
      * @return {@link GeometryFormat#MESHROOM}.
      */
@@ -468,7 +468,7 @@ public class MeshroomReader extends SfMReader {
     }
 
     /**
-     * Starts loading the sparse points.
+     * Starts reading the sparse points.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
      * @throws LockedException       raised if this instance is locked.

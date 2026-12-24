@@ -23,8 +23,8 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Loads 3D meshes stored in DXF files (Drawing Exchange Format of AutoCAD), in their text and binary encodings. Data
- * is loaded in chunks containing a limited number of vertices.
+ * Reads 3D meshes stored in DXF files (Drawing Exchange Format of AutoCAD), in their text and binary encodings. Data
+ * is read in chunks containing a limited number of vertices.
  * <p>
  * The subset that is read (see {@link DXFEntityReader}): {@code 3DFACE}, {@code POLYLINE} polyface meshes,
  * {@code MESH} and {@code INSERT} of blocks, which are expanded with their transforms applied. Any other entity
@@ -53,7 +53,7 @@ public class DXFReader extends AbstractStagedReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -66,7 +66,7 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public DXFReader(final File f) throws IOException {
@@ -76,9 +76,9 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -92,8 +92,8 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public DXFReader(final GeometryReaderListener listener) {
         super(listener);
@@ -102,10 +102,10 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -118,9 +118,9 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public DXFReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -130,11 +130,11 @@ public class DXFReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -157,9 +157,9 @@ public class DXFReader extends AbstractStagedReader {
     }
 
     /**
-     * Determines if provided file is a valid file that can be read by this loader.
+     * Determines if provided file is a valid file that can be read by this reader.
      * A file is valid if it starts as a DXF file (see {@link DXFFormat#isDxfHead(byte[], int)}). The file access is
-     * left at the start of the file, so the file can be validated several times and loaded afterwards.
+     * left at the start of the file, so the file can be validated several times and read afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.

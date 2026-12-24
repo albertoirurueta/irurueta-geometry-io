@@ -27,7 +27,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Loads point clouds from LAS files (ASPRS LAS 1.0 to 1.4, point data record formats 0 to 10).
+ * Reads point clouds from LAS files (ASPRS LAS 1.0 to 1.4, point data record formats 0 to 10).
  * <p>
  * Every chunk has {@link PrimitiveType#POINTS}, no indices, the colours of the record formats that have them
  * (16-bit values are converted to 8 bits, see {@link LASColorDepth}) and the per point values selected with
@@ -41,7 +41,7 @@ import java.util.Set;
  * made for each value and the memory used does not depend on the number of points. Extra bytes of the records,
  * variable length records and waveform packets are skipped.
  * <p>
- * LAZ (compressed LAS) is not supported: loading it fails with a {@link GeometryDataException}.
+ * LAZ (compressed LAS) is not supported: reading it fails with a {@link GeometryDataException}.
  */
 public class LASReader extends PointCloudReader {
 
@@ -181,7 +181,7 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if the file cannot be opened.
      */
     public LASReader(final File f) throws IOException {
@@ -191,7 +191,7 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -204,7 +204,7 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading events.
+     * @param listener listener to be notified of reading events.
      */
     public LASReader(final GeometryReaderListener listener) {
         super(listener);
@@ -213,7 +213,7 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading events.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
      */
@@ -225,8 +225,8 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading events.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
      * @throws IOException if the file cannot be opened.
      */
     public LASReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -236,8 +236,8 @@ public class LASReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading events.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -262,7 +262,7 @@ public class LASReader extends PointCloudReader {
      * file does not have are ignored.
      *
      * @param attributes attributes to be read. The default is {@link #DEFAULT_ATTRIBUTES}.
-     * @throws LockedException          if this loader is locked.
+     * @throws LockedException          if this reader is locked.
      * @throws IllegalArgumentException if the set is null.
      */
     public void setAttributes(final Set<LASAttribute> attributes) throws LockedException {
@@ -288,7 +288,7 @@ public class LASReader extends PointCloudReader {
      * Sets the way 16-bit colours are converted to 8 bits.
      *
      * @param colorDepth colour depth. The default is {@link LASColorDepth#AUTO}.
-     * @throws LockedException          if this loader is locked.
+     * @throws LockedException          if this reader is locked.
      * @throws IllegalArgumentException if the value is null.
      */
     public void setColorDepth(final LASColorDepth colorDepth) throws LockedException {
@@ -302,7 +302,7 @@ public class LASReader extends PointCloudReader {
     }
 
     /**
-     * Indicates whether this loader is ready to load a file.
+     * Indicates whether this reader is ready to read a file.
      *
      * @return true if a file has been set.
      */
@@ -312,7 +312,7 @@ public class LASReader extends PointCloudReader {
     }
 
     /**
-     * Gets the format handled by this loader.
+     * Gets the format handled by this reader.
      *
      * @return {@link GeometryFormat#LAS}.
      */
@@ -324,8 +324,8 @@ public class LASReader extends PointCloudReader {
     /**
      * Indicates whether the file has a readable LAS header and is not LAZ.
      *
-     * @return true if the file can be loaded by this loader.
-     * @throws LockedException if this loader is locked.
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
      * @throws IOException     if no file has been set or an I/O error occurs.
      */
     @Override
@@ -342,10 +342,10 @@ public class LASReader extends PointCloudReader {
     }
 
     /**
-     * Starts loading the file.
+     * Starts reading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException       if this loader is locked.
+     * @throws LockedException       if this reader is locked.
      * @throws NotReadyException     if no file has been set.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file is not a valid LAS file or it is LAZ.
@@ -465,7 +465,7 @@ public class LASReader extends PointCloudReader {
         /**
          * Constructor. Reads the header, rejects LAZ and resolves the origin and the colour depth.
          *
-         * @param reader loader that creates this iterator.
+         * @param reader reader that creates this iterator.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if the file is not valid or it is LAZ.
          */

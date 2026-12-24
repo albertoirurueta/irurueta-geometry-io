@@ -317,7 +317,7 @@ class LASReaderTest {
     private Path tempDir;
 
     /**
-     * Checks the defaults of a new loader.
+     * Checks the defaults of a new reader.
      */
     @Test
     void constructor_whenDefault_hasDefaults() {
@@ -354,7 +354,7 @@ class LASReaderTest {
     /**
      * Checks that the setters store their values and reject null.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void setters_whenValid_storeValues() throws LockedException {
@@ -372,9 +372,9 @@ class LASReaderTest {
     }
 
     /**
-     * Checks that the setters fail while the loader is locked.
+     * Checks that the setters fail while the reader is locked.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void setters_whenLocked_throwLockedException() throws Exception {
@@ -391,7 +391,7 @@ class LASReaderTest {
      * Checks every record format with every attribute: coordinates, colours, bit fields and scan angles.
      *
      * @param format record format.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @MethodSource("formats")
@@ -445,7 +445,7 @@ class LASReaderTest {
     /**
      * Checks the bounding box of a chunk.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFileHasPoints_setsBoundingBox() throws Exception {
@@ -465,7 +465,7 @@ class LASReaderTest {
     /**
      * Checks that the origin is subtracted automatically from UTM coordinates.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenUtmCoordinatesAndAutomaticOrigin_subtractsOrigin() throws Exception {
@@ -483,7 +483,7 @@ class LASReaderTest {
     /**
      * Checks that a fixed origin is subtracted.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenOriginIsFixed_subtractsFixedOrigin() throws Exception {
@@ -500,7 +500,7 @@ class LASReaderTest {
     /**
      * Checks that no origin is subtracted when it is turned off.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenOriginIsNotSubtracted_keepsCoordinates() throws Exception {
@@ -517,7 +517,7 @@ class LASReaderTest {
     /**
      * Checks that AUTO takes 16-bit colours when a value exceeds 255.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenColorDepthIsAutoAndValuesAre16Bit_convertsTo8Bit() throws Exception {
@@ -531,7 +531,7 @@ class LASReaderTest {
     /**
      * Checks that AUTO does not take a file as 8-bit because its first points have no colour.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenColorDepthIsAutoAndFirstPointHasNoColor_convertsFrom16Bit() throws Exception {
@@ -548,7 +548,7 @@ class LASReaderTest {
     /**
      * Checks that AUTO takes the values as 8-bit ones when none exceeds 255.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenColorDepthIsAutoAndValuesAre8Bit_keepsValues() throws Exception {
@@ -562,7 +562,7 @@ class LASReaderTest {
     /**
      * Checks that BITS_8 keeps the values and clamps those above 255.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenColorDepthIs8Bit_clampsValues() throws Exception {
@@ -577,7 +577,7 @@ class LASReaderTest {
     /**
      * Checks that BITS_16 shifts the values even when they are small.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenColorDepthIs16Bit_shiftsValues() throws Exception {
@@ -592,7 +592,7 @@ class LASReaderTest {
     /**
      * Checks that extra bytes of the records are skipped.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenRecordsHaveExtraBytes_skipsThem() throws Exception {
@@ -614,7 +614,7 @@ class LASReaderTest {
      * Checks versions 1.0 to 1.4.
      *
      * @param minor minor version.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @ParameterizedTest
     @MethodSource("minors")
@@ -631,7 +631,7 @@ class LASReaderTest {
     /**
      * Checks a LAS 1.4 file that holds its point count in the 64-bit field.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenCountIs64Bit_readsAllPoints() throws Exception {
@@ -646,7 +646,7 @@ class LASReaderTest {
     /**
      * Checks a selection of attributes.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenAttributesAreSelected_returnsOnlySelected() throws Exception {
@@ -665,7 +665,7 @@ class LASReaderTest {
     /**
      * Checks that an empty set of attributes reads none.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenAttributesAreEmpty_returnsNoAttributes() throws Exception {
@@ -678,7 +678,7 @@ class LASReaderTest {
     /**
      * Checks that points are split in chunks and the listener is notified.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenManyPoints_returnsSeveralChunks() throws Exception {
@@ -700,9 +700,9 @@ class LASReaderTest {
     }
 
     /**
-     * Checks that a loader can load its file twice.
+     * Checks that a reader can read its file twice.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenReadTwice_returnsSameData() throws Exception {
@@ -717,7 +717,7 @@ class LASReaderTest {
     /**
      * Checks that both file accesses give the same data.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFileIsNotKeptInMemory_returnsSameData() throws Exception {
@@ -741,9 +741,9 @@ class LASReaderTest {
     }
 
     /**
-     * Checks that a file without points has no chunks and unlocks the loader.
+     * Checks that a file without points has no chunks and unlocks the reader.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void read_whenFileHasNoPoints_returnsNoChunksAndUnlocks() throws Exception {
@@ -759,7 +759,7 @@ class LASReaderTest {
     }
 
     /**
-     * Checks that a LAZ file is rejected with a clear message and the loader can be reused.
+     * Checks that a LAZ file is rejected with a clear message and the reader can be reused.
      *
      * @throws Exception if the file cannot be written.
      */
@@ -827,9 +827,9 @@ class LASReaderTest {
     }
 
     /**
-     * Checks that a readable header that is not LAZ is valid, and that the loader can load afterwards.
+     * Checks that a readable header that is not LAZ is valid, and that the reader can read afterwards.
      *
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     @Test
     void isValidFile_whenLas_returnsTrue() throws Exception {
@@ -869,11 +869,11 @@ class LASReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader to be used.
+     * @param reader reader to be used.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final LASReader reader) throws Exception {
         final var iterator = reader.read();

@@ -764,7 +764,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that a loader can load its file twice.
+     * Checks that a reader can read its file twice.
      *
      * @throws Exception if the test fails.
      */
@@ -803,7 +803,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that a corrupted data page is reported and the loader can be reused.
+     * Checks that a corrupted data page is reported and the reader can be reused.
      *
      * @throws Exception if the test fails.
      */
@@ -905,7 +905,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that validating or loading without a file fails.
+     * Checks that validating or reading without a file fails.
      */
     @Test
     void isValidFile_whenNoFile_throwsIOException() {
@@ -916,7 +916,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that a locked loader refuses changes.
+     * Checks that a locked reader refuses changes.
      *
      * @throws Exception if the test fails.
      */
@@ -932,7 +932,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that reading after closing the loader fails.
+     * Checks that reading after closing the reader fails.
      *
      * @throws Exception if the test fails.
      */
@@ -960,7 +960,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that the loader declares neither tracks nor observations, and that the tracks are empty.
+     * Checks that the reader declares neither tracks nor observations, and that the tracks are empty.
      *
      * @throws Exception if the test fails.
      */
@@ -1013,7 +1013,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that the counts need a file and an unlocked loader.
+     * Checks that the counts need a file and an unlocked reader.
      *
      * @throws Exception if the test fails.
      */
@@ -1198,7 +1198,7 @@ class E57ReaderTest {
     }
 
     /**
-     * Checks that the points are loaded as before after reading cameras and images.
+     * Checks that the points are read as before after reading cameras and images.
      *
      * @throws Exception if the test fails.
      */
@@ -1216,9 +1216,9 @@ class E57ReaderTest {
     }
 
     /**
-     * Gets the first image of a loader and closes the iterator.
+     * Gets the first image of a reader and closes the iterator.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return first image.
      * @throws Exception if reading fails.
      */
@@ -1231,7 +1231,7 @@ class E57ReaderTest {
     /**
      * Checks that a world point is projected to the pixel of the pinhole image.
      *
-     * @param reader loader with the camera.
+     * @param reader reader with the camera.
      * @param image  image.
      * @param world  world point.
      * @throws Exception if the camera cannot be read.
@@ -1332,11 +1332,11 @@ class E57ReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final E57Reader reader) throws Exception {
         final var iterator = reader.read();

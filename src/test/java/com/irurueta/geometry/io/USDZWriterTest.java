@@ -1085,7 +1085,7 @@ class USDZWriterTest {
     }
 
     /**
-     * Checks that the output is never the file of the loader.
+     * Checks that the output is never the file of the reader.
      *
      * @throws Exception if writing fails.
      */
@@ -1348,7 +1348,7 @@ class USDZWriterTest {
     /**
      * Gets the default encoding of a file name.
      *
-     * @param reader loader of the writer.
+     * @param reader reader of the writer.
      * @param name   name of the file.
      * @return encoding.
      */
@@ -1359,7 +1359,7 @@ class USDZWriterTest {
     /**
      * Gets the default packaging of a file name.
      *
-     * @param reader loader of the writer.
+     * @param reader reader of the writer.
      * @param name   name of the file.
      * @return true if it is packaged.
      */
@@ -1514,11 +1514,11 @@ class USDZWriterTest {
     }
 
     /**
-     * Loads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> chunksOf(final GeometryReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();
@@ -1530,10 +1530,10 @@ class USDZWriterTest {
     }
 
     /**
-     * Creates a loader that returns chunks.
+     * Creates a reader that returns chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      */
     private static GeometryReader createReader(final DataChunk... chunks) {
         final var reader = mock(GeometryReader.class);

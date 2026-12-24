@@ -175,7 +175,7 @@ public final class GLTFScene {
     }
 
     /**
-     * Creates the transformation of a global matrix. Used by the loaders of formats with node hierarchies.
+     * Creates the transformation of a global matrix. Used by the readers of formats with node hierarchies.
      *
      * @param matrix 16 values in column-major order.
      * @return transformation, or null if the matrix is the identity.

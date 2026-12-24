@@ -137,7 +137,7 @@ class COLLADAReaderTest {
     Path tempDir;
 
     /**
-     * Checks that the default constructor makes a loader that is not ready.
+     * Checks that the default constructor makes a reader that is not ready.
      */
     @Test
     void constructor_whenDefault_isNotReady() {
@@ -193,7 +193,7 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Checks that a COLLADA file is valid and can be loaded after being validated.
+     * Checks that a COLLADA file is valid and can be read after being validated.
      *
      * @throws Exception if something fails.
      */
@@ -236,7 +236,7 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Checks that loading without a file fails.
+     * Checks that reading without a file fails.
      */
     @Test
     void read_whenNoFile_throwsNotReadyException() {
@@ -246,7 +246,7 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Checks that units, up axis, names and texture materials are exposed once loaded, and that the coordinates are
+     * Checks that units, up axis, names and texture materials are exposed once read, and that the coordinates are
      * returned as stored.
      *
      * @throws Exception if something fails.
@@ -325,7 +325,7 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Checks that a malformed document is a {@link GeometryDataException} and leaves the loader usable.
+     * Checks that a malformed document is a {@link GeometryDataException} and leaves the reader usable.
      *
      * @throws Exception if something fails.
      */
@@ -340,7 +340,7 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Checks that the units and up axis of a new load do not keep those of a previous one.
+     * Checks that the units and up axis of a new read do not keep those of a previous one.
      *
      * @throws Exception if something fails.
      */
@@ -442,10 +442,10 @@ class COLLADAReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader with a file.
-     * @return loaded chunks.
+     * @param reader reader with a file.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final COLLADAReader reader) throws Exception {

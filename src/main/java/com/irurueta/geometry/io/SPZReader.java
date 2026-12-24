@@ -27,11 +27,11 @@ import java.nio.file.Files;
 import java.util.Arrays;
 
 /**
- * Loads Gaussian splats stored in Niantic SPZ files, versions 1 to 3 (gzip-compressed, read with
+ * Reads Gaussian splats stored in Niantic SPZ files, versions 1 to 3 (gzip-compressed, read with
  * {@code java.util.zip}). Version 4 (ZSTD) is not supported and gives a {@link GeometryDataException}.
  * <p>
- * The file is decompressed to a temporary file, which is deleted when the loading ends, fails, is abandoned or this
- * loader is closed, so memory does not grow with the number of splats. Each chunk of points has the positions, an
+ * The file is decompressed to a temporary file, which is deleted when the reading ends, fails, is abandoned or this
+ * reader is closed, so memory does not grow with the number of splats. Each chunk of points has the positions, an
  * 8-bit RGB colour (the stored colour) and the splat values with the convention of 3DGS PLY files, one attribute of
  * one component each, in the axes of a 3DGS PLY (RDF: right, down, front; SPZ stores RUB): {@code f_dc_0..2},
  * {@code f_rest_*} (all of red, then green, then blue), {@code opacity} (logit), {@code scale_0..2} (natural
@@ -160,12 +160,12 @@ public class SPZReader extends GeometryReader {
     private static final int ROTATIONS_END_BASE = 11;
 
     /**
-     * Decompressed file of the loading in progress, or null.
+     * Decompressed file of the reading in progress, or null.
      */
     private File decompressed;
 
     /**
-     * File with the arrays of the loading in progress, or null.
+     * File with the arrays of the reading in progress, or null.
      */
     private RandomAccessFile data;
 
@@ -200,7 +200,7 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if the file cannot be opened.
      */
     public SPZReader(final File f) throws IOException {
@@ -210,7 +210,7 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -223,7 +223,7 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading events.
+     * @param listener listener to be notified of reading events.
      */
     public SPZReader(final GeometryReaderListener listener) {
         super(listener);
@@ -232,7 +232,7 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading events.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
      */
@@ -244,8 +244,8 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading events.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
      * @throws IOException if the file cannot be opened.
      */
     public SPZReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -255,8 +255,8 @@ public class SPZReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading events.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -268,7 +268,7 @@ public class SPZReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether this loader is ready to load a file.
+     * Indicates whether this reader is ready to read a file.
      *
      * @return true if a file has been set.
      */
@@ -278,7 +278,7 @@ public class SPZReader extends GeometryReader {
     }
 
     /**
-     * Gets the format handled by this loader.
+     * Gets the format handled by this reader.
      *
      * @return {@link GeometryFormat#SPZ}.
      */
@@ -290,8 +290,8 @@ public class SPZReader extends GeometryReader {
     /**
      * Indicates whether the file is gzip-compressed and starts with the SPZ magic number.
      *
-     * @return true if the file can be loaded by this loader.
-     * @throws LockedException if this loader is locked.
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
      * @throws IOException     if no file has been set or an I/O error occurs.
      */
     @Override
@@ -303,28 +303,28 @@ public class SPZReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether the splats of the last loaded file are antialiased.
+     * Indicates whether the splats of the last file read are antialiased.
      *
-     * @return true if the antialiased flag of the header is set; false before loading.
+     * @return true if the antialiased flag of the header is set; false before reading.
      */
     public boolean isAntialiased() {
         return antialiased;
     }
 
     /**
-     * Gets the degree of the spherical harmonics of the last loaded file.
+     * Gets the degree of the spherical harmonics of the last file read.
      *
-     * @return degree, from 0 to 4; 0 before loading.
+     * @return degree, from 0 to 4; 0 before reading.
      */
     public int getHarmonicsDegree() {
         return harmonicsDegree;
     }
 
     /**
-     * Starts loading the file.
+     * Starts reading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException       if this loader is locked.
+     * @throws LockedException       if this reader is locked.
      * @throws NotReadyException     if no file has been set.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file is not a valid SPZ file, it is version 4 or it is truncated.
@@ -343,7 +343,7 @@ public class SPZReader extends GeometryReader {
     }
 
     /**
-     * Closes the file provided to this loader and deletes the temporary file, if any.
+     * Closes the file provided to this reader and deletes the temporary file, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -354,7 +354,7 @@ public class SPZReader extends GeometryReader {
     }
 
     /**
-     * Abandons the loading process, if any, deleting the temporary file.
+     * Abandons the reading process, if any, deleting the temporary file.
      */
     @Override
     void abandonReading() {

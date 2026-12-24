@@ -37,7 +37,7 @@ import java.util.TreeMap;
 
 /**
  * Reads the geometry of the primitives of a glTF document into {@link DataChunk} instances, either in the heap (when
- * the primitive has no more vertices than the limit of the loader) or copied by blocks to a {@link ChunkStaging} file
+ * the primitive has no more vertices than the limit of the reader) or copied by blocks to a {@link ChunkStaging} file
  * that a {@link ChunkSplitter} divides afterwards. Both ways share the code that decodes each attribute, which reads
  * blocks of the accessors with {@link GLTFAccessorReader}, so the memory used while reading does not depend on the
  * number of vertices of the primitive.

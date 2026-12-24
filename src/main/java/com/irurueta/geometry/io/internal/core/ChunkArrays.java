@@ -21,7 +21,7 @@ import com.irurueta.geometry.io.GeometryReader;
 /**
  * Computes the capacity of the buffers used to build chunks, so that they start
  * small and grow as needed. This way a very high limit of vertices per chunk
- * costs nothing when loading a small mesh.
+ * costs nothing when reading a small mesh.
  */
 public final class ChunkArrays {
 

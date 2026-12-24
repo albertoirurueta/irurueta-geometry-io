@@ -400,7 +400,7 @@ public final class JsonV2Writer {
     }
 
     /**
-     * Checks that the names of a chunk and of its extra attributes are not longer than what the loader accepts.
+     * Checks that the names of a chunk and of its extra attributes are not longer than what the reader accepts.
      *
      * @param chunk chunk to check.
      * @throws GeometryDataException if a name is too long.
@@ -417,7 +417,7 @@ public final class JsonV2Writer {
     }
 
     /**
-     * Checks that a name is not longer than what the loader accepts.
+     * Checks that a name is not longer than what the reader accepts.
      *
      * @param name name to check.
      * @param what description of the name, used in the message.

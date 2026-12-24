@@ -51,9 +51,9 @@ import java.util.Map;
  * one writes the points and puts each observation in its slot of a temporary file, and a third one writes the images
  * reading the slots in order. The time is linear and the memory is proportional to the number of images only.
  * <p>
- * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the loader added back.
+ * A source without tracks (e.g. E57) writes its points with empty tracks, with the origin of the reader added back.
  * A source whose tracks do not hold the coordinates of the points (e.g. {@link COLMAPReader}) gets them from the
- * points chunks of the loader, which keep the precision of a {@code float} relative to the origin of the loader.
+ * points chunks of the reader, which keep the precision of a {@code float} relative to the origin of the reader.
  * <p>
  * Camera models of the source that COLMAP cannot hold are converted to the closest COLMAP model, and
  * {@link GeometryFeature#LENS_DISTORTION} is reported as lost. Cameras whose size is unknown in the source (0) get
@@ -158,7 +158,7 @@ public class COLMAPWriter extends GeometryWriter {
     private static final int INITIAL_CAPACITY = 16;
 
     /**
-     * Loader of the source to be written.
+     * Reader of the source to be written.
      */
     private final SfMReader source;
 
@@ -185,7 +185,7 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param source    loader of the source to be written.
+     * @param source    reader of the source to be written.
      * @param directory directory where the model is written. It is created if it does not exist.
      */
     public COLMAPWriter(final SfMReader source, final File directory) {
@@ -197,7 +197,7 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param source    loader of the source to be written.
+     * @param source    reader of the source to be written.
      * @param directory directory where the model is written. It is created if it does not exist.
      * @param listener  listener to be notified of progress changes and lost features.
      */
@@ -280,7 +280,7 @@ public class COLMAPWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates if this writer is ready because a loader and a directory have been provided.
+     * Indicates if this writer is ready because a reader and a directory have been provided.
      *
      * @return true if ready.
      */
@@ -292,9 +292,9 @@ public class COLMAPWriter extends GeometryWriter {
     /**
      * Writes the model of the source in the directory.
      *
-     * @throws GeometryDataException if the source cannot be loaded or written, a camera has no size, or a feature is
+     * @throws GeometryDataException if the source cannot be read or written, a camera has no size, or a feature is
      *                               lost and this writer is strict ({@link LostDataException}).
-     * @throws IOException           if an I/O error occurs, or an output file is the file read by the loader.
+     * @throws IOException           if an I/O error occurs, or an output file is the file read by the reader.
      * @throws NotReadyException     if this writer is not ready.
      * @throws LockedException       if this writer is locked.
      */
@@ -478,15 +478,15 @@ public class COLMAPWriter extends GeometryWriter {
         /**
          * Writes the model.
          *
-         * @throws GeometryIOException   if loading or writing fails.
+         * @throws GeometryIOException   if reading or writing fails.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         void run() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
             for (final var name : new String[]{CAMERAS, IMAGES, POINTS}) {
                 if (isReaderFile(modelFile(name))) {
-                    throw new IOException("The output file is the file read by the loader");
+                    throw new IOException("The output file is the file read by the reader");
                 }
             }
             Files.createDirectories(directory.toPath());
@@ -528,7 +528,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException   if a camera cannot be written.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          */
         private void prepareCameras() throws GeometryIOException, IOException, NotReadyException {
             final var cameras = source.getCameras();
@@ -612,7 +612,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the images cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void scanImages() throws GeometryIOException, IOException, NotReadyException {
             try (var images = source.images()) {
@@ -665,7 +665,7 @@ public class COLMAPWriter extends GeometryWriter {
          * @return true if the coordinates must be taken from the points chunks.
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private boolean tracksNeedCoordinates() throws GeometryIOException, IOException, NotReadyException {
             try (var tracks = source.tracks()) {
@@ -674,11 +674,11 @@ public class COLMAPWriter extends GeometryWriter {
         }
 
         /**
-         * Stores the coordinates of the points from the chunks of the loader, with the origin added back.
+         * Stores the coordinates of the points from the chunks of the reader, with the origin added back.
          *
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void stageCoordinates() throws GeometryIOException, IOException, NotReadyException,
@@ -704,7 +704,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void countObservations() throws GeometryIOException, IOException, NotReadyException {
             counts = new int[imageCount];
@@ -773,7 +773,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException if the images cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void writeImages() throws GeometryIOException, IOException, NotReadyException {
             final var file = modelFile(IMAGES);
@@ -816,7 +816,7 @@ public class COLMAPWriter extends GeometryWriter {
          *
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void writePoints() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
@@ -845,7 +845,7 @@ public class COLMAPWriter extends GeometryWriter {
          * @param staged  coordinates stored apart, null if the tracks hold them.
          * @throws GeometryIOException if the tracks cannot be read.
          * @throws IOException         if an I/O error occurs.
-         * @throws NotReadyException   if the loader is not ready.
+         * @throws NotReadyException   if the reader is not ready.
          */
         private void writeTracks(final PointOutput out, final FileChannel channel, final ObservationInput staged)
                 throws GeometryIOException, IOException, NotReadyException {
@@ -890,7 +890,7 @@ public class COLMAPWriter extends GeometryWriter {
          * @param out output.
          * @throws GeometryIOException   if the points cannot be read.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         private void writeChunks(final PointOutput out) throws GeometryIOException, IOException, NotReadyException,

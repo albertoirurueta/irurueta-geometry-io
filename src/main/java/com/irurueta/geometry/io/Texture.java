@@ -44,7 +44,7 @@ public class Texture {
 
     /**
      * Indicates if texture is valid or not. A texture will be considered to be
-     * invalid when its image cannot be loaded because the file cannot be found,
+     * invalid when its image cannot be read because the file cannot be found,
      * it is corrupted or its format is not supported.
      */
     private boolean valid;
@@ -237,7 +237,7 @@ public class Texture {
 
     /**
      * Indicates if texture is valid or not. A texture will be considered to be
-     * invalid when its image cannot be loaded because the file cannot be found,
+     * invalid when its image cannot be read because the file cannot be found,
      * it is corrupted or its format is not supported.
      *
      * @return true if texture is valid, false otherwise.
@@ -248,7 +248,7 @@ public class Texture {
 
     /**
      * Specifies whether a texture is valid or not. A texture will be considered
-     * to be invalid when its image cannot be loaded because the file cannot be
+     * to be invalid when its image cannot be read because the file cannot be
      * found, it is corrupted or its format is not supported.
      *
      * @param valid whether texture is to be set as valid or not.

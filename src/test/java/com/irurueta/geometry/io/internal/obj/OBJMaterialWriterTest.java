@@ -128,7 +128,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that all the 256 values of each color component are read back exactly.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void write_whenAllColorValues_areReadBackExactly() throws Exception {
@@ -158,7 +158,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that every statement is written and read back.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void write_whenAllStatements_areReadBack() throws Exception {
@@ -211,7 +211,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that scale, offset and clamp options are written when they are not the default ones.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void write_whenTextureOptions_areReadBack() throws Exception {
@@ -256,7 +256,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that names with spaces and non-ASCII characters survive a round trip.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void write_whenNamesWithSpacesAndNonAscii_areReadBack() throws Exception {
@@ -331,7 +331,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that equal names with different contents get a suffix and are all read back.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void register_whenSameNameDifferentContent_addsSuffix() throws Exception {
@@ -355,7 +355,7 @@ class OBJMaterialWriterTest {
     /**
      * Checks that the empty material has no statements and is registered once.
      *
-     * @throws Exception if writing or loading fails.
+     * @throws Exception if writing or reading fails.
      */
     @Test
     void emptyMaterial_whenCalledTwice_returnsSameNameWithoutStatements() throws Exception {
@@ -571,11 +571,11 @@ class OBJMaterialWriterTest {
     }
 
     /**
-     * Writes the materials to a file and loads it back.
+     * Writes the materials to a file and reads it back.
      *
      * @param writer writer to be written.
-     * @return loader with the materials read.
-     * @throws Exception if writing or loading fails.
+     * @return reader with the materials read.
+     * @throws Exception if writing or reading fails.
      */
     private OBJMaterialReader reread(final OBJMaterialWriter writer) throws Exception {
         final var file = new File(tempDir.toFile(), MTL_FILE);

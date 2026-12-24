@@ -54,9 +54,9 @@ public final class StagedWriting {
      * @param stage           first step: reads the source into the temporary file.
      * @param output          second step: writes the output.
      * @param <S>             type of the summary that the first step gives to the second one.
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     public static <S> void run(final File file, final OutputStream stream, final File temporaryFolder,
@@ -116,9 +116,9 @@ public final class StagedWriting {
          *
          * @param staged temporary file.
          * @return summary of what was staged.
-         * @throws GeometryIOException   if loading fails.
+         * @throws GeometryIOException   if reading fails.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         S stage(File staged) throws GeometryIOException, IOException, NotReadyException, NotAvailableException;
@@ -140,7 +140,7 @@ public final class StagedWriting {
          * @param summary summary of what was staged.
          * @throws GeometryIOException   if reading the temporary file fails.
          * @throws IOException           if an I/O error occurs.
-         * @throws NotReadyException     if the loader is not ready.
+         * @throws NotReadyException     if the reader is not ready.
          * @throws NotAvailableException if a chunk is not available.
          */
         void write(OutputStream out, File staged, S summary)

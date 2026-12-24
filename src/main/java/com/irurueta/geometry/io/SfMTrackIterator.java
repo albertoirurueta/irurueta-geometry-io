@@ -20,7 +20,7 @@ import java.io.IOException;
 /**
  * Iterator over the tracks (3D points with their observations) of a structure-from-motion reconstruction. Tracks
  * are read one at a time from the file, so that millions of observations never stay in memory. It must be closed
- * to release the file and the loader.
+ * to release the file and the reader.
  */
 public interface SfMTrackIterator extends AutoCloseable {
 
@@ -41,7 +41,7 @@ public interface SfMTrackIterator extends AutoCloseable {
     SfMTrack next() throws GeometryDataException, IOException;
 
     /**
-     * Releases the file and unlocks the loader.
+     * Releases the file and unlocks the reader.
      *
      * @throws IOException if an I/O error occurs.
      */

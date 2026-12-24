@@ -704,7 +704,7 @@ class GLTFWriterTest {
     }
 
     /**
-     * Checks that data that was repaired while loading a glTF source is reported as lost, and fails when strict.
+     * Checks that data that was repaired while reading a glTF source is reported as lost, and fails when strict.
      *
      * @throws Exception if writing fails.
      */
@@ -1163,7 +1163,7 @@ class GLTFWriterTest {
 
     /**
      * Checks that an image that makes a GLB exceed the limit fails the writing, although the failure happens while
-     * the image is copied by a callback of the loader.
+     * the image is copied by a callback of the reader.
      *
      * @throws Exception never happens.
      */
@@ -1186,7 +1186,7 @@ class GLTFWriterTest {
     }
 
     /**
-     * Checks that the writer never writes over the file read by the loader.
+     * Checks that the writer never writes over the file read by the reader.
      *
      * @throws Exception if writing fails.
      */
@@ -1315,11 +1315,11 @@ class GLTFWriterTest {
     }
 
     /**
-     * Loads every chunk of a file.
+     * Reads every chunk of a file.
      *
      * @param file file in any format.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();
@@ -1461,10 +1461,10 @@ class GLTFWriterTest {
     }
 
     /**
-     * Creates a loader that returns chunks.
+     * Creates a reader that returns chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      */
     private static GeometryReader createReader(final DataChunk... chunks) {
         final var reader = mock(GeometryReader.class);

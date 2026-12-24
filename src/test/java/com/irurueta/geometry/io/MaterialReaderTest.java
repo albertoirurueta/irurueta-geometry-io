@@ -110,7 +110,7 @@ class MaterialReaderTest {
      * Checks that changing the file size limit while unlocked is stored.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenUnlocked_storesValue() throws IOException, LockedException {
@@ -128,7 +128,7 @@ class MaterialReaderTest {
      * Checks that changing the file size limit while locked is rejected.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenLocked_throwsLockedException() throws IOException, LockedException {
@@ -147,7 +147,7 @@ class MaterialReaderTest {
      * access type.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFile_whenPreviousFileAndLimitChanges_replacesReader() throws IOException, LockedException {

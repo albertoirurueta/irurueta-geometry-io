@@ -30,18 +30,18 @@ import java.nio.file.Files;
 import java.util.Arrays;
 
 /**
- * Loads 3D meshes, lines and point sets stored in VRML 2.0 (VRML97) and X3D files, in their three encodings: the
+ * Reads 3D meshes, lines and point sets stored in VRML 2.0 (VRML97) and X3D files, in their three encodings: the
  * classic text encoding ({@code #VRML V2.0 utf8}, {@code .wrl}, and {@code #X3D V3.3 utf8}, {@code .x3dv}) and the
  * XML encoding ({@code .x3d}). Files compressed with gzip ({@code .wrz}, or a gzipped {@code .wrl} or
  * {@code .x3d}) are decompressed to a temporary file, which is deleted afterwards, so memory does not depend on the
- * size of the file. Data is loaded in chunks containing a limited number of vertices.
+ * size of the file. Data is read in chunks containing a limited number of vertices.
  * <p>
  * The nodes that are read and how they are mapped are those of {@link X3DSceneReader}: shapes with
  * {@code IndexedFaceSet}, {@code IndexedLineSet}, {@code PointSet} and the like, with the transforms of the scene
  * applied, colours, normals, texture coordinates and the materials, including textures declared by file name.
  * <p>
  * VRML 1.0 ({@code #VRML V1.0 ascii}) and the binary encoding of X3D ({@code .x3db}) are recognised but not
- * supported: loading them throws a {@link GeometryDataException} that says so.
+ * supported: reading them throws a {@link GeometryDataException} that says so.
  */
 public class X3DReader extends AbstractStagedReader {
 
@@ -66,7 +66,7 @@ public class X3DReader extends AbstractStagedReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -79,7 +79,7 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public X3DReader(final File f) throws IOException {
@@ -89,9 +89,9 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -105,8 +105,8 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public X3DReader(final GeometryReaderListener listener) {
         super(listener);
@@ -115,10 +115,10 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -131,9 +131,9 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public X3DReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -143,11 +143,11 @@ public class X3DReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -170,11 +170,11 @@ public class X3DReader extends AbstractStagedReader {
     }
 
     /**
-     * Determines if provided file is a valid file that can be read by this loader.
+     * Determines if provided file is a valid file that can be read by this reader.
      * A file is valid if, after being decompressed when it is gzip, it starts with the header of the classic
      * encoding ({@code #VRML V2.0 utf8} or {@code #X3D Vx.y utf8}) or its XML root element is {@code X3D}. VRML 1.0
-     * and the binary encoding are recognised too, so that loading them gives a clear error. The file access is left at
-     * the start of the file, so the file can be validated several times and loaded afterwards.
+     * and the binary encoding are recognised too, so that reading them gives a clear error. The file access is left at
+     * the start of the file, so the file can be validated several times and read afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.

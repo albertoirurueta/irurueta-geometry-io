@@ -546,10 +546,10 @@ class SPLATWriterTest {
     }
 
     /**
-     * Creates a mocked loader that returns chunks.
+     * Creates a mocked reader that returns chunks.
      *
      * @param chunks chunks.
-     * @return loader.
+     * @return reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {

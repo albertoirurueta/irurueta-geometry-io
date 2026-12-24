@@ -32,7 +32,7 @@ import java.util.Set;
 
 /**
  * Copies the arrays of a chunk of a JSON document to a {@link ChunkStaging} file, by blocks and in little-endian, so
- * that a chunk with more vertices than the limit of the loader is never held in the heap. Once the chunk has been read
+ * that a chunk with more vertices than the limit of the reader is never held in the heap. Once the chunk has been read
  * it either describes the stored chunk, to be divided by a {@link ChunkSplitter}, or, when the chunk turns out to fit
  * in the limit, reads the arrays back into a {@link DataChunk}.
  * <p>

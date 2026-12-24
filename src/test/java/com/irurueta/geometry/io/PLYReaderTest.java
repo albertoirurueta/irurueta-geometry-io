@@ -80,7 +80,7 @@ class PLYReaderTest {
     private static final long EXPECTED_FILE_SIZE_LIMIT = Long.MAX_VALUE;
 
     /**
-     * Expected size of the buffer used by the loader.
+     * Expected size of the buffer used by the reader.
      */
     private static final int EXPECTED_BUFFER_SIZE = 8;
 
@@ -100,12 +100,12 @@ class PLYReaderTest {
     private static final float EXPECTED_PROGRESS_DELTA = 0.01f;
 
     /**
-     * Maximum number of vertices in a chunk used to configure loaders.
+     * Maximum number of vertices in a chunk used to configure readers.
      */
     private static final int MAX_VERTICES_IN_CHUNK = 21423;
 
     /**
-     * Maximum number of stream positions used to configure loaders.
+     * Maximum number of stream positions used to configure readers.
      */
     private static final long MAX_STREAM_POSITIONS = 500L;
 
@@ -319,7 +319,7 @@ class PLYReaderTest {
     private static final int HUGE_FACE_VERTICES = 100_000;
 
     /**
-     * Maximum time in seconds to load a file with a huge concave face. Ear clipping would need days.
+     * Maximum time in seconds to read a file with a huge concave face. Ear clipping would need days.
      */
     private static final int HUGE_FACE_SECONDS = 30;
 
@@ -338,7 +338,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks the values of the constants exposed by the loader.
+     * Checks the values of the constants exposed by the reader.
      */
     @Test
     void constants_whenAccessed_haveExpectedValues() {
@@ -370,7 +370,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a loader is ready only when constructed with a file.
+     * Checks that a reader is ready only when constructed with a file.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -384,7 +384,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader provides the PLY mesh format and is not locked.
+     * Checks that a new reader provides the PLY mesh format and is not locked.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -400,7 +400,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader only has a listener when constructed with one.
+     * Checks that a new reader only has a listener when constructed with one.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -421,7 +421,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that validating a loader constructed without a file fails.
+     * Checks that validating a reader constructed without a file fails.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -436,7 +436,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that loading a loader constructed without a file fails.
+     * Checks that reading a reader constructed without a file fails.
      *
      * @param constructor constructor being tested.
      * @throws IOException if any I/O error occurs.
@@ -481,7 +481,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader has no file.
+     * Checks that a new reader has no file.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -493,7 +493,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader is not ready.
+     * Checks that a new reader is not ready.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -505,9 +505,9 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a loader has a file once it is set.
+     * Checks that a reader has a file once it is set.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -520,9 +520,9 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a loader is ready once a file is set.
+     * Checks that a reader is ready once a file is set.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -535,7 +535,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader has no listener.
+     * Checks that a new reader has no listener.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -549,7 +549,7 @@ class PLYReaderTest {
     /**
      * Checks that the listener that has been set is returned.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -578,7 +578,7 @@ class PLYReaderTest {
     /**
      * Checks that a new maximum number of vertices in a chunk is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -618,7 +618,7 @@ class PLYReaderTest {
     /**
      * Checks that allowing duplicate vertices is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -645,7 +645,7 @@ class PLYReaderTest {
     /**
      * Checks that a new maximum number of stream positions is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -681,7 +681,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a new loader uses the default triangulation options and has no skipped faces.
+     * Checks that a new reader uses the default triangulation options and has no skipped faces.
      *
      * @throws IOException if any I/O error occurs.
      */
@@ -700,7 +700,7 @@ class PLYReaderTest {
     /**
      * Checks that disabling triangulation is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -716,7 +716,7 @@ class PLYReaderTest {
      * Checks that every triangulator method is stored.
      *
      * @param method triangulator method.
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @ParameterizedTest
@@ -745,7 +745,7 @@ class PLYReaderTest {
     /**
      * Checks that disabling continuing after a triangulation error is stored.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -758,7 +758,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that triangulation options cannot be changed while loading.
+     * Checks that triangulation options cannot be changed while reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -779,7 +779,7 @@ class PLYReaderTest {
     /**
      * Checks that a valid binary file is reported as valid.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      * @throws IOException     if any I/O error occurs.
      */
     @Test
@@ -832,7 +832,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that the listener is notified once when loading starts and once when it ends, while the loader is
+     * Checks that the listener is notified once when reading starts and once when it ends, while the reader is
      * locked.
      *
      * @throws Exception if any unexpected error occurs.
@@ -887,7 +887,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is loaded in a short time.
+     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is read in a short time.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
@@ -916,7 +916,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that generated files with header comments are valid and loadable in every storage mode.
+     * Checks that generated files with header comments are valid and readable in every storage mode.
      *
      * @param format storage format name.
      * @param dir    temporary directory.
@@ -956,7 +956,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that loading a file with invalid header fails.
+     * Checks that reading a file with invalid header fails.
      *
      * @param name   test case name.
      * @param header invalid header contents.
@@ -1008,7 +1008,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that headers truncated at the end of the stream are rejected with a loader exception.
+     * Checks that headers truncated at the end of the stream are rejected with a geometry data exception.
      *
      * @param header truncated header.
      * @param dir    temporary directory.
@@ -1056,7 +1056,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that crafted files only fail with loader exceptions when being loaded.
+     * Checks that crafted files only fail with geometry data exceptions when being read.
      *
      * @param name  test case name.
      * @param bytes file content.
@@ -1079,7 +1079,7 @@ class PLYReaderTest {
     /**
      * Checks that an ASCII file whose body ends before all declared values are
      * read is reported as a corrupted file (GeometryDataException) and that the
-     * loader is unlocked afterwards.
+     * reader is unlocked afterwards.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
@@ -1156,7 +1156,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a mesh with more vertices than the default limit is loaded in a single chunk with an unlimited
+     * Checks that a mesh with more vertices than the default limit is read in a single chunk with an unlimited
      * chunk size, having the same geometry as when it is split in chunks.
      *
      * @param limit maximum number of vertices in a chunk.
@@ -1181,7 +1181,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a small mesh is loaded in a single chunk with exact array sizes when the limit is unlimited.
+     * Checks that a small mesh is read in a single chunk with exact array sizes when the limit is unlimited.
      *
      * @param dir temporary directory.
      * @throws Exception if any unexpected error occurs.
@@ -1200,7 +1200,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a point cloud with more vertices than the default limit is loaded in a single chunk with an
+     * Checks that a point cloud with more vertices than the default limit is read in a single chunk with an
      * unlimited chunk size, having the same points as when it is split in chunks.
      *
      * @param dir temporary directory.
@@ -1401,7 +1401,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a file whose edges have no valid vertex properties is rejected, and that the loader is not left
+     * Checks that a file whose edges have no valid vertex properties is rejected, and that the reader is not left
      * locked.
      *
      * @param properties properties of the edge element.
@@ -2172,12 +2172,12 @@ class PLYReaderTest {
     }
 
     /**
-     * Loads all chunks of a file reading the colors of faces.
+     * Reads all chunks of a file reading the colors of faces.
      *
-     * @param file       file to be loaded.
+     * @param file       file to be read.
      * @param limit      maximum number of vertices in a chunk.
      * @param duplicates true to allow duplicate vertices in a chunk.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if any unexpected error occurs.
      */
     private static List<DataChunk> readFaceColorChunks(final File file, final int limit, final boolean duplicates)
@@ -2195,11 +2195,11 @@ class PLYReaderTest {
     }
 
     /**
-     * Loads all chunks of a file.
+     * Reads all chunks of a file.
      *
-     * @param file  file to be loaded.
+     * @param file  file to be read.
      * @param limit maximum number of vertices in a chunk.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if any unexpected error occurs.
      */
     private static List<DataChunk> readChunks(final File file, final int limit) throws Exception {
@@ -2238,9 +2238,9 @@ class PLYReaderTest {
     }
 
     /**
-     * Loads a file and iterates over all its chunks.
+     * Reads a file and iterates over all its chunks.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @throws Exception if any error occurs.
      */
     private static void consume(final PLYReader reader) throws Exception {
@@ -2405,7 +2405,7 @@ class PLYReaderTest {
     }
 
     /**
-     * Provides every constructor of the loader with its expected configuration.
+     * Provides every constructor of the reader with its expected configuration.
      *
      * @return constructors.
      */
@@ -2535,8 +2535,8 @@ class PLYReaderTest {
     }
 
     /**
-     * Creates a listener mock that checks that the loader is locked every time it is notified.
-     * Assertion errors thrown by the checks are not caught by the loader, hence they make the test fail.
+     * Creates a listener mock that checks that the reader is locked every time it is notified.
+     * Assertion errors thrown by the checks are not caught by the reader, hence they make the test fail.
      *
      * @return listener mock.
      */
@@ -2558,9 +2558,9 @@ class PLYReaderTest {
     }
 
     /**
-     * Checks that a loader is locked and does not allow to change its configuration.
+     * Checks that a reader is locked and does not allow to change its configuration.
      *
-     * @param reader loader to be checked.
+     * @param reader reader to be checked.
      */
     private static void checkLocked(final PLYReader reader) {
         assertTrue(reader.isLocked());
@@ -2575,27 +2575,27 @@ class PLYReaderTest {
     }
 
     /**
-     * Creates a loader using a given constructor.
+     * Creates a reader using a given constructor.
      */
     @FunctionalInterface
     private interface ReaderFactory {
 
         /**
-         * Creates a loader.
+         * Creates a reader.
          *
          * @param file     file to be provided to constructors receiving it (ignored otherwise).
          * @param listener listener to be provided to constructors receiving it (ignored otherwise).
-         * @return created loader.
+         * @return created reader.
          * @throws IOException if the file cannot be read.
          */
         PLYReader create(File file, GeometryReaderListener listener) throws IOException;
     }
 
     /**
-     * Constructor of the loader along with the configuration it is expected to produce.
+     * Constructor of the reader along with the configuration it is expected to produce.
      *
      * @param name               name of the constructor.
-     * @param factory            creates a loader using the constructor.
+     * @param factory            creates a reader using the constructor.
      * @param hasFile            true if the constructor receives a file.
      * @param hasListener        true if the constructor receives a listener.
      * @param maxVertices        expected maximum number of vertices in a chunk.
@@ -2612,10 +2612,10 @@ class PLYReaderTest {
     }
 
     /**
-     * Call to a constructor of the loader.
+     * Call to a constructor of the reader.
      *
      * @param name    name of the constructor call.
-     * @param factory creates a loader using the constructor.
+     * @param factory creates a reader using the constructor.
      */
     private record ConstructorCall(String name, ReaderFactory factory) {
 

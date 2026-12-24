@@ -135,7 +135,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that a failure while reading cameras unlocks the loader.
+     * Checks that a failure while reading cameras unlocks the reader.
      *
      * @throws Exception never happens.
      */
@@ -166,7 +166,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that a loader without file is not ready.
+     * Checks that a reader without file is not ready.
      *
      * @throws Exception never happens.
      */
@@ -182,7 +182,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that the loader is locked while the images iterator is open and released by closing it.
+     * Checks that the reader is locked while the images iterator is open and released by closing it.
      *
      * @throws Exception never happens.
      */
@@ -209,7 +209,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that the loader is locked while the tracks iterator is open and released by closing it.
+     * Checks that the reader is locked while the tracks iterator is open and released by closing it.
      *
      * @throws Exception never happens.
      */
@@ -234,7 +234,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that the loader is unlocked even if closing the wrapped iterator fails.
+     * Checks that the reader is unlocked even if closing the wrapped iterator fails.
      *
      * @throws Exception never happens.
      */
@@ -252,7 +252,7 @@ class SfMReaderTest {
     }
 
     /**
-     * Checks that a failure while opening iterators unlocks the loader.
+     * Checks that a failure while opening iterators unlocks the reader.
      *
      * @throws Exception never happens.
      */
@@ -269,9 +269,9 @@ class SfMReaderTest {
     }
 
     /**
-     * Creates a loader whose hooks return two cameras.
+     * Creates a reader whose hooks return two cameras.
      *
-     * @return loader.
+     * @return reader.
      * @throws Exception never happens.
      */
     private static SfMReader createReader() throws Exception {

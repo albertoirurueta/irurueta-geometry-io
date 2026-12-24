@@ -274,7 +274,7 @@ public class MappedFileAccess extends AbstractFileAccess {
      */
     @Override
     public boolean isEndOfStream() throws IOException {
-        // loaders call this method after reading each value, so the length of
+        // readers call this method after reading each value, so the length of
         // the file is not requested to the operating system when it is constant
         return getPosition() >= (readOnly ? mappedLength : randomAccessFile.length());
     }

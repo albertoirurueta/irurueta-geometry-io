@@ -180,7 +180,7 @@ public class SPZWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the splats are written.
      */
     public SPZWriter(final GeometryReader reader, final File file) {
@@ -190,7 +190,7 @@ public class SPZWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -201,7 +201,7 @@ public class SPZWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the splats are written.
      */
     public SPZWriter(final GeometryReader reader, final OutputStream stream) {
@@ -211,7 +211,7 @@ public class SPZWriter extends AbstractSplatWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the splats are written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -268,13 +268,13 @@ public class SPZWriter extends AbstractSplatWriter {
     }
 
     /**
-     * Loads the splats and writes them. The temporary files of the arrays are deleted when writing ends, also after a
+     * Reads the splats and writes them. The temporary files of the arrays are deleted when writing ends, also after a
      * failure.
      *
-     * @throws GeometryDataException if loading fails, there are more than 2^31 - 1 splats, writing fails or a lost
+     * @throws GeometryDataException if reading fails, there are more than 2^31 - 1 splats, writing fails or a lost
      *                               feature is found and this writer is strict.
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
      * @throws LockedException       if this writer is locked processing a file.
      */
     @Override

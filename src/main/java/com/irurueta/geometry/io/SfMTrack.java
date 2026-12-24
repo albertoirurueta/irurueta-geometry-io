@@ -25,7 +25,7 @@ import java.util.Arrays;
  * that image (-1 when the format has none) and the pixel coordinates of the observation (NaN when the format does
  * not store them). Pixel coordinates follow the convention of {@link SfMImage}. Arrays are kept by reference.
  * <p>
- * {@link #hasCoordinates()} is false when the loader that produced the track does not read the coordinates of the
+ * {@link #hasCoordinates()} is false when the reader that produced the track does not read the coordinates of the
  * point.
  */
 public final class SfMTrack {

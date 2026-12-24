@@ -16,29 +16,29 @@
 package com.irurueta.geometry.io;
 
 /**
- * Interface of listener in charge of notifying when the loading starts, ends
- * or to notify loading progress.
+ * Interface of listener in charge of notifying when the reading starts, ends
+ * or to notify reading progress.
  */
 public interface GeometryReaderListener {
     /**
      * This method is called when a GeometryReader starts decoding a file.
      *
-     * @param reader Loader decoding a file.
+     * @param reader Reader decoding a file.
      */
     void onReadStart(GeometryReader reader);
 
     /**
      * This method is called when a GeometryReader ends decoding a file.
      *
-     * @param reader Loader decoding a file.
+     * @param reader Reader decoding a file.
      */
     void onReadEnd(GeometryReader reader);
 
     /**
      * This method is called each time a substantial amount of the file is
-     * loaded.
+     * read.
      *
-     * @param reader   Loader decoding a file.
+     * @param reader   Reader decoding a file.
      * @param progress Amount of progress that has been decoded. Progress is
      *                 within the range 0.0 and 1.0.
      */

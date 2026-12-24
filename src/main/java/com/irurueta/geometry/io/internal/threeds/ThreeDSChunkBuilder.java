@@ -52,7 +52,7 @@ public final class ThreeDSChunkBuilder {
     private static final int TEX_COORDS = 2;
 
     /**
-     * Load factor denominator: the hash table has at least this many slots for each vertex.
+     * Read factor denominator: the hash table has at least this many slots for each vertex.
      */
     private static final int TABLE_FACTOR = 2;
 

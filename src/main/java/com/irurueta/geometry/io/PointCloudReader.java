@@ -19,11 +19,11 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Base class of the loaders of point cloud formats (XYZ, PCD, E57 and LAS).
+ * Base class of the readers of point cloud formats (XYZ, PCD, E57 and LAS).
  * <p>
  * Point clouds often hold {@code double} coordinates with large values (e.g. UTM coordinates of
  * 4 500 000 m), while {@link DataChunk} holds {@code float} coordinates, which only resolve about 0.5 m there.
- * To keep the precision, loaders subtract a {@code double} origin before converting coordinates to {@code float}
+ * To keep the precision, readers subtract a {@code double} origin before converting coordinates to {@code float}
  * and make it available through {@link #getOrigin()}.
  * <p>
  * By default the origin is automatic: for each axis it is 0 when the magnitude of the coordinate of the first
@@ -77,17 +77,17 @@ public abstract class PointCloudReader extends GeometryReader {
     private double fixedOriginZ;
 
     /**
-     * X coordinate of the origin resolved for the last load.
+     * X coordinate of the origin resolved for the last reading.
      */
     private double originX;
 
     /**
-     * Y coordinate of the origin resolved for the last load.
+     * Y coordinate of the origin resolved for the last reading.
      */
     private double originY;
 
     /**
-     * Z coordinate of the origin resolved for the last load.
+     * Z coordinate of the origin resolved for the last reading.
      */
     private double originZ;
 
@@ -197,7 +197,7 @@ public abstract class PointCloudReader extends GeometryReader {
     }
 
     /**
-     * Gets the origin subtracted from the coordinates of the last load. Its value is zeros until the first chunk
+     * Gets the origin subtracted from the coordinates of the last reading. Its value is zeros until the first chunk
      * is returned and when no origin is subtracted.
      *
      * @return a copy of the origin as an array with X, Y and Z.
@@ -207,7 +207,7 @@ public abstract class PointCloudReader extends GeometryReader {
     }
 
     /**
-     * Resolves the origin of the load from the coordinates of the first point: zeros when no origin is
+     * Resolves the origin of the reading from the coordinates of the first point: zeros when no origin is
      * subtracted, the fixed origin if set, otherwise for each axis 0 when the magnitude of the coordinate is
      * below {@link #ORIGIN_THRESHOLD} or the coordinate rounded down to a whole number.
      *

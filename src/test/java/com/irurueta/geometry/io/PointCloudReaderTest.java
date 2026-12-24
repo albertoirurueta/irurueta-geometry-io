@@ -149,7 +149,7 @@ class PointCloudReaderTest {
     /**
      * Checks that subtraction can be disabled.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void setOriginSubtracted_whenUnlocked_updatesValue() throws LockedException {
@@ -175,7 +175,7 @@ class PointCloudReaderTest {
     /**
      * Checks that an origin can be fixed.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void setOrigin_whenUnlocked_fixesOrigin() throws LockedException {
@@ -221,7 +221,7 @@ class PointCloudReaderTest {
     /**
      * Checks that clearing the origin goes back to automatic.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void clearOrigin_whenFixed_goesBackToAutomatic() throws LockedException {
@@ -238,7 +238,7 @@ class PointCloudReaderTest {
     /**
      * Checks that the origin cannot be cleared while locked.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void clearOrigin_whenLocked_throwsLockedException() throws LockedException {
@@ -306,7 +306,7 @@ class PointCloudReaderTest {
     /**
      * Checks that no origin is used when subtraction is disabled, even if one is fixed.
      *
-     * @throws LockedException if the loader is locked.
+     * @throws LockedException if the reader is locked.
      */
     @Test
     void resolveOrigin_whenNotSubtracted_originIsZero() throws LockedException {
@@ -337,7 +337,7 @@ class PointCloudReaderTest {
     /**
      * Creates a mock that executes the concrete methods of the abstract class.
      *
-     * @return mocked loader.
+     * @return mocked reader.
      */
     private static PointCloudReader createReader() {
         return mock(PointCloudReader.class, withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));

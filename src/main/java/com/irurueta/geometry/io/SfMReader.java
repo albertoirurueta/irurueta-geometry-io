@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Base class of the loaders of structure-from-motion (SfM) reconstructions: COLMAP, NVM, Bundler, Meshroom and the
+ * Base class of the readers of structure-from-motion (SfM) reconstructions: COLMAP, NVM, Bundler, Meshroom and the
  * images of E57 files.
  * <p>
  * A reconstruction holds cameras, images with their poses and 2D observations, and a sparse cloud of 3D points
@@ -34,7 +34,7 @@ import java.util.Map;
  * Memory rule: the cameras are a short list that is read once and kept in memory ({@link #getCameras()}), while
  * images and tracks can hold millions of observations and are therefore streamed, one at a time, through
  * {@link #images()} and {@link #tracks()}. Each iterator opens its own file access over the file, so it can be used
- * while {@link #read()} is not running. This loader is locked while an iterator is open, and closing the iterator
+ * while {@link #read()} is not running. This reader is locked while an iterator is open, and closing the iterator
  * releases it.
  * <p>
  * This class is needed because {@code irurueta-geometry} has no reader of SfM reconstructions: it only provides
@@ -183,7 +183,7 @@ public abstract class SfMReader extends PointCloudReader {
     public abstract long getPointCount() throws LockedException, NotReadyException, IOException, GeometryDataException;
 
     /**
-     * Opens an iterator over the images. This loader remains locked until the iterator is closed.
+     * Opens an iterator over the images. This reader remains locked until the iterator is closed.
      *
      * @return iterator over the images, which must be closed.
      * @throws LockedException       raised if this instance is locked.
@@ -204,7 +204,7 @@ public abstract class SfMReader extends PointCloudReader {
     }
 
     /**
-     * Opens an iterator over the tracks of the sparse points. This loader remains locked until the iterator is
+     * Opens an iterator over the tracks of the sparse points. This reader remains locked until the iterator is
      * closed.
      *
      * @return iterator over the tracks, which must be closed.
@@ -241,7 +241,7 @@ public abstract class SfMReader extends PointCloudReader {
     public abstract boolean hasTracks();
 
     /**
-     * Reads the cameras from the file. It is called once, while this loader is locked.
+     * Reads the cameras from the file. It is called once, while this reader is locked.
      *
      * @return cameras of the file.
      * @throws IOException           if an I/O error occurs.
@@ -250,7 +250,7 @@ public abstract class SfMReader extends PointCloudReader {
     protected abstract List<SfMCamera> readCameras() throws IOException, GeometryDataException;
 
     /**
-     * Opens an iterator over the images, using its own file access over the file. It is called while this loader is
+     * Opens an iterator over the images, using its own file access over the file. It is called while this reader is
      * locked, which is released by closing the iterator returned by {@link #images()}.
      *
      * @return iterator over the images.
@@ -260,7 +260,7 @@ public abstract class SfMReader extends PointCloudReader {
     protected abstract SfMImageIterator openImages() throws IOException, GeometryDataException;
 
     /**
-     * Opens an iterator over the tracks, using its own file access over the file. It is called while this loader is
+     * Opens an iterator over the tracks, using its own file access over the file. It is called while this reader is
      * locked, which is released by closing the iterator returned by {@link #tracks()}.
      *
      * @return iterator over the tracks.
@@ -304,7 +304,7 @@ public abstract class SfMReader extends PointCloudReader {
     }
 
     /**
-     * Checks that this loader is ready and not locked, and locks it.
+     * Checks that this reader is ready and not locked, and locks it.
      *
      * @throws LockedException   if this instance is locked.
      * @throws NotReadyException if no file has been set.
@@ -322,7 +322,7 @@ public abstract class SfMReader extends PointCloudReader {
     // CPD-OFF: the two iterator wrappers differ only in their element type.
 
     /**
-     * Image iterator that unlocks this loader when closed.
+     * Image iterator that unlocks this reader when closed.
      */
     private final class LockedImageIterator implements SfMImageIterator {
 
@@ -370,7 +370,7 @@ public abstract class SfMReader extends PointCloudReader {
     }
 
     /**
-     * Track iterator that unlocks this loader when closed.
+     * Track iterator that unlocks this reader when closed.
      */
     private final class LockedTrackIterator implements SfMTrackIterator {
 

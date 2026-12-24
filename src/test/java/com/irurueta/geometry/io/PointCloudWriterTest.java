@@ -333,7 +333,7 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Checks that a writer without a loader is not ready.
+     * Checks that a writer without a reader is not ready.
      */
     @Test
     void isReady_whenNoReader_returnsFalse() {
@@ -343,7 +343,7 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Checks that writing without a loader fails.
+     * Checks that writing without a reader fails.
      */
     @Test
     void write_whenNotReady_throwsNotReadyException() {
@@ -445,7 +445,7 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Checks that the origin of a point cloud loader source is used by default, after its first chunk.
+     * Checks that the origin of a point cloud reader source is used by default, after its first chunk.
      *
      * @throws Exception if something fails.
      */
@@ -993,7 +993,7 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Checks that a failure loading keeps an existing output file and deletes the temporary file.
+     * Checks that a failure reading keeps an existing output file and deletes the temporary file.
      *
      * @throws Exception if something fails.
      */
@@ -1027,7 +1027,7 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Checks that the output cannot be the file read by the loader.
+     * Checks that the output cannot be the file read by the reader.
      *
      * @throws Exception if something fails.
      */
@@ -1206,10 +1206,10 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
@@ -1221,10 +1221,10 @@ class PointCloudWriterTest {
     }
 
     /**
-     * Creates a point cloud loader that resolves an origin and returns the given chunks.
+     * Creates a point cloud reader that resolves an origin and returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static PointCloudReader createPointCloudReader(final DataChunk... chunks) throws Exception {
@@ -1256,7 +1256,7 @@ class PointCloudWriterTest {
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param reader     loader of the source.
+     * @param reader     reader of the source.
      * @param out        output stream.
      * @param attributes names of the attributes that the format holds, or null for none.
      * @param held       features that the format holds.
@@ -1270,7 +1270,7 @@ class PointCloudWriterTest {
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param reader     loader of the source.
+     * @param reader     reader of the source.
      * @param out        output stream.
      * @param listener   listener, or null.
      * @param attributes names of the attributes that the format holds, or null for none.
@@ -1290,7 +1290,7 @@ class PointCloudWriterTest {
     /**
      * Creates a mocked writer to a file.
      *
-     * @param reader     loader of the source.
+     * @param reader     reader of the source.
      * @param output     output file.
      * @param listener   listener, or null.
      * @param attributes names of the attributes that the format holds, or null for none.

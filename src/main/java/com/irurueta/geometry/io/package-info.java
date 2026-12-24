@@ -15,7 +15,7 @@
  */
 
 /**
- * This package contains classes to load, write and convert 3D files:
+ * This package contains classes to read, write and convert 3D files:
  * <ul>
  * <li>meshes in OBJ, PLY, STL, OFF, VTK, glTF and GLB, 3MF, USD (USDZ, USDA and USDC layers) and custom binary and JSON
  * formats, and 3DS, COLLADA, DXF and VRML/X3D files, which are only read;</li>
@@ -24,7 +24,7 @@
  * <li>structure-from-motion reconstructions in COLMAP, VisualSfM NVM, Bundler, Meshroom and E57 files.</li>
  * </ul>
  * <p>
- * A file can be read in any of the supported formats using the required GeometryReader implementation. A loader simply
+ * A file can be read in any of the supported formats using the required GeometryReader implementation. A reader simply
  * allows reading a file iteratively in small chunks.
  * <p>
  * Writer implementations allow reading a 3D file using a GeometryReader and write it to provided output stream using

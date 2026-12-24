@@ -1089,22 +1089,22 @@ class LASWriterTest {
     }
 
     /**
-     * Loads a file with every attribute and returns its first chunk.
+     * Reads a file with every attribute and returns its first chunk.
      *
      * @param file LAS file.
-     * @return chunk, with the coordinates relative to the automatic origin of the loader.
-     * @throws Exception if loading fails.
+     * @return chunk, with the coordinates relative to the automatic origin of the reader.
+     * @throws Exception if reading fails.
      */
     private static DataChunk read(final File file) throws Exception {
         return readAll(new LASReader(file));
     }
 
     /**
-     * Loads every chunk of a loader with every attribute and merges them in one chunk.
+     * Reads every chunk of a reader with every attribute and merges them in one chunk.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return merged chunk.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static DataChunk readAll(final LASReader reader) throws Exception {
         reader.setAttributes(EnumSet.allOf(LASAttribute.class));
@@ -1167,10 +1167,10 @@ class LASWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {

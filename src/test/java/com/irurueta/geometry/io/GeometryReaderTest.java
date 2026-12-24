@@ -226,7 +226,7 @@ class GeometryReaderTest {
      * Checks that changing the file size limit while unlocked is stored.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenUnlocked_storesValue() throws IOException, LockedException {
@@ -244,7 +244,7 @@ class GeometryReaderTest {
      * Checks that changing the file size limit while locked is rejected.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFileSizeLimitToKeepInMemory_whenLocked_throwsLockedException() throws IOException, LockedException {
@@ -263,7 +263,7 @@ class GeometryReaderTest {
      * access type.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setFile_whenPreviousFileAndLimitChanges_replacesReader() throws IOException, LockedException {
@@ -335,12 +335,12 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a PLY file is loaded by a PLY loader, whatever its extension.
+     * Checks that a PLY file is read by a PLY reader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @Test
     void create_whenPlyContent_returnsPlyReaderThatReadsFile()
@@ -356,11 +356,11 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that each SfM format gets its loader.
+     * Checks that each SfM format gets its reader.
      *
      * @param name   file name.
      * @param text   file content.
-     * @param type   expected loader type.
+     * @param type   expected reader type.
      * @param format expected format.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -380,7 +380,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a directory with a COLMAP model gets a COLMAP loader.
+     * Checks that a directory with a COLMAP model gets a COLMAP reader.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -395,12 +395,12 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that an ASCII STL file is loaded by an STL loader, whatever its extension.
+     * Checks that an ASCII STL file is read by an STL reader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @Test
     void create_whenAsciiStlContent_returnsStlReaderThatReadsFile()
@@ -415,12 +415,12 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a 3DS file is loaded by a 3DS loader, whatever its extension.
+     * Checks that a 3DS file is read by a 3DS reader, whatever its extension.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @Test
     void create_whenThreeDSContent_returnsThreeDSReader()
@@ -435,14 +435,14 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that each new format is loaded by its loader, whatever its extension.
+     * Checks that each new format is read by its reader, whatever its extension.
      *
      * @param fixture fixture file.
      * @param format  expected format.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @ParameterizedTest
     @CsvSource({"off/assimp-Cube.off,OFF", "vtk/vtk-sphere-binary.vtk,VTK", "vtk/vtk-sphere-ascii.vtp,VTK",
@@ -461,12 +461,12 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a binary STL file is loaded by an STL loader, even without extension.
+     * Checks that a binary STL file is read by an STL reader, even without extension.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @Test
     void create_whenBinaryStlContentWithoutExtension_returnsStlReaderThatReadsFile()
@@ -480,7 +480,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a binary STL file with a {@code solid} header is loaded by an STL loader.
+     * Checks that a binary STL file with a {@code solid} header is read by an STL reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -499,12 +499,12 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that an OBJ file is loaded by an OBJ loader, whatever its extension.
+     * Checks that an OBJ file is read by an OBJ reader, whatever its extension.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined or the file cannot be read.
-     * @throws LockedException       if the loader is locked.
-     * @throws NotReadyException if the loader is not ready.
+     * @throws LockedException       if the reader is locked.
+     * @throws NotReadyException if the reader is not ready.
      */
     @Test
     void create_whenObjContent_returnsObjReaderThatReadsFile()
@@ -520,11 +520,11 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a binary file is read by a binary loader.
+     * Checks that a binary file is read by a binary reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
-     * @throws LockedException       if the loader is locked.
+     * @throws LockedException       if the reader is locked.
      */
     @Test
     void create_whenBinaryContent_returnsBinaryReader() throws IOException, GeometryDataException, LockedException {
@@ -539,7 +539,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a binary v3 file is read by a binary loader.
+     * Checks that a binary v3 file is read by a binary reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -555,7 +555,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a JSON v2 file is read by a JSON loader.
+     * Checks that a JSON v2 file is read by a JSON reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -572,7 +572,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a glTF file is read by a glTF loader.
+     * Checks that a glTF file is read by a glTF reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -589,7 +589,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a 3MF package is read by a 3MF loader.
+     * Checks that a 3MF package is read by a 3MF reader.
      *
      * @throws Exception if the package cannot be written or the format cannot be determined.
      */
@@ -614,7 +614,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a USDA layer is read by a USDZ loader, and that the listener is kept.
+     * Checks that a USDA layer is read by a USDZ reader, and that the listener is kept.
      *
      * @throws Exception if the format cannot be determined.
      */
@@ -632,7 +632,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a text point cloud is loaded by an {@link XYZReader}.
+     * Checks that a text point cloud is read by an {@link XYZReader}.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -648,7 +648,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a PCD file is loaded by a {@link PCDReader}.
+     * Checks that a PCD file is read by a {@link PCDReader}.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -664,7 +664,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that an E57 file is loaded by an {@link E57Reader}.
+     * Checks that an E57 file is read by an {@link E57Reader}.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -680,7 +680,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a LAS file is loaded by a {@link LASReader}.
+     * Checks that a LAS file is read by a {@link LASReader}.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -696,7 +696,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a LAZ file is detected as LAS and that loading it gives a clear error.
+     * Checks that a LAZ file is detected as LAS and that reading it gives a clear error.
      *
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -742,7 +742,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that the provided listener is set on the created loader.
+     * Checks that the provided listener is set on the created reader.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the format cannot be determined.
@@ -773,7 +773,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that a file of unknown format raises a loader exception.
+     * Checks that a file of unknown format raises a geometry data exception.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -808,7 +808,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that OBJ, PLY and STL loaders use the default limit and that the binary loader is unlimited.
+     * Checks that OBJ, PLY and STL readers use the default limit and that the binary reader is unlimited.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -826,7 +826,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that constructors of the loaders with a limit keep it.
+     * Checks that constructors of the readers with a limit keep it.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -842,7 +842,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Checks that the constructors of the loaders reject a limit below the minimum.
+     * Checks that the constructors of the readers reject a limit below the minimum.
      */
     @Test
     void constructor_whenLimitBelowMinimum_throwsIllegalArgumentException() {
@@ -855,7 +855,7 @@ class GeometryReaderTest {
      * Checks that the limit can be changed while unlocked.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void setMaxVerticesInChunk_whenUnlocked_storesValue() throws IOException, LockedException {
@@ -899,7 +899,7 @@ class GeometryReaderTest {
      * Checks that the effective limit is the configured one when it fits in Java arrays.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void getEffectiveMaxVerticesInChunk_whenLimitFitsInArrays_returnsLimit() throws IOException, LockedException {
@@ -914,7 +914,7 @@ class GeometryReaderTest {
      * Checks that the effective limit is capped by what Java arrays allow.
      *
      * @throws IOException     if an I/O error occurs.
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      */
     @Test
     void getEffectiveMaxVerticesInChunk_whenUnlimited_returnsLimitOfArrays() throws IOException, LockedException {
@@ -926,7 +926,7 @@ class GeometryReaderTest {
     }
 
     /**
-     * Provides SfM file names, contents, loader types and formats.
+     * Provides SfM file names, contents, reader types and formats.
      *
      * @return arguments of the tests.
      */

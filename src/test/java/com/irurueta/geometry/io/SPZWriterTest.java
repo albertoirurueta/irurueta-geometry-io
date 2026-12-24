@@ -860,7 +860,7 @@ class SPZWriterTest {
     }
 
     /**
-     * Checks that the output file cannot be the file that the loader reads.
+     * Checks that the output file cannot be the file that the reader reads.
      *
      * @throws Exception if something fails.
      */
@@ -1088,10 +1088,10 @@ class SPZWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
@@ -1107,9 +1107,9 @@ class SPZWriterTest {
     }
 
     /**
-     * Reads all the chunks of a loader and closes it.
+     * Reads all the chunks of a reader and closes it.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
      * @throws Exception if something fails.
      */

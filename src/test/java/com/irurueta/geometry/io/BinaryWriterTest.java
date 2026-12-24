@@ -862,7 +862,7 @@ public class BinaryWriterTest {
      *
      * @throws IOException           if an I/O error occurs.
      * @throws LockedException       if the writer is locked.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      */
     @Test
@@ -897,7 +897,7 @@ public class BinaryWriterTest {
      * @param inputFile name of the mesh file to be written.
      * @throws IOException           if an I/O error occurs.
      * @throws LockedException       if the writer is locked.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      */
     @ParameterizedTest(name = "{index} - inputFile = {0}")
@@ -947,7 +947,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that a writer without loader is not ready and cannot write.
+     * Checks that a writer without reader is not ready and cannot write.
      */
     @Test
     void write_whenReaderIsNull_throwsNotReadyException() {
@@ -961,7 +961,7 @@ public class BinaryWriterTest {
      * Checks that a material using every kind of texture map is written when a listener provides the files.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -989,7 +989,7 @@ public class BinaryWriterTest {
      * Checks that materials and textures are ignored when no listener is set.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1009,7 +1009,7 @@ public class BinaryWriterTest {
      * Checks that a listener returning no material file results in the material being ignored.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1031,7 +1031,7 @@ public class BinaryWriterTest {
      * Checks that a listener returning a material file that does not exist results in the material being ignored.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1050,7 +1050,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that an invalid texture makes the material loader, and hence the writer, fail.
+     * Checks that an invalid texture makes the material reader, and hence the writer, fail.
      *
      * @throws IOException     if an I/O error occurs.
      * @throws LockedException if the writer is locked.
@@ -1077,7 +1077,7 @@ public class BinaryWriterTest {
      * Checks that a listener providing no texture file is accepted and the texture is skipped.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1102,7 +1102,7 @@ public class BinaryWriterTest {
      * Checks that texture data coming from a binary file is dispatched to the listener.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1125,7 +1125,7 @@ public class BinaryWriterTest {
      * Checks that a listener that does not provide files for received textures is not asked for texture data.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1146,7 +1146,7 @@ public class BinaryWriterTest {
      * Checks that texture data is not processed when the listener returns no converted file.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1167,7 +1167,7 @@ public class BinaryWriterTest {
      * Checks that a converted file that does not exist is still notified as processed.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1188,7 +1188,7 @@ public class BinaryWriterTest {
      * Checks that a binary mesh with textures is written when no listener is set.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -1944,7 +1944,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that the loader can be used again after a failure that leaves chunks without reading.
+     * Checks that the reader can be used again after a failure that leaves chunks without reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1968,9 +1968,9 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that a loader of any format loads the whole file again after a failure that leaves chunks without reading.
+     * Checks that a reader of any format reads the whole file again after a failure that leaves chunks without reading.
      *
-     * @param extension extension of the file to be loaded.
+     * @param extension extension of the file to be read.
      * @throws Exception if any unexpected error occurs.
      */
     @ParameterizedTest
@@ -1998,7 +1998,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that a loader that is being used elsewhere is not unlocked.
+     * Checks that a reader that is being used elsewhere is not unlocked.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2098,7 +2098,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that version 2 writes the version byte and a chunk with the maximum number of vertices that loads back.
+     * Checks that version 2 writes the version byte and a chunk with the maximum number of vertices that reads back.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2178,7 +2178,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that unexpected exceptions of the loader are wrapped into a {@link GeometryDataException}.
+     * Checks that unexpected exceptions of the reader are wrapped into a {@link GeometryDataException}.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2194,7 +2194,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that writing to the file read by the loader fails without touching it.
+     * Checks that writing to the file read by the reader fails without touching it.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2237,7 +2237,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Checks that a writer with a loader without file does not take it as the output file.
+     * Checks that a writer with a reader without file does not take it as the output file.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2256,7 +2256,7 @@ public class BinaryWriterTest {
      * Checks that chunks with every new field written as binary v3 are read back unchanged, both whole and split into
      * chunks with a limited number of vertices.
      *
-     * @param maxVertices maximum number of vertices in a chunk of the loader, or 0 to read them whole.
+     * @param maxVertices maximum number of vertices in a chunk of the reader, or 0 to read them whole.
      * @throws Exception if any unexpected error occurs.
      */
     @ParameterizedTest(name = "{index} - maxVertices = {0}")
@@ -2567,10 +2567,10 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Creates the loader matching the extension of a mesh file.
+     * Creates the reader matching the extension of a mesh file.
      *
      * @param file mesh file.
-     * @return created loader.
+     * @return created reader.
      * @throws IOException if an I/O error occurs.
      */
     private static GeometryReader createReader(final File file) throws IOException {
@@ -2585,9 +2585,9 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Loads a mesh, writes it as binary v3 and loads the file, checking that every chunk keeps every field.
+     * Reads a mesh, writes it as binary v3 and reads the file, checking that every chunk keeps every field.
      *
-     * @param factory creates the loader of the source, which is created twice.
+     * @param factory creates the reader of the source, which is created twice.
      * @return chunks read from the binary file.
      * @throws Exception if any unexpected error occurs.
      */
@@ -2757,7 +2757,7 @@ public class BinaryWriterTest {
      *
      * @return created binary file.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     if the writer is not ready.
      * @throws LockedException       if the writer is locked.
      */
@@ -2832,11 +2832,11 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Creates a writer whose loader returns the provided chunks.
+     * Creates a writer whose reader returns the provided chunks.
      *
      * @param out    output file.
-     * @param chunks chunks returned by the loader.
-     * @param action action executed by the loader when it starts loading, which can deliver textures to the writer.
+     * @param chunks chunks returned by the reader.
+     * @param action action executed by the reader when it starts reading, which can deliver textures to the writer.
      *               It can be null.
      * @return created writer.
      * @throws Exception if any unexpected error occurs.
@@ -2899,7 +2899,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Creates a listener of a binary loader that stores textures in temporary files.
+     * Creates a listener of a binary reader that stores textures in temporary files.
      *
      * @param textureFiles list where the files of the received textures are added.
      * @return created listener.
@@ -3231,7 +3231,7 @@ public class BinaryWriterTest {
     }
 
     /**
-     * Action executed by the loader of a test when it starts loading.
+     * Action executed by the reader of a test when it starts reading.
      */
     @FunctionalInterface
     private interface TextureAction {
@@ -3239,7 +3239,7 @@ public class BinaryWriterTest {
         /**
          * Runs the action.
          *
-         * @param writer writer using the loader.
+         * @param writer writer using the reader.
          * @throws IOException if an I/O error occurs.
          */
         void run(BinaryWriter writer) throws IOException;

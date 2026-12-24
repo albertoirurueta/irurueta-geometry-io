@@ -272,7 +272,7 @@ class ThreeMFPackageTest {
     }
 
     /**
-     * Checks that a truncated file is a loader error.
+     * Checks that a truncated file is a geometry data error.
      *
      * @throws IOException if the package cannot be written.
      */
@@ -284,7 +284,7 @@ class ThreeMFPackageTest {
     }
 
     /**
-     * Checks that a missing file is a loader error.
+     * Checks that a missing file is a geometry data error.
      */
     @Test
     void constructor_whenFileIsMissing_throwsGeometryDataException() {

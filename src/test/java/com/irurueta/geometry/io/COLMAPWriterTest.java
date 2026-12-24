@@ -590,7 +590,7 @@ class COLMAPWriterTest {
     }
 
     /**
-     * Checks that a model cannot be written over the files that the loader reads.
+     * Checks that a model cannot be written over the files that the reader reads.
      *
      * @param directory temporary directory.
      * @throws Exception if the test fails.
@@ -926,8 +926,8 @@ class COLMAPWriterTest {
     /**
      * Checks that a written model has the cameras, poses, observations and tracks of its source.
      *
-     * @param source  loader of the source.
-     * @param written loader of the model written.
+     * @param source  reader of the source.
+     * @param written reader of the model written.
      * @throws Exception if the test fails.
      */
     private static void assertSameModel(final SfMReader source, final COLMAPReader written) throws Exception {
@@ -1039,9 +1039,9 @@ class COLMAPWriterTest {
     }
 
     /**
-     * Reads all the images of a loader.
+     * Reads all the images of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return images.
      * @throws Exception if reading fails.
      */
@@ -1056,9 +1056,9 @@ class COLMAPWriterTest {
     }
 
     /**
-     * Reads all the tracks of a loader.
+     * Reads all the tracks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
@@ -1076,9 +1076,9 @@ class COLMAPWriterTest {
     }
 
     /**
-     * Reads the points of the chunks of a loader, with the origin added back.
+     * Reads the points of the chunks of a reader, with the origin added back.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return coordinates of the points.
      * @throws Exception if reading fails.
      */
@@ -1337,7 +1337,7 @@ class COLMAPWriterTest {
     }
 
     /**
-     * COLMAP loader whose tracks have no coordinates and that reports no observations per image, as some formats do.
+     * COLMAP reader whose tracks have no coordinates and that reports no observations per image, as some formats do.
      */
     private static final class StrippedReader extends COLMAPReader {
 

@@ -190,7 +190,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that a writer is not ready without a loader or an output.
+     * Checks that a writer is not ready without a reader or an output.
      */
     @Test
     void isReady_whenReaderOrOutputMissing_returnsFalse() {
@@ -316,7 +316,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that every property of triangles is read back by the PLY loader.
+     * Checks that every property of triangles is read back by the PLY reader.
      *
      * @param mode storage mode.
      * @throws Exception if writing or reading fails.
@@ -439,7 +439,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that lines are written as edges and read back when the loader enables them.
+     * Checks that lines are written as edges and read back when the reader enables them.
      *
      * @param mode storage mode.
      * @throws Exception if writing or reading fails.
@@ -684,7 +684,7 @@ class PLYWriterTest {
 
     /**
      * Checks that a point cloud whose points do not share one texture reports textures as lost and declares none,
-     * because points cannot refer to a texture and loaders would give the first one to all of them.
+     * because points cannot refer to a texture and readers would give the first one to all of them.
      *
      * @param otherTexture texture of the second chunk, or empty for none.
      * @throws Exception if writing or reading fails.
@@ -831,7 +831,7 @@ class PLYWriterTest {
     }
 
     /**
-     * Checks that the temporary file is deleted and the writer unlocked when the loader fails.
+     * Checks that the temporary file is deleted and the writer unlocked when the reader fails.
      *
      * @throws Exception if writing fails unexpectedly.
      */
@@ -1037,10 +1037,10 @@ class PLYWriterTest {
     }
 
     /**
-     * Creates a loader that returns chunks.
+     * Creates a reader that returns chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      */
     private static GeometryReader createReader(final DataChunk... chunks) {
         final var reader = mock(GeometryReader.class);
@@ -1091,11 +1091,11 @@ class PLYWriterTest {
     }
 
     /**
-     * Loads a PLY file with edges and extra attributes enabled.
+     * Reads a PLY file with edges and extra attributes enabled.
      *
-     * @param file file to load.
+     * @param file file to read.
      * @return chunks of the file.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> read(final File file) throws Exception {
         final var result = new ArrayList<DataChunk>();

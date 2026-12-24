@@ -34,8 +34,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Loads point clouds stored in PCD files (Point Cloud Library), with ASCII, binary and {@code binary_compressed}
- * data. Data is loaded in chunks containing a limited number of points.
+ * Reads point clouds stored in PCD files (Point Cloud Library), with ASCII, binary and {@code binary_compressed}
+ * data. Data is read in chunks containing a limited number of points.
  * <p>
  * Fields {@code x}, {@code y} and {@code z} are required (with a count of 1) and give the coordinates, which
  * can be stored as {@code I}, {@code U} or {@code F} of 1, 2, 4 or 8 bytes. The fields {@code normal_x},
@@ -52,8 +52,8 @@ import java.util.Locale;
  * not applied. Coordinates are returned relative to an origin, see {@link PointCloudReader}. A file that ends before
  * the number of points declared in its header is a corrupted file.
  * <p>
- * {@code binary_compressed} data is decoded into a temporary file, which is deleted when loading finishes, when it
- * fails, when it is abandoned and when this loader is closed.
+ * {@code binary_compressed} data is decoded into a temporary file, which is deleted when reading finishes, when it
+ * fails, when it is abandoned and when this reader is closed.
  */
 public class PCDReader extends PointCloudReader {
 
@@ -160,7 +160,7 @@ public class PCDReader extends PointCloudReader {
     private static final int SPECIAL_LENGTH = 3;
 
     /**
-     * Iterator in charge of loading file data in chunks.
+     * Iterator in charge of reading file data in chunks.
      */
     private PCDReaderIterator readerIterator;
 
@@ -185,7 +185,7 @@ public class PCDReader extends PointCloudReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -198,7 +198,7 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public PCDReader(final File f) throws IOException {
@@ -208,9 +208,9 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -224,8 +224,8 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public PCDReader(final GeometryReaderListener listener) {
         super(listener);
@@ -234,10 +234,10 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -250,9 +250,9 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public PCDReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -262,11 +262,11 @@ public class PCDReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -326,10 +326,10 @@ public class PCDReader extends PointCloudReader {
     }
 
     /**
-     * Determines if this loader is ready to start loading a file.
+     * Determines if this reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -347,10 +347,10 @@ public class PCDReader extends PointCloudReader {
     }
 
     /**
-     * Determines if provided file is a valid file that can be read by this loader.
+     * Determines if provided file is a valid file that can be read by this reader.
      * A file is valid if it starts with text, its header can be read up to the {@code DATA} line and it has the
      * fields {@code x}, {@code y} and {@code z}. Data is not checked.
-     * The file access is left at the start of the file, so the file can be validated several times and loaded
+     * The file access is left at the start of the file, so the file can be validated several times and read
      * afterwards.
      *
      * @return true if file is valid, false otherwise.
@@ -380,11 +380,11 @@ public class PCDReader extends PointCloudReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -394,14 +394,14 @@ public class PCDReader extends PointCloudReader {
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareReading();
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readerIterator = readReleasingLockOnFailure(() -> new PCDReaderIterator(this));
         readerIterator.setListener(createRestartingIteratorListener());
         return readerIterator;
     }
 
     /**
-     * Closes file provided to this loader and deletes the temporary file, if any.
+     * Closes file provided to this reader and deletes the temporary file, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -412,7 +412,7 @@ public class PCDReader extends PointCloudReader {
     }
 
     /**
-     * Abandons the loading process, if any, and deletes the temporary file.
+     * Abandons the reading process, if any, and deletes the temporary file.
      */
     @Override
     void abandonReading() {
@@ -575,12 +575,12 @@ public class PCDReader extends PointCloudReader {
     }
 
     /**
-     * Iterator that loads the points of a PCD file in chunks.
+     * Iterator that reads the points of a PCD file in chunks.
      */
     private class PCDReaderIterator implements DataChunkIterator {
 
         /**
-         * Reference to the loader.
+         * Reference to the reader.
          */
         private final PCDReader reader;
 
@@ -762,7 +762,7 @@ public class PCDReader extends PointCloudReader {
         /**
          * Constructor.
          *
-         * @param reader reference to the loader.
+         * @param reader reference to the reader.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if the file is corrupted or cannot be understood.
          */
@@ -823,7 +823,7 @@ public class PCDReader extends PointCloudReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -833,7 +833,7 @@ public class PCDReader extends PointCloudReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -849,7 +849,7 @@ public class PCDReader extends PointCloudReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             try {
                 return readChunkReleasingLockOnFailure(this::readNextChunk);
             } catch (final IOException | GeometryDataException | NotAvailableException | RuntimeException e) {
@@ -1321,7 +1321,7 @@ public class PCDReader extends PointCloudReader {
         }
 
         /**
-         * Notifies the progress of the loading, when it changed enough.
+         * Notifies the progress of the reading, when it changed enough.
          *
          * @throws IOException if an I/O error occurs.
          */

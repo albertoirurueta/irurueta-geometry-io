@@ -25,10 +25,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Loads the sparse model of COLMAP: the files {@code cameras}, {@code images} and {@code points3D}, in text
+ * Reads the sparse model of COLMAP: the files {@code cameras}, {@code images} and {@code points3D}, in text
  * ({@code .txt}) or binary ({@code .bin}, little endian) form.
  * <p>
- * The file to load can be the directory of the model or any file inside it (for example {@code images.bin}); the
+ * The file to read can be the directory of the model or any file inside it (for example {@code images.bin}); the
  * other two files are always looked for in the same directory, with the same extension when the given file is one
  * of the model, or with the extension of the {@link #getStorageMode() storage mode} otherwise. The storage mode is
  * detected from the files (binary is preferred when both forms exist) unless it is set with
@@ -265,7 +265,7 @@ public class COLMAPReader extends SfMReader {
     }
 
     /**
-     * Gets the format of the files read by this loader.
+     * Gets the format of the files read by this reader.
      *
      * @return {@link GeometryFormat#COLMAP}.
      */
@@ -357,7 +357,7 @@ public class COLMAPReader extends SfMReader {
     }
 
     /**
-     * Starts loading the sparse points.
+     * Starts reading the sparse points.
      *
      * @return iterator over chunks of points, with colours and the attributes {@link #ERROR_ATTRIBUTE} and
      * {@link #TRACK_LENGTH_ATTRIBUTE}.
@@ -430,11 +430,11 @@ public class COLMAPReader extends SfMReader {
     }
 
     /**
-     * Indicates whether a file is one of the three files of the model read by this loader (for its current storage
+     * Indicates whether a file is one of the three files of the model read by this reader (for its current storage
      * mode), which a writer must not write over.
      *
      * @param output file to be checked, which exists.
-     * @return true if the loader reads the file.
+     * @return true if the reader reads the file.
      * @throws IOException if files cannot be compared.
      */
     @Override
@@ -452,7 +452,7 @@ public class COLMAPReader extends SfMReader {
     }
 
     /**
-     * Creates the file access kept by this loader, which is never used to read the model: it reads the file given or,
+     * Creates the file access kept by this reader, which is never used to read the model: it reads the file given or,
      * for a directory, one of its files.
      *
      * @param f directory of the model, or one of its files.

@@ -249,7 +249,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that the setters store their values and that a file is needed to load.
+     * Checks that the setters store their values and that a file is needed to read.
      *
      * @throws Exception if a test file cannot be written.
      */
@@ -266,7 +266,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that the setters are rejected while loading.
+     * Checks that the setters are rejected while reading.
      *
      * @throws Exception if a test file cannot be written.
      */
@@ -632,7 +632,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after finishing and after an abandoned load.
+     * Checks that a reader can read again after finishing and after an abandoned reading.
      *
      * @param kind kind of data.
      * @throws Exception if the test fails.
@@ -667,7 +667,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that the iterator fails once the loader is closed.
+     * Checks that the iterator fails once the reader is closed.
      *
      * @throws Exception if the test fails.
      */
@@ -681,7 +681,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that the temporary file is deleted when loading finishes.
+     * Checks that the temporary file is deleted when reading finishes.
      *
      * @throws Exception if the test fails.
      */
@@ -703,7 +703,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that the temporary file is deleted when the loader is closed or loading is abandoned.
+     * Checks that the temporary file is deleted when the reader is closed or reading is abandoned.
      *
      * @throws Exception if the test fails.
      */
@@ -738,7 +738,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that a corrupted compressed block deletes the temporary file and unlocks the loader.
+     * Checks that a corrupted compressed block deletes the temporary file and unlocks the reader.
      *
      * @throws Exception if the test fails.
      */
@@ -906,7 +906,7 @@ class PCDReaderTest {
     }
 
     /**
-     * Checks that valid files of the three kinds are detected and can be loaded afterwards.
+     * Checks that valid files of the three kinds are detected and can be read afterwards.
      *
      * @param kind kind of data.
      * @throws Exception if the test fails.
@@ -1296,11 +1296,11 @@ class PCDReaderTest {
     }
 
     /**
-     * Loads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param reader loader to be used.
+     * @param reader reader to be used.
      * @return the chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final PCDReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();

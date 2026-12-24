@@ -27,14 +27,14 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Loads a custom binary file implemented for this library.
+ * Reads a custom binary file implemented for this library.
  * The binary format has been created to keep 3D data in a more compact way than
  * other formats.
  */
 public class BinaryReader extends GeometryReader {
 
     /**
-     * Buffer size to load input file.
+     * Buffer size to read input file.
      */
     public static final int BUFFER_SIZE = 1024;
 
@@ -71,7 +71,7 @@ public class BinaryReader extends GeometryReader {
     private static final int UV_COMPONENTS = 2;
 
     /**
-     * Iterator to load binary data in small chunks.
+     * Iterator to read binary data in small chunks.
      * Usually data is divided in chunks that can be directly loaded by
      * graphic layers such as OpenGL.
      */
@@ -84,7 +84,7 @@ public class BinaryReader extends GeometryReader {
     private int version;
 
     /**
-     * Last progress notified while loading a version 3 file or splitting a chunk. The arrays of a chunk are not read
+     * Last progress notified while reading a version 3 file or splitting a chunk. The arrays of a chunk are not read
      * in the order they are stored, so it is kept to never notify a lower value.
      */
     private float lastProgress;
@@ -105,7 +105,7 @@ public class BinaryReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public BinaryReader(final File f) throws IOException {
@@ -121,7 +121,7 @@ public class BinaryReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     public BinaryReader(final GeometryReaderListener listener) {
         super(listener);
@@ -135,8 +135,8 @@ public class BinaryReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     public BinaryReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -148,10 +148,10 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Sets the file to be loaded and detects its version, which is returned
+     * Sets the file to be read and detects its version, which is returned
      * by {@link #getGeometryFormat()}.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws LockedException raised if this instance is already locked.
      * @throws IOException     if an I/O error occurs.
      */
@@ -162,10 +162,10 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -173,11 +173,11 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Returns the mesh format of the file of this loader, which is
+     * Returns the mesh format of the file of this reader, which is
      * {@link GeometryFormat#BINARY3} if the file has the magic bytes of the binary
      * version 3 or if there is no file yet, and {@link GeometryFormat#BINARY2} otherwise.
      *
-     * @return mesh format of the file of this loader.
+     * @return mesh format of the file of this reader.
      */
     @Override
     public GeometryFormat getGeometryFormat() {
@@ -187,7 +187,7 @@ public class BinaryReader extends GeometryReader {
 
     /**
      * Determines if provided file is a valid file that can be read by this
-     * loader.
+     * reader.
      * For version 3 files the magic bytes, version, byte order, sizes, the
      * table of contents and the length of the file are checked. For version 2
      * files only the version is checked.
@@ -215,11 +215,11 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -253,7 +253,7 @@ public class BinaryReader extends GeometryReader {
             listener.onReadStart(this);
         }
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readReleasingLockOnFailure(() -> {
             readTextures();
             return null;
@@ -265,9 +265,9 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of a version 3 file.
+     * Starts the reading process of a version 3 file.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if file is corrupted or cannot be interpreted.
      */
@@ -281,7 +281,7 @@ public class BinaryReader extends GeometryReader {
             listener.onReadStart(this);
         }
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readReleasingLockOnFailure(() -> {
             v3Decoder.readMaterials();
             v3Decoder.readTextures(this::processTexture);
@@ -326,7 +326,7 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, which never goes
+     * Notifies the listener of the progress of the reading, which never goes
      * back.
      *
      * @param progress progress, between 0 and 1.
@@ -339,7 +339,7 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading while a stored chunk
+     * Notifies the listener of the progress of the reading while a stored chunk
      * is returned in several chunks.
      *
      * @param offset   position of the stored chunk in the file.
@@ -441,13 +441,13 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Internal listener to be notified when loading process finishes.
-     * This listener is used to free resources when loading process finishes.
+     * Internal listener to be notified when reading process finishes.
+     * This listener is used to free resources when reading process finishes.
      */
     private class DataChunkIteratorListenerImpl implements DataChunkIteratorListener {
 
         /**
-         * Reference to GeometryReader loading binary file.
+         * Reference to GeometryReader reading binary file.
          */
         private final BinaryReader reader;
 
@@ -461,14 +461,14 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Method to be notified when the loading process finishes.
+         * Method to be notified when the reading process finishes.
          *
-         * @param iterator iterator loading the file in chunks.
+         * @param iterator iterator reading the file in chunks.
          */
         @Override
         public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
-            // load method
+            // read method
 
             // on subsequent calls
             if (listener != null) {
@@ -479,7 +479,7 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of loading file data in small chunks.
+     * Reader iterator in charge of reading file data in small chunks.
      * Usually data is divided in chunks small enough that can be directly
      * loaded by graphical layers such as OpenGL (which has a limit of 65535
      * indices when using Vertex Buffer Objects, which increase graphical
@@ -488,13 +488,13 @@ public class BinaryReader extends GeometryReader {
     private class BinaryReaderIterator implements DataChunkIterator {
 
         /**
-         * Reference to loader loading binary file.
+         * Reference to reader reading binary file.
          */
         private final BinaryReader reader;
 
         /**
-         * Reference to the listener of this loader iterator. This listener will
-         * be notified when the loading process finishes so that resources can
+         * Reference to the listener of this reader iterator. This listener will
+         * be notified when the reading process finishes so that resources can
          * be freed.
          */
         private DataChunkIteratorListener listener;
@@ -518,7 +518,7 @@ public class BinaryReader extends GeometryReader {
         /**
          * Constructor.
          *
-         * @param reader reference to loader loading binary file.
+         * @param reader reference to reader reading binary file.
          */
         BinaryReaderIterator(final BinaryReader reader) {
             this.reader = reader;
@@ -527,17 +527,17 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Method to set listener of this loader iterator.
-         * This listener will be notified when the loading process finishes.
+         * Method to set listener of this reader iterator.
+         * This listener will be notified when the reading process finishes.
          *
-         * @param listener listener of this loader iterator.
+         * @param listener listener of this reader iterator.
          */
         public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -554,7 +554,7 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -568,7 +568,7 @@ public class BinaryReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             return readChunkReleasingLockOnFailure(splitter != null ? this::readNextPiece : this::readNextChunk);
         }
 
@@ -944,7 +944,7 @@ public class BinaryReader extends GeometryReader {
 
             // read bounding box for chunk (min/max x, y, z)
 
-            // we need to load 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
+            // we need to read 6 floats, so position + 6 * Float.BYTES bytes must fit within chunk
             if (fileAccess.getPosition() + BOUNDING_BYTES_SIZE > chunkEndPos) {
                 throw new GeometryDataException();
             }
@@ -1128,7 +1128,7 @@ public class BinaryReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of loading the chunks of a version 3 file,
+     * Reader iterator in charge of reading the chunks of a version 3 file,
      * one by one and in order.
      */
     private class BinaryV3ReaderIterator implements DataChunkIterator {
@@ -1168,7 +1168,7 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -1178,7 +1178,7 @@ public class BinaryReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -1192,7 +1192,7 @@ public class BinaryReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();

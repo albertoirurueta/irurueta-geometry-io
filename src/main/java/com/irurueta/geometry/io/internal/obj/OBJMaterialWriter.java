@@ -42,7 +42,7 @@ import java.util.function.Function;
  * <p>
  * Materials are registered one by one: {@link #register(Material)} returns the name to be used by <code>usemtl</code>,
  * and registering an equal material again returns the same name. Two materials are equal if their names and their
- * MTL statements are equal (ids are not compared, because custom loaders can leave all of them at 0). Materials with
+ * MTL statements are equal (ids are not compared, because custom readers can leave all of them at 0). Materials with
  * equal names but different statements get a numeric suffix.
  * <p>
  * Colors are written so that {@link OBJMaterialReader} reads back exactly the same values, even though it truncates
@@ -130,7 +130,7 @@ public final class OBJMaterialWriter {
      * <p>
      * If the material has a base color or a base color map and lacks the Phong diffuse color or map, it is first
      * completed with {@link MaterialConverter#fillPhong(Material)}. That call modifies the provided material, which
-     * is the one of the loader, as {@link GeometryWriter} already does when writing PLY textures.
+     * is the one of the reader, as {@link GeometryWriter} already does when writing PLY textures.
      *
      * @param material material to be registered.
      * @return name of the material in the MTL text.
@@ -419,7 +419,7 @@ public final class OBJMaterialWriter {
     }
 
     /**
-     * Builds the statement of a color so that it is read back exactly, since the loader truncates
+     * Builds the statement of a color so that it is read back exactly, since the reader truncates
      * <code>value * 255</code>.
      *
      * @param keyword keyword of the statement.
@@ -434,7 +434,7 @@ public final class OBJMaterialWriter {
     }
 
     /**
-     * Gets the smallest float that the loader reads back as the provided color component.
+     * Gets the smallest float that the reader reads back as the provided color component.
      *
      * @param component component from 0 to 255 (values out of range are clamped).
      * @return value from 0 to 1.

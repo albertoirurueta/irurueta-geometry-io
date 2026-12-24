@@ -150,7 +150,7 @@ class OBJMaterialReaderTest {
     private static final float EMISSIVE_BLUE = 0.3f;
 
     /**
-     * Number of random binary files to be loaded.
+     * Number of random binary files to be read.
      */
     private static final int GARBAGE_FILES = 20;
 
@@ -176,7 +176,7 @@ class OBJMaterialReaderTest {
     private int counter;
 
     /**
-     * Checks that the default constructor creates a loader that is not ready.
+     * Checks that the default constructor creates a reader that is not ready.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -197,7 +197,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that the constructor with a file creates a ready loader.
+     * Checks that the constructor with a file creates a ready reader.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -229,7 +229,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that the constructor with a listener creates a loader that is not ready.
+     * Checks that the constructor with a listener creates a reader that is not ready.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -252,7 +252,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that the constructor with a file and a listener creates a ready loader.
+     * Checks that the constructor with a file and a listener creates a ready reader.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -287,11 +287,11 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that loading a valid file returns its materials and notifies the listener while the loader is locked.
+     * Checks that reading a valid file returns its materials and notifies the listener while the reader is locked.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -317,7 +317,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that loading a file whose textures are not valid throws a GeometryDataException.
+     * Checks that reading a file whose textures are not valid throws a GeometryDataException.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -331,7 +331,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that loading with a loader that has no file throws a NotReadyException even when a listener is set.
+     * Checks that reading with a reader that has no file throws a NotReadyException even when a listener is set.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -345,11 +345,11 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that materials can be found by name after loading.
+     * Checks that materials can be found by name after reading.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -377,8 +377,8 @@ class OBJMaterialReaderTest {
      * Checks that a non-existing material name is not found.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -395,11 +395,11 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that materials can be found by the name of any of their texture maps after loading.
+     * Checks that materials can be found by the name of any of their texture maps after reading.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -432,8 +432,8 @@ class OBJMaterialReaderTest {
      * Checks that a non-existing texture name is not found.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -467,7 +467,7 @@ class OBJMaterialReaderTest {
     /**
      * Checks that the file size limit has a default value and can be changed.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -486,7 +486,7 @@ class OBJMaterialReaderTest {
     /**
      * Checks that the listener is null by default and can be changed.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -505,7 +505,7 @@ class OBJMaterialReaderTest {
     /**
      * Checks that a file can be set more than once.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -524,9 +524,9 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that closing a loader releases its file.
+     * Checks that closing a reader releases its file.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -544,8 +544,8 @@ class OBJMaterialReaderTest {
      * Checks that every color, coefficient, transparency and illumination directive is parsed.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -582,8 +582,8 @@ class OBJMaterialReaderTest {
      * Checks alias directives (Tr), ignored directives (Ni), mixed case commands and several materials.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -612,8 +612,8 @@ class OBJMaterialReaderTest {
      * Checks that "Ni" does not modify the specular coefficient, before or after "Ns".
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -635,8 +635,8 @@ class OBJMaterialReaderTest {
      * Checks that "Ni" before any material is ignored like any unknown directive.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -657,8 +657,8 @@ class OBJMaterialReaderTest {
      * @param line     transparency directive.
      * @param expected expected stored transparency.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -681,8 +681,8 @@ class OBJMaterialReaderTest {
      * @param arguments texture command arguments.
      * @param expected  expected file name.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -727,8 +727,8 @@ class OBJMaterialReaderTest {
      * Checks that texture options are dropped for the bump directive.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -771,8 +771,8 @@ class OBJMaterialReaderTest {
      * Checks that a continued line is joined with the following one.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -792,11 +792,11 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that unsupported directives are ignored and the rest of the file is loaded.
+     * Checks that unsupported directives are ignored and the rest of the file is read.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -820,8 +820,8 @@ class OBJMaterialReaderTest {
      * Checks that every texture map directive is parsed when texture validation succeeds.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -853,8 +853,8 @@ class OBJMaterialReaderTest {
      *
      * @param limit file size limit to keep files in memory.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -882,8 +882,8 @@ class OBJMaterialReaderTest {
      * Checks the bump alias directive without any listener (no validation possible).
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -920,8 +920,8 @@ class OBJMaterialReaderTest {
      * Checks that invalid textures are accepted when texture validation is disabled.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -976,8 +976,8 @@ class OBJMaterialReaderTest {
      *
      * @param lines file contents.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -991,18 +991,18 @@ class OBJMaterialReaderTest {
             assertTrue(materials.isEmpty());
             assertFalse(reader.isLocked());
 
-            // can be loaded again
+            // can be read again
             assertTrue(reader.read().isEmpty());
         }
     }
 
     /**
-     * Checks that a loader is unlocked after failing to load a hostile file, and that materials from a previous
-     * load are not leaked into a later one.
+     * Checks that a reader is unlocked after failing to read a hostile file, and that materials from a previous
+     * reading are not leaked into a later one.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -1023,8 +1023,8 @@ class OBJMaterialReaderTest {
      * Checks that binary garbage only produces checked exceptions.
      *
      * @throws IOException       if an I/O error occurs.
-     * @throws LockedException   if the loader is unexpectedly locked.
-     * @throws NotReadyException if the loader is unexpectedly not ready.
+     * @throws LockedException   if the reader is unexpectedly locked.
+     * @throws NotReadyException if the reader is unexpectedly not ready.
      */
     @Test
     void read_whenFileIsBinaryGarbage_onlyCheckedExceptionsAreThrown() throws IOException, LockedException,
@@ -1050,8 +1050,8 @@ class OBJMaterialReaderTest {
      * Checks that an out of range illumination value yields a null illumination.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -1084,7 +1084,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that a loader without file is not ready to load.
+     * Checks that a reader without file is not ready to read.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1099,8 +1099,8 @@ class OBJMaterialReaderTest {
      * Checks that the PBR scalar and color statements are read.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -1125,8 +1125,8 @@ class OBJMaterialReaderTest {
      *
      * @param line PBR statement.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -1154,8 +1154,8 @@ class OBJMaterialReaderTest {
      * Checks that PBR texture statements, even before any material, are ignored or read into their maps.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -1178,12 +1178,12 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Checks that PBR maps rejected by the listener are left out without failing the load.
+     * Checks that PBR maps rejected by the listener are left out without failing the reading.
      *
      * @param directive PBR texture directive.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -1222,8 +1222,8 @@ class OBJMaterialReaderTest {
      * @param wrapMode  expected wrap mode in both directions.
      * @param name      expected file name.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @ParameterizedTest
@@ -1260,8 +1260,8 @@ class OBJMaterialReaderTest {
      * Checks that texture options are set before the texture is validated.
      *
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
     @Test
@@ -1329,7 +1329,7 @@ class OBJMaterialReaderTest {
     }
 
     /**
-     * Creates a mock listener that checks that the loader is locked while it notifies and that sets the validity
+     * Creates a mock listener that checks that the reader is locked while it notifies and that sets the validity
      * of textures. Assertions run inside the callbacks propagate as errors, so a failure fails the test being run.
      *
      * @param validTextures true if textures must be considered valid, false otherwise.
@@ -1340,14 +1340,14 @@ class OBJMaterialReaderTest {
 
         doAnswer(invocation -> {
             final var reader = invocation.<MaterialReader>getArgument(0);
-            // loader is locked because it is loading
+            // reader is locked because it is reading
             assertThrows(LockedException.class, reader::read);
             return null;
         }).when(listener).onReadStart(any());
 
         doAnswer(invocation -> {
             final var reader = invocation.<MaterialReader>getArgument(0);
-            // loader is locked because it is loading
+            // reader is locked because it is reading
             assertThrows(LockedException.class, reader::read);
             return null;
         }).when(listener).onReadEnd(any());
@@ -1355,7 +1355,7 @@ class OBJMaterialReaderTest {
         doAnswer(invocation -> {
             final var reader = invocation.<MaterialReader>getArgument(0);
             final var texture = invocation.<Texture>getArgument(1);
-            // loader is locked because it is loading
+            // reader is locked because it is reading
             assertThrows(LockedException.class, reader::read);
 
             if (texture != null) {

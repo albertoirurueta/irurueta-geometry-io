@@ -409,7 +409,7 @@ class STLReaderTest {
     private Path tempDir;
 
     /**
-     * Checks that STL loader constants match the ones of the PLY loader.
+     * Checks that STL reader constants match the ones of the PLY reader.
      */
     @Test
     void constants_whenCompared_areEqualToPLYReaderConstants() {
@@ -632,9 +632,9 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that setting a file makes the loader ready.
+     * Checks that setting a file makes the reader ready.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -657,7 +657,7 @@ class STLReaderTest {
     /**
      * Checks that a listener can be set.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -676,7 +676,7 @@ class STLReaderTest {
     /**
      * Checks that the maximum number of vertices in a chunk can be set.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -705,7 +705,7 @@ class STLReaderTest {
     /**
      * Checks that valid ASCII and binary STL files are considered valid.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -723,7 +723,7 @@ class STLReaderTest {
     /**
      * Checks that a binary file whose header starts with {@code solid} is valid, with and without trailing bytes.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -742,7 +742,7 @@ class STLReaderTest {
     /**
      * Checks that files that are not STL files are not valid.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if any unexpected I/O error occurs.
      */
     @Test
@@ -796,7 +796,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a file that is validated twice can still be loaded afterwards.
+     * Checks that a file that is validated twice can still be read afterwards.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -817,7 +817,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that validating a locked loader or one without file fails.
+     * Checks that validating a locked reader or one without file fails.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -834,7 +834,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary file is loaded, and that the loader notifies its listener while locked.
+     * Checks that a binary file is read, and that the reader notifies its listener while locked.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -912,7 +912,7 @@ class STLReaderTest {
 
     /**
      * Checks that binary and ASCII files containing the same mesh are iterated into equivalent chunks, and that
-     * listeners are notified once while the loaders are locked.
+     * listeners are notified once while the readers are locked.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -956,7 +956,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that an ASCII STL file containing a single solid with two facets is loaded into a single chunk.
+     * Checks that an ASCII STL file containing a single solid with two facets is read into a single chunk.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -984,7 +984,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that an ASCII solid exposes its name and locks the loader until it has been fully iterated.
+     * Checks that an ASCII solid exposes its name and locks the reader until it has been fully iterated.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1006,7 +1006,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that the listener is notified once at the start and once at the end of loading an ASCII solid.
+     * Checks that the listener is notified once at the start and once at the end of reading an ASCII solid.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1113,7 +1113,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary file whose header starts with {@code solid} is loaded as binary, with and without
+     * Checks that a binary file whose header starts with {@code solid} is read as binary, with and without
      * trailing bytes.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1358,7 +1358,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that malformed ASCII files raise a loader exception when read.
+     * Checks that malformed ASCII files raise a geometry data exception when read.
      *
      * @param content malformed file content.
      * @throws Exception if any unexpected error occurs.
@@ -1427,7 +1427,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary STL with several triangles is loaded in one chunk.
+     * Checks that a binary STL with several triangles is read in one chunk.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1448,7 +1448,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary STL exposes its number of vertices and no solid name, and notifies the end of loading.
+     * Checks that a binary STL exposes its number of vertices and no solid name, and notifies the end of reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1564,7 +1564,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that crafted binary STL files with a tiny body are rejected at load time.
+     * Checks that crafted binary STL files with a tiny body are rejected when they are read.
      *
      * @param declared number of declared triangles (unsigned 32 bit).
      * @throws Exception if any unexpected error occurs.
@@ -1588,7 +1588,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary STL declaring zero triangles with a tiny body loads without triangles.
+     * Checks that a binary STL declaring zero triangles with a tiny body reads without triangles.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1624,7 +1624,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that the loader is unlocked after a corrupted ASCII file fails while loading or iterating, so that it
+     * Checks that the reader is unlocked after a corrupted ASCII file fails while reading or iterating, so that it
      * can be reused.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1641,7 +1641,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that the loader is unlocked after a corrupted binary file fails while loading or iterating, so that it
+     * Checks that the reader is unlocked after a corrupted binary file fails while reading or iterating, so that it
      * can be reused.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1972,7 +1972,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that the option to merge vertices can be changed, and not while loading.
+     * Checks that the option to merge vertices can be changed, and not while reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1992,7 +1992,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a binary cube is loaded with 8 vertices, 36 indices and averaged normals.
+     * Checks that a binary cube is read with 8 vertices, 36 indices and averaged normals.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2011,7 +2011,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that an ASCII cube is loaded with 8 vertices, 36 indices and averaged normals.
+     * Checks that an ASCII cube is read with 8 vertices, 36 indices and averaged normals.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2033,7 +2033,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that every triangle of a merged load equals the one of the unmerged load, in both formats.
+     * Checks that every triangle of a merged reading equals the one of the unmerged reading, in both formats.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2148,7 +2148,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a mesh with more vertices than the default limit is loaded in one chunk with high limits, with
+     * Checks that a mesh with more vertices than the default limit is read in one chunk with high limits, with
      * the same geometry as with the default limit.
      *
      * @param ascii true to use an ASCII file, false for a binary one.
@@ -2174,7 +2174,7 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a small mesh is loaded with an unlimited number of vertices in a chunk.
+     * Checks that a small mesh is read with an unlimited number of vertices in a chunk.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2191,9 +2191,9 @@ class STLReaderTest {
     }
 
     /**
-     * Asserts the initial state of a loader.
+     * Asserts the initial state of a reader.
      *
-     * @param reader                  loader to be checked.
+     * @param reader                  reader to be checked.
      * @param maxVerticesInChunk      expected maximum number of vertices in a chunk.
      * @param ready                   expected ready state.
      * @param listener                expected listener.
@@ -2211,8 +2211,8 @@ class STLReaderTest {
     }
 
     /**
-     * Creates a mock listener that checks, on every notification, that the loader is locked and rejects changes.
-     * Assertion errors are collected because loaders might not propagate them to the test.
+     * Creates a mock listener that checks, on every notification, that the reader is locked and rejects changes.
+     * Assertion errors are collected because readers might not propagate them to the test.
      *
      * @param failures   list where failed checks are collected.
      * @param progresses list where received progress values are collected.
@@ -2238,9 +2238,9 @@ class STLReaderTest {
     }
 
     /**
-     * Checks that a loader is locked and that it rejects any attempt to modify it or load it again.
+     * Checks that a reader is locked and that it rejects any attempt to modify it or read it again.
      *
-     * @param reader   loader to be checked.
+     * @param reader   reader to be checked.
      * @param failures list where failed checks are collected.
      */
     private static void checkLocked(final STLReader reader, final List<AssertionError> failures) {
@@ -2338,10 +2338,10 @@ class STLReaderTest {
     }
 
     /**
-     * Loads a file and iterates over all of its chunks.
+     * Reads a file and iterates over all of its chunks.
      *
-     * @param reader loader to be used.
-     * @throws Exception if loading or iterating fails.
+     * @param reader reader to be used.
+     * @throws Exception if reading or iterating fails.
      */
     private static void iterateAll(final STLReader reader) throws Exception {
         final var it = reader.read();
@@ -2457,11 +2457,11 @@ class STLReaderTest {
     }
 
     /**
-     * Loads a file and reads all its chunks, recording the solid name after reading each one.
+     * Reads a file and reads all its chunks, recording the solid name after reading each one.
      *
-     * @param reader loader to be used.
+     * @param reader reader to be used.
      * @return chunks that have been read.
-     * @throws Exception if loading or iterating fails.
+     * @throws Exception if reading or iterating fails.
      */
     private static List<SolidChunk> readSolidChunks(final STLReader reader) throws Exception {
         final var result = new ArrayList<SolidChunk>();
@@ -2475,9 +2475,9 @@ class STLReaderTest {
     }
 
     /**
-     * Loads all the chunks of a file.
+     * Reads all the chunks of a file.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param merge              true to merge vertices.
      * @param maxVerticesInChunk maximum number of vertices in a chunk.
      * @return chunks of the file.
@@ -2524,7 +2524,7 @@ class STLReaderTest {
     /**
      * Gets the coordinates of the triangles of some chunks, following their indices.
      *
-     * @param chunks loaded chunks.
+     * @param chunks chunks read.
      * @return coordinates of the vertices of every triangle, in file order.
      */
     private static float[] trianglePositions(final List<DataChunk> chunks) {
@@ -2756,7 +2756,7 @@ class STLReaderTest {
     /**
      * Name of the solid and number of vertices of a chunk that has been read.
      *
-     * @param name     name of the solid reported by the loader after reading the chunk.
+     * @param name     name of the solid reported by the reader after reading the chunk.
      * @param vertices number of vertices in the chunk.
      */
     private record SolidChunk(String name, int vertices) {

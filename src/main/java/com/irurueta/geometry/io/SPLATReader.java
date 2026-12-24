@@ -23,12 +23,12 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Loads Gaussian splats from {@code .splat} files (the format of antimatter15/splat): raw records of 32 bytes in
+ * Reads Gaussian splats from {@code .splat} files (the format of antimatter15/splat): raw records of 32 bytes in
  * little endian, without header or magic number.
  * <p>
  * A record is: 3 {@code float} (position), 3 {@code float} (linear scale), 4 bytes (red, green, blue and alpha) and 4
  * bytes of rotation (the quaternion as w, x, y, z, each one as {@code q * 128 + 128}). The length of a file must be a
- * multiple of 32, otherwise loading fails with a {@link GeometryDataException}.
+ * multiple of 32, otherwise reading fails with a {@link GeometryDataException}.
  * <p>
  * Every chunk has {@link PrimitiveType#POINTS}, no indices, 8-bit RGB colours (for ordinary point cloud viewers) and
  * the splat values in the convention of the 3DGS PLY, each one as a vertex attribute of 1 component: {@code f_dc_0..2}
@@ -168,7 +168,7 @@ public class SPLATReader extends GeometryReader {
     /**
      * Indicates whether a file has been set.
      *
-     * @return true if ready to load.
+     * @return true if ready to read.
      */
     @Override
     public boolean isReady() {
@@ -176,7 +176,7 @@ public class SPLATReader extends GeometryReader {
     }
 
     /**
-     * Gets the format of this loader.
+     * Gets the format of this reader.
      *
      * @return {@link GeometryFormat#SPLAT}.
      */
@@ -225,7 +225,7 @@ public class SPLATReader extends GeometryReader {
     }
 
     /**
-     * Starts loading the file.
+     * Starts reading the file.
      *
      * @return iterator of chunks of splats.
      * @throws LockedException       raised if this instance is locked.

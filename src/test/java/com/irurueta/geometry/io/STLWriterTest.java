@@ -215,7 +215,7 @@ class STLWriterTest {
     }
 
     /**
-     * Checks that a writer is not ready without a loader or without output.
+     * Checks that a writer is not ready without a reader or without output.
      *
      * @throws Exception if something fails.
      */
@@ -326,7 +326,7 @@ class STLWriterTest {
     }
 
     /**
-     * Checks that the output cannot be the file read by the loader.
+     * Checks that the output cannot be the file read by the reader.
      *
      * @throws Exception if something fails.
      */
@@ -832,7 +832,7 @@ class STLWriterTest {
     }
 
     /**
-     * Checks that the loader is released after a failure so the writer can be used again.
+     * Checks that the reader is released after a failure so the writer can be used again.
      *
      * @throws Exception if something fails.
      */
@@ -878,10 +878,10 @@ class STLWriterTest {
     }
 
     /**
-     * Creates a binary loader that returns the given chunks.
+     * Creates a binary reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return loader, which must be closed.
+     * @return reader, which must be closed.
      * @throws Exception if something fails.
      */
     private GeometryReader readerOf(final DataChunk... chunks) throws Exception {
@@ -967,9 +967,9 @@ class STLWriterTest {
     }
 
     /**
-     * Loads every chunk.
+     * Reads every chunk.
      *
-     * @param reader loader to read.
+     * @param reader reader to read.
      * @return chunks.
      * @throws Exception if something fails.
      */
@@ -985,7 +985,7 @@ class STLWriterTest {
     /**
      * Gets the coordinates of every triangle of the chunks.
      *
-     * @param chunks loaded chunks.
+     * @param chunks chunks read.
      * @return list of 9 coordinates for each triangle.
      */
     private static List<float[]> triangles(final List<DataChunk> chunks) {

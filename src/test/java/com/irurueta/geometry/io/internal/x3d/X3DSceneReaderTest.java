@@ -983,7 +983,7 @@ class X3DSceneReaderTest {
     }
 
     /**
-     * Builds the chunks of the instances of a scene, as the staged loaders do, and closes the scene.
+     * Builds the chunks of the instances of a scene, as the staged readers do, and closes the scene.
      *
      * @param scene scene.
      * @return result.

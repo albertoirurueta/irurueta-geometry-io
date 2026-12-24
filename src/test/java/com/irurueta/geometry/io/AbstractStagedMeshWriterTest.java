@@ -219,7 +219,7 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Checks that a writer without a loader is not ready and cannot write.
+     * Checks that a writer without a reader is not ready and cannot write.
      */
     @Test
     void write_whenNoReader_isNotReadyAndThrowsNotReadyException() {
@@ -623,7 +623,7 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Checks that a failure loading keeps an existing output file and deletes the temporary file.
+     * Checks that a failure reading keeps an existing output file and deletes the temporary file.
      *
      * @throws Exception if something fails.
      */
@@ -641,7 +641,7 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Checks that the output cannot be the file read by the loader.
+     * Checks that the output cannot be the file read by the reader.
      *
      * @throws Exception if something fails.
      */
@@ -719,10 +719,10 @@ class AbstractStagedMeshWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
@@ -740,7 +740,7 @@ class AbstractStagedMeshWriterTest {
     /**
      * Creates a mocked writer to a stream.
      *
-     * @param reader   loader of the source.
+     * @param reader   reader of the source.
      * @param out      output stream.
      * @param listener listener, or null.
      * @param held     features that the format holds.
@@ -760,7 +760,7 @@ class AbstractStagedMeshWriterTest {
     /**
      * Creates a mocked writer to a file.
      *
-     * @param reader   loader of the source.
+     * @param reader   reader of the source.
      * @param output   output file.
      * @param listener listener, or null.
      * @param held     features that the format holds.

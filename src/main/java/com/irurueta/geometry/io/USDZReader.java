@@ -37,7 +37,7 @@ import java.util.List;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
- * Loads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, with the subset that
+ * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, with the subset that
  * {@link USDZWriter} produces: {@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside
  * {@code Xform} and {@code Scope} prims, and the materials that they are bound to ({@code UsdPreviewSurface}
  * networks). USDC layers (the binary crate encoding), references, variants, time samples, animation and skinning are
@@ -51,7 +51,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * components when the prim has {@code primvars:displayOpacity}.
  * <p>
  * Coordinates are returned as stored, whatever the unit of the layer, which is available in
- * {@link #getMetersPerUnit()} (and the up axis in {@link #getUpAxis()}) once the file has been loaded. Chunks have at
+ * {@link #getMetersPerUnit()} (and the up axis in {@link #getUpAxis()}) once the file has been read. Chunks have at
  * most {@link #getMaxVerticesInChunk()} vertices. The images used by the textures are delivered to the listener (when
  * it is a {@link USDZReaderListener}): from the package, or from files next to the layer without leaving its folder.
  * Progress is notified with the bytes read (half of the progress) and the primitives returned over the total (the
@@ -75,17 +75,17 @@ public class USDZReader extends GeometryReader {
     private static final int COPY_BLOCK_SIZE = 64 * 1024;
 
     /**
-     * Last progress notified while loading. Progress never goes back.
+     * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
 
     /**
-     * Package that is being loaded, or null if the file is a plain layer or no loading has started.
+     * Package that is being read, or null if the file is a plain layer or no reading has started.
      */
     private USDZPackage usdzPackage;
 
     /**
-     * Staged model, or null if no loading has started.
+     * Staged model, or null if no reading has started.
      */
     private USDAModel model;
 
@@ -116,7 +116,7 @@ public class USDZReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public USDZReader(final File f) throws IOException {
@@ -127,7 +127,7 @@ public class USDZReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     public USDZReader(final GeometryReaderListener listener) {
         super(listener);
@@ -137,8 +137,8 @@ public class USDZReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     public USDZReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -146,10 +146,10 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -157,7 +157,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Returns the mesh format of this loader.
+     * Returns the mesh format of this reader.
      *
      * @return {@link GeometryFormat#USDZ}.
      */
@@ -167,7 +167,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Determines if the file is a USD layer in text (USDA) that this loader can read: a file that starts with
+     * Determines if the file is a USD layer in text (USDA) that this reader can read: a file that starts with
      * {@code #usda}, or a USDZ package whose root layer does. A layer in the binary (USDC) encoding is not valid,
      * even though it is detected as this format. The layer is not parsed until {@link #read()}.
      *
@@ -194,31 +194,31 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Gets the unit declared by the layer that has been loaded (centimeters, 0.01, when it declares none).
-     * Coordinates are never scaled by this loader.
+     * Gets the unit declared by the layer that has been read (centimeters, 0.01, when it declares none).
+     * Coordinates are never scaled by this reader.
      *
-     * @return meters for each unit, or null if no file has been loaded yet. It is kept after the loading ends.
+     * @return meters for each unit, or null if no file has been read yet. It is kept after the reading ends.
      */
     public Double getMetersPerUnit() {
         return metersPerUnit;
     }
 
     /**
-     * Gets the up axis declared by the layer that has been loaded ({@link USDUpAxis#Y} when it declares none).
-     * Coordinates are never rotated by this loader.
+     * Gets the up axis declared by the layer that has been read ({@link USDUpAxis#Y} when it declares none).
+     * Coordinates are never rotated by this reader.
      *
-     * @return up axis, or null if no file has been loaded yet. It is kept after the loading ends.
+     * @return up axis, or null if no file has been read yet. It is kept after the reading ends.
      */
     public USDUpAxis getUpAxis() {
         return upAxis;
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -229,7 +229,7 @@ public class USDZReader extends GeometryReader {
         prepareReading();
         lastProgress = 0.0f;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without geometry ends at once
@@ -239,7 +239,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Closes the file provided to this loader, and deletes the temporary files, if any.
+     * Closes the file provided to this reader, and deletes the temporary files, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -260,7 +260,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether the file being loaded is a package, whose images are inside it.
+     * Indicates whether the file being read is a package, whose images are inside it.
      *
      * @return true while a package is open.
      */
@@ -269,17 +269,17 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether the temporary files of the loading in progress exist.
+     * Indicates whether the temporary files of the reading in progress exist.
      *
-     * @return true if there are temporary files, which is false after the loading ends, fails, is abandoned or the
-     * loader is closed.
+     * @return true if there are temporary files, which is false after the reading ends, fails, is abandoned or the
+     * reader is closed.
      */
     boolean hasTemporaryFiles() {
         return model != null;
     }
 
     /**
-     * Abandons the loading process, if any, deleting the temporary files.
+     * Abandons the reading process, if any, deleting the temporary files.
      */
     @Override
     void abandonReading() {
@@ -396,7 +396,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Releases the temporary files and the package that this loader has created, but not the one of the file.
+     * Releases the temporary files and the package that this reader has created, but not the one of the file.
      */
     private void releaseResources() {
         if (model != null) {
@@ -414,7 +414,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, which never goes back.
+     * Notifies the listener of the progress of the reading, which never goes back.
      *
      * @param progress progress, between 0 and 1.
      */
@@ -546,7 +546,7 @@ public class USDZReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of returning the chunks of the model, one by one and in order.
+     * Reader iterator in charge of returning the chunks of the model, one by one and in order.
      */
     private class USDZReaderIterator implements DataChunkIterator {
 
@@ -599,7 +599,7 @@ public class USDZReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -609,7 +609,7 @@ public class USDZReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -622,7 +622,7 @@ public class USDZReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();

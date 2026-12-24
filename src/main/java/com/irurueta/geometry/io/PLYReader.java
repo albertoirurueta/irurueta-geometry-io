@@ -38,10 +38,10 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Loads PLY files.
+ * Reads PLY files.
  * This class is meant to read PLY files using an iterative process to read
  * the file in small pieces of data.
- * Because the file is loaded in small pieces, this class has a low memory
+ * Because the file is read in small pieces, this class has a low memory
  * impact. Besides parameters such as maxVerticesInChunk or maxStreamPositions
  * can be adjusted in order to increase or reduce memory usage at the expense of
  * performance (the greater the memory usage the better the performance).
@@ -61,7 +61,7 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Constant defining if by default duplicate vertices are allowed in a data
-     * chunk. By allowing duplicate vertices, PLY loading can be speed up a
+     * chunk. By allowing duplicate vertices, PLY reading can be speed up a
      * little bit at the expense of getting larger sets of data which will
      * contain redundant vertices. If your environment is memory constrained,
      * this should be disabled. By default, it is disabled.
@@ -71,9 +71,9 @@ public class PLYReader extends GeometryReader {
     /**
      * Constant defining default maximum number of stream positions to be
      * cached.
-     * This loader keeps track of a set of stream positions that have been
-     * parsed on ASCII mode. By keeping a cache of positions loading times can
-     * be largely reduced at the expense of using more memory during loading.
+     * This reader keeps track of a set of stream positions that have been
+     * parsed on ASCII mode. By keeping a cache of positions reading times can
+     * be largely reduced at the expense of using more memory during reading.
      * By default, this is set to 1000000 positions.
      * This only has effect on ASCII PLY files. For binary PLY files this
      * constant is ignored.
@@ -100,10 +100,10 @@ public class PLYReader extends GeometryReader {
     public static final TriangulatorMethod DEFAULT_TRIANGULATOR_METHOD = Triangulator3D.DEFAULT_TRIANGULATOR_METHOD;
 
     /**
-     * Constant defining whether loading continues by default when the
+     * Constant defining whether reading continues by default when the
      * triangulation of a face fails (for instance because the face is
      * degenerate). If so, the face is skipped and counted (see
-     * {@link #getSkippedFaces()}). By default, loading continues.
+     * {@link #getSkippedFaces()}). By default, reading continues.
      */
     public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
 
@@ -302,13 +302,13 @@ public class PLYReader extends GeometryReader {
     private boolean validityChecked;
 
     /**
-     * Iterator currently loading provided file.
+     * Iterator currently reading provided file.
      */
     private PLYReaderIterator readerIterator;
 
     /**
      * Indicates whether duplicate vertices in a chunk are allowed. By allowing
-     * duplicate vertices, PLY loading can be speed up a little bit at the
+     * duplicate vertices, PLY reading can be speed up a little bit at the
      * expense of getting larger sets of data which will contain redundant
      * vertices. If your environment is memory constrained, this should be
      * disabled. By default, it is disabled.
@@ -317,9 +317,9 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Maximum number of stream positions to be cached.
-     * This loader keeps track of a set of stream positions that have been
-     * parsed on ASCII mode. By keeping a cache of positions loading times can
-     * be largely reduced at the expense of using more memory during loading.
+     * This reader keeps track of a set of stream positions that have been
+     * parsed on ASCII mode. By keeping a cache of positions reading times can
+     * be largely reduced at the expense of using more memory during reading.
      * By default, this is set to 1000000 positions.
      * This only has effect on ASCII PLY files. For binary PLY files this
      * setting is ignored.
@@ -339,7 +339,7 @@ public class PLYReader extends GeometryReader {
     private TriangulatorMethod triangulatorMethod = DEFAULT_TRIANGULATOR_METHOD;
 
     /**
-     * Indicates whether loading continues when the triangulation of a face
+     * Indicates whether reading continues when the triangulation of a face
      * fails. If false, a {@link GeometryDataException} is raised instead.
      */
     private boolean continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;
@@ -360,7 +360,7 @@ public class PLYReader extends GeometryReader {
     private boolean faceColorsEnabled = DEFAULT_FACE_COLORS_ENABLED;
 
     /**
-     * Number of faces skipped during the last load because they were not
+     * Number of faces skipped during the last reading because they were not
      * triangulated (triangulation disabled or failed).
      */
     private long skippedFaces;
@@ -446,8 +446,8 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
-     * @throws IOException if file does not exist or cannot be loaded.
+     * @param f file to be read.
+     * @throws IOException if file does not exist or cannot be read.
      */
     public PLYReader(final File f) throws IOException {
         super(f);
@@ -462,12 +462,12 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Indicates maximum number of vertices to keep in
      *                           a chunk of data.
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final int maxVerticesInChunk) throws IOException {
         super(f);
@@ -483,14 +483,14 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param maxVerticesInChunk            Indicates maximum number of vertices to keep in
      *                                      a chunk of data.
      * @param allowDuplicateVerticesInChunk Indicates whether duplicate vertices
      *                                      in a chunk are allowed.
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk)
             throws IOException {
@@ -507,7 +507,7 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param maxVerticesInChunk            Indicates maximum number of vertices to keep in
      *                                      a chunk of data.
      * @param allowDuplicateVerticesInChunk Indicates whether duplicate vertices
@@ -517,7 +517,7 @@ public class PLYReader extends GeometryReader {
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK or if maximum stream positions is
      *                                  smaller than MIN_STREAM_POSITIONS.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk,
                      final long maxStreamPositions) throws IOException {
@@ -622,9 +622,9 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
+     * @param f        file to be read.
      * @param listener listener to notify start, end and progress events.
-     * @throws IOException if file does not exist or cannot be loaded.
+     * @throws IOException if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final GeometryReaderListener listener) throws IOException {
         super(f, listener);
@@ -639,13 +639,13 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param listener           listener to notify start, end and progress events.
      * @param maxVerticesInChunk Indicates maximum number of vertices to keep in
      *                           a chunk of data.
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
             throws IOException {
@@ -662,7 +662,7 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param listener                      listener to notify start, end and progress events.
      * @param maxVerticesInChunk            Indicates maximum number of vertices to keep in
      *                                      a chunk of data.
@@ -670,7 +670,7 @@ public class PLYReader extends GeometryReader {
      *                                      in a chunk are allowed.
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk,
                      final boolean allowDuplicateVerticesInChunk) throws IOException {
@@ -687,7 +687,7 @@ public class PLYReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param listener                      listener to notify start, end and progress events.
      * @param maxVerticesInChunk            Indicates maximum number of vertices to keep in
      *                                      a chunk of data.
@@ -698,7 +698,7 @@ public class PLYReader extends GeometryReader {
      * @throws IllegalArgumentException Raised if maximum number of vertices is
      *                                  smaller than MIN_MAX_VERTICES_IN_CHUNK or if maximum stream positions is
      *                                  smaller than MIN_STREAM_POSITIONS.
-     * @throws IOException              if file does not exist or cannot be loaded.
+     * @throws IOException              if file does not exist or cannot be read.
      */
     public PLYReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk,
                      final boolean allowDuplicateVerticesInChunk, final long maxStreamPositions) throws IOException {
@@ -714,7 +714,7 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Determines whether duplicate vertices in a chunk are allowed. By allowing
-     * duplicate vertices, PLY loading can be speed up a little bit at the
+     * duplicate vertices, PLY reading can be speed up a little bit at the
      * expense of getting larger sets of data which will contain redundant
      * vertices. If your environment is memory constrained, this should be
      * disabled. By default, it is disabled.
@@ -727,13 +727,13 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Sets whether duplicate vertices in a chunk are allowed. By allowing
-     * duplicate vertices, PLY loading can be speed up a little bit at the
+     * duplicate vertices, PLY reading can be speed up a little bit at the
      * expense of getting larger sets of data which will contain redundant
      * vertices. If your environment is memory constrained, this should be
      * disabled. By default, it is disabled.
      *
      * @param allow Indicates whether duplicates will be allowed or not.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setAllowDuplicateVerticesInChunk(final boolean allow) throws LockedException {
@@ -745,9 +745,9 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Returns maximum number of stream positions to be cached.
-     * This loader keeps track of a set of stream positions that have been
-     * parsed on ASCII mode. By keeping a cache of positions loading times can
-     * be largely reduced at the expense of using more memory during loading.
+     * This reader keeps track of a set of stream positions that have been
+     * parsed on ASCII mode. By keeping a cache of positions reading times can
+     * be largely reduced at the expense of using more memory during reading.
      * By default, this is set to 1000000 positions.
      * This only has effect on ASCII PLY files. For binary PLY files this
      * setting is ignored.
@@ -760,9 +760,9 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Sets maximum number of stream positions to be cached.
-     * This loader keeps track of a set of stream positions that have been
-     * parsed on ASCII mode. By keeping a cache of positions loading times can
-     * be largely reduced at the expense of using more memory during loading.
+     * This reader keeps track of a set of stream positions that have been
+     * parsed on ASCII mode. By keeping a cache of positions reading times can
+     * be largely reduced at the expense of using more memory during reading.
      * By default, this is set to 1000000 positions.
      * This only has effect on ASCII PLY files. For binary PLY files this
      * setting is ignored.
@@ -770,7 +770,7 @@ public class PLYReader extends GeometryReader {
      * @param maxStreamPositions Maximum number of stream positions to be cached.
      * @throws IllegalArgumentException Raised if provided value is lower than
      *                                  DEFAULT_MAX_STREAM_POSITIONS.
-     * @throws LockedException          Raised if this instance is locked because loading
+     * @throws LockedException          Raised if this instance is locked because reading
      *                                  is in progress.
      */
     public void setMaxStreamPositions(final long maxStreamPositions) throws LockedException {
@@ -783,7 +783,7 @@ public class PLYReader extends GeometryReader {
     /**
      * Determines whether faces having more than 3 vertices are triangulated.
      * When disabled, such faces are skipped and counted (see
-     * {@link #getSkippedFaces()}), and loading fails with a
+     * {@link #getSkippedFaces()}), and reading fails with a
      * {@link GeometryDataException} if {@link #isContinueIfTriangulationError()} is
      * false. By default, it is enabled.
      *
@@ -796,12 +796,12 @@ public class PLYReader extends GeometryReader {
     /**
      * Sets whether faces having more than 3 vertices are triangulated.
      * When disabled, such faces are skipped and counted (see
-     * {@link #getSkippedFaces()}), and loading fails with a
+     * {@link #getSkippedFaces()}), and reading fails with a
      * {@link GeometryDataException} if {@link #isContinueIfTriangulationError()} is
      * false.
      *
      * @param triangulationEnabled true to triangulate faces, false to skip them.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setTriangulationEnabled(final boolean triangulationEnabled) throws LockedException {
@@ -827,7 +827,7 @@ public class PLYReader extends GeometryReader {
      * Sets whether extra scalar vertex properties are returned as vertex attributes.
      *
      * @param extraAttributesEnabled true to read extra vertex properties, false to drop them.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
@@ -839,7 +839,7 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Determines whether the {@code edge} element is read. When enabled, after the faces (or the points of a point
-     * cloud) the loader returns chunks of type {@link PrimitiveType#LINES} built from the scalar properties
+     * cloud) the reader returns chunks of type {@link PrimitiveType#LINES} built from the scalar properties
      * {@code vertex1} and {@code vertex2} of each edge, with the same vertex data as the other chunks. Other
      * properties of edges are dropped. Finding the element can require reading the file once more, so when it is
      * disabled the element is skipped without any extra reading. By default, it is disabled.
@@ -854,7 +854,7 @@ public class PLYReader extends GeometryReader {
      * Sets whether the {@code edge} element is read and returned as chunks of lines.
      *
      * @param edgesEnabled true to read edges, false to skip them.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setEdgesEnabled(final boolean edgesEnabled) throws LockedException {
@@ -882,7 +882,7 @@ public class PLYReader extends GeometryReader {
      * Sets whether the colors of faces are applied to their vertices.
      *
      * @param faceColorsEnabled true to read colors of faces, false to ignore them.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setFaceColorsEnabled(final boolean faceColorsEnabled) throws LockedException {
@@ -919,7 +919,7 @@ public class PLYReader extends GeometryReader {
      *
      * @param triangulatorMethod triangulator method.
      * @throws IllegalArgumentException Raised if provided method is null.
-     * @throws LockedException          Raised if this instance is locked because loading
+     * @throws LockedException          Raised if this instance is locked because reading
      *                                  is in progress.
      */
     public void setTriangulatorMethod(final TriangulatorMethod triangulatorMethod) throws LockedException {
@@ -933,28 +933,28 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Determines whether loading continues when a face cannot be triangulated
+     * Determines whether reading continues when a face cannot be triangulated
      * (for instance because it is degenerate) or when it is skipped because
      * triangulation is disabled. If true, the face is skipped and counted (see
-     * {@link #getSkippedFaces()}). If false, loading fails with a
+     * {@link #getSkippedFaces()}). If false, reading fails with a
      * {@link GeometryDataException}. By default, it is true.
      *
-     * @return true if loading continues, false if loading fails.
+     * @return true if reading continues, false if reading fails.
      */
     public boolean isContinueIfTriangulationError() {
         return continueIfTriangulationError;
     }
 
     /**
-     * Sets whether loading continues when a face cannot be triangulated
+     * Sets whether reading continues when a face cannot be triangulated
      * (for instance because it is degenerate) or when it is skipped because
      * triangulation is disabled. If true, the face is skipped and counted (see
-     * {@link #getSkippedFaces()}). If false, loading fails with a
+     * {@link #getSkippedFaces()}). If false, reading fails with a
      * {@link GeometryDataException}.
      *
-     * @param continueIfTriangulationError true to continue loading, false to
+     * @param continueIfTriangulationError true to continue reading, false to
      *                                     fail.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      */
     public void setContinueIfTriangulationError(final boolean continueIfTriangulationError)
@@ -966,7 +966,7 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Gets the number of faces skipped during the last load because they have
+     * Gets the number of faces skipped during the last reading because they have
      * more than 3 vertices and triangulation is disabled, or because their
      * triangulation failed and {@link #isContinueIfTriangulationError()} is
      * true. The counter is reset each time {@link #read()} is called.
@@ -978,7 +978,7 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Indicates it this loader has enough parameters to start the loading
+     * Indicates it this reader has enough parameters to start the reading
      * process.
      *
      * @return True if ready, false otherwise.
@@ -989,9 +989,9 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Returns mesh format supported by this loader, which is {@link GeometryFormat#PLY}.
+     * Returns mesh format supported by this reader, which is {@link GeometryFormat#PLY}.
      *
-     * @return Format supported by this loader, which is {@link GeometryFormat#PLY}.
+     * @return Format supported by this reader, which is {@link GeometryFormat#PLY}.
      */
     @Override
     public GeometryFormat getGeometryFormat() {
@@ -1003,7 +1003,7 @@ public class PLYReader extends GeometryReader {
      * not.
      *
      * @return True if file is a valid PLY file, false otherwise.
-     * @throws LockedException Raised if this instance is locked because loading
+     * @throws LockedException Raised if this instance is locked because reading
      *                         is in progress.
      * @throws IOException     if an i/O error occurs.
      */
@@ -1029,12 +1029,12 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process.
+     * Starts the reading process.
      * This method reads the file header, checks its validity and prepares an
-     * iterator so the loading process can be carried in an iterative process.
+     * iterator so the reading process can be carried in an iterative process.
      *
-     * @return Iterator to load the file in small chunks of data.
-     * @throws LockedException       Raised if this instance is locked because loading
+     * @return Iterator to read the file in small chunks of data.
+     * @throws LockedException       Raised if this instance is locked because reading
      *                               is in progress.
      * @throws NotReadyException     raised if this instance is not yet ready
      *                               because not enough parameters have been set.
@@ -1052,9 +1052,9 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Gets the materials created from the texture files declared in the header of the file being loaded.
+     * Gets the materials created from the texture files declared in the header of the file being read.
      *
-     * @return materials of the last load, empty if there are none or nothing has been loaded.
+     * @return materials of the last reading, empty if there are none or nothing has been read.
      */
     @Override
     List<Material> getTextureMaterials() {
@@ -1062,8 +1062,8 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Abandons the loading process, if any. The header must be read again in
-     * the next loading, because the stream is restarted.
+     * Abandons the reading process, if any. The header must be read again in
+     * the next reading, because the stream is restarted.
      */
     @Override
     void abandonReading() {
@@ -1073,7 +1073,7 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Internal method to set whether duplicate vertices in a chunk are allowed.
-     * By allowing duplicate vertices, PLY loading can be speed up a little bit
+     * By allowing duplicate vertices, PLY reading can be speed up a little bit
      * at the expense of getting larger sets of data which will contain
      * redundant vertices. If your environment is memory constrained, this
      * should be disabled. By default, it is disabled.
@@ -1086,9 +1086,9 @@ public class PLYReader extends GeometryReader {
 
     /**
      * Internal method to set maximum number of stream positions to be cached.
-     * This loader keeps track of a set of stream positions that have been
-     * parsed on ASCII mode. By keeping a cache of positions loading times can
-     * be largely reduced at the expense of using more memory during loading.
+     * This reader keeps track of a set of stream positions that have been
+     * parsed on ASCII mode. By keeping a cache of positions reading times can
+     * be largely reduced at the expense of using more memory during reading.
      * By default, this is set to 1000000 positions.
      * This only has effect on ASCII PLY files. For binary PLY files this
      * setting is ignored.
@@ -1109,7 +1109,7 @@ public class PLYReader extends GeometryReader {
      * Reads header of provided file and initializes iterator to read data
      * chunks of this file.
      *
-     * @throws LockedException       Raised if this instance is locked because loading
+     * @throws LockedException       Raised if this instance is locked because reading
      *                               is in progress.
      * @throws IOException           if an i/O error occurs.
      * @throws GeometryDataException Raised if file is not a valid PLY or is corrupted
@@ -1126,7 +1126,7 @@ public class PLYReader extends GeometryReader {
             listener.onReadStart(this);
         }
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readerIterator = readReleasingLockOnFailure(() -> {
             if (fileAccess == null) {
                 throw new IOException();
@@ -1493,13 +1493,13 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Internal listener to be notified when loading process finishes.
-     * This listener is used to free resources when loading process finishes.
+     * Internal listener to be notified when reading process finishes.
+     * This listener is used to free resources when reading process finishes.
      */
     private class DataChunkIteratorListenerImpl implements DataChunkIteratorListener {
 
         /**
-         * Reference to GeometryReader loading PLY file.
+         * Reference to GeometryReader reading PLY file.
          */
         private final PLYReader reader;
 
@@ -1513,14 +1513,14 @@ public class PLYReader extends GeometryReader {
         }
 
         /**
-         * Called when a loader iterator has no more data to be read.
+         * Called when a reader iterator has no more data to be read.
          *
-         * @param iterator Iterator loading a file.
+         * @param iterator Iterator reading a file.
          */
         @Override
         public void onIteratorFinished(final DataChunkIterator iterator) {
             // because iterator is finished, we should allow subsequent calls to
-            // load method
+            // read method
             try {
                 // attempt restart stream to current position
                 fileAccess.seek(0);
@@ -1539,7 +1539,7 @@ public class PLYReader extends GeometryReader {
     }
 
     /**
-     * Internal implementation of a loader iterator for PLY files.
+     * Internal implementation of a reader iterator for PLY files.
      */
     private class PLYReaderIterator implements DataChunkIterator {
 
@@ -1891,8 +1891,8 @@ public class PLYReader extends GeometryReader {
         private VertexFetcherListener fetchVertexListener;
 
         /**
-         * Listener of this iterator that notifies the loader when the iterator
-         * has finished loading the file, so that the loader becomes unlocked
+         * Listener of this iterator that notifies the reader when the iterator
+         * has finished reading the file, so that the reader becomes unlocked
          * again.
          */
         private DataChunkIteratorListener listener;
@@ -1954,7 +1954,7 @@ public class PLYReader extends GeometryReader {
         /**
          * Number of vertices currently stored in chunk.
          * This is used to determine when no more vertices can be stored in
-         * a chunk and an additional chunk needs to be loaded.
+         * a chunk and an additional chunk needs to be read.
          */
         private int verticesInChunk;
 
@@ -1973,7 +1973,7 @@ public class PLYReader extends GeometryReader {
          * Number of vertices that the vertex arrays of the chunk can currently
          * hold. Arrays start small and grow up to the effective maximum number
          * of vertices in a chunk, so that a high limit costs nothing when
-         * loading a small mesh.
+         * reading a small mesh.
          */
         private int verticesCapacity;
 
@@ -1997,9 +1997,9 @@ public class PLYReader extends GeometryReader {
         /**
          * Constructor.
          *
-         * @param reader Reference to the loader controlling this iterator.
+         * @param reader Reference to the reader controlling this iterator.
          * @throws GeometryDataException Raised if file is corrupted and cannot be
-         *                               loaded.
+         *                               read.
          * @throws IOException           if an I/O error occurs.
          */
         PLYReaderIterator(final PLYReader reader) throws GeometryDataException, IOException {
@@ -2048,11 +2048,11 @@ public class PLYReader extends GeometryReader {
         }
 
         /**
-         * Sets listener to notify when this iterator has finished loading the
+         * Sets listener to notify when this iterator has finished reading the
          * PLY file.
          *
          * @param listener listener to notify when this iterator has finished
-         *                 loading the PLY file.
+         *                 reading the PLY file.
          */
         public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
@@ -2076,7 +2076,7 @@ public class PLYReader extends GeometryReader {
          * normals, textures, etc.
          * @throws NotAvailableException Raised if no more chunks are available.
          * @throws GeometryDataException Raised if file is corrupted and cannot be
-         *                               loaded.
+         *                               read.
          * @throws IOException           Raised if an I/O error occurs.
          */
         @Override
@@ -2090,7 +2090,7 @@ public class PLYReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             return readChunkReleasingLockOnFailure(() -> {
                 try {
                     return readNextChunk();
@@ -2349,7 +2349,7 @@ public class PLYReader extends GeometryReader {
         }
 
         /**
-         * Notifies the loader listener about the loading progress, if there is
+         * Notifies the reader listener about the reading progress, if there is
          * a listener and the progress step has been reached.
          *
          * @param processed    number of elements processed so far.
@@ -4371,7 +4371,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4388,7 +4388,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4405,7 +4405,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4422,7 +4422,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4441,7 +4441,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4460,7 +4460,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4479,7 +4479,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4496,7 +4496,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4513,7 +4513,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4531,7 +4531,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4551,7 +4551,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4571,7 +4571,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4590,7 +4590,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4607,7 +4607,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4624,7 +4624,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4642,7 +4642,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4662,7 +4662,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4682,7 +4682,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4702,7 +4702,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4720,7 +4720,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4738,7 +4738,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4756,7 +4756,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4776,7 +4776,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4796,7 +4796,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4815,7 +4815,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4832,7 +4832,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4849,7 +4849,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4866,7 +4866,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4885,7 +4885,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4904,7 +4904,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4923,7 +4923,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4940,7 +4940,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4957,7 +4957,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4975,7 +4975,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -4995,7 +4995,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5015,7 +5015,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5034,7 +5034,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5051,7 +5051,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5068,7 +5068,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5085,7 +5085,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5104,7 +5104,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5123,7 +5123,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5142,7 +5142,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5159,7 +5159,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5176,7 +5176,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5194,7 +5194,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads x vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5214,7 +5214,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads y vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5234,7 +5234,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads z vertex coordinate from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5253,7 +5253,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5271,7 +5271,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5288,7 +5288,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5306,7 +5306,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5323,7 +5323,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5343,7 +5343,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5363,7 +5363,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5383,7 +5383,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5402,7 +5402,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5420,7 +5420,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5438,7 +5438,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5456,7 +5456,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5474,7 +5474,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5496,7 +5496,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5518,7 +5518,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5540,7 +5540,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5561,7 +5561,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5581,7 +5581,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5601,7 +5601,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5621,7 +5621,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5641,7 +5641,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5663,7 +5663,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5685,7 +5685,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5707,7 +5707,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5729,7 +5729,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5749,7 +5749,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5769,7 +5769,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5789,7 +5789,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5809,7 +5809,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5829,7 +5829,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5849,7 +5849,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5869,7 +5869,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5888,7 +5888,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5906,7 +5906,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5923,7 +5923,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5941,7 +5941,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5958,7 +5958,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5978,7 +5978,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -5998,7 +5998,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6018,7 +6018,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6037,7 +6037,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6055,7 +6055,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6073,7 +6073,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6091,7 +6091,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6109,7 +6109,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6131,7 +6131,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6153,7 +6153,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6175,7 +6175,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6196,7 +6196,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6215,7 +6215,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6234,7 +6234,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6253,7 +6253,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6272,7 +6272,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6294,7 +6294,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6315,7 +6315,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6337,7 +6337,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6358,7 +6358,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6378,7 +6378,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6398,7 +6398,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6418,7 +6418,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6438,7 +6438,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads red color component from temporal buffer and sets its value
-             * on current loader iterator.
+             * on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6458,7 +6458,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads green color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6478,7 +6478,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads blue color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6498,7 +6498,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads alpha color component from temporal buffer and sets its
-             * value on current loader iterator.
+             * value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6518,7 +6518,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6536,7 +6536,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6554,7 +6554,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6572,7 +6572,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6592,7 +6592,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6612,7 +6612,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6632,7 +6632,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6650,7 +6650,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6668,7 +6668,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6686,7 +6686,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6706,7 +6706,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6726,7 +6726,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6746,7 +6746,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6764,7 +6764,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6782,7 +6782,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6800,7 +6800,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6820,7 +6820,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6840,7 +6840,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6860,7 +6860,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6878,7 +6878,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6896,7 +6896,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6914,7 +6914,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6934,7 +6934,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6954,7 +6954,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6974,7 +6974,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -6992,7 +6992,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7010,7 +7010,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7028,7 +7028,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7048,7 +7048,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7068,7 +7068,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7088,7 +7088,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7106,7 +7106,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7124,7 +7124,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7142,7 +7142,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7162,7 +7162,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7182,7 +7182,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7202,7 +7202,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7220,7 +7220,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7238,7 +7238,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7256,7 +7256,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7276,7 +7276,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7296,7 +7296,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7316,7 +7316,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7334,7 +7334,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7352,7 +7352,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7370,7 +7370,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal x coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7390,7 +7390,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal y coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7410,7 +7410,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads a vertex normal z coordinate from temporal buffer and sets
-             * its value on current loader iterator.
+             * its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7430,7 +7430,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7448,7 +7448,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7468,7 +7468,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7486,7 +7486,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7506,7 +7506,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7524,7 +7524,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7544,7 +7544,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7564,7 +7564,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7584,7 +7584,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7602,7 +7602,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7622,7 +7622,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7640,7 +7640,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7660,7 +7660,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7678,7 +7678,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7698,7 +7698,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -7718,7 +7718,7 @@ public class PLYReader extends GeometryReader {
 
             /**
              * Reads the index of a face/polygon vertex from temporal buffer and
-             * sets its value on current loader iterator.
+             * sets its value on current reader iterator.
              *
              * @param buffer Temporal buffer.
              */
@@ -8981,7 +8981,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has int8 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9000,7 +9000,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has uint8 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9021,7 +9021,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has int16 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9040,7 +9040,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has uint16 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9061,7 +9061,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has int32 data type. Value read from buffer
-             * will be stored into this PLY loader iterator
+             * will be stored into this PLY reader iterator
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9080,7 +9080,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has uint32 data type. Value read from buffer
-             * will be stored into this PLY loader iterator
+             * will be stored into this PLY reader iterator
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9103,7 +9103,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has float32 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9124,7 +9124,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has float64 data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9145,7 +9145,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has char data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9164,7 +9164,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has uchar data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9185,7 +9185,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has short data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9204,7 +9204,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has ushort data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9225,7 +9225,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has int data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9244,7 +9244,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has uint data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9267,7 +9267,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has float data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */
@@ -9288,7 +9288,7 @@ public class PLYReader extends GeometryReader {
             /**
              * Reads length value of a list header element from temporal buffer
              * of data assuming it has double data type. Value read from buffer
-             * will be stored into this PLY loader iterator.
+             * will be stored into this PLY reader iterator.
              *
              * @param buffer Temporal buffer of data.
              */

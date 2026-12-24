@@ -208,7 +208,7 @@ class XYZWriterTest {
     private final ByteArrayOutputStream stream = new ByteArrayOutputStream();
 
     /**
-     * Checks that every layout of the mapping is written by default and read back by the loader with equal data.
+     * Checks that every layout of the mapping is written by default and read back by the reader with equal data.
      *
      * @param intensity true to have intensity.
      * @param colors    true to have colors.
@@ -355,7 +355,7 @@ class XYZWriterTest {
     }
 
     /**
-     * Checks the supported separators, which are read back by the loader.
+     * Checks the supported separators, which are read back by the reader.
      *
      * @param separator separator.
      * @throws Exception if something fails.
@@ -394,7 +394,7 @@ class XYZWriterTest {
     }
 
     /**
-     * Checks the PTS point count header, which the loader skips.
+     * Checks the PTS point count header, which the reader skips.
      *
      * @throws Exception if something fails.
      */
@@ -925,10 +925,10 @@ class XYZWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
@@ -940,10 +940,10 @@ class XYZWriterTest {
     }
 
     /**
-     * Creates a point cloud loader that resolves a LAS-like origin and returns the given chunks.
+     * Creates a point cloud reader that resolves a LAS-like origin and returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static PointCloudReader createPointCloudReader(final DataChunk... chunks) throws Exception {
@@ -975,7 +975,7 @@ class XYZWriterTest {
     /**
      * Creates a writer to {@link #stream}.
      *
-     * @param reader loader of the source.
+     * @param reader reader of the source.
      * @return writer.
      */
     private XYZWriter createWriter(final GeometryReader reader) {
@@ -995,9 +995,9 @@ class XYZWriterTest {
     }
 
     /**
-     * Reads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return first chunk, which holds all the points of small files.
      * @throws Exception if something fails.
      */

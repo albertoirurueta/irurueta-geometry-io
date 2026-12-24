@@ -128,7 +128,7 @@ class ThreeMFReaderTest {
     Path tempDir;
 
     /**
-     * Checks the default state of the loader.
+     * Checks the default state of the reader.
      *
      * @throws Exception never happens.
      */
@@ -158,7 +158,7 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Checks that a 3MF package is valid and that other files are not, without locking the loader.
+     * Checks that a 3MF package is valid and that other files are not, without locking the reader.
      *
      * @throws Exception never happens.
      */
@@ -200,7 +200,7 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Checks that loading needs a file and cannot be started twice.
+     * Checks that reading needs a file and cannot be started twice.
      *
      * @throws Exception never happens.
      */
@@ -220,7 +220,7 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Checks that a file that is not valid throws, unlocks the loader and leaves no temporary files.
+     * Checks that a file that is not valid throws, unlocks the reader and leaves no temporary files.
      *
      * @throws Exception never happens.
      */
@@ -486,7 +486,7 @@ class ThreeMFReaderTest {
 
     /**
      * Checks that images are not delivered when there is no suitable listener, when the listener skips them, and that
-     * a listener that rejects an image makes loading fail.
+     * a listener that rejects an image makes reading fail.
      *
      * @throws Exception never happens.
      */
@@ -544,8 +544,8 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Checks that abandoning or closing a loading in progress releases the temporary files, and that the loader
-     * can load again.
+     * Checks that abandoning or closing a reading in progress releases the temporary files, and that the reader
+     * can read again.
      *
      * @throws Exception never happens.
      */
@@ -578,7 +578,7 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Checks that the loader can be used again after a loading ends, and that nothing is left behind.
+     * Checks that the reader can be used again after a reading ends, and that nothing is left behind.
      *
      * @throws Exception never happens.
      */
@@ -651,11 +651,11 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Loads all the chunks.
+     * Reads all the chunks.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final GeometryReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();
@@ -678,10 +678,10 @@ class ThreeMFReaderTest {
     }
 
     /**
-     * Creates a loader that returns a chunk, to be written.
+     * Creates a reader that returns a chunk, to be written.
      *
      * @param chunks chunks to be returned.
-     * @return loader.
+     * @return reader.
      * @throws Exception never happens.
      */
     private static GeometryReader sourceOf(final DataChunk... chunks) throws Exception {

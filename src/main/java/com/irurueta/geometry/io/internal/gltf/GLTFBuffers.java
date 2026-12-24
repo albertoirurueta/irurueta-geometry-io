@@ -35,7 +35,7 @@ import javax.imageio.stream.ImageInputStreamImpl;
 /**
  * Gives access to the bytes of the buffers and images of a glTF file, wherever they are stored, as ranges of file
  * accesses: the BIN chunk of a {@code .glb} and the external files are read in place (with the file accesses created by
- * the loader, which are mapped out of the heap unless the user sets a limit), and a {@code data:} URI is decoded by
+ * the reader, which are mapped out of the heap unless the user sets a limit), and a {@code data:} URI is decoded by
  * blocks to a temporary file that is then read in the same way. Memory does not depend on the size of the data.
  * <p>
  * External URIs are percent-decoded and must stay inside the folder of the glTF file (the same check as

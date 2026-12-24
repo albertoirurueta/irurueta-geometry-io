@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.IOException;
 
 /**
- * Defines the interface to iterate on the loading process of a file.
+ * Defines the interface to iterate on the reading process of a file.
  */
 public interface DataChunkIterator {
 

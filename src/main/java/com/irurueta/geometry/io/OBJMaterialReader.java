@@ -62,12 +62,12 @@ public class OBJMaterialReader extends MaterialReader {
     private static final String OPTION_CLAMP = "-clamp";
 
     /**
-     * Set of materials loaded in MTL file.
+     * Set of materials read in MTL file.
      */
     private final Set<Material> materials = new HashSet<>();
 
     /**
-     * Current material being loaded.
+     * Current material being read.
      */
     private OBJMaterial currentMaterial;
 
@@ -118,10 +118,10 @@ public class OBJMaterialReader extends MaterialReader {
     }
 
     /**
-     * Indicates if material loader is ready to be used because a file has
+     * Indicates if material reader is ready to be used because a file has
      * already been provided.
      *
-     * @return true if material loader is ready, false otherwise.
+     * @return true if material reader is ready, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -129,11 +129,11 @@ public class OBJMaterialReader extends MaterialReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a set containing all the materials that have been
-     * loaded.
+     * read.
      *
-     * @return a set containing all the materials that have been loaded.
+     * @return a set containing all the materials that have been read.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -158,7 +158,7 @@ public class OBJMaterialReader extends MaterialReader {
             listener.onReadStart(this);
         }
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readReleasingLockOnFailure(() -> {
             String line;
             do {
@@ -186,9 +186,9 @@ public class OBJMaterialReader extends MaterialReader {
     }
 
     /**
-     * Indicates if any material has been loaded already.
+     * Indicates if any material has been read already.
      *
-     * @return true if materials have been loaded, false otherwise.
+     * @return true if materials have been read, false otherwise.
      */
     public boolean areMaterialsAvailable() {
         return !materials.isEmpty();
@@ -223,7 +223,7 @@ public class OBJMaterialReader extends MaterialReader {
     }
 
     /**
-     * Indicates if material having provided name has been loaded or not.
+     * Indicates if material having provided name has been read or not.
      *
      * @param name name to search material by.
      * @return true if material having provided name exists, false otherwise.
@@ -339,7 +339,7 @@ public class OBJMaterialReader extends MaterialReader {
     }
 
     /**
-     * Gets the material being loaded, which must have been declared by a previous "newmtl" command.
+     * Gets the material being read, which must have been declared by a previous "newmtl" command.
      *
      * @param command command that needs a material.
      * @return current material.
@@ -401,7 +401,7 @@ public class OBJMaterialReader extends MaterialReader {
     /**
      * Creates the texture of a PBR statement and passes it to the consumer. The statement is ignored when
      * there is no current material or no file name, and a texture rejected by validation is left out
-     * instead of failing the load.
+     * instead of failing the reading.
      *
      * @param line       line being parsed.
      * @param commandPos position of the command within the line.

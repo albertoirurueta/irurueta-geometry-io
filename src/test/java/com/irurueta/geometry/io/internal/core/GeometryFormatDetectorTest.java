@@ -1054,7 +1054,7 @@ class GeometryFormatDetectorTest {
     }
 
     /**
-     * Checks that a SPZ file that is not compressed is detected, so that the loader reports version 4 clearly.
+     * Checks that a SPZ file that is not compressed is detected, so that the reader reports version 4 clearly.
      *
      * @throws IOException if an I/O error occurs.
      */

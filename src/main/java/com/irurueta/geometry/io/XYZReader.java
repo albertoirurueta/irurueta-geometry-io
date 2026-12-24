@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
- * Loads point clouds stored as text tables (XYZ, PTS, ASC or TXT files): one point per line, with the coordinates
+ * Reads point clouds stored as text tables (XYZ, PTS, ASC or TXT files): one point per line, with the coordinates
  * and optionally normals, colours, intensity and other scalar attributes in columns.
  * <p>
  * Columns and separators are detected from the first {@link XYZLayout#MAX_SAMPLE_LINES} data lines unless they are
@@ -44,7 +44,7 @@ public class XYZReader extends PointCloudReader {
     public static final boolean DEFAULT_UNIT_COLORS = false;
 
     /**
-     * Default value of whether extra attributes (intensity and other scalar columns) are loaded.
+     * Default value of whether extra attributes (intensity and other scalar columns) are read.
      */
     public static final boolean DEFAULT_EXTRA_ATTRIBUTES_ENABLED = true;
 
@@ -119,7 +119,7 @@ public class XYZReader extends PointCloudReader {
     private boolean unitColors = DEFAULT_UNIT_COLORS;
 
     /**
-     * Indicates whether extra attributes are loaded.
+     * Indicates whether extra attributes are read.
      */
     private boolean extraAttributesEnabled = DEFAULT_EXTRA_ATTRIBUTES_ENABLED;
 
@@ -144,7 +144,7 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public XYZReader(final File f) throws IOException {
@@ -154,7 +154,7 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
      * @throws IOException              if an I/O error occurs.
@@ -167,7 +167,7 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when loading starts or finishes.
+     * @param listener listener to be notified of reading progress and when reading starts or finishes.
      */
     public XYZReader(final GeometryReaderListener listener) {
         super(listener);
@@ -176,7 +176,7 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when loading starts or finishes.
+     * @param listener           listener to be notified of reading progress and when reading starts or finishes.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
      */
@@ -188,8 +188,8 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when loading starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when reading starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public XYZReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -199,8 +199,8 @@ public class XYZReader extends PointCloudReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when loading starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when reading starts or finishes.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if the maximum number of vertices in a chunk is lower than 1.
      * @throws IOException              if an I/O error occurs.
@@ -226,7 +226,7 @@ public class XYZReader extends PointCloudReader {
      * groups. Extra columns of a line are ignored.
      *
      * @param columns columns of the file, or null to detect them.
-     * @throws LockedException          if this loader is locked.
+     * @throws LockedException          if this reader is locked.
      * @throws IllegalArgumentException if the columns are not valid.
      */
     public void setColumns(final XYZColumn... columns) throws LockedException {
@@ -255,7 +255,7 @@ public class XYZReader extends PointCloudReader {
      * Sets the characters that separate the values of a line. Consecutive separators count as one.
      *
      * @param separators separators (ASCII only), or null to use spaces, tabs, commas and semicolons.
-     * @throws LockedException          if this loader is locked.
+     * @throws LockedException          if this reader is locked.
      * @throws IllegalArgumentException if the separators are empty or not ASCII.
      */
     public void setSeparators(final String separators) throws LockedException {
@@ -279,7 +279,7 @@ public class XYZReader extends PointCloudReader {
      * Sets whether colours are values from 0 to 1 instead of 0 to 255.
      *
      * @param unitColors true when colours are from 0 to 1.
-     * @throws LockedException if this loader is locked.
+     * @throws LockedException if this reader is locked.
      */
     public void setUnitColors(final boolean unitColors) throws LockedException {
         if (isLocked()) {
@@ -289,19 +289,19 @@ public class XYZReader extends PointCloudReader {
     }
 
     /**
-     * Indicates whether the intensity and the other scalar columns are loaded as attributes.
+     * Indicates whether the intensity and the other scalar columns are read as attributes.
      *
-     * @return true when extra attributes are loaded.
+     * @return true when extra attributes are read.
      */
     public boolean isExtraAttributesEnabled() {
         return extraAttributesEnabled;
     }
 
     /**
-     * Sets whether the intensity and the other scalar columns are loaded as attributes.
+     * Sets whether the intensity and the other scalar columns are read as attributes.
      *
-     * @param extraAttributesEnabled true to load extra attributes.
-     * @throws LockedException if this loader is locked.
+     * @param extraAttributesEnabled true to read extra attributes.
+     * @throws LockedException if this reader is locked.
      */
     public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
         if (isLocked()) {
@@ -311,9 +311,9 @@ public class XYZReader extends PointCloudReader {
     }
 
     /**
-     * Indicates whether this loader is ready, which is true once a file has been provided.
+     * Indicates whether this reader is ready, which is true once a file has been provided.
      *
-     * @return true if ready to load.
+     * @return true if ready to read.
      */
     @Override
     public boolean isReady() {
@@ -351,7 +351,7 @@ public class XYZReader extends PointCloudReader {
     }
 
     /**
-     * Starts the loading process. The layout is detected from the first data lines unless columns are set.
+     * Starts the reading process. The layout is detected from the first data lines unless columns are set.
      *
      * @return an iterator to read the file in chunks.
      * @throws LockedException       if this instance is locked.
@@ -363,7 +363,7 @@ public class XYZReader extends PointCloudReader {
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareReading();
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(() -> new XYZReaderIterator(this));
         iterator.setListener(createRestartingIteratorListener());
         return iterator;
@@ -450,7 +450,7 @@ public class XYZReader extends PointCloudReader {
     private static class XYZReaderIterator implements DataChunkIterator {
 
         /**
-         * Loader that owns this iterator.
+         * Reader that owns this iterator.
          */
         private final XYZReader reader;
 
@@ -460,7 +460,7 @@ public class XYZReader extends PointCloudReader {
         private final XYZLayout layout;
 
         /**
-         * Separators of the loader, or null for the default ones.
+         * Separators of the reader, or null for the default ones.
          */
         private final String separators;
 
@@ -532,7 +532,7 @@ public class XYZReader extends PointCloudReader {
         /**
          * Constructor. Detects the layout and reads the first point.
          *
-         * @param reader loader that owns this iterator.
+         * @param reader reader that owns this iterator.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if the file has no points or cannot be interpreted.
          */
@@ -770,7 +770,7 @@ public class XYZReader extends PointCloudReader {
         }
 
         /**
-         * Notifies the progress of the loading if it changed enough.
+         * Notifies the progress of the reading if it changed enough.
          *
          * @throws IOException if an I/O error occurs.
          */
@@ -878,7 +878,7 @@ public class XYZReader extends PointCloudReader {
         /**
          * Converts a colour value to 0 to 255.
          *
-         * @param value colour value, from 0 to 1 when the loader uses unit colours.
+         * @param value colour value, from 0 to 1 when the reader uses unit colours.
          * @return the colour from 0 to 255.
          */
         private short toColor(final double value) {

@@ -188,7 +188,7 @@ class ThreeDSReaderTest {
     Path tempDir;
 
     /**
-     * Checks that the default constructor makes a loader that is not ready.
+     * Checks that the default constructor makes a reader that is not ready.
      */
     @Test
     void constructor_whenDefault_isNotReady() {
@@ -242,7 +242,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that a valid file is valid and can be loaded after being validated.
+     * Checks that a valid file is valid and can be read after being validated.
      *
      * @throws Exception if something fails.
      */
@@ -307,7 +307,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that a file is loaded in chunks, one for each object and material, with names, materials, normals,
+     * Checks that a file is read in chunks, one for each object and material, with names, materials, normals,
      * texture coordinates and bounds.
      *
      * @throws Exception if something fails.
@@ -408,7 +408,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that a file without objects loads no chunks and finishes loading.
+     * Checks that a file without objects gives no chunks and finishes reading.
      *
      * @throws Exception if something fails.
      */
@@ -428,7 +428,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that a file without mesh data loads no chunks.
+     * Checks that a file without mesh data gives no chunks.
      *
      * @throws Exception if something fails.
      */
@@ -516,7 +516,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that the file can be loaded again after finishing and after abandoning the load.
+     * Checks that the file can be read again after finishing and after abandoning the reading.
      *
      * @throws Exception if something fails.
      */
@@ -537,7 +537,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that truncated and malformed files raise a loader exception and release the lock.
+     * Checks that truncated and malformed files raise a geometry data exception and release the lock.
      *
      * @param name    description of the case.
      * @param content content of the file.
@@ -557,7 +557,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that loading without a file is not allowed.
+     * Checks that reading without a file is not allowed.
      */
     @Test
     void read_whenNotReady_throwsNotReadyException() {
@@ -565,7 +565,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that a loader that is loading cannot start again.
+     * Checks that a reader that is reading cannot start again.
      *
      * @throws Exception if something fails.
      */
@@ -599,7 +599,7 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Checks that both file accesses load the same chunks.
+     * Checks that both file accesses read the same chunks.
      *
      * @throws Exception if something fails.
      */
@@ -723,10 +723,10 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader to load from.
-     * @return loaded chunks.
+     * @param reader reader to read from.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final ThreeDSReader reader) throws Exception {
@@ -739,11 +739,11 @@ class ThreeDSReaderTest {
     }
 
     /**
-     * Loads a file with a memory limit.
+     * Reads a file with a memory limit.
      *
-     * @param f     file to load.
+     * @param f     file to read.
      * @param limit limit to keep files in memory.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readWithLimit(final File f, final long limit) throws Exception {

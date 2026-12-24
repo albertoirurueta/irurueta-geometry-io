@@ -169,7 +169,7 @@ class OBJReaderTest {
     private static final int SPLIT_MAX_VERTICES = 7;
 
     /**
-     * Number of random binary files to be loaded.
+     * Number of random binary files to be read.
      */
     private static final int GARBAGE_FILES = 20;
 
@@ -284,7 +284,7 @@ class OBJReaderTest {
     private static final int HUGE_FACE_VERTICES = 100_000;
 
     /**
-     * Maximum time in seconds to load a file with a huge concave face. Ear clipping would need days.
+     * Maximum time in seconds to read a file with a huge concave face. Ear clipping would need days.
      */
     private static final int HUGE_FACE_SECONDS = 30;
 
@@ -463,7 +463,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the default constructor uses default values and creates a loader that is not ready.
+     * Checks that the default constructor uses default values and creates a reader that is not ready.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -514,7 +514,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the constructor with a file creates a ready loader.
+     * Checks that the constructor with a file creates a ready reader.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -566,7 +566,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the constructor with a listener stores it and creates a loader that is not ready.
+     * Checks that the constructor with a listener stores it and creates a reader that is not ready.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -627,7 +627,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the constructor with a file and a listener creates a ready loader.
+     * Checks that the constructor with a file and a listener creates a ready reader.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -712,9 +712,9 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that setting a file makes the loader ready.
+     * Checks that setting a file makes the reader ready.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -733,7 +733,7 @@ class OBJReaderTest {
     /**
      * Checks that the listener can be set.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -752,7 +752,7 @@ class OBJReaderTest {
     /**
      * Checks that the maximum number of vertices in a chunk can be set.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -781,7 +781,7 @@ class OBJReaderTest {
     /**
      * Checks that duplicate vertices in a chunk can be allowed.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -799,7 +799,7 @@ class OBJReaderTest {
     /**
      * Checks that the maximum number of stream positions can be set.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -828,7 +828,7 @@ class OBJReaderTest {
     /**
      * Checks that continuing on triangulation errors is enabled by default and can be disabled.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -859,7 +859,7 @@ class OBJReaderTest {
     /**
      * Checks that triangulation can be disabled.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -874,7 +874,7 @@ class OBJReaderTest {
     /**
      * Checks that the triangulator method is stored.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -900,7 +900,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that triangulation options cannot be changed while loading.
+     * Checks that triangulation options cannot be changed while reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -922,7 +922,7 @@ class OBJReaderTest {
     /**
      * Checks that a valid file is recognized.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -1065,7 +1065,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the file can be loaded after validating it, because the file access is left at the beginning.
+     * Checks that the file can be read after validating it, because the file access is left at the beginning.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1086,7 +1086,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that checking the validity of a loader without file throws an IOException.
+     * Checks that checking the validity of a reader without file throws an IOException.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1098,7 +1098,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that checking the validity of a loader while it is locked throws a LockedException.
+     * Checks that checking the validity of a reader while it is locked throws a LockedException.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1115,10 +1115,10 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that loading a valid file returns an iterator and notifies the listener consistently.
+     * Checks that reading a valid file returns an iterator and notifies the listener consistently.
      *
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file cannot be interpreted.
      */
@@ -1135,7 +1135,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that loading with a loader without file throws a NotReadyException.
+     * Checks that reading with a reader without file throws a NotReadyException.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1147,7 +1147,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that loading while the loader is locked throws a LockedException.
+     * Checks that reading while the reader is locked throws a LockedException.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1165,7 +1165,7 @@ class OBJReaderTest {
 
     /**
      * Checks that chunks obtained from OBJ and PLY files containing the same mesh are equivalent, and that the
-     * listener is notified consistently while the loader is locked.
+     * listener is notified consistently while the reader is locked.
      *
      * @param objFileName     name of the OBJ file.
      * @param plyFileName     name of the PLY file.
@@ -1174,8 +1174,8 @@ class OBJReaderTest {
      * @param compareNormals  true to compare normals of both files.
      * @param hasTexture      true if OBJ data must contain texture coordinates.
      * @param hasColors       true if OBJ data must contain vertex colors.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if a file cannot be interpreted.
      * @throws NotAvailableException if a chunk is unexpectedly not available.
@@ -1291,11 +1291,11 @@ class OBJReaderTest {
 
     /**
      * Checks that chunks obtained from OBJ files with texture coordinates are consistent, and that the listener is
-     * notified consistently while the loader is locked.
+     * notified consistently while the reader is locked.
      *
      * @param objFileName name of the OBJ file.
-     * @throws LockedException       if the loader is unexpectedly locked.
-     * @throws NotReadyException     if the loader is unexpectedly not ready.
+     * @throws LockedException       if the reader is unexpectedly locked.
+     * @throws NotReadyException     if the reader is unexpectedly not ready.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file cannot be interpreted.
      * @throws NotAvailableException if a chunk is unexpectedly not available.
@@ -1538,7 +1538,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is loaded in a short time.
+     * Checks that a concave face with {@link #HUGE_FACE_VERTICES} vertices is read in a short time.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1565,7 +1565,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a quad and a pentagon are loaded with a stable index order.
+     * Checks that a quad and a pentagon are read with a stable index order.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1603,7 +1603,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a polygon makes loading fail when triangulation is disabled and errors are not tolerated.
+     * Checks that a polygon makes reading fail when triangulation is disabled and errors are not tolerated.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1638,7 +1638,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the automatic triangulator loads a triangle, a quad and a concave hexagon.
+     * Checks that the automatic triangulator reads a triangle, a quad and a concave hexagon.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1714,7 +1714,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a mesh with more than 65535 vertices is loaded in one chunk when the limit is
+     * Checks that a mesh with more than 65535 vertices is read in one chunk when the limit is
      * {@link GeometryReader#UNLIMITED_VERTICES} or {@link GeometryReader#MAX_VERTICES_24_BIT_INDICES}, with the same
      * geometry as when it is split with the default limit.
      *
@@ -1758,7 +1758,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a small mesh is loaded with {@link GeometryReader#UNLIMITED_VERTICES}, with arrays trimmed to its
+     * Checks that a small mesh is read with {@link GeometryReader#UNLIMITED_VERTICES}, with arrays trimmed to its
      * size.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1797,7 +1797,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks materials loaded from an MTL library referenced with an absolute path and chunks split on material
+     * Checks materials read from an MTL library referenced with an absolute path and chunks split on material
      * changes.
      *
      * @throws Exception if any unexpected error occurs.
@@ -1910,7 +1910,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that materials requested through the listener are loaded.
+     * Checks that materials requested through the listener are read.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1929,7 +1929,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a listener that cannot provide a material loader is tolerated.
+     * Checks that a listener that cannot provide a material reader is tolerated.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1945,7 +1945,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a missing material library raises an IOException when loading.
+     * Checks that a missing material library raises an IOException when reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1961,7 +1961,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a corrupt material library raises a GeometryDataException when loading.
+     * Checks that a corrupt material library raises a GeometryDataException when reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1977,7 +1977,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a file without faces cannot be loaded.
+     * Checks that a file without faces cannot be read.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1991,7 +1991,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that an empty file cannot be loaded.
+     * Checks that an empty file cannot be read.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2057,7 +2057,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that requesting a chunk when iteration finished raises NotAvailableException and that the loader is
+     * Checks that requesting a chunk when iteration finished raises NotAvailableException and that the reader is
      * unlocked afterwards.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2222,7 +2222,7 @@ class OBJReaderTest {
 
     /**
      * Checks that face indices one past the last vertex, texture coordinate or normal are rejected, and that the
-     * loader is unlocked afterwards so that it can be reused.
+     * reader is unlocked afterwards so that it can be reused.
      *
      * @param lines OBJ contents.
      * @throws Exception if any unexpected error occurs.
@@ -2236,7 +2236,7 @@ class OBJReaderTest {
             assertThrows(GeometryDataException.class, () -> consume(reader));
             assertFalse(reader.isLocked());
 
-            // loader can be reused after the failure
+            // reader can be reused after the failure
             assertThrows(GeometryDataException.class, () -> consume(reader));
             assertFalse(reader.isLocked());
         }
@@ -2602,7 +2602,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that an invalid color does not prevent from loading the file when no face uses its vertex.
+     * Checks that an invalid color does not prevent from reading the file when no face uses its vertex.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -2765,7 +2765,7 @@ class OBJReaderTest {
     /**
      * Checks that splitting by name and reading lines and points can be enabled.
      *
-     * @throws LockedException if the loader is unexpectedly locked.
+     * @throws LockedException if the reader is unexpectedly locked.
      * @throws IOException     if an I/O error occurs.
      */
     @Test
@@ -2780,7 +2780,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that the new settings cannot be changed while loading.
+     * Checks that the new settings cannot be changed while reading.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -3037,7 +3037,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a line with a single vertex makes loading fail.
+     * Checks that a line with a single vertex makes reading fail.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -3054,7 +3054,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a limit below two vertices makes loading lines fail.
+     * Checks that a limit below two vertices makes reading lines fail.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -3071,7 +3071,7 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that a line element without vertex index makes loading fail.
+     * Checks that a line element without vertex index makes reading fail.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -3248,9 +3248,9 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks the state of a loader.
+     * Checks the state of a reader.
      *
-     * @param reader                  loader to be checked.
+     * @param reader                  reader to be checked.
      * @param maxVertices             expected maximum number of vertices in a chunk.
      * @param allowDuplicates         expected value of the duplicate vertices flag.
      * @param maxStreamPositions      expected maximum number of stream positions.
@@ -3291,9 +3291,9 @@ class OBJReaderTest {
     }
 
     /**
-     * Loads a file and iterates over all its chunks.
+     * Reads a file and iterates over all its chunks.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @throws Exception if any error occurs.
      */
     private static void consume(final OBJReader reader) throws Exception {
@@ -3367,7 +3367,7 @@ class OBJReaderTest {
     /**
      * Provides OBJ and PLY files containing the same mesh.
      *
-     * @return stream of file names and loading options.
+     * @return stream of file names and reading options.
      */
     private static Stream<Arguments> meshesWithPlyEquivalent() {
         return Stream.of(
@@ -3486,13 +3486,13 @@ class OBJReaderTest {
     }
 
     /**
-     * Loads all chunks of provided OBJ file.
+     * Reads all chunks of provided OBJ file.
      *
-     * @param file            file to be loaded.
+     * @param file            file to be read.
      * @param maxVertices     maximum number of vertices in a chunk.
      * @param allowDuplicates true to allow duplicate vertices in a chunk.
-     * @return list of loaded chunks.
-     * @throws Exception if loading fails.
+     * @return list of the chunks read.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final File file, final int maxVertices, final boolean allowDuplicates)
             throws Exception {
@@ -3507,15 +3507,15 @@ class OBJReaderTest {
     }
 
     /**
-     * Loads a file with the given settings and iterates over all its chunks.
+     * Reads a file with the given settings and iterates over all its chunks.
      *
-     * @param file            file to be loaded.
+     * @param file            file to be read.
      * @param maxVertices     maximum number of vertices in a chunk.
      * @param allowDuplicates true to allow duplicate vertices in a chunk.
      * @param splitByName     true to split chunks by name.
      * @param linesAndPoints  true to read lines and points.
-     * @return list of loaded chunks.
-     * @throws Exception if loading fails.
+     * @return list of the chunks read.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final File file, final int maxVertices, final boolean allowDuplicates,
                                               final boolean splitByName, final boolean linesAndPoints)
@@ -3620,10 +3620,10 @@ class OBJReaderTest {
     }
 
     /**
-     * Creates a mock listener that records the notifications it receives and that checks that the loader is locked
-     * while notifying. Assertions run inside the callbacks propagate as errors (the loader does not catch them), so
-     * a failure fails the test being run. Material loaders are provided from the test resources folder, except for
-     * files that have no material library, for which no material loader is provided.
+     * Creates a mock listener that records the notifications it receives and that checks that the reader is locked
+     * while notifying. Assertions run inside the callbacks propagate as errors (the reader does not catch them), so
+     * a failure fails the test being run. Material readers are provided from the test resources folder, except for
+     * files that have no material library, for which no material reader is provided.
      *
      * @return mock listener.
      */
@@ -3688,9 +3688,9 @@ class OBJReaderTest {
     }
 
     /**
-     * Checks that provided loader is locked, so that no setter nor load can be called while it is notifying.
+     * Checks that provided reader is locked, so that no setter nor read can be called while it is notifying.
      *
-     * @param reader loader to be checked.
+     * @param reader reader to be checked.
      */
     private static void checkLocked(final OBJReader reader) {
         assertTrue(reader.isLocked());

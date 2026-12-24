@@ -52,7 +52,7 @@ import java.util.zip.CRC32;
  * {@link #BUFFER_SIZE} bytes and its typed views, so each array exists in the heap only once, and arrays larger than
  * 2 GB of file data can be read.
  * <p>
- * This class is not thread safe, and uses the file access of its loader, so its methods must not be interleaved with
+ * This class is not thread safe, and uses the file access of its reader, so its methods must not be interleaved with
  * other uses of that file access.
  */
 public final class BinaryV3Decoder {

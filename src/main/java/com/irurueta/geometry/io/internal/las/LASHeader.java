@@ -30,7 +30,7 @@ import java.util.Arrays;
  * Header of a LAS file (versions 1.0 to 1.4).
  * <p>
  * It is read from a file with {@link #read(AbstractFileAccess, long)}, and it is written with
- * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what loaders and writers need: variable length
+ * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what readers and writers need: variable length
  * records, waveform data and coordinate reference systems are not interpreted.
  * <p>
  * Coordinates are stored as 32-bit integers, and the real value is {@code integer * scale + offset} for each axis.

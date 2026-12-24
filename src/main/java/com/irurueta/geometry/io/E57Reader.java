@@ -36,7 +36,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 
 /**
- * Loads point clouds from E57 files (ASTM E2807).
+ * Reads point clouds from E57 files (ASTM E2807).
  * <p>
  * The header and the XML section are read with {@link E57PagedReader} and {@link E57Document}, and the CRC of every
  * page that is read is verified. Each scan ({@code data3D} element) with points and coordinates gives its own chunks,
@@ -72,7 +72,7 @@ import java.util.Set;
  * ahead, so that {@link DataChunkIterator#hasNext()} is exact even if the last records of a scan are invalid,
  * which means that an error in the file can be reported by the call that returns the previous chunk.
  * <p>
- * This loader is also an {@link SfMReader}: the images of the {@code images2D} element give the cameras
+ * This reader is also an {@link SfMReader}: the images of the {@code images2D} element give the cameras
  * ({@link #getCameras()}) and the images ({@link #images()}), numbered from 0 in the order of the file (the
  * identifier of an image is also the identifier of its camera). Image blobs (JPEG or PNG) are not decoded, and the
  * size of an image is the {@code imageWidth} and {@code imageHeight} of its representation. There are no tracks
@@ -207,7 +207,7 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if the file cannot be opened.
      */
     public E57Reader(final File f) throws IOException {
@@ -217,7 +217,7 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -230,7 +230,7 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading events.
+     * @param listener listener to be notified of reading events.
      */
     public E57Reader(final GeometryReaderListener listener) {
         super(listener);
@@ -239,7 +239,7 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading events.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
      */
@@ -251,8 +251,8 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading events.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
      * @throws IOException if the file cannot be opened.
      */
     public E57Reader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -262,8 +262,8 @@ public class E57Reader extends SfMReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading events.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
      * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
      * @throws IOException              if the file cannot be opened.
      * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
@@ -321,7 +321,7 @@ public class E57Reader extends SfMReader {
     }
 
     /**
-     * Indicates whether this loader is ready to load a file.
+     * Indicates whether this reader is ready to read a file.
      *
      * @return true if a file has been set.
      */
@@ -331,7 +331,7 @@ public class E57Reader extends SfMReader {
     }
 
     /**
-     * Gets the format handled by this loader.
+     * Gets the format handled by this reader.
      *
      * @return {@link GeometryFormat#E57}.
      */
@@ -343,8 +343,8 @@ public class E57Reader extends SfMReader {
     /**
      * Indicates whether the header and the XML section of the file are readable.
      *
-     * @return true if the file can be loaded by this loader.
-     * @throws LockedException if this loader is locked.
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
      * @throws IOException     if no file has been set or an I/O error occurs.
      */
     @Override
@@ -361,10 +361,10 @@ public class E57Reader extends SfMReader {
     }
 
     /**
-     * Starts loading the file.
+     * Starts reading the file.
      *
      * @return iterator that returns the chunks of the file.
-     * @throws LockedException       if this loader is locked.
+     * @throws LockedException       if this reader is locked.
      * @throws NotReadyException     if no file has been set.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
@@ -504,10 +504,10 @@ public class E57Reader extends SfMReader {
     }
 
     /**
-     * Reads the XML section of the file while this loader is not locked, and locks it meanwhile.
+     * Reads the XML section of the file while this reader is not locked, and locks it meanwhile.
      *
      * @return document with the scans and the images.
-     * @throws LockedException       if this loader is locked.
+     * @throws LockedException       if this reader is locked.
      * @throws NotReadyException     if no file has been set.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
@@ -529,7 +529,7 @@ public class E57Reader extends SfMReader {
     }
 
     /**
-     * Reads the XML section of the file and leaves the file access at the start. This loader must be locked.
+     * Reads the XML section of the file and leaves the file access at the start. This reader must be locked.
      *
      * @return document with the scans and the images.
      * @throws IOException           if an I/O error occurs.
@@ -996,7 +996,7 @@ public class E57Reader extends SfMReader {
         /**
          * Constructor. Reads the header and the XML, and prepares the first chunk.
          *
-         * @param reader loader that creates this iterator.
+         * @param reader reader that creates this iterator.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if the file is not valid or a page does not match its CRC.
          */

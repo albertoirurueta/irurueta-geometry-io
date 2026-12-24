@@ -37,7 +37,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Loads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
+ * Reads a glTF 2.0 file, either a {@code .gltf} (JSON text) or a {@code .glb} (binary container). Core glTF 2.0 is
  * read, with the buffers in the BIN chunk, in external files or in {@code data:} URIs, the node hierarchy flattened
  * (transforms are applied to the data, so the chunks that are returned have no transform), the
  * {@code KHR_materials_*} extensions that {@link Material} can hold and {@code KHR_texture_transform}. Draco and
@@ -58,11 +58,11 @@ import java.util.TreeSet;
  * <p>
  * When a primitive has more vertices than {@link #getMaxVerticesInChunk()}, its data is copied by blocks to a temporary
  * file and a {@link ChunkSplitter} returns it in several chunks, as {@link BinaryReader} does, whatever the mode of
- * the primitive. The file is reused by every primitive and deleted when the loading ends, when it fails, and when
- * {@link #close()} is called or the loading is abandoned. So are the files where the {@code data:} URIs are decoded.
+ * the primitive. The file is reused by every primitive and deleted when the reading ends, when it fails, and when
+ * {@link #close()} is called or the reading is abandoned. So are the files where the {@code data:} URIs are decoded.
  * File accesses to the buffers are mapped out of the heap (see {@link #setFileSizeLimitToKeepInMemory(long)}).
  * <p>
- * The loader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
+ * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
  * again afterwards.
  */
 public class GLTFReader extends GeometryReader {
@@ -78,27 +78,27 @@ public class GLTFReader extends GeometryReader {
     private static final int COPY_BLOCK_SIZE = 64 * 1024;
 
     /**
-     * Last progress notified while loading. Progress never goes back.
+     * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
 
     /**
-     * Document that is being loaded, or null if no loading has started.
+     * Document that is being read, or null if no reading has started.
      */
     private GLTFDocument document;
 
     /**
-     * Source of the data of the buffers, or null if no loading has started.
+     * Source of the data of the buffers, or null if no reading has started.
      */
     private GLTFBuffers buffers;
 
     /**
-     * Reader of the primitives, or null if no loading has started.
+     * Reader of the primitives, or null if no reading has started.
      */
     private GLTFPrimitiveReader primitiveReader;
 
     /**
-     * Temporary file where the primitives that exceed the limit of vertices are copied, or null if no loading has
+     * Temporary file where the primitives that exceed the limit of vertices are copied, or null if no reading has
      * started.
      */
     private ChunkStaging staging;
@@ -114,7 +114,7 @@ public class GLTFReader extends GeometryReader {
     private final Set<GeometryFeature> repairedFeatures = EnumSet.noneOf(GeometryFeature.class);
 
     /**
-     * External files read by the loading in progress, or null if it has not started.
+     * External files read by the reading in progress, or null if it has not started.
      */
     private List<File> externalFiles;
 
@@ -137,7 +137,7 @@ public class GLTFReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public GLTFReader(final File f) throws IOException {
@@ -150,7 +150,7 @@ public class GLTFReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     public GLTFReader(final GeometryReaderListener listener) {
         super(listener);
@@ -162,8 +162,8 @@ public class GLTFReader extends GeometryReader {
      * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
      * so chunks are returned as stored in the file.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     public GLTFReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -172,10 +172,10 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -183,7 +183,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Returns the mesh format of this loader.
+     * Returns the mesh format of this reader.
      *
      * @return {@link GeometryFormat#GLTF}.
      */
@@ -221,11 +221,11 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -236,7 +236,7 @@ public class GLTFReader extends GeometryReader {
         prepareReading();
         lastProgress = 0.0f;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without geometry ends at once
@@ -246,7 +246,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Closes the file provided to this loader, and deletes the temporary files, if any.
+     * Closes the file provided to this reader, and deletes the temporary files, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -260,7 +260,7 @@ public class GLTFReader extends GeometryReader {
      * Gets the temporary files that exist: the one where the primitives that exceed the limit of vertices are copied
      * and the ones where {@code data:} URIs are decoded.
      *
-     * @return paths of the files, which is empty after the loading ends, fails, is abandoned or the loader is closed.
+     * @return paths of the files, which is empty after the reading ends, fails, is abandoned or the reader is closed.
      */
     List<Path> getTemporaryPaths() {
         final var result = new ArrayList<Path>();
@@ -274,7 +274,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Gets the features whose invalid data was replaced while loading.
+     * Gets the features whose invalid data was replaced while reading.
      *
      * @return features.
      */
@@ -294,7 +294,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether a file is one of the external buffers of the glTF file. While loading, the buffers that
+     * Indicates whether a file is one of the external buffers of the glTF file. While reading, the buffers that
      * have been found are used. Otherwise the file is inspected, which is cheap because only its JSON is read.
      *
      * @param output file to be checked, which exists.
@@ -311,7 +311,7 @@ public class GLTFReader extends GeometryReader {
             try (var inspected = createFileAccess(file)) {
                 files = GLTFBuffers.externalBufferFiles(GLTFDocument.open(inspected, file.length()), file);
             } catch (final GeometryDataException e) {
-                // an invalid file will fail while loading
+                // an invalid file will fail while reading
                 return false;
             }
         }
@@ -324,7 +324,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Abandons the loading process, if any, deleting the temporary files.
+     * Abandons the reading process, if any, deleting the temporary files.
      */
     @Override
     void abandonReading() {
@@ -520,7 +520,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Releases the temporary files and the file accesses that this loader has created, but not the one of the file.
+     * Releases the temporary files and the file accesses that this reader has created, but not the one of the file.
      */
     private void releaseResources() {
         if (staging != null) {
@@ -538,7 +538,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, which never goes back.
+     * Notifies the listener of the progress of the reading, which never goes back.
      *
      * @param progress progress, between 0 and 1.
      */
@@ -603,7 +603,7 @@ public class GLTFReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of returning the chunks of a document, one by one and in order.
+     * Reader iterator in charge of returning the chunks of a document, one by one and in order.
      */
     private class GLTFReaderIterator implements DataChunkIterator {
 
@@ -660,7 +660,7 @@ public class GLTFReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -670,7 +670,7 @@ public class GLTFReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -683,7 +683,7 @@ public class GLTFReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();

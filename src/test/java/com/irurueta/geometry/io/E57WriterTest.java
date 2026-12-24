@@ -638,10 +638,10 @@ class E57WriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
@@ -657,7 +657,7 @@ class E57WriterTest {
     }
 
     /**
-     * Reads an E57 file with a loader that keeps the coordinates of the file.
+     * Reads an E57 file with a reader that keeps the coordinates of the file.
      *
      * @param file file to read.
      * @return chunks.
@@ -670,9 +670,9 @@ class E57WriterTest {
     }
 
     /**
-     * Reads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
      * @throws Exception if something fails.
      */

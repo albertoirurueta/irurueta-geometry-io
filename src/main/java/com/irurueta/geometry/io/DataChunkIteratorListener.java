@@ -21,9 +21,9 @@ package com.irurueta.geometry.io;
  */
 public interface DataChunkIteratorListener {
     /**
-     * Method called when a loader iterator has no more data to be read.
+     * Method called when a reader iterator has no more data to be read.
      *
-     * @param iterator Iterator loading a file.
+     * @param iterator Iterator reading a file.
      */
     void onIteratorFinished(DataChunkIterator iterator);
 }

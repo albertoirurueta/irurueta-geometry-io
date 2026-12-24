@@ -36,7 +36,7 @@ import java.util.Set;
  * <p>
  * The predefined entities ({@code &amp;amp; &amp;lt; &amp;gt; &amp;quot; &amp;apos;}) and the character references are
  * accepted; any other entity is a {@link GeometryDataException}. The DOCTYPE is skipped, with its internal subset,
- * without loading anything it names, so no entity can be declared, and comments, processing instructions and CDATA
+ * without reading anything it names, so no entity can be declared, and comments, processing instructions and CDATA
  * sections are skipped. The {@code head} element, {@code ProtoDeclare}, {@code ExternProtoDeclare}, {@code ROUTE},
  * {@code IS}, {@code field} and {@code fieldValue} are skipped whole, and the attributes {@code containerField},
  * {@code class} and those with a namespace prefix are ignored. The children of a node that is a {@code USE} are

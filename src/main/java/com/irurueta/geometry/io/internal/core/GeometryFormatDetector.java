@@ -113,7 +113,7 @@ public final class GeometryFormatDetector {
 
     /**
      * Extensions of VRML and X3D files, in lower case and including the dot. {@code .x3db} is the binary encoding,
-     * which is recognised so that loading it gives a clear error.
+     * which is recognised so that reading it gives a clear error.
      */
     private static final String[] X3D_EXTENSIONS = {".wrl", ".wrz", ".x3d", ".x3dv", ".x3db"};
 
@@ -745,7 +745,7 @@ public final class GeometryFormatDetector {
         try (var reader = new STLReader(file)) {
             return reader.isValidFile();
         } catch (final LockedException e) {
-            // never happens because the loader has just been created
+            // never happens because the reader has just been created
             return false;
         }
     }
@@ -761,7 +761,7 @@ public final class GeometryFormatDetector {
         try (var reader = new OBJReader(file)) {
             return reader.isValidFile();
         } catch (final LockedException e) {
-            // never happens because the loader has just been created
+            // never happens because the reader has just been created
             return false;
         }
     }
@@ -777,7 +777,7 @@ public final class GeometryFormatDetector {
         try (var reader = new XYZReader(file)) {
             return reader.isValidFile();
         } catch (final LockedException e) {
-            // never happens because the loader has just been created
+            // never happens because the reader has just been created
             return false;
         }
     }

@@ -144,7 +144,7 @@ class X3DReaderTest {
     Path folder;
 
     /**
-     * Checks that the default constructor creates a loader without file.
+     * Checks that the default constructor creates a reader without file.
      */
     @Test
     void constructor_whenNoArguments_createsNotReadyReader() {
@@ -230,7 +230,7 @@ class X3DReaderTest {
     }
 
     /**
-     * Checks that VRML 1.0 and the binary encoding are recognised, so that loading them explains the problem.
+     * Checks that VRML 1.0 and the binary encoding are recognised, so that reading them explains the problem.
      *
      * @throws Exception if something fails.
      */
@@ -271,7 +271,7 @@ class X3DReaderTest {
     }
 
     /**
-     * Checks that loading needs a file.
+     * Checks that reading needs a file.
      */
     @Test
     void read_whenNoFile_throwsNotReady() {
@@ -366,7 +366,7 @@ class X3DReaderTest {
     }
 
     /**
-     * Checks that a texture declared by file name is reported by the loader.
+     * Checks that a texture declared by file name is reported by the reader.
      *
      * @throws Exception if something fails.
      */
@@ -447,7 +447,7 @@ class X3DReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after a failure and does not keep temporary files.
+     * Checks that a reader can read again after a failure and does not keep temporary files.
      *
      * @throws Exception if something fails.
      */
@@ -495,7 +495,7 @@ class X3DReaderTest {
     }
 
     /**
-     * Checks that files that are not VRML or X3D, and gzip files that are corrupted, are a loader exception.
+     * Checks that files that are not VRML or X3D, and gzip files that are corrupted, are a geometry data exception.
      *
      * @throws Exception if something fails.
      */
@@ -542,10 +542,10 @@ class X3DReaderTest {
     }
 
     /**
-     * Loads every chunk of a file.
+     * Reads every chunk of a file.
      *
-     * @param f file to load.
-     * @return loaded chunks.
+     * @param f file to read.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> read(final File f) throws Exception {
@@ -555,10 +555,10 @@ class X3DReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader to load from.
-     * @return loaded chunks.
+     * @param reader reader to read from.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final X3DReader reader) throws Exception {

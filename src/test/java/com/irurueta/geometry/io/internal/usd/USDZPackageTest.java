@@ -70,7 +70,7 @@ class USDZPackageTest {
     }
 
     /**
-     * Checks that a package that cannot be opened is rejected with a loader exception.
+     * Checks that a package that cannot be opened is rejected with a geometry data exception.
      *
      * @throws Exception never happens.
      */

@@ -616,7 +616,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readStructure throws loader exception when when document is invalid.
+     * Checks that readStructure throws geometry data exception when when document is invalid.
      *
      * @throws IOException if an I/O error occurs.
      * @param text text of the document.
@@ -760,7 +760,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readTextures throws loader exception when when texture is invalid.
+     * Checks that readTextures throws geometry data exception when when texture is invalid.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the document is rejected unexpectedly.
@@ -793,7 +793,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readTextures throws loader exception from the image source when when image is not base64.
+     * Checks that readTextures throws geometry data exception from the image source when when image is not base64.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the document is rejected unexpectedly.
@@ -958,7 +958,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readMaterials throws loader exception when when material is invalid.
+     * Checks that readMaterials throws geometry data exception when when material is invalid.
      *
      * @throws IOException if an I/O error occurs.
      * @param material text of the material.
@@ -1010,7 +1010,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readMaterials throws loader exception when when count is not the declared one.
+     * Checks that readMaterials throws geometry data exception when when count is not the declared one.
      *
      * @throws IOException if an I/O error occurs.
      * @param members members of the chunk.
@@ -1241,7 +1241,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception when when base64 has fewer values than expected in a large
+     * Checks that readChunk throws geometry data exception when when base64 has fewer values than expected in a large
      * document.
      *
      * @throws IOException if an I/O error occurs.
@@ -1452,7 +1452,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception when when chunk is invalid.
+     * Checks that readChunk throws geometry data exception when when chunk is invalid.
      *
      * @throws IOException if an I/O error occurs.
      * @param chunk text of the chunk.
@@ -1551,7 +1551,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception when when base64 is invalid.
+     * Checks that readChunk throws geometry data exception when when base64 is invalid.
      *
      * @throws IOException if an I/O error occurs.
      * @param members members of the chunk.
@@ -1590,7 +1590,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception before allocating when when counts are far larger than the
+     * Checks that readChunk throws geometry data exception before allocating when when counts are far larger than the
      * document.
      *
      * @throws IOException if an I/O error occurs.
@@ -1621,7 +1621,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that readChunk throws loader exception when when name is too long.
+     * Checks that readChunk throws geometry data exception when when name is too long.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1638,7 +1638,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that hasNextChunk throws loader exception when when there are more chunks than declared.
+     * Checks that hasNextChunk throws geometry data exception when when there are more chunks than declared.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1654,7 +1654,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that hasNextChunk throws loader exception when when there are fewer chunks than declared.
+     * Checks that hasNextChunk throws geometry data exception when when there are fewer chunks than declared.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1670,7 +1670,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that hasNextChunk throws loader exception when when chunks are missing but declared.
+     * Checks that hasNextChunk throws geometry data exception when when chunks are missing but declared.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1686,7 +1686,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that hasNextChunk throws loader exception when when chunks are not an array.
+     * Checks that hasNextChunk throws geometry data exception when when chunks are not an array.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -1756,7 +1756,7 @@ class JsonV2ParserTest {
     }
 
     /**
-     * Checks that hasNextChunk throws loader exception when when footer is used and members follow the chunks.
+     * Checks that hasNextChunk throws geometry data exception when when footer is used and members follow the chunks.
      *
      * @throws IOException if an I/O error occurs.
      * @throws GeometryDataException if the document is rejected unexpectedly.

@@ -673,7 +673,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that another compressor is a loader exception that names it.
+     * Checks that another compressor is a geometry data exception that names it.
      *
      * @throws IOException if the test fails.
      */
@@ -687,7 +687,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that another data set is a loader exception that names it.
+     * Checks that another data set is a geometry data exception that names it.
      *
      * @throws IOException if the test fails.
      */
@@ -733,7 +733,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that corrupted compressed data is a loader exception.
+     * Checks that corrupted compressed data is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -752,7 +752,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that corrupted compressed data in base64 is a loader exception.
+     * Checks that corrupted compressed data in base64 is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -767,7 +767,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that a file that ends inside the appended data is a loader exception.
+     * Checks that a file that ends inside the appended data is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -788,7 +788,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that inline binary data that is cut is a loader exception.
+     * Checks that inline binary data that is cut is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -801,7 +801,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that a declared size that is not a multiple of the size of the type is a loader exception.
+     * Checks that a declared size that is not a multiple of the size of the type is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -827,7 +827,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that blocks that inflate to another size than the declared one are a loader exception.
+     * Checks that blocks that inflate to another size than the declared one are a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -844,7 +844,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that a block over the limit is a loader exception without allocating it.
+     * Checks that a block over the limit is a geometry data exception without allocating it.
      *
      * @throws IOException if the test fails.
      */
@@ -860,7 +860,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that a compressed size over the limit is a loader exception.
+     * Checks that a compressed size over the limit is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */
@@ -1338,7 +1338,7 @@ class VTKXmlParserTest {
     }
 
     /**
-     * Checks that a document that is not XML is a loader exception.
+     * Checks that a document that is not XML is a geometry data exception.
      *
      * @throws IOException if the test fails.
      */

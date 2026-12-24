@@ -22,8 +22,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * Creates files of every format with two triangles, and loaders that return each triangle in its own chunk, so tests
- * can interrupt a loading that has chunks left to read.
+ * Creates files of every format with two triangles, and readers that return each triangle in its own chunk, so tests
+ * can interrupt a reading that has chunks left to read.
  */
 final class TwoTrianglesTestFiles {
 
@@ -65,7 +65,7 @@ final class TwoTrianglesTestFiles {
      * @return created file.
      * @throws IOException           if an I/O error occurs.
      * @throws LockedException       never, as nothing is locked.
-     * @throws GeometryDataException if the mesh cannot be loaded.
+     * @throws GeometryDataException if the mesh cannot be read.
      * @throws NotReadyException     never, as the writer is ready.
      */
     static File create(final Path folder, final String extension) throws IOException, LockedException,
@@ -85,12 +85,12 @@ final class TwoTrianglesTestFiles {
     }
 
     /**
-     * Creates a loader that returns each triangle in its own chunk.
+     * Creates a reader that returns each triangle in its own chunk.
      *
-     * @param file file to be loaded.
-     * @return created loader.
+     * @param file file to be read.
+     * @return created reader.
      * @throws IOException           if an I/O error occurs.
-     * @throws LockedException       never, as the loader is not locked.
+     * @throws LockedException       never, as the reader is not locked.
      * @throws GeometryDataException if the format is not recognised.
      */
     static GeometryReader createReader(final File file) throws IOException, LockedException, GeometryDataException {

@@ -96,7 +96,7 @@ abstract class AbstractFileReader implements Closeable {
      *
      * @param fileSizeLimitToKeepInMemory maximum size to determine whether file
      *                                    is cached in memory or not.
-     * @throws LockedException if loader is locked because it is currently
+     * @throws LockedException if reader is locked because it is currently
      *                         processing a file.
      */
     public void setFileSizeLimitToKeepInMemory(final long fileSizeLimitToKeepInMemory) throws LockedException {
@@ -108,7 +108,7 @@ abstract class AbstractFileReader implements Closeable {
     }
 
     /**
-     * Indicates whether a file to be loaded has already been set.
+     * Indicates whether a file to be read has already been set.
      *
      * @return True if file has already been provided, false otherwise.
      */
@@ -117,11 +117,11 @@ abstract class AbstractFileReader implements Closeable {
     }
 
     /**
-     * Sets file to be loaded.
+     * Sets file to be read.
      *
-     * @param f file to be loaded.
-     * @throws LockedException raised if this instance is loaded because a file
-     *                         is already being loaded.
+     * @param f file to be read.
+     * @throws LockedException raised if this instance is locked because a file
+     *                         is already being read.
      * @throws IOException     raised if provided file does not exist or if an I/O
      *                         exception occurs.
      */
@@ -140,7 +140,7 @@ abstract class AbstractFileReader implements Closeable {
     }
 
     /**
-     * Closes file provided to this loader.
+     * Closes file provided to this reader.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -154,8 +154,8 @@ abstract class AbstractFileReader implements Closeable {
 
     /**
      * Determines whether this instance is locked.
-     * A loader remains locked while decoding of a file is being done.
-     * This instance will remain locked once the loading process starts until
+     * A reader remains locked while decoding of a file is being done.
+     * This instance will remain locked once the reading process starts until
      * it finishes either successfully or not.
      * While this instance remains locked no parameters can be changed,
      * otherwise a LockedException will be raised.

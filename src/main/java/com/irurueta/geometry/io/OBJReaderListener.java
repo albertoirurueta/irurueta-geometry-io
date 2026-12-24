@@ -16,21 +16,21 @@
 package com.irurueta.geometry.io;
 
 /**
- * Listener for OBJ loaders. Besides the generic loader notifications, it allows OBJ loaders to request a material
- * loader to load the material (MTL) file associated to an OBJ file.
+ * Listener for OBJ readers. Besides the generic reader notifications, it allows OBJ readers to request a material
+ * reader to read the material (MTL) file associated to an OBJ file.
  */
 public interface OBJReaderListener extends GeometryReaderListener {
 
     /**
-     * Returns a material loader if one is found, or null otherwise.
-     * When no listener of this kind is set, the loader resolves relative paths
+     * Returns a material reader if one is found, or null otherwise.
+     * When no listener of this kind is set, the reader resolves relative paths
      * against the folder containing the OBJ file; a listener receives the path
      * exactly as written in the {@code mtllib} statement and is responsible for
      * resolving it.
      *
-     * @param reader loader requesting the material loader.
+     * @param reader reader requesting the material reader.
      * @param path   path of the material file.
-     * @return a material loader if one is found, or null otherwise.
+     * @return a material reader if one is found, or null otherwise.
      */
     OBJMaterialReader onMaterialReaderRequested(OBJReader reader, String path);
 }

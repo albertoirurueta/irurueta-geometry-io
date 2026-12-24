@@ -227,7 +227,7 @@ class NVMReaderTest {
     private static final double[] FIXED_K = {450.0, 460.0, WIDTH / 2.0, HEIGHT / 2.0};
 
     /**
-     * Checks that the constructor without arguments leaves the loader without file.
+     * Checks that the constructor without arguments leaves the reader without file.
      */
     @Test
     void constructor_whenNoArguments_hasNoFile() {
@@ -312,7 +312,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks the format of the loader.
+     * Checks the format of the reader.
      */
     @Test
     void getGeometryFormat_whenCalled_returnsNvm() {
@@ -367,7 +367,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a loader without file cannot validate.
+     * Checks that a reader without file cannot validate.
      */
     @Test
     void isValidFile_whenNoFile_throwsIOException() {
@@ -377,7 +377,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a loader that is loading cannot validate.
+     * Checks that a reader that is reading cannot validate.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -617,7 +617,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that the size cannot be changed while loading.
+     * Checks that the size cannot be changed while reading.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -767,7 +767,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that the counts cannot be read while loading.
+     * Checks that the counts cannot be read while reading.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -938,7 +938,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that images cannot be read after the last one, and that closing the iterator unlocks the loader.
+     * Checks that images cannot be read after the last one, and that closing the iterator unlocks the reader.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -970,7 +970,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a malformed camera makes the images fail without leaving the loader locked.
+     * Checks that a malformed camera makes the images fail without leaving the reader locked.
      *
      * @param line   line of the camera.
      * @param folder temporary directory.
@@ -1103,7 +1103,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks the points loaded from a model: coordinates, colours and only the track length attribute.
+     * Checks the points read from a model: coordinates, colours and only the track length attribute.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1150,7 +1150,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a far origin is subtracted from the points of a load, but not from the tracks.
+     * Checks that a far origin is subtracted from the points of a reading, but not from the tracks.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1188,7 +1188,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a model without points gives an empty iterator and unlocks the loader.
+     * Checks that a model without points gives an empty iterator and unlocks the reader.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1249,7 +1249,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that a model can be loaded twice.
+     * Checks that a model can be read twice.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1265,7 +1265,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that loading fails when the file ends before the last point, and that the loader is unlocked.
+     * Checks that reading fails when the file ends before the last point, and that the reader is unlocked.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1285,7 +1285,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that loading fails when the number of points cannot fit in the file.
+     * Checks that reading fails when the number of points cannot fit in the file.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1301,7 +1301,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that malformed points make the loading fail.
+     * Checks that malformed points make the reading fail.
      *
      * @param point  line of the point.
      * @param folder temporary directory.
@@ -1322,7 +1322,7 @@ class NVMReaderTest {
     }
 
     /**
-     * Checks that cameras fewer than the count make the load fail.
+     * Checks that cameras fewer than the count make the reading fail.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1458,11 +1458,11 @@ class NVMReaderTest {
     }
 
     /**
-     * Reads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final NVMReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
@@ -1474,9 +1474,9 @@ class NVMReaderTest {
     }
 
     /**
-     * Reads every image of a loader.
+     * Reads every image of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return images.
      * @throws Exception if reading fails.
      */
@@ -1491,9 +1491,9 @@ class NVMReaderTest {
     }
 
     /**
-     * Reads every track of a loader.
+     * Reads every track of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
@@ -1511,7 +1511,7 @@ class NVMReaderTest {
      * Checks that every observation of the tracks reprojects its point and that the images and cameras are the ones
      * of the scene.
      *
-     * @param reader loader of the scene.
+     * @param reader reader of the scene.
      * @param scene  scene.
      * @param sized  true when the sizes of the images are known, so that the pixels have their origin at the corner.
      * @throws Exception if reading fails.
@@ -1580,7 +1580,7 @@ class NVMReaderTest {
      * Checks the points of the chunks against the scene.
      *
      * @param scene  scene.
-     * @param chunks chunks loaded.
+     * @param chunks chunks read.
      * @param origin origin subtracted from the coordinates.
      */
     private static void assertPoints(final Scene scene, final List<DataChunk> chunks, final double[] origin) {
@@ -1775,7 +1775,7 @@ class NVMReaderTest {
         }
 
         /**
-         * Gets the image size that the loader must find for an image.
+         * Gets the image size that the reader must find for an image.
          *
          * @param image index of the image.
          * @return width and height, zeros when unknown.

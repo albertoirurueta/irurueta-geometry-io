@@ -38,12 +38,12 @@ public final class WriterHooks {
     }
 
     /**
-     * Creates the loader of the material library of an OBJ source, found next to it.
+     * Creates the reader of the material library of an OBJ source, found next to it.
      *
-     * @param objFile      OBJ file of the loader requesting the library.
+     * @param objFile      OBJ file of the reader requesting the library.
      * @param path         path of the material library as found in the OBJ file.
-     * @param listener     listener of the material loader.
-     * @return material loader, or null if the library cannot be resolved.
+     * @param listener     listener of the material reader.
+     * @return material reader, or null if the library cannot be resolved.
      */
     public static OBJMaterialReader materialReader(final File objFile, final String path,
                                             final MaterialReaderListener listener) {

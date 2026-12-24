@@ -18,7 +18,7 @@ package com.irurueta.geometry.io;
 import java.io.File;
 
 /**
- * Listener for 3MF loaders. Besides the generic loader notifications, it allows 3MF loaders to request files where
+ * Listener for 3MF readers. Besides the generic reader notifications, it allows 3MF readers to request files where
  * the images used by the materials are stored and to notify when the data of an image is available.
  * <p>
  * Every image used by a texture is delivered once, even when several textures refer to it. An image that is not in the
@@ -52,7 +52,7 @@ public interface ThreeMFReaderListener extends GeometryReaderListener {
      * @param textureImageWidth  Texture image width in pixels, or -1 if it is not known.
      * @param textureImageHeight Texture image height in pixels, or -1 if it is not known.
      * @return True to indicate that texture data is a valid image,
-     * false otherwise. Returning false will halt the loading process by raising a GeometryDataException.
+     * false otherwise. Returning false will halt the reading process by raising a GeometryDataException.
      * @see #onTextureReceived(ThreeMFReader, int, int, int)
      */
     boolean onTextureDataAvailable(ThreeMFReader reader, File textureFile, int textureId, int textureImageWidth,

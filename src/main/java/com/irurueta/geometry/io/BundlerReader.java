@@ -35,7 +35,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Loads the {@code bundle.out} files of Bundler (version {@code v0.3}, text), together with the {@code list.txt}
+ * Reads the {@code bundle.out} files of Bundler (version {@code v0.3}, text), together with the {@code list.txt}
  * that names the images.
  * <p>
  * Layout of the file: the line {@code # Bundle file v0.3}; a line with the number of cameras and the number of
@@ -44,7 +44,7 @@ import java.util.List;
  * {@code camera key x y}). A camera with {@code f = 0} was not registered.
  * <p>
  * Bundler cameras look along -z with y up, and {@code x_camera = R X + t}. The API uses the camera looking along
- * +z with y down, so the loader multiplies the rotation and the translation by {@code diag(1, -1, -1)}; the camera
+ * +z with y down, so the reader multiplies the rotation and the translation by {@code diag(1, -1, -1)}; the camera
  * center {@code -R^T t} does not change. The camera is the {@code irurueta-geometry} pinhole with focal length
  * {@code f}, the principal point at the center of the image and, when {@code k1} or {@code k2} are not 0, a
  * {@link RadialDistortion} with {@code (k1, k2)}: Bundler distorts the normalised coordinates with
@@ -360,7 +360,7 @@ public class BundlerReader extends SfMReader {
     }
 
     /**
-     * Gets the format of the files read by this loader.
+     * Gets the format of the files read by this reader.
      *
      * @return {@link GeometryFormat#BUNDLER}.
      */
@@ -441,7 +441,7 @@ public class BundlerReader extends SfMReader {
     }
 
     /**
-     * Starts loading the sparse points.
+     * Starts reading the sparse points.
      *
      * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
      * @throws LockedException       raised if this instance is locked.
@@ -515,11 +515,11 @@ public class BundlerReader extends SfMReader {
     }
 
     /**
-     * Indicates whether a file is the list of images read by this loader besides the model, which a writer must
+     * Indicates whether a file is the list of images read by this reader besides the model, which a writer must
      * not write over.
      *
      * @param output file to be checked, which exists.
-     * @return true if the loader reads the file.
+     * @return true if the reader reads the file.
      * @throws IOException if files cannot be compared.
      */
     @Override
@@ -622,7 +622,7 @@ public class BundlerReader extends SfMReader {
     }
 
     /**
-     * Gets the registered cameras, reading them once. It does not lock this loader.
+     * Gets the registered cameras, reading them once. It does not lock this reader.
      *
      * @return cameras.
      * @throws IOException           if an I/O error occurs.

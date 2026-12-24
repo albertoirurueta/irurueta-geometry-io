@@ -37,14 +37,14 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Loads an OBJ file.
+ * Reads an OBJ file.
  * Statements can be separated by any run of blanks or tabs, can start with
  * blanks and can be continued on the next line with a trailing backslash.
  * Indices of faces can be negative, in which case they are relative to the
  * vertices, texture coordinates or normals declared before the face (-1 is the
  * last one declared).
- * If an OBJReaderListener is provided, it is asked for the loader of the
- * material library declared by {@code mtllib}. Otherwise, the library is loaded
+ * If an OBJReaderListener is provided, it is asked for the reader of the
+ * material library declared by {@code mtllib}. Otherwise, the library is read
  * from its path: absolute paths are used as they are, and relative paths are
  * resolved against the folder containing the OBJ file.
  * The name of a chunk is the argument of the latest {@code o} or {@code g}
@@ -57,7 +57,7 @@ public class OBJReader extends GeometryReader {
 
     /**
      * Constant indicating that duplicated vertices are allowed by default,
-     * which allows faster loading.
+     * which allows faster reading.
      */
     public static final boolean DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK = true;
 
@@ -77,7 +77,7 @@ public class OBJReader extends GeometryReader {
     public static final float PROGRESS_DELTA = 0.01f;
 
     /**
-     * Indicates that loading should continue even if triangulation of some
+     * Indicates that reading should continue even if triangulation of some
      * polygons fails.
      */
     public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
@@ -251,26 +251,26 @@ public class OBJReader extends GeometryReader {
             "trim", "hole", "scrv", "sp", "end", "con", "bevel", "c_interp", "d_interp", "lod", "ctech", "stech");
 
     /**
-     * Iterator to load OBJ file data in small chunks.
+     * Iterator to read OBJ file data in small chunks.
      * Usually data is divided in chunks that can be directly loaded by
      * graphic layers such as OpenGL.
      */
     private OBJReaderIterator readerIterator;
 
     /**
-     * To allow faster file loading, it might be allowed to repeat points in a
+     * To allow faster file reading, it might be allowed to repeat points in a
      * chunk. When representing data graphically, this has no visual.
      * consequences but chunks will take up more memory. This value represents
-     * a trade-off between loading speed and memory usage.
+     * a trade-off between reading speed and memory usage.
      */
     private boolean allowDuplicateVerticesInChunk;
 
     /**
      * Maximum number of file stream positions to be cached.
      * This class keeps a cache of positions in the file to allow faster file
-     * loading at the expense of larger memory usage.
+     * reading at the expense of larger memory usage.
      * If the geometry of a file reuses a large number of points, keeping a
-     * large cache will increase the speed of loading a file, otherwise the
+     * large cache will increase the speed of reading a file, otherwise the
      * impact of this parameter will be low.
      * The default value will work fine for most cases.
      */
@@ -288,17 +288,17 @@ public class OBJReader extends GeometryReader {
     private Set<Material> materials;
 
     /**
-     * Determines if file loading should continue even if the triangulation of
+     * Determines if file reading should continue even if the triangulation of
      * a polygon fails. The triangulation of a polygon might fail if the polygon
      * is degenerate or has invalid numerical values such as NaN of infinity.
-     * If true, loading will continue but the result will lack the polygons that
+     * If true, reading will continue but the result will lack the polygons that
      * failed.
      */
     private boolean continueIfTriangulationError;
 
     /**
      * Determines if faces with more than three vertices are triangulated. If
-     * false, such faces are not loaded.
+     * false, such faces are not read.
      */
     private boolean triangulationEnabled = DEFAULT_TRIANGULATION_ENABLED;
 
@@ -320,7 +320,7 @@ public class OBJReader extends GeometryReader {
     private boolean linesAndPointsEnabled = DEFAULT_LINES_AND_POINTS_ENABLED;
 
     /**
-     * Number of polygon faces skipped by the last load, either because their
+     * Number of polygon faces skipped by the last reading, either because their
      * triangulation failed or because triangulation is disabled.
      */
     private long skippedFaces;
@@ -340,7 +340,7 @@ public class OBJReader extends GeometryReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -358,10 +358,10 @@ public class OBJReader extends GeometryReader {
      * Constructor.
      *
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
@@ -380,10 +380,10 @@ public class OBJReader extends GeometryReader {
      * Constructor.
      *
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @param maxStreamPositions            Maximum number of file stream positions to be
@@ -404,7 +404,7 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public OBJReader(final File f) throws IOException {
@@ -419,9 +419,9 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -440,12 +440,12 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
@@ -466,12 +466,12 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
+     * @param f                             file to be read.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @param maxStreamPositions            Maximum number of file stream positions to be
@@ -494,8 +494,8 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public OBJReader(final GeometryReaderListener listener) {
         super(listener);
@@ -508,10 +508,10 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -529,13 +529,13 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener                      listener to be notified of loading progress and when
-     *                                      loading process starts or finishes.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
@@ -555,13 +555,13 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener                      listener to be notified of loading progress and when
-     *                                      loading process starts or finishes.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @param maxStreamPositions            Maximum number of file stream positions to be
@@ -583,9 +583,9 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public OBJReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -600,11 +600,11 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -624,14 +624,14 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
-     * @param listener                      listener to be notified of loading progress and when
-     *                                      loading process starts or finishes.
+     * @param f                             file to be read.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
@@ -652,14 +652,14 @@ public class OBJReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                             file to be loaded.
-     * @param listener                      listener to be notified of loading progress and when
-     *                                      loading process starts or finishes.
+     * @param f                             file to be read.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
      * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
-     *                                      Once this value is exceeded when loading a file, a new chunk of data is
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
      *                                      created.
      * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
-     *                                      chunk are allowed to provide faster file loading. When representing data
+     *                                      chunk are allowed to provide faster file reading. When representing data
      *                                      graphically, this has no visual consequences but chunks will take up more
      *                                      memory.
      * @param maxStreamPositions            Maximum number of file stream positions to be
@@ -681,7 +681,7 @@ public class OBJReader extends GeometryReader {
 
     /**
      * Returns boolean indicating if repeated vertices in a chunk are allowed to
-     * provide faster file loading. When representing data graphically, this has
+     * provide faster file reading. When representing data graphically, this has
      * no visual consequences but chunks will take up more memory.
      *
      * @return true if duplicate vertices are allowed, false otherwise.
@@ -692,11 +692,11 @@ public class OBJReader extends GeometryReader {
 
     /**
      * Sets boolean indicating if repeated vertices in a chunk are allowed to
-     * provide faster file loading. When representing data graphically, this has
+     * provide faster file reading. When representing data graphically, this has
      * no visual consequences but chunks will take up more memory.
      *
      * @param allow true if duplicate vertices are allowed, false otherwise.
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setAllowDuplicateVerticesInChunk(final boolean allow) throws LockedException {
         if (isLocked()) {
@@ -708,9 +708,9 @@ public class OBJReader extends GeometryReader {
     /**
      * Returns maximum number of file stream positions to be cached.
      * This class keeps a cache of positions in the file to allow faster file
-     * loading at the expense of larger memory usage.
+     * reading at the expense of larger memory usage.
      * If the geometry of a file reuses a large number of points, keeping a
-     * large cache will increase the speed of loading a file, otherwise the
+     * large cache will increase the speed of reading a file, otherwise the
      * impact of this parameter will be low.
      * The default value will work fine for most cases.
      *
@@ -723,16 +723,16 @@ public class OBJReader extends GeometryReader {
     /**
      * Sets maximum number of file stream positions to be cached.
      * This class keeps a cache of positions in the file to allow faster file
-     * loading at the expense of larger memory usage.
+     * reading at the expense of larger memory usage.
      * If the geometry of a file reuses a large number of points, keeping a
-     * large cache will increase the speed of loading a file, otherwise the
+     * large cache will increase the speed of reading a file, otherwise the
      * impact of this parameter will be low.
      * The default value will work fine for most cases.
      *
      * @param maxStreamPositions maximum number of file stream positions to be
      *                           set.
      * @throws IllegalArgumentException if provided value is lower than 1.
-     * @throws LockedException          if this loader is currently loading a file.
+     * @throws LockedException          if this reader is currently reading a file.
      */
     public void setMaxStreamPositions(final long maxStreamPositions) throws LockedException {
         if (isLocked()) {
@@ -742,13 +742,13 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Returns boolean indicating if file loading should continue even if the
+     * Returns boolean indicating if file reading should continue even if the
      * triangulation of a polygon fails. The triangulation of a polygon might
      * fail if the polygon is degenerate or has invalid numerical values such as
      * NaN of infinity. It also indicates if polygons are skipped (instead of
-     * making loading fail) when triangulation is disabled.
+     * making reading fail) when triangulation is disabled.
      *
-     * @return If true, loading will continue but the result will lack the
+     * @return If true, reading will continue but the result will lack the
      * polygons that failed or that were skipped because triangulation is
      * disabled.
      */
@@ -757,16 +757,16 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Sets boolean indicating if file loading should continue even if the
+     * Sets boolean indicating if file reading should continue even if the
      * triangulation of a polygon fails. The triangulation of a polygon might
      * fail if the polygon is degenerate or has invalid numerical values such as
      * NaN or infinity. It also indicates if polygons are skipped (instead of
-     * making loading fail) when triangulation is disabled.
+     * making reading fail) when triangulation is disabled.
      *
-     * @param continueIfTriangulationError if true, loading will continue but
+     * @param continueIfTriangulationError if true, reading will continue but
      *                                     the result will lack the polygons that failed or that were
      *                                     skipped because triangulation is disabled.
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setContinueIfTriangulationError(final boolean continueIfTriangulationError)
             throws LockedException {
@@ -780,7 +780,7 @@ public class OBJReader extends GeometryReader {
      * Indicates if faces with more than three vertices are triangulated.
      *
      * @return true if polygons are triangulated, false if they are skipped
-     * (or make loading fail, depending on
+     * (or make reading fail, depending on
      * {@link #isContinueIfTriangulationError()}).
      */
     public boolean isTriangulationEnabled() {
@@ -791,9 +791,9 @@ public class OBJReader extends GeometryReader {
      * Sets whether faces with more than three vertices are triangulated.
      *
      * @param triangulationEnabled true to triangulate polygons, false to skip
-     *                             them (or make loading fail, depending on
+     *                             them (or make reading fail, depending on
      *                             {@link #isContinueIfTriangulationError()}).
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setTriangulationEnabled(final boolean triangulationEnabled) throws LockedException {
         if (isLocked()) {
@@ -828,7 +828,7 @@ public class OBJReader extends GeometryReader {
      * behave like {@code CONSTRAINED_DELAUNAY_TRIANGULATOR} for faces.
      *
      * @param triangulatorMethod triangulation method to be set.
-     * @throws LockedException          if this loader is currently loading a file.
+     * @throws LockedException          if this reader is currently reading a file.
      * @throws IllegalArgumentException if provided method is null.
      */
     public void setTriangulatorMethod(final TriangulatorMethod triangulatorMethod) throws LockedException {
@@ -859,7 +859,7 @@ public class OBJReader extends GeometryReader {
      * chunk.
      *
      * @param splitByNameEnabled true to split chunks by name, false otherwise.
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setSplitByNameEnabled(final boolean splitByNameEnabled) throws LockedException {
         if (isLocked()) {
@@ -886,7 +886,7 @@ public class OBJReader extends GeometryReader {
      *
      * @param linesAndPointsEnabled true to read lines and points, false to
      *                              ignore them.
-     * @throws LockedException if this loader is currently loading a file.
+     * @throws LockedException if this reader is currently reading a file.
      */
     public void setLinesAndPointsEnabled(final boolean linesAndPointsEnabled) throws LockedException {
         if (isLocked()) {
@@ -896,7 +896,7 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Gets the number of polygon faces skipped by the last load, either
+     * Gets the number of polygon faces skipped by the last reading, either
      * because their triangulation failed or because triangulation is disabled.
      *
      * @return number of skipped faces.
@@ -925,10 +925,10 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -947,7 +947,7 @@ public class OBJReader extends GeometryReader {
 
     /**
      * Determines if provided file is a valid file that can be read by this
-     * loader.
+     * reader.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -964,11 +964,11 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -979,7 +979,7 @@ public class OBJReader extends GeometryReader {
         prepareReading();
         skippedFaces = 0;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readerIterator = readReleasingLockOnFailure(
                 () -> new OBJReaderIterator(this));
         readerIterator.setListener(createRestartingIteratorListener());
@@ -1102,7 +1102,7 @@ public class OBJReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of loading file data in small chunks.
+     * Reader iterator in charge of reading file data in small chunks.
      * Usually data is divided in chunks small enough that can be directly
      * loaded by graphical layers such as OpenGL (which has a limit of 65535
      * indices when using Vertex Buffer Objects, which increase graphical
@@ -1111,7 +1111,7 @@ public class OBJReader extends GeometryReader {
     private class OBJReaderIterator implements DataChunkIterator {
 
         /**
-         * Reference to loader loading OBJ file.
+         * Reference to reader reading OBJ file.
          */
         private final OBJReader reader;
 
@@ -1164,7 +1164,7 @@ public class OBJReader extends GeometryReader {
         private float nZ;
 
         /**
-         * Red, green and blue components (0-255) of the vertex being loaded.
+         * Red, green and blue components (0-255) of the vertex being read.
          */
         private final short[] vertexColor = {MAX_COLOR, MAX_COLOR, MAX_COLOR};
 
@@ -1238,52 +1238,52 @@ public class OBJReader extends GeometryReader {
         private float maxZ;
 
         /**
-         * Indicates if vertices have been loaded and must be added to current
-         * chunk being loaded.
+         * Indicates if vertices have been read and must be added to current
+         * chunk being read.
          */
         private boolean verticesAvailable;
 
         /**
-         * Indicates if texture coordinates have been loaded and must be added
-         * to current chunk being loaded.
+         * Indicates if texture coordinates have been read and must be added
+         * to current chunk being read.
          */
         private boolean textureAvailable;
 
         /**
-         * Indicates if normals have been loaded and must be added to current
-         * chunk being loaded.
+         * Indicates if normals have been read and must be added to current
+         * chunk being read.
          */
         private boolean normalsAvailable;
 
         /**
-         * Indicates if indices have been loaded and must be added to current
-         * chunk being loaded.
+         * Indicates if indices have been read and must be added to current
+         * chunk being read.
          */
         private boolean indicesAvailable;
 
         /**
-         * Indicates if materials have been loaded and must be added to current
-         * chunk being loaded.
+         * Indicates if materials have been read and must be added to current
+         * chunk being read.
          */
         private boolean materialsAvailable;
 
         /**
-         * Number of vertices that have been loaded in current chunk.
+         * Number of vertices that have been read in current chunk.
          */
         private long numberOfVertices;
 
         /**
-         * Number of texture coordinates that have been loaded in current chunk.
+         * Number of texture coordinates that have been read in current chunk.
          */
         private long numberOfTextureCoords;
 
         /**
-         * Number of normals that have been loaded in current chunk.
+         * Number of normals that have been read in current chunk.
          */
         private long numberOfNormals;
 
         /**
-         * Number of faces (i.e. polygons) that have been loaded in current
+         * Number of faces (i.e. polygons) that have been read in current
          * chunk.
          */
         private long numberOfFaces;
@@ -1431,13 +1431,13 @@ public class OBJReader extends GeometryReader {
         private boolean firstMaterialStreamPositionAvailable;
 
         /**
-         * Contains position where file is currently being loaded.
+         * Contains position where file is currently being read.
          */
         private long currentStreamPosition;
 
         /**
-         * Reference to the listener of this loader iterator. This listener will
-         * be notified when the loading process finishes so that resources can
+         * Reference to the listener of this reader iterator. This listener will
+         * be notified when the reading process finishes so that resources can
          * be freed.
          */
         private DataChunkIteratorListener listener;
@@ -1538,12 +1538,12 @@ public class OBJReader extends GeometryReader {
         private int verticesCapacity;
 
         /**
-         * Reference to current material of data being loaded.
+         * Reference to current material of data being read.
          */
         private OBJMaterial currentMaterial;
 
         /**
-         * Reference to material loader in charge of loading the associated MTL
+         * Reference to material reader in charge of reading the associated MTL
          * of file to this OBJ file.
          */
         private OBJMaterialReader materialReader;
@@ -1556,7 +1556,7 @@ public class OBJReader extends GeometryReader {
         /**
          * Constructor.
          *
-         * @param reader reference to loader loading binary file.
+         * @param reader reference to reader reading binary file.
          * @throws IOException           if an I/O error occurs.
          * @throws GeometryDataException if file data is corrupt or cannot be
          *                               understood.
@@ -1606,17 +1606,17 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Method to set listener of this loader iterator.
-         * This listener will be notified when the loading process finishes.
+         * Method to set listener of this reader iterator.
+         * This listener will be notified when the reading process finishes.
          *
-         * @param listener listener of this loader iterator.
+         * @param listener listener of this reader iterator.
          */
         public void setListener(final DataChunkIteratorListener listener) {
             this.listener = listener;
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -1626,7 +1626,7 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -1644,7 +1644,7 @@ public class OBJReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             return readChunkReleasingLockOnFailure(this::readNextChunk);
         }
 
@@ -1786,7 +1786,7 @@ public class OBJReader extends GeometryReader {
 
                             } else if (valuesTemp.length > TRIPLET_SIZE && faceTriangulator == null) {
                                 // triangulation is disabled, so polygon is skipped
-                                // or loading fails
+                                // or reading fails
                                 if (!continueIfTriangulationError) {
                                     throw new GeometryDataException();
                                 }
@@ -1818,7 +1818,7 @@ public class OBJReader extends GeometryReader {
                             }
 
 
-                            // a face that never fits in a chunk cannot be loaded
+                            // a face that never fits in a chunk cannot be read
                             if ((long) valuesSet.size() * VERTICES_PER_TRIANGLE
                                     > reader.getEffectiveMaxVerticesInChunk()) {
                                 throw new GeometryDataException();
@@ -2107,7 +2107,7 @@ public class OBJReader extends GeometryReader {
          *               indices in the chunk of data.
          * @return a list of vertices forming a face (i.e, polygon).
          * @throws IOException           if an I/O error occurs.
-         * @throws GeometryDataException if loading fails because data is corrupted or
+         * @throws GeometryDataException if reading fails because data is corrupted or
          *                               cannot be interpreted.
          */
         private List<OBJVertex> getFaceValues(final String[] values) throws IOException, GeometryDataException {
@@ -2313,7 +2313,7 @@ public class OBJReader extends GeometryReader {
                     wholeColors = value == Math.rint(value);
                     colorsAboveOne |= value > 1.0f;
                 } catch (final NumberFormatException e) {
-                    // loading fails later, only if the vertex is used by any face
+                    // reading fails later, only if the vertex is used by any face
                     wholeColors = false;
                 }
             }
@@ -2526,7 +2526,7 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Adds data of last vertex being loaded to current chunk of data as a
+         * Adds data of last vertex being read to current chunk of data as a
          * new vertex.
          *
          * @throws GeometryDataException if arrays cannot grow any more.
@@ -2646,7 +2646,7 @@ public class OBJReader extends GeometryReader {
 
         /**
          * Trims arrays of data to reduce size of arrays to fit chunk data. This
-         * method is loaded just before copying data to chunk being returned.
+         * method is called just before copying data to chunk being returned.
          */
         private void trimArrays() {
             if (verticesInChunk > 0) {
@@ -2693,7 +2693,7 @@ public class OBJReader extends GeometryReader {
         }
 
         /**
-         * Setups loader iterator. This method is called when constructing
+         * Setups reader iterator. This method is called when constructing
          * this iterator.
          *
          * @throws IOException           if an I/O error occurs.
@@ -2781,7 +2781,7 @@ public class OBJReader extends GeometryReader {
                                 WriterHooks.resolveMaterialLibrary(reader.file, path));
                     }
 
-                    // now load library of materials
+                    // now read library of materials
                     try {
                         if (materialReader != null) {
                             reader.materials = materialReader.read();

@@ -303,7 +303,7 @@ class SPLATReaderTest {
     }
 
     /**
-     * Checks that loading needs a file.
+     * Checks that reading needs a file.
      */
     @Test
     void read_whenNoFile_throwsNotReadyException() {
@@ -439,7 +439,7 @@ class SPLATReaderTest {
     }
 
     /**
-     * Checks that a length that is not a multiple of 32 is a loader exception and the loader is unlocked.
+     * Checks that a length that is not a multiple of 32 is a geometry data exception and the reader is unlocked.
      *
      * @throws Exception if something fails.
      */
@@ -483,9 +483,9 @@ class SPLATReaderTest {
     }
 
     /**
-     * Reads all the chunks of a loader.
+     * Reads all the chunks of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
      * @throws Exception if something fails.
      */

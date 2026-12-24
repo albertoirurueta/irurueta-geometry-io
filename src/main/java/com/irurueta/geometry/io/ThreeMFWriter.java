@@ -38,7 +38,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Writes a mesh as a 3MF file (core specification plus the Materials and Properties extension), either to a file or
- * to a stream. The mesh is read once from the loader, one chunk at a time, so memory does not depend on the number of
+ * to a stream. The mesh is read once from the reader, one chunk at a time, so memory does not depend on the number of
  * vertices or faces: the XML of the model is streamed into the ZIP package without a temporary file. Every
  * {@link DataChunk} with triangles becomes an object, and several chunks are joined in a single assembly (see
  * {@link ThreeMFChunkWriter}).
@@ -52,7 +52,7 @@ import java.util.zip.ZipOutputStream;
  * {@link #DEFAULT_UNIT} by default.
  * <p>
  * Without a listener, the material library and the images of an OBJ source are found next to it, and images embedded
- * in binary or JSON sources are kept in temporary files that are deleted once copied. The file of the loader is never
+ * in binary or JSON sources are kept in temporary files that are deleted once copied. The file of the reader is never
  * overwritten. After a failure, the output file is deleted; a stream of the caller is never closed.
  */
 public class ThreeMFWriter extends GeometryWriter {
@@ -190,7 +190,7 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param file   output file.
      */
     public ThreeMFWriter(final GeometryReader reader, final File file) {
@@ -201,7 +201,7 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param file     output file.
      * @param listener listener to notify events and to provide the images of the textures.
      */
@@ -213,7 +213,7 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param stream output stream, which is not closed by this writer.
      */
     public ThreeMFWriter(final GeometryReader reader, final OutputStream stream) {
@@ -224,7 +224,7 @@ public class ThreeMFWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param stream   output stream, which is not closed by this writer.
      * @param listener listener to notify events and to provide the images of the textures.
      */
@@ -244,7 +244,7 @@ public class ThreeMFWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates whether this writer has a loader and a destination.
+     * Indicates whether this writer has a reader and a destination.
      *
      * @return true if this writer is ready to write.
      */
@@ -280,10 +280,10 @@ public class ThreeMFWriter extends GeometryWriter {
     }
 
     /**
-     * Writes the mesh of the loader as a 3MF package.
+     * Writes the mesh of the reader as a 3MF package.
      *
-     * @throws GeometryDataException if loading or writing fails, including a {@link LostDataException} in strict mode.
-     * @throws IOException           if an I/O error occurs, or the output is the file read by the loader.
+     * @throws GeometryDataException if reading or writing fails, including a {@link LostDataException} in strict mode.
+     * @throws IOException           if an I/O error occurs, or the output is the file read by the reader.
      * @throws NotReadyException     if this writer is not ready.
      * @throws LockedException       if this writer is locked.
      */
@@ -291,7 +291,7 @@ public class ThreeMFWriter extends GeometryWriter {
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isReaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+            throw new IOException("The output file is the file read by the reader");
         }
 
         try {
@@ -322,11 +322,11 @@ public class ThreeMFWriter extends GeometryWriter {
     }
 
     /**
-     * Gets the loader of the material library of an OBJ source, found next to it.
+     * Gets the reader of the material library of an OBJ source, found next to it.
      *
-     * @param sourceReader OBJ loader requesting the library.
+     * @param sourceReader OBJ reader requesting the library.
      * @param path         path of the library as found in the OBJ file.
-     * @return material loader, or null if the library cannot be resolved.
+     * @return material reader, or null if the library cannot be resolved.
      */
     @Override
     OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
@@ -355,11 +355,11 @@ public class ThreeMFWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes the package.
+     * Reads the mesh and writes the package.
      *
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writePackage() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {

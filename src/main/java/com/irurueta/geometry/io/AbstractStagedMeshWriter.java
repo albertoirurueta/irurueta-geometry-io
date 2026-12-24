@@ -103,7 +103,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the mesh is written.
      */
     protected AbstractStagedMeshWriter(final GeometryReader reader, final File file) {
@@ -114,7 +114,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -127,7 +127,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the mesh is written.
      */
     protected AbstractStagedMeshWriter(final GeometryReader reader, final OutputStream stream) {
@@ -138,7 +138,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the mesh is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -158,7 +158,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     }
 
     /**
-     * Indicates if this writer is ready because a loader and an output have been provided.
+     * Indicates if this writer is ready because a reader and an output have been provided.
      *
      * @return true if ready, false otherwise.
      */
@@ -192,19 +192,19 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes it.
+     * Reads the mesh and writes it.
      *
-     * @throws GeometryDataException if loading fails, the mesh cannot be written or a lost feature is found and this
+     * @throws GeometryDataException if reading fails, the mesh cannot be written or a lost feature is found and this
      *                               writer is strict.
-     * @throws IOException           if an I/O error occurs, or the output file is the file read by the loader.
-     * @throws NotReadyException     if a loader or an output has not been provided.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
      * @throws LockedException       if this writer is locked processing a file.
      */
     @Override
     public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
         checkCanWrite();
         if (file != null && isReaderFile(file)) {
-            throw new IOException("The output file is the file read by the loader");
+            throw new IOException("The output file is the file read by the reader");
         }
         runWriting(() -> StagedWriting.run(file, stream, temporaryFolder, TEMPORARY_PREFIX, this::stage,
                 this::writeFile));
@@ -239,7 +239,7 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
      * @param summary totals and properties found while staging.
      * @throws GeometryIOException   if reading the temporary file fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     abstract void writeFile(OutputStream out, File staged, MeshSummary summary)
@@ -249,9 +249,9 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
      * Opens the temporary file, whose chunks are returned whole.
      *
      * @param staged temporary file.
-     * @return loader of the temporary file.
+     * @return reader of the temporary file.
      * @throws IOException     if the file cannot be opened.
-     * @throws LockedException never, as the loader is new.
+     * @throws LockedException never, as the reader is new.
      */
     static BinaryReader openStaged(final File staged) throws IOException, LockedException {
         final var result = new BinaryReader(staged);
@@ -337,9 +337,9 @@ abstract class AbstractStagedMeshWriter extends GeometryWriter {
      *
      * @param staged temporary file.
      * @return totals and properties found.
-     * @throws GeometryIOException   if loading fails or a feature is lost in strict mode.
+     * @throws GeometryIOException   if reading fails or a feature is lost in strict mode.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private MeshSummary stage(final File staged) throws GeometryIOException, IOException, NotReadyException,

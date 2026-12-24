@@ -43,7 +43,7 @@ import java.util.Set;
 import java.util.zip.CRC32;
 
 /**
- * Writes a mesh as a USD layer, either to a file or to a stream. The mesh is read once from the loader, one chunk at a
+ * Writes a mesh as a USD layer, either to a file or to a stream. The mesh is read once from the reader, one chunk at a
  * time, so memory does not depend on the number of vertices or faces: every {@link DataChunk} becomes a {@code Mesh},
  * {@code Points} or {@code BasisCurves} prim under the root prim, and every material a {@code UsdPreviewSurface}
  * material.
@@ -75,7 +75,7 @@ import java.util.zip.CRC32;
  * Units and the up axis are only declared (see {@link #setMetersPerUnit(double)} and {@link #setUpAxis(USDUpAxis)}):
  * coordinates are never scaled or rotated. Features that USD cannot hold are reported through
  * {@link #getLostFeatures()} (see {@link GeometryWriter}). The output is never written over the file read by the
- * loader.
+ * reader.
  */
 public class USDZWriter extends GeometryWriter {
 
@@ -133,9 +133,9 @@ public class USDZWriter extends GeometryWriter {
     private static final String JPEG_EXTENSION = ".jpg";
 
     /**
-     * Message of the failure when the output would overwrite the file read by the loader.
+     * Message of the failure when the output would overwrite the file read by the reader.
      */
-    private static final String OUTPUT_IS_SOURCE = "The output file is the file read by the loader";
+    private static final String OUTPUT_IS_SOURCE = "The output file is the file read by the reader";
 
     /**
      * Size in bytes of the blocks used to read staged files.
@@ -295,7 +295,7 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param file   file where the layer or package is written.
      */
     public USDZWriter(final GeometryReader reader, final File file) {
@@ -306,7 +306,7 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param file     file where the layer or package is written.
      * @param listener listener to be notified of events (it can be a {@link USDZWriterListener}).
      */
@@ -318,7 +318,7 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader loader of the mesh to be written.
+     * @param reader reader of the mesh to be written.
      * @param stream stream where the layer or package is written. It is not closed.
      */
     public USDZWriter(final GeometryReader reader, final OutputStream stream) {
@@ -329,7 +329,7 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Constructor.
      *
-     * @param reader   loader of the mesh to be written.
+     * @param reader   reader of the mesh to be written.
      * @param stream   stream where the layer or package is written. It is not closed.
      * @param listener listener to be notified of events (it must be a {@link USDZWriterListener} to get the images of
      *                 a plain layer written to a stream).
@@ -352,7 +352,7 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Indicates if this writer is ready to write.
      *
-     * @return true if there is a loader and either a file or a stream.
+     * @return true if there is a reader and either a file or a stream.
      */
     @Override
     public boolean isReady() {
@@ -517,12 +517,12 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Writes the mesh read by the loader.
+     * Writes the mesh read by the reader.
      *
-     * @throws GeometryDataException if loading fails or a value cannot be written, including a
+     * @throws GeometryDataException if reading fails or a value cannot be written, including a
      *                               {@link LostDataException} in strict mode.
      * @throws IOException           if an I/O error occurs, a package would exceed its limits, or the output would
-     *                               overwrite the file read by the loader.
+     *                               overwrite the file read by the reader.
      * @throws NotReadyException     if this writer is not ready.
      * @throws LockedException       if this writer is locked.
      */
@@ -564,9 +564,9 @@ public class USDZWriter extends GeometryWriter {
     /**
      * Gets the material library of an OBJ source, found next to it.
      *
-     * @param sourceReader loader of the OBJ file.
+     * @param sourceReader reader of the OBJ file.
      * @param path         path of the library, as written by the source.
-     * @return loader of the library, or null if it cannot be read.
+     * @return reader of the library, or null if it cannot be read.
      */
     @Override
     OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
@@ -585,7 +585,7 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Creates a temporary file where the loader writes an image embedded in the source.
+     * Creates a temporary file where the reader writes an image embedded in the source.
      *
      * @return temporary file, or null if it cannot be created.
      */
@@ -607,11 +607,11 @@ public class USDZWriter extends GeometryWriter {
     }
 
     /**
-     * Loads the mesh and writes the layer or package.
+     * Reads the mesh and writes the layer or package.
      *
-     * @throws GeometryIOException   if loading or writing fails.
+     * @throws GeometryIOException   if reading or writing fails.
      * @throws IOException           if an I/O error occurs.
-     * @throws NotReadyException     if the loader is not ready.
+     * @throws NotReadyException     if the reader is not ready.
      * @throws NotAvailableException if a chunk is not available.
      */
     private void writeUsd() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {

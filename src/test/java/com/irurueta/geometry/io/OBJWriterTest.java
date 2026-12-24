@@ -231,7 +231,7 @@ class OBJWriterTest {
     }
 
     /**
-     * Checks that a writer without loader or output is not ready.
+     * Checks that a writer without reader or output is not ready.
      */
     @Test
     void isReady_whenReaderOrOutputIsMissing_returnsFalse() {
@@ -578,7 +578,7 @@ class OBJWriterTest {
     }
 
     /**
-     * Checks that a failure of the loader is propagated and the writer is unlocked.
+     * Checks that a failure of the reader is propagated and the writer is unlocked.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -632,7 +632,7 @@ class OBJWriterTest {
     }
 
     /**
-     * Checks that the output cannot be the file read by the loader.
+     * Checks that the output cannot be the file read by the reader.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -825,7 +825,7 @@ class OBJWriterTest {
     }
 
     /**
-     * Checks that the material library cannot overwrite the file read by the loader.
+     * Checks that the material library cannot overwrite the file read by the reader.
      *
      * @throws Exception if any unexpected error occurs.
      */
@@ -1326,7 +1326,7 @@ class OBJWriterTest {
     }
 
     /**
-     * Delivers a texture to the writer, as a loader does while loading.
+     * Delivers a texture to the writer, as a reader does while reading.
      *
      * @param writer  writer receiving the texture.
      * @param texture texture to be delivered.
@@ -1336,11 +1336,11 @@ class OBJWriterTest {
     }
 
     /**
-     * Creates a writer to a file whose loader returns some chunks.
+     * Creates a writer to a file whose reader returns some chunks.
      *
      * @param out    output file.
-     * @param chunks chunks returned by the loader.
-     * @param action action executed when the loader starts loading, which can be null.
+     * @param chunks chunks returned by the reader.
+     * @param action action executed when the reader starts reading, which can be null.
      * @return created writer.
      * @throws Exception if any unexpected error occurs.
      */
@@ -1353,11 +1353,11 @@ class OBJWriterTest {
     }
 
     /**
-     * Creates a mocked loader that returns some chunks.
+     * Creates a mocked reader that returns some chunks.
      *
-     * @param chunks chunks returned by the loader.
-     * @param action action executed when the loader starts loading, which can be null.
-     * @return loader and holder of the writer that uses it.
+     * @param chunks chunks returned by the reader.
+     * @param action action executed when the reader starts reading, which can be null.
+     * @return reader and holder of the writer that uses it.
      * @throws Exception if any unexpected error occurs.
      */
     private static MockedReader readerOf(final List<DataChunk> chunks, final ReadAction action) throws Exception {
@@ -1384,16 +1384,16 @@ class OBJWriterTest {
     }
 
     /**
-     * Mocked loader and holder of the writer that uses it.
+     * Mocked reader and holder of the writer that uses it.
      *
-     * @param reader mocked loader.
+     * @param reader mocked reader.
      * @param holder holder of the writer.
      */
     private record MockedReader(GeometryReader reader, AtomicReference<OBJWriter> holder) {
     }
 
     /**
-     * Action executed by the loader of a test when it starts loading.
+     * Action executed by the reader of a test when it starts reading.
      */
     @FunctionalInterface
     private interface ReadAction {
@@ -1401,7 +1401,7 @@ class OBJWriterTest {
         /**
          * Runs the action.
          *
-         * @param writer writer using the loader.
+         * @param writer writer using the reader.
          * @throws IOException if an I/O error occurs.
          */
         void run(OBJWriter writer) throws IOException;

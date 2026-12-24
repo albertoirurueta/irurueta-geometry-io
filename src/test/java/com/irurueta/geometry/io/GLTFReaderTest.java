@@ -95,7 +95,7 @@ class GLTFReaderTest {
     private static final int IMAGE_SIZE = 4;
 
     /**
-     * Number of vertices of the mesh used to compare with the binary loader.
+     * Number of vertices of the mesh used to compare with the binary reader.
      */
     private static final int GRID_SIDE = 40;
 
@@ -155,7 +155,7 @@ class GLTFReaderTest {
     private static final int RGBA_COMPONENTS = 4;
 
     /**
-     * Number of features that the loader repairs in the file with invalid values.
+     * Number of features that the reader repairs in the file with invalid values.
      */
     private static final int REPAIRED_FEATURES = 5;
 
@@ -231,7 +231,7 @@ class GLTFReaderTest {
     Path tempDir;
 
     /**
-     * Checks the default state of the loader.
+     * Checks the default state of the reader.
      *
      * @throws Exception never happens.
      */
@@ -283,7 +283,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that a file is needed and that validation is refused while loading.
+     * Checks that a file is needed and that validation is refused while reading.
      *
      * @throws Exception never happens.
      */
@@ -301,7 +301,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that loading needs a file and is refused while another loading is in progress.
+     * Checks that reading needs a file and is refused while another reading is in progress.
      *
      * @throws Exception never happens.
      */
@@ -323,7 +323,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that a file that is not valid fails to load and leaves the loader unlocked.
+     * Checks that a file that is not valid fails to read and leaves the reader unlocked.
      *
      * @throws Exception never happens.
      */
@@ -427,7 +427,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that a file without meshes ends at once and unlocks the loader.
+     * Checks that a file without meshes ends at once and unlocks the reader.
      *
      * @throws Exception never happens.
      */
@@ -553,7 +553,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that float colours stay linear and that invalid values are repaired and reported by the loader.
+     * Checks that float colours stay linear and that invalid values are repaired and reported by the reader.
      *
      * @throws Exception never happens.
      */
@@ -722,7 +722,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that a listener that rejects an image stops the loading.
+     * Checks that a listener that rejects an image stops the reading.
      *
      * @throws Exception never happens.
      */
@@ -855,7 +855,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that the pieces of a mesh that is over the limit are the same as the ones of the binary loader.
+     * Checks that the pieces of a mesh that is over the limit are the same as the ones of the binary reader.
      *
      * @throws Exception never happens.
      */
@@ -1020,8 +1020,8 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that closing or abandoning a loading in progress releases the temporary files, and that the loader can
-     * load again.
+     * Checks that closing or abandoning a reading in progress releases the temporary files, and that the reader can
+     * read again.
      *
      * @throws Exception never happens.
      */
@@ -1107,7 +1107,7 @@ class GLTFReaderTest {
     }
 
     /**
-     * Checks that the external buffers of the file are known, before and while loading.
+     * Checks that the external buffers of the file are known, before and while reading.
      *
      * @throws Exception never happens.
      */
@@ -1275,11 +1275,11 @@ class GLTFReaderTest {
     }
 
     /**
-     * Loads every chunk.
+     * Reads every chunk.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readAll(final GeometryReader reader) throws Exception {
         final var result = new ArrayList<DataChunk>();
@@ -1291,10 +1291,10 @@ class GLTFReaderTest {
     }
 
     /**
-     * Creates a loader that returns a chunk, to be written.
+     * Creates a reader that returns a chunk, to be written.
      *
      * @param chunk chunk to be returned.
-     * @return loader.
+     * @return reader.
      * @throws Exception never happens.
      */
     private static GeometryReader sourceOf(final DataChunk chunk) throws Exception {

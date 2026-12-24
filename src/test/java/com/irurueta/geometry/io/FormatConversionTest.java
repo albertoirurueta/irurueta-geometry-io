@@ -2110,7 +2110,7 @@ class FormatConversionTest {
 
     /**
      * Checks that a point cloud with coordinates of a UTM zone, which a {@code float} cannot hold, keeps its
-     * precision through every point cloud format: the coordinates read back plus the origin of the loader are the
+     * precision through every point cloud format: the coordinates read back plus the origin of the reader are the
      * global coordinates that were written.
      *
      * @param target point cloud format.
@@ -2140,7 +2140,7 @@ class FormatConversionTest {
     }
 
     /**
-     * Checks that a point cloud with UTM coordinates read by a loader has an origin with the easting and northing, so
+     * Checks that a point cloud with UTM coordinates read by a reader has an origin with the easting and northing, so
      * the coordinates of its chunks keep their resolution.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2258,7 +2258,7 @@ class FormatConversionTest {
 
     /**
      * Checks that a binary version 3 file converted to 3MF and back to binary version 3 keeps its triangles, names and
-     * 8-bit colours, except what the mapping of 3MF changes: the transform is applied to the coordinates (the loader
+     * 8-bit colours, except what the mapping of 3MF changes: the transform is applied to the coordinates (the reader
      * applies the transforms), normals, extra attributes, lines, points and the second set of texture coordinates are
      * not written, the textures of the source are not images that 3MF can hold, so their coordinates are lost with
      * them, and the colours with float components are written as 8-bit ones, which are those that the source has.
@@ -2310,7 +2310,7 @@ class FormatConversionTest {
 
     /**
      * Checks that a binary version 3 file converted to USDA and back to binary version 3 keeps its data, except what
-     * the mapping of USD changes: the transform is applied to the coordinates by the loader, the source has no normals
+     * the mapping of USD changes: the transform is applied to the coordinates by the reader, the source has no normals
      * in chunks of lines, and Phong materials are converted to physically based ones and reported as lost.
      *
      * @throws Exception if any unexpected error occurs.
@@ -2341,7 +2341,7 @@ class FormatConversionTest {
         for (var i = 0; i < otherExpected.size(); i++) {
             assertChunkKeptThroughUsda(otherExpected.get(i), otherActual.get(i));
         }
-        // the chunk with more vertices than the loader keeps in one chunk is read back in several ones
+        // the chunk with more vertices than the reader keeps in one chunk is read back in several ones
         assertEquals(1, wideExpected.size());
         assertTrue(wideActual.size() > 1);
         assertEquals(wideExpected.get(0).getVerticesCoordinatesData().length,
@@ -2518,7 +2518,7 @@ class FormatConversionTest {
     }
 
     /**
-     * Loads every chunk of a file.
+     * Reads every chunk of a file.
      *
      * @param file file to be read.
      * @return chunks of the file.
@@ -2852,11 +2852,11 @@ class FormatConversionTest {
     }
 
     /**
-     * Reads the vertices of a file as global coordinates: the coordinates of the chunks plus the origin of the loader
-     * when it is a point cloud loader, or plus a given origin.
+     * Reads the vertices of a file as global coordinates: the coordinates of the chunks plus the origin of the reader
+     * when it is a point cloud reader, or plus a given origin.
      *
      * @param file   file to be read.
-     * @param origin origin to add, or null to use the one of the loader.
+     * @param origin origin to add, or null to use the one of the reader.
      * @return global coordinates sorted by position.
      * @throws Exception if any unexpected error occurs.
      */
@@ -2943,7 +2943,7 @@ class FormatConversionTest {
     }
 
     /**
-     * Provides every source and target that can be converted and loaded back. The USDC package is not loadable, as
+     * Provides every source and target that can be converted and read back. The USDC package is not readable, as
      * {@link USDZReader} reads only USDA.
      *
      * @return pairs of source and target.
@@ -2998,11 +2998,11 @@ class FormatConversionTest {
     }
 
     /**
-     * Opens a source file with the opt-in settings of its loader.
+     * Opens a source file with the opt-in settings of its reader.
      *
      * @param file  file to be read.
      * @param lines true to read lines, points and edges.
-     * @return loader.
+     * @return reader.
      * @throws Exception if any unexpected error occurs.
      */
     private static GeometryReader openSource(final File file, final boolean lines) throws Exception {
@@ -3613,7 +3613,7 @@ class FormatConversionTest {
      *
      * @param dir    folder of the source, which is created.
      * @param source format of the source.
-     * @return file to be loaded.
+     * @return file to be read.
      * @throws IOException if an I/O error occurs.
      */
     private static File createSfMSource(final Path dir, final SfMSource source) throws IOException {

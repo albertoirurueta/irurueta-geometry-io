@@ -119,7 +119,7 @@ class VTKReaderTest {
     Path folder;
 
     /**
-     * Checks that the default constructor creates a loader without file.
+     * Checks that the default constructor creates a reader without file.
      */
     @Test
     void constructor_whenNoArguments_createsNotReadyReader() {
@@ -180,7 +180,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that legacy and XML files are valid, and can be loaded after validating them.
+     * Checks that legacy and XML files are valid, and can be read after validating them.
      *
      * @throws Exception if something fails.
      */
@@ -220,7 +220,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that loading needs a file.
+     * Checks that reading needs a file.
      */
     @Test
     void read_whenNoFile_throwsNotReady() {
@@ -230,7 +230,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that a small legacy file is loaded.
+     * Checks that a small legacy file is read.
      *
      * @throws Exception if something fails.
      */
@@ -353,7 +353,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that the loader is locked while loading and can load again afterwards.
+     * Checks that the reader is locked while reading and can read again afterwards.
      *
      * @throws Exception if something fails.
      */
@@ -376,7 +376,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after a failure and does not keep temporary files.
+     * Checks that a reader can read again after a failure and does not keep temporary files.
      *
      * @throws Exception if something fails.
      */
@@ -396,7 +396,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that a file that is neither legacy nor XML VTK is a loader exception.
+     * Checks that a file that is neither legacy nor XML VTK is a geometry data exception.
      *
      * @throws Exception if something fails.
      */
@@ -409,7 +409,7 @@ class VTKReaderTest {
     }
 
     /**
-     * Checks that a truncated XML file is a loader exception.
+     * Checks that a truncated XML file is a geometry data exception.
      *
      * @throws Exception if something fails.
      */
@@ -439,10 +439,10 @@ class VTKReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader and closes it.
+     * Reads every chunk of a reader and closes it.
      *
-     * @param reader loader to load from.
-     * @return loaded chunks.
+     * @param reader reader to read from.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final VTKReader reader) throws Exception {
@@ -467,10 +467,10 @@ class VTKReaderTest {
     }
 
     /**
-     * Creates a loader that returns the given chunk.
+     * Creates a reader that returns the given chunk.
      *
      * @param chunk chunk to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk chunk) throws Exception {

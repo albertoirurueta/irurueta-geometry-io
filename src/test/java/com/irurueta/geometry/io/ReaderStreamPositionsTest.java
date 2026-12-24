@@ -31,7 +31,7 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Tests that ASCII files whose vertices do not fit in the cache of stream positions are loaded correctly, as happens
+ * Tests that ASCII files whose vertices do not fit in the cache of stream positions are read correctly, as happens
  * with large files obtained from 3D reconstructions.
  */
 class ReaderStreamPositionsTest {
@@ -95,11 +95,11 @@ class ReaderStreamPositionsTest {
     }
 
     /**
-     * Creates a loader.
+     * Creates a reader.
      *
      * @param ply          true for PLY, false for OBJ.
      * @param maxPositions maximum number of stream positions.
-     * @return a new loader.
+     * @return a new reader.
      * @throws LockedException never happens.
      */
     private static GeometryReader createReader(final boolean ply, final long maxPositions) throws LockedException {

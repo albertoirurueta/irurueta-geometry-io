@@ -31,7 +31,7 @@ import java.util.Set;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /**
- * Loads a 3MF file: a ZIP package with an XML model of the core specification, with the Materials and Properties
+ * Reads a 3MF file: a ZIP package with an XML model of the core specification, with the Materials and Properties
  * extension (base materials, colors and textures) and the production extension (objects in other parts of the
  * package). Beam lattices, slices and other extensions that a file requires are rejected with a clear error.
  * <p>
@@ -44,7 +44,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
  * Memory does not depend on the size of the file.
  * <p>
  * Coordinates are returned as stored, whatever the unit of the file, which is available in {@link #getUnit()} once
- * the file has been loaded. Chunks have at most {@link #getMaxVerticesInChunk()} vertices, and there is a chunk for
+ * the file has been read. Chunks have at most {@link #getMaxVerticesInChunk()} vertices, and there is a chunk for
  * each material of a mesh. Progress is notified with the bytes read (half of the progress) and the triangles
  * returned over the total (the other half), and never goes back.
  */
@@ -66,17 +66,17 @@ public class ThreeMFReader extends GeometryReader {
     private static final int COPY_BLOCK_SIZE = 64 * 1024;
 
     /**
-     * Last progress notified while loading. Progress never goes back.
+     * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
 
     /**
-     * Package that is being loaded, or null if no loading has started.
+     * Package that is being read, or null if no reading has started.
      */
     private ThreeMFPackage threeMFPackage;
 
     /**
-     * Staged model, or null if no loading has started.
+     * Staged model, or null if no reading has started.
      */
     private ThreeMFStagedModel model;
 
@@ -107,7 +107,7 @@ public class ThreeMFReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public ThreeMFReader(final File f) throws IOException {
@@ -118,7 +118,7 @@ public class ThreeMFReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     public ThreeMFReader(final GeometryReaderListener listener) {
         super(listener);
@@ -128,8 +128,8 @@ public class ThreeMFReader extends GeometryReader {
      * Constructor.
      * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     public ThreeMFReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -137,10 +137,10 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -148,7 +148,7 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Returns the mesh format of this loader.
+     * Returns the mesh format of this reader.
      *
      * @return {@link GeometryFormat#THREE_MF}.
      */
@@ -172,20 +172,20 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Gets the unit declared by the file that has been loaded. Coordinates are never scaled by this loader.
+     * Gets the unit declared by the file that has been read. Coordinates are never scaled by this reader.
      *
-     * @return unit of the file, or null if no file has been loaded yet. It is kept after the loading ends.
+     * @return unit of the file, or null if no file has been read yet. It is kept after the reading ends.
      */
     public ThreeMFUnit getUnit() {
         return unit;
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -196,7 +196,7 @@ public class ThreeMFReader extends GeometryReader {
         prepareReading();
         lastProgress = 0.0f;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without geometry ends at once
@@ -206,7 +206,7 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Closes the file provided to this loader, and deletes the temporary files, if any.
+     * Closes the file provided to this reader, and deletes the temporary files, if any.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -237,17 +237,17 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether the temporary files of the loading in progress exist.
+     * Indicates whether the temporary files of the reading in progress exist.
      *
-     * @return true if there are temporary files, which is false after the loading ends, fails, is abandoned or the
-     * loader is closed.
+     * @return true if there are temporary files, which is false after the reading ends, fails, is abandoned or the
+     * reader is closed.
      */
     boolean hasTemporaryFiles() {
         return model != null;
     }
 
     /**
-     * Abandons the loading process, if any, deleting the temporary files.
+     * Abandons the reading process, if any, deleting the temporary files.
      */
     @Override
     void abandonReading() {
@@ -338,7 +338,7 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Releases the temporary files and the package that this loader has created, but not the one of the file.
+     * Releases the temporary files and the package that this reader has created, but not the one of the file.
      */
     private void releaseResources() {
         if (model != null) {
@@ -356,7 +356,7 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Notifies the listener of the progress of the loading, which never goes back.
+     * Notifies the listener of the progress of the reading, which never goes back.
      *
      * @param progress progress, between 0 and 1.
      */
@@ -368,7 +368,7 @@ public class ThreeMFReader extends GeometryReader {
     }
 
     /**
-     * Loader iterator in charge of returning the chunks of the model, one by one and in order.
+     * Reader iterator in charge of returning the chunks of the model, one by one and in order.
      */
     private class ThreeMFReaderIterator implements DataChunkIterator {
 
@@ -421,7 +421,7 @@ public class ThreeMFReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -431,7 +431,7 @@ public class ThreeMFReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.
@@ -444,7 +444,7 @@ public class ThreeMFReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();

@@ -855,7 +855,7 @@ class JsonV2WriterTest {
     }
 
     /**
-     * Checks that a name that the loader would reject is not written, and nothing of its chunk is.
+     * Checks that a name that the reader would reject is not written, and nothing of its chunk is.
      *
      * @param attribute true to use the long name in an attribute, false to use it in the chunk.
      * @throws Exception if something fails.

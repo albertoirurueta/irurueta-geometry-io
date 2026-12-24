@@ -29,8 +29,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Loads 3D meshes and materials stored in 3DS files of Autodesk 3D Studio.
- * Data is loaded in chunks containing a limited number of vertices.
+ * Reads 3D meshes and materials stored in 3DS files of Autodesk 3D Studio.
+ * Data is read in chunks containing a limited number of vertices.
  * <p>
  * A 3DS file is a tree of chunks, each one made of an identifier (16 bits), a size (32 bits, header included) and its
  * content, all little endian. The subset that is read is: the materials ({@code MAT_ENTRY}: name, ambient, diffuse
@@ -71,12 +71,12 @@ public class ThreeDSReader extends GeometryReader {
     public static final float PROGRESS_DELTA = 0.01f;
 
     /**
-     * Iterator in charge of loading file data in chunks.
+     * Iterator in charge of reading file data in chunks.
      */
     private ThreeDSReaderIterator readerIterator;
 
     /**
-     * Materials of the last load, in file order.
+     * Materials of the last reading, in file order.
      */
     private List<ThreeDSMaterial> materials = List.of();
 
@@ -91,7 +91,7 @@ public class ThreeDSReader extends GeometryReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -104,7 +104,7 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public ThreeDSReader(final File f) throws IOException {
@@ -115,9 +115,9 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -132,8 +132,8 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public ThreeDSReader(final GeometryReaderListener listener) {
         super(listener);
@@ -142,10 +142,10 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -159,9 +159,9 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public ThreeDSReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -172,11 +172,11 @@ public class ThreeDSReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -190,10 +190,10 @@ public class ThreeDSReader extends GeometryReader {
     }
 
     /**
-     * If loader is ready to start loading a file.
+     * If reader is ready to start reading a file.
      * This is true once a file has been provided.
      *
-     * @return true if ready to start loading a file, false otherwise.
+     * @return true if ready to start reading a file, false otherwise.
      */
     @Override
     public boolean isReady() {
@@ -211,11 +211,11 @@ public class ThreeDSReader extends GeometryReader {
     }
 
     /**
-     * Determines if provided file is a valid file that can be read by this loader.
+     * Determines if provided file is a valid file that can be read by this reader.
      * A file is valid if it starts with a {@code M3DMAGIC} chunk that fits in the file and, when it has room for a
      * child, whose first child is a version, a mesh data or a keyframer chunk. A file without mesh data is valid and
-     * loads no chunks. The file access is left at the start of the file, so the file can be validated several times and
-     * loaded afterwards.
+     * gives no chunks. The file access is left at the start of the file, so the file can be validated several times and
+     * read afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -235,11 +235,11 @@ public class ThreeDSReader extends GeometryReader {
     }
 
     /**
-     * Starts the loading process of provided file.
+     * Starts the reading process of provided file.
      * This method returns a DataChunkIterator to start the iterative process to
-     * load a file in small chunks of data.
+     * read a file in small chunks of data.
      *
-     * @return a loader iterator to read the file in a step-by-step process.
+     * @return a reader iterator to read the file in a step-by-step process.
      * @throws LockedException       raised if this instance is already locked.
      * @throws NotReadyException     raised if this instance is not yet ready.
      * @throws IOException           if an I/O error occurs.
@@ -249,20 +249,20 @@ public class ThreeDSReader extends GeometryReader {
     public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
         prepareReading();
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         readerIterator = readReleasingLockOnFailure(this::createIterator);
         readerIterator.setListener(createRestartingIteratorListener());
         if (!readerIterator.hasNext()) {
-            // nothing to iterate (no objects with faces), so loading is over
+            // nothing to iterate (no objects with faces), so reading is over
             readerIterator.finish();
         }
         return readerIterator;
     }
 
     /**
-     * Gets the materials of the last load that have a diffuse texture map.
+     * Gets the materials of the last reading that have a diffuse texture map.
      *
-     * @return materials with texture, empty before loading.
+     * @return materials with texture, empty before reading.
      */
     @Override
     List<Material> getTextureMaterials() {
@@ -335,7 +335,7 @@ public class ThreeDSReader extends GeometryReader {
     private static class ThreeDSReaderIterator implements DataChunkIterator {
 
         /**
-         * Reference to loader loading the file.
+         * Reference to reader reading the file.
          */
         private final ThreeDSReader reader;
 
@@ -387,7 +387,7 @@ public class ThreeDSReader extends GeometryReader {
         /**
          * Constructor. It prepares the first chunk.
          *
-         * @param reader     loader loading the file.
+         * @param reader     reader reading the file.
          * @param fileLength length of the file in bytes.
          * @param dataStart  start of the children of the mesh data chunk.
          * @param dataEnd    end of the mesh data chunk.
@@ -420,7 +420,7 @@ public class ThreeDSReader extends GeometryReader {
         }
 
         /**
-         * Indicates if there is another chunk of data to be loaded.
+         * Indicates if there is another chunk of data to be read.
          *
          * @return true if there is another chunk of data, false otherwise.
          */
@@ -430,7 +430,7 @@ public class ThreeDSReader extends GeometryReader {
         }
 
         /**
-         * Loads and returns next chunk of data, if available.
+         * Reads and returns next chunk of data, if available.
          *
          * @return next chunk of data.
          * @throws NotAvailableException thrown if no more data is available.

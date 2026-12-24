@@ -23,7 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 /**
- * Loads 3D meshes stored in COLLADA files ({@code .dae}, versions 1.4 and 1.5). Data is loaded in chunks containing a
+ * Reads 3D meshes stored in COLLADA files ({@code .dae}, versions 1.4 and 1.5). Data is read in chunks containing a
  * limited number of vertices.
  * <p>
  * The geometries, materials (effects), textures and the visual scene are read, and the scene graph is flattened: the
@@ -31,7 +31,7 @@ import java.nio.file.Files;
  * skinning (a skinned mesh is read in its bind shape) are not read.
  * <p>
  * Coordinates are returned as stored, with no change of units or up axis: {@link #getMetersPerUnit()} and
- * {@link #getUpAxis()} give the units and the up axis that the document declares, once it has been loaded. Textures are
+ * {@link #getUpAxis()} give the units and the up axis that the document declares, once it has been read. Textures are
  * referred to by file name: the diffuse texture map of a material has the name stored in the document, and writers
  * request the image from their listener or find it next to the source file.
  * <p>
@@ -81,7 +81,7 @@ public class COLLADAReader extends AbstractStagedReader {
      * Constructor.
      *
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -94,7 +94,7 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     public COLLADAReader(final File f) throws IOException {
@@ -104,9 +104,9 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
+     * @param f                  file to be read.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -120,8 +120,8 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      */
     public COLLADAReader(final GeometryReaderListener listener) {
         super(listener);
@@ -130,10 +130,10 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -146,9 +146,9 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress and when
-     *                 loading process starts or finishes.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
      * @throws IOException if an I/O error occurs.
      */
     public COLLADAReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -158,11 +158,11 @@ public class COLLADAReader extends AbstractStagedReader {
     /**
      * Constructor.
      *
-     * @param f                  file to be loaded.
-     * @param listener           listener to be notified of loading progress and when
-     *                           loading process starts or finishes.
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
      * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
-     *                           Once this value is exceeded when loading a file, a new chunk of data is
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
      *                           created.
      * @throws IllegalArgumentException if maximum number of vertices allowed in
      *                                  a chunk is lower than 1.
@@ -175,7 +175,7 @@ public class COLLADAReader extends AbstractStagedReader {
     }
 
     /**
-     * Gets the format of the loaded file.
+     * Gets the format of the file that was read.
      *
      * @return {@link GeometryFormat#COLLADA}.
      */
@@ -185,9 +185,9 @@ public class COLLADAReader extends AbstractStagedReader {
     }
 
     /**
-     * Determines if provided file is a valid file that can be read by this loader.
+     * Determines if provided file is a valid file that can be read by this reader.
      * A file is valid if its root element is {@code COLLADA}. The file access is left at the start of the file, so the
-     * file can be validated several times and loaded afterwards.
+     * file can be validated several times and read afterwards.
      *
      * @return true if file is valid, false otherwise.
      * @throws LockedException raised if this instance is already locked.
@@ -207,18 +207,18 @@ public class COLLADAReader extends AbstractStagedReader {
     }
 
     /**
-     * Gets the size of a unit of the loaded document, in meters. Coordinates are not scaled by it.
+     * Gets the size of a unit of the document that was read, in meters. Coordinates are not scaled by it.
      *
-     * @return meters per unit, 1 if the document does not say or before loading a file.
+     * @return meters per unit, 1 if the document does not say or before reading a file.
      */
     public double getMetersPerUnit() {
         return metersPerUnit;
     }
 
     /**
-     * Gets the up axis of the loaded document. Coordinates are not rotated by it.
+     * Gets the up axis of the document that was read. Coordinates are not rotated by it.
      *
-     * @return up axis, {@link COLLADAUpAxis#Y} if the document does not say or before loading a file.
+     * @return up axis, {@link COLLADAUpAxis#Y} if the document does not say or before reading a file.
      */
     public COLLADAUpAxis getUpAxis() {
         return upAxis;

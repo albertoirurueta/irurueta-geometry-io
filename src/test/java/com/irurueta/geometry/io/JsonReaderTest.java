@@ -392,7 +392,7 @@ class JsonReaderTest {
     Path tempDir;
 
     /**
-     * Checks the state of a loader without file.
+     * Checks the state of a reader without file.
      */
     @Test
     void constructor_whenNoArguments_hasExpectedState() {
@@ -409,7 +409,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks the state of a loader created with a file.
+     * Checks the state of a reader created with a file.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -423,7 +423,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks the state of a loader created with a listener.
+     * Checks the state of a reader created with a listener.
      */
     @Test
     void constructor_whenListener_hasListenerButNoFile() {
@@ -438,7 +438,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks the state of a loader created with a file and a listener.
+     * Checks the state of a reader created with a file and a listener.
      *
      * @throws IOException if an I/O error occurs.
      */
@@ -453,7 +453,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a loader without file cannot validate or load.
+     * Checks that a reader without file cannot validate or read.
      */
     @Test
     void isValidFile_whenNoFile_throwsIOException() {
@@ -645,7 +645,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a locked loader cannot validate files.
+     * Checks that a locked reader cannot validate files.
      *
      * @throws Exception if something fails.
      */
@@ -660,7 +660,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a file can be loaded after being validated.
+     * Checks that a file can be read after being validated.
      *
      * @throws Exception if something fails.
      */
@@ -674,7 +674,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a locked loader cannot load again.
+     * Checks that a locked reader cannot read again.
      *
      * @throws Exception if something fails.
      */
@@ -689,7 +689,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks the life cycle of a load: notifications, lock, chunks, progress and loading again.
+     * Checks the life cycle of a reading: notifications, lock, chunks, progress and reading again.
      *
      * @throws Exception if something fails.
      */
@@ -735,7 +735,7 @@ class JsonReaderTest {
             assertTrue(values.get(0) > 0.0f);
             assertEquals(1.0f, values.get(values.size() - 1));
 
-            // it can be loaded again
+            // it can be read again
             assertEquals(SEVERAL_CHUNKS, readAll(reader).size());
             verify(listener, times(2)).onReadEnd(reader);
         }
@@ -794,7 +794,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a file that is not a JSON mesh is rejected and the loader is unlocked.
+     * Checks that a file that is not a JSON mesh is rejected and the reader is unlocked.
      *
      * @param content content of the file.
      * @throws Exception if something fails.
@@ -820,7 +820,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a loader that failed can load another file.
+     * Checks that a reader that failed can read another file.
      *
      * @throws Exception if something fails.
      */
@@ -835,7 +835,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a corrupted chunk is reported by next, and that the loader is unlocked.
+     * Checks that a corrupted chunk is reported by next, and that the reader is unlocked.
      *
      * @throws Exception if something fails.
      */
@@ -875,7 +875,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a truncated file is reported and that the loader is unlocked.
+     * Checks that a truncated file is reported and that the reader is unlocked.
      *
      * @param fraction part of the file that is kept, in percent.
      * @throws Exception if something fails.
@@ -975,7 +975,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a rejected texture stops the loading and unlocks the loader.
+     * Checks that a rejected texture stops the reading and unlocks the reader.
      *
      * @throws Exception if something fails.
      */
@@ -996,7 +996,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a corrupted image stops the loading and unlocks the loader.
+     * Checks that a corrupted image stops the reading and unlocks the reader.
      *
      * @throws Exception if something fails.
      */
@@ -1122,7 +1122,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that writing a loaded JSON file gives the same bytes, in both encodings.
+     * Checks that writing a JSON file that was read gives the same bytes, in both encodings.
      *
      * @param base64   true to write arrays as base64.
      * @param streamed true to read the file without mapping it.
@@ -1150,7 +1150,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that writing a loaded JSON file with textures gives the same bytes, with embedded and with remote
+     * Checks that writing a JSON file that was read with textures gives the same bytes, with embedded and with remote
      * textures.
      *
      * @param embedded true to embed the images, false to write remote URLs only.
@@ -1302,7 +1302,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a version 1 document that is wrong after the last chunk is reported and the loader is unlocked.
+     * Checks that a version 1 document that is wrong after the last chunk is reported and the reader is unlocked.
      *
      * @throws Exception if something fails.
      */
@@ -1320,7 +1320,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a truncated version 1 file is rejected and the loader is unlocked.
+     * Checks that a truncated version 1 file is rejected and the reader is unlocked.
      *
      * @param fraction percentage of the file that is kept.
      * @throws Exception if something fails.
@@ -1748,10 +1748,10 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that the temporary file is deleted when the loader is closed, or abandons the loading, before the last
-     * piece, and that the loader can load again.
+     * Checks that the temporary file is deleted when the reader is closed, or abandons the reading, before the last
+     * piece, and that the reader can read again.
      *
-     * @param close true to close the loader, false to abandon the loading.
+     * @param close true to close the reader, false to abandon the reading.
      * @throws Exception if something fails.
      */
     @ParameterizedTest
@@ -1783,7 +1783,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Checks that a limit that cannot hold a primitive fails, unlocks the loader and leaves no temporary file.
+     * Checks that a limit that cannot hold a primitive fails, unlocks the reader and leaves no temporary file.
      *
      * @param content chunk of the document.
      * @param limit   limit of vertices.
@@ -1827,7 +1827,7 @@ class JsonReaderTest {
 
     /**
      * Checks that chunks over the limit that are not valid are reported, whether they are found while they are copied
-     * or when they are divided, that the loader is unlocked, and that the temporary file is deleted.
+     * or when they are divided, that the reader is unlocked, and that the temporary file is deleted.
      *
      * @param chunk chunk of the document.
      * @throws Exception if something fails.
@@ -1877,7 +1877,7 @@ class JsonReaderTest {
             assertFalse(reader.isLocked());
             assertNull(reader.getStagingPath());
 
-            // and the loader can be used again
+            // and the reader can be used again
             reader.setFile(write("valid-split.json", HEAD + "\"textures\":[],\"chunks\":[" + SIX_POINTS
                     + "],\"materials\":[]}"));
             assertEquals(2, readAll(reader).size());
@@ -2154,7 +2154,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Writes chunks as a JSON document through a mocked loader.
+     * Writes chunks as a JSON document through a mocked reader.
      *
      * @param chunks  chunks to be written.
      * @param version version of the document.
@@ -2173,7 +2173,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Writes chunks as a binary file through a mocked loader.
+     * Writes chunks as a binary file through a mocked reader.
      *
      * @param chunks chunks to be written.
      * @param file   file to be written.
@@ -2184,10 +2184,10 @@ class JsonReaderTest {
     }
 
     /**
-     * Creates a loader that returns some chunks.
+     * Creates a reader that returns some chunks.
      *
      * @param chunks chunks to be returned.
-     * @return the mocked loader.
+     * @return the mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader mockReader(final List<DataChunk> chunks) throws Exception {
@@ -2201,7 +2201,7 @@ class JsonReaderTest {
     }
 
     /**
-     * Writes chunks as a JSON document of version 1 through a mocked loader.
+     * Writes chunks as a JSON document of version 1 through a mocked reader.
      *
      * @param chunks chunks to be written.
      * @return written bytes.
@@ -2265,10 +2265,10 @@ class JsonReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader that is ready.
-     * @return loaded chunks.
+     * @param reader reader that is ready.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final GeometryReader reader) throws Exception {

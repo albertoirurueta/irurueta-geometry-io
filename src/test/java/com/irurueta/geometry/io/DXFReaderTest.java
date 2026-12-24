@@ -154,7 +154,7 @@ class DXFReaderTest {
     Path folder;
 
     /**
-     * Checks that the default constructor creates a loader without file.
+     * Checks that the default constructor creates a reader without file.
      */
     @Test
     void constructor_whenNoArguments_createsNotReadyReader() {
@@ -216,7 +216,7 @@ class DXFReaderTest {
     }
 
     /**
-     * Checks that a file is valid, in each encoding, and can be loaded after validating it.
+     * Checks that a file is valid, in each encoding, and can be read after validating it.
      *
      * @param encoding encoding.
      * @throws Exception if something fails.
@@ -276,7 +276,7 @@ class DXFReaderTest {
     }
 
     /**
-     * Checks that loading needs a file.
+     * Checks that reading needs a file.
      */
     @Test
     void read_whenNoFile_throwsNotReady() {
@@ -455,7 +455,7 @@ class DXFReaderTest {
     }
 
     /**
-     * Checks that a loader can load again after a failure and does not keep temporary files.
+     * Checks that a reader can read again after a failure and does not keep temporary files.
      *
      * @throws Exception if something fails.
      */
@@ -476,7 +476,7 @@ class DXFReaderTest {
     }
 
     /**
-     * Checks that a polyface mesh with a face index out of range is a loader exception.
+     * Checks that a polyface mesh with a face index out of range is a geometry data exception.
      *
      * @throws Exception if something fails.
      */
@@ -540,11 +540,11 @@ class DXFReaderTest {
     }
 
     /**
-     * Writes a file and loads it with both file accesses, checking that they return the same.
+     * Writes a file and reads it with both file accesses, checking that they return the same.
      *
      * @param content  content of the file.
      * @param encoding encoding.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private List<DataChunk> read(final DXFTestFile content, final Encoding encoding) throws Exception {
@@ -557,10 +557,10 @@ class DXFReaderTest {
     }
 
     /**
-     * Loads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader to load from.
-     * @return loaded chunks.
+     * @param reader reader to read from.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readAll(final DXFReader reader) throws Exception {
@@ -573,11 +573,11 @@ class DXFReaderTest {
     }
 
     /**
-     * Loads a file with a memory limit.
+     * Reads a file with a memory limit.
      *
-     * @param f     file to load.
+     * @param f     file to read.
      * @param limit limit to keep files in memory.
-     * @return loaded chunks.
+     * @return chunks read.
      * @throws Exception if something fails.
      */
     private static List<DataChunk> readWithLimit(final File f, final long limit) throws Exception {

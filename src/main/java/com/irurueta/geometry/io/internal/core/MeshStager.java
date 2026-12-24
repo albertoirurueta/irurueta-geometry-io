@@ -869,7 +869,7 @@ public final class MeshStager<K> implements AutoCloseable {
         private static final long serialVersionUID = 1L;
 
         /**
-         * Load factor of the map.
+         * Read factor of the map.
          */
         private static final float LOAD_FACTOR = 0.75f;
 

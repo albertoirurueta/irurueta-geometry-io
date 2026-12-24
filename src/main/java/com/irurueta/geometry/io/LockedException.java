@@ -16,7 +16,7 @@
 package com.irurueta.geometry.io;
 
 /**
- * Raised when a GeometryReader is locked because it is already loading a file.
+ * Raised when a GeometryReader is locked because it is already reading a file.
  */
 public class LockedException extends GeometryIOException {
 

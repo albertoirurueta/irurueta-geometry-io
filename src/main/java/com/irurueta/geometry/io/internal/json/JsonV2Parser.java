@@ -30,7 +30,7 @@ import java.util.stream.Stream;
 /**
  * Reads a JSON v2 document (see {@link JsonV2Format}) through a {@link JsonParser}.
  * <p>
- * The document is read in the order that a loader needs: {@link #readStructure()} checks the format and the version
+ * The document is read in the order that a reader needs: {@link #readStructure()} checks the format and the version
  * and finds where the textures, the chunks and the materials are, {@link #readTextures(TextureHandler)} and
  * {@link #readMaterials()} read them, and {@link #hasNextChunk()} and {@link #readChunk()} read one chunk each time.
  * The materials, the counts and the global bounding box are written after the chunks, so the structure uses the

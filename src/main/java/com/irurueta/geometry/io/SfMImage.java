@@ -27,9 +27,9 @@ import com.irurueta.geometry.Quaternion;
  * This class exists because {@code irurueta-geometry} has no record of an image that holds a name, the identifier of
  * its camera and a list of keypoints together with the pose.
  * <p>
- * Pose convention (the one of COLMAP, used by every loader): the rotation is the world-to-camera rotation, the
+ * Pose convention (the one of COLMAP, used by every reader): the rotation is the world-to-camera rotation, the
  * center is the position of the camera in world coordinates, and the camera looks along +z, with x pointing right
- * and y pointing down. A world point {@code X} is in camera coordinates {@code R (X - C)}. Loaders of formats that
+ * and y pointing down. A world point {@code X} is in camera coordinates {@code R (X - C)}. Readers of formats that
  * use another convention convert to this one.
  * <p>
  * Pixel convention: the origin is the top-left corner of the image and y points down. When the size of the image of

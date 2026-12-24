@@ -482,10 +482,10 @@ class AbstractSplatWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader reader(final DataChunk... chunks) throws Exception {
@@ -503,7 +503,7 @@ class AbstractSplatWriterTest {
     /**
      * Creates a mocked writer to a stream, whose abstract methods record what the base class gives them.
      *
-     * @param reader loader of the source.
+     * @param reader reader of the source.
      * @return mocked writer.
      * @throws Exception if something fails.
      */

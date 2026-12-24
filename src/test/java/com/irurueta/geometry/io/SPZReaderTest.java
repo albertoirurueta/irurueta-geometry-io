@@ -230,7 +230,7 @@ class SPZReaderTest {
     /**
      * Checks the default state.
      *
-     * @throws IOException if the loader fails.
+     * @throws IOException if the reader fails.
      */
     @Test
     void constructor_whenNoFile_isNotReadyAndDefaults() throws IOException {
@@ -245,7 +245,7 @@ class SPZReaderTest {
     /**
      * Checks that every constructor sets file and chunk size.
      *
-     * @throws IOException if the loader fails.
+     * @throws IOException if the reader fails.
      */
     @Test
     void constructor_whenArguments_setsThem() throws IOException {
@@ -274,7 +274,7 @@ class SPZReaderTest {
     /**
      * Checks that a gzip file with the magic number is valid.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void isValidFile_whenGzipWithMagic_returnsTrue() throws Exception {
@@ -287,7 +287,7 @@ class SPZReaderTest {
     /**
      * Checks that other files are not valid.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void isValidFile_whenNotGzipOrWrongMagic_returnsFalse() throws Exception {
@@ -302,11 +302,11 @@ class SPZReaderTest {
     }
 
     /**
-     * Checks that every version and degree loads the expected values.
+     * Checks that every version and degree reads the expected values.
      *
      * @param version version of the file.
      * @param degree  degree of the harmonics.
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @ParameterizedTest
     @MethodSource("versionsAndDegrees")
@@ -324,7 +324,7 @@ class SPZReaderTest {
     /**
      * Checks the antialiased flag and that extensions are skipped.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenExtensionsAndAntialiased_skipsExtensions() throws Exception {
@@ -341,7 +341,7 @@ class SPZReaderTest {
     /**
      * Checks that small chunks give the same values and that bounds are those of the chunk.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenSmallChunks_splitsPoints() throws Exception {
@@ -372,7 +372,7 @@ class SPZReaderTest {
     /**
      * Checks that progress is notified and a file without splats finishes at once.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenListenerAndNoSplats_notifiesProgressAndFinishes() throws Exception {
@@ -388,9 +388,9 @@ class SPZReaderTest {
     }
 
     /**
-     * Checks that closing in the middle of a loading releases the loader.
+     * Checks that closing in the middle of a reading releases the reader.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void close_whenReadingInProgress_doesNotFail() throws Exception {
@@ -403,9 +403,9 @@ class SPZReaderTest {
     }
 
     /**
-     * Checks that abandoning the loading allows to load again.
+     * Checks that abandoning the reading allows to read again.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void abandonReading_whenReadingInProgress_allowsReadingAgain() throws Exception {
@@ -421,7 +421,7 @@ class SPZReaderTest {
     /**
      * Checks that a file that starts with the magic number without gzip is version 4.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenRawMagic_throwsVersion4Error() throws Exception {
@@ -438,7 +438,7 @@ class SPZReaderTest {
      * Checks versions that are not supported.
      *
      * @param version version of the header.
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @ParameterizedTest
     @MethodSource("badVersions")
@@ -454,7 +454,7 @@ class SPZReaderTest {
      * Checks a count that does not match the size of the file.
      *
      * @param count declared count.
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @ParameterizedTest
     @MethodSource("badCounts")
@@ -471,7 +471,7 @@ class SPZReaderTest {
     /**
      * Checks an invalid degree and an invalid magic number.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenInvalidDegreeOrMagic_throwsGeometryDataException() throws Exception {
@@ -488,7 +488,7 @@ class SPZReaderTest {
     /**
      * Checks a header that is cut and a gzip stream that is cut.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenTruncated_throwsGeometryDataException() throws Exception {
@@ -513,7 +513,7 @@ class SPZReaderTest {
     /**
      * Checks the committed sample that is not antialiased against the same splats in a 3DGS PLY.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenSampleLizard_matchesPly() throws Exception {
@@ -543,7 +543,7 @@ class SPZReaderTest {
     /**
      * Checks the antialiased committed sample.
      *
-     * @throws Exception if the loader fails.
+     * @throws Exception if the reader fails.
      */
     @Test
     void read_whenSampleRacoon_isAntialiased() throws Exception {
@@ -566,7 +566,7 @@ class SPZReaderTest {
     }
 
     /**
-     * Versions that cannot be loaded.
+     * Versions that cannot be read.
      *
      * @return versions.
      */
@@ -586,9 +586,9 @@ class SPZReaderTest {
     /**
      * Reads every chunk.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return values.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static Read collect(final GeometryReader reader) throws Exception {
         final var read = new Read();
@@ -616,11 +616,11 @@ class SPZReaderTest {
     }
 
     /**
-     * Loads a sample, closing the loader.
+     * Reads a sample, closing the reader.
      *
      * @param file file.
      * @return values.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static Read collectPly(final File file) throws Exception {
         try (var reader = new PLYReader(file)) {
@@ -768,12 +768,12 @@ class SPZReaderTest {
     }
 
     /**
-     * Checks loaded values against the decoding of the arrays, written independently of the loader.
+     * Checks the values read against the decoding of the arrays, written independently of the reader.
      *
      * @param f       arrays.
      * @param version version.
      * @param degree  degree.
-     * @param read    loaded values.
+     * @param read    values read.
      */
     private static void assertExpected(final Fixture f, final int version, final int degree, final Read read) {
         final var n = f.count;

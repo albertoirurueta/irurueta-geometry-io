@@ -215,7 +215,7 @@ class BundlerReaderTest {
     private static final long MISSING_ID = 99L;
 
     /**
-     * Checks that the constructor without arguments leaves the loader without file.
+     * Checks that the constructor without arguments leaves the reader without file.
      */
     @Test
     void constructor_whenNoArguments_hasNoFile() {
@@ -263,7 +263,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that constructors with a file make the loader ready.
+     * Checks that constructors with a file make the reader ready.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -298,7 +298,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks the format and the capabilities of the loader.
+     * Checks the format and the capabilities of the reader.
      */
     @Test
     void getGeometryFormat_whenCalled_returnsBundler() {
@@ -354,7 +354,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a loader without file cannot validate.
+     * Checks that a reader without file cannot validate.
      */
     @Test
     void isValidFile_whenNoFile_throwsIOException() {
@@ -364,7 +364,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a loader that is loading cannot validate.
+     * Checks that a reader that is reading cannot validate.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -548,7 +548,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that the image list file cannot be set while loading, and that it can be set without a file.
+     * Checks that the image list file cannot be set while reading, and that it can be set without a file.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -595,7 +595,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that the image list next to the model, and the one set explicitly, are files read by the loader that a
+     * Checks that the image list next to the model, and the one set explicitly, are files read by the reader that a
      * writer must not write over, and that other files are not.
      *
      * @param directory temporary directory.
@@ -639,7 +639,7 @@ class BundlerReaderTest {
 
     /**
      * Checks that the size of the images is not read when it is disabled, and that the option cannot change while
-     * loading.
+     * reading.
      *
      * @param directory temporary directory.
      * @throws Exception if the files cannot be written.
@@ -754,7 +754,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a loader without file is not ready.
+     * Checks that a reader without file is not ready.
      */
     @Test
     void getCameras_whenNoFile_throwsNotReadyException() {
@@ -768,7 +768,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks the counts of the file and that they cannot be read while loading.
+     * Checks the counts of the file and that they cannot be read while reading.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -808,7 +808,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that malformed cameras make the images fail and unlock the loader.
+     * Checks that malformed cameras make the images fail and unlock the reader.
      *
      * @param camera lines of the camera.
      * @param folder temporary directory.
@@ -915,7 +915,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks the points loaded, with colours and the track length.
+     * Checks the points read, with colours and the track length.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -964,7 +964,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a far origin is subtracted from the points loaded but the tracks keep the coordinates.
+     * Checks that a far origin is subtracted from the points read but the tracks keep the coordinates.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1002,7 +1002,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a file without points gives an empty iterator and unlocks the loader.
+     * Checks that a file without points gives an empty iterator and unlocks the reader.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1062,7 +1062,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a file can be loaded twice.
+     * Checks that a file can be read twice.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1078,7 +1078,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that loading fails when the file ends before the last point, and that the loader is unlocked.
+     * Checks that reading fails when the file ends before the last point, and that the reader is unlocked.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1100,7 +1100,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that loading fails when the number of points cannot fit in the file.
+     * Checks that reading fails when the number of points cannot fit in the file.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1117,7 +1117,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that a file that is not a Bundler file cannot be loaded.
+     * Checks that a file that is not a Bundler file cannot be read.
      *
      * @param directory temporary directory.
      * @throws Exception if the file cannot be written.
@@ -1133,7 +1133,7 @@ class BundlerReaderTest {
     }
 
     /**
-     * Checks that malformed points make the loading fail.
+     * Checks that malformed points make the reading fail.
      *
      * @param point  lines of the point.
      * @param folder temporary directory.
@@ -1303,11 +1303,11 @@ class BundlerReaderTest {
     }
 
     /**
-     * Reads every chunk of a loader.
+     * Reads every chunk of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return chunks.
-     * @throws Exception if loading fails.
+     * @throws Exception if reading fails.
      */
     private static List<DataChunk> readChunks(final BundlerReader reader) throws Exception {
         final var chunks = new ArrayList<DataChunk>();
@@ -1319,9 +1319,9 @@ class BundlerReaderTest {
     }
 
     /**
-     * Reads every image of a loader.
+     * Reads every image of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return images.
      * @throws Exception if reading fails.
      */
@@ -1336,9 +1336,9 @@ class BundlerReaderTest {
     }
 
     /**
-     * Reads every track of a loader.
+     * Reads every track of a reader.
      *
-     * @param reader loader.
+     * @param reader reader.
      * @return tracks.
      * @throws Exception if reading fails.
      */
@@ -1356,7 +1356,7 @@ class BundlerReaderTest {
      * Checks that every observation of the tracks reprojects its point, through the camera and its distortion and
      * through the pinhole camera of each image, and that the images and cameras are the ones of the scene.
      *
-     * @param reader loader of the scene.
+     * @param reader reader of the scene.
      * @param scene  scene.
      * @param sized  true when the sizes of the images are known, so that the pixels have their origin at the corner.
      * @throws Exception if reading fails.
@@ -1431,7 +1431,7 @@ class BundlerReaderTest {
      * Checks the points of the chunks against the scene.
      *
      * @param scene  scene.
-     * @param chunks chunks loaded.
+     * @param chunks chunks read.
      * @param origin origin subtracted from the coordinates.
      */
     private static void assertPoints(final Scene scene, final List<DataChunk> chunks, final double[] origin) {

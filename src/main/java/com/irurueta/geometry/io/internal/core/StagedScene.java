@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Scene staged by a loader of {@code AbstractStagedReader}: the meshes that have been staged in temporary files, and
+ * Scene staged by a reader of {@code AbstractStagedReader}: the meshes that have been staged in temporary files, and
  * the instances of them that the chunks come from, each one with the transform of its node. A mesh can have several
  * instances. Instances own the meshes: {@link #close()} deletes their temporary files.
  */

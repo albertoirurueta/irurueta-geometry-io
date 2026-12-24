@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Writes the points of a loaded geometry into a PCD file (Point Cloud Library), version 0.7, as
+ * Writes the points of a geometry that is read into a PCD file (Point Cloud Library), version 0.7, as
  * {@code DATA ascii} or {@code DATA binary} ({@code binary_compressed} is not written).
  * <p>
  * The fields are {@code x y z}, {@code normal_x normal_y normal_z} when there are normals, {@code rgb} (4 bytes of
@@ -124,7 +124,7 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param file   file where the PCD is written.
      */
     public PCDWriter(final GeometryReader reader, final File file) {
@@ -134,7 +134,7 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a file.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param file     file where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */
@@ -145,7 +145,7 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader loader to load a 3D file.
+     * @param reader reader to read a 3D file.
      * @param stream stream where the PCD is written.
      */
     public PCDWriter(final GeometryReader reader, final OutputStream stream) {
@@ -155,7 +155,7 @@ public class PCDWriter extends PointCloudWriter {
     /**
      * Constructor to write into a stream, which is flushed but not closed.
      *
-     * @param reader   loader to load a 3D file.
+     * @param reader   reader to read a 3D file.
      * @param stream   stream where the PCD is written.
      * @param listener listener to be notified of progress changes or when writing starts or finishes.
      */

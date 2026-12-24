@@ -16,21 +16,21 @@
 package com.irurueta.geometry.io;
 
 /**
- * Interface of listener in charge of notifying when material loading starts,
- * ends or to notify loading progress.
+ * Interface of listener in charge of notifying when material reading starts,
+ * ends or to notify reading progress.
  */
 public interface MaterialReaderListener {
     /**
      * This method is called when a MaterialReader starts decoding a file.
      *
-     * @param reader Loader decoding a material file.
+     * @param reader Reader decoding a material file.
      */
     void onReadStart(MaterialReader reader);
 
     /**
      * This method is called when a MaterialReader ends decoding a file.
      *
-     * @param reader Loader decoding a material file.
+     * @param reader Reader decoding a material file.
      */
     void onReadEnd(MaterialReader reader);
 
@@ -38,7 +38,7 @@ public interface MaterialReaderListener {
      * This method is called when texture validation is needed, to ensure that
      * a texture file is in a recognized image format.
      *
-     * @param reader  Loader decoding a material file.
+     * @param reader  Reader decoding a material file.
      * @param texture A texture.
      * @return true if texture is valid, false otherwise.
      */

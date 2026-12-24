@@ -1043,7 +1043,7 @@ public class ThreeDSChunk {
      * positioned right after the header.
      *
      * @param fileAccess file access to read the chunk header from.
-     * @return loaded chunk header.
+     * @return header of the chunk read.
      * @throws IOException if an I/O error occurs.
      */
     public static ThreeDSChunk read(final AbstractFileAccess fileAccess) throws IOException {

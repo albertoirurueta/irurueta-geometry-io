@@ -26,12 +26,12 @@ import java.io.InputStream;
 import java.util.List;
 
 /**
- * Base of the loaders whose files are not in a convenient order (the coordinates can come after the faces that use
+ * Base of the readers whose files are not in a convenient order (the coordinates can come after the faces that use
  * them, and faces can have any number of corners). In {@link #read()} the subclass reads the whole file into a
  * {@link StagedScene}, whose data is in temporary files, and the iterator then builds the chunks of each instance of a
  * mesh with an {@link IndexedChunkBuilder}, applying the transform of the instance, so chunks have no transform.
  * Memory does not depend on the size of the file. Temporary files are deleted when the iterator finishes or fails,
- * and by {@link #close()} and when loading is abandoned.
+ * and by {@link #close()} and when reading is abandoned.
  * <p>
  * Progress is notified with the bytes read while staging (half of the progress) and with the primitives returned over
  * the total (the other half), and never goes back.
@@ -49,12 +49,12 @@ abstract class AbstractStagedReader extends GeometryReader {
     private static final float PROGRESS_STEP = 0.005f;
 
     /**
-     * Last progress notified while loading. Progress never goes back.
+     * Last progress notified while reading. Progress never goes back.
      */
     private float lastProgress;
 
     /**
-     * Scene that is being returned, or null if no loading has started or it has finished.
+     * Scene that is being returned, or null if no reading has started or it has finished.
      */
     private StagedScene scene;
 
@@ -73,7 +73,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f file to be loaded.
+     * @param f file to be read.
      * @throws IOException if an I/O error occurs.
      */
     protected AbstractStagedReader(final File f) throws IOException {
@@ -83,7 +83,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param listener listener to be notified of loading progress.
+     * @param listener listener to be notified of reading progress.
      */
     protected AbstractStagedReader(final GeometryReaderListener listener) {
         super(listener);
@@ -92,8 +92,8 @@ abstract class AbstractStagedReader extends GeometryReader {
     /**
      * Constructor.
      *
-     * @param f        file to be loaded.
-     * @param listener listener to be notified of loading progress.
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
      * @throws IOException if an I/O error occurs.
      */
     protected AbstractStagedReader(final File f, final GeometryReaderListener listener) throws IOException {
@@ -101,7 +101,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     }
 
     /**
-     * Indicates whether this loader is ready to load a file.
+     * Indicates whether this reader is ready to read a file.
      *
      * @return true if a file has been set.
      */
@@ -111,10 +111,10 @@ abstract class AbstractStagedReader extends GeometryReader {
     }
 
     /**
-     * Loads the file: stages it, and returns an iterator over its chunks.
+     * Reads the file: stages it, and returns an iterator over its chunks.
      *
      * @return iterator over the chunks.
-     * @throws LockedException       if this loader is locked.
+     * @throws LockedException       if this reader is locked.
      * @throws NotReadyException     if no file has been set.
      * @throws IOException           if an I/O error occurs.
      * @throws GeometryDataException if the file is corrupted or cannot be interpreted.
@@ -124,7 +124,7 @@ abstract class AbstractStagedReader extends GeometryReader {
         prepareReading();
         lastProgress = 0.0f;
 
-        // do not leave this loader locked if file cannot be loaded
+        // do not leave this reader locked if file cannot be read
         final var iterator = readReleasingLockOnFailure(this::startReading);
         if (!iterator.hasNext()) {
             // a file without geometry ends at once
@@ -164,7 +164,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     }
 
     /**
-     * Abandons the loading process and deletes the temporary files.
+     * Abandons the reading process and deletes the temporary files.
      */
     @Override
     void abandonReading() {
@@ -173,7 +173,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     }
 
     /**
-     * Reads the file and stages its meshes. Called while this loader is locked.
+     * Reads the file and stages its meshes. Called while this reader is locked.
      *
      * @param progress object to notify the progress of reading.
      * @return scene with the staged meshes. This class deletes its temporary files.
@@ -183,11 +183,11 @@ abstract class AbstractStagedReader extends GeometryReader {
     abstract StagedScene stage(Progress progress) throws IOException, GeometryDataException;
 
     /**
-     * Starts the loading process.
+     * Starts the reading process.
      *
      * @return iterator over the chunks.
      * @throws IOException           if an I/O error occurs.
-     * @throws GeometryDataException if the file cannot be loaded.
+     * @throws GeometryDataException if the file cannot be read.
      */
     private StagedIterator startReading() throws IOException, GeometryDataException {
         releaseResources();
@@ -226,7 +226,7 @@ abstract class AbstractStagedReader extends GeometryReader {
     }
 
     /**
-     * Notifies the progress of reading the file, which is the first half of the progress of loading.
+     * Notifies the progress of reading the file, which is the first half of the total progress.
      */
     final class Progress {
 
@@ -365,7 +365,7 @@ abstract class AbstractStagedReader extends GeometryReader {
                 throw new NotAvailableException();
             }
 
-            // do not leave loader locked if file cannot be read
+            // do not leave reader locked if file cannot be read
             final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);
             if (!hasNext()) {
                 finish();
@@ -374,7 +374,7 @@ abstract class AbstractStagedReader extends GeometryReader {
         }
 
         /**
-         * Releases the temporary files, notifies the end and unlocks the loader.
+         * Releases the temporary files, notifies the end and unlocks the reader.
          */
         void finish() {
             releaseResources();

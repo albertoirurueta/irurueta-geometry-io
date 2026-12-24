@@ -590,7 +590,7 @@ class VTKWriterTest {
     /**
      * Writes a mesh to a stream.
      *
-     * @param reader loader of the mesh.
+     * @param reader reader of the mesh.
      * @param mode   storage mode.
      * @return written bytes.
      * @throws Exception if something fails.
@@ -629,9 +629,9 @@ class VTKWriterTest {
     }
 
     /**
-     * Creates a loader of the square made of two triangles.
+     * Creates a reader of the square made of two triangles.
      *
-     * @return loader.
+     * @return reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader squareReader() throws Exception {
@@ -657,10 +657,10 @@ class VTKWriterTest {
     }
 
     /**
-     * Creates a loader that returns the given chunks.
+     * Creates a reader that returns the given chunks.
      *
      * @param chunks chunks to be returned.
-     * @return mocked loader.
+     * @return mocked reader.
      * @throws Exception if something fails.
      */
     private static GeometryReader createReader(final DataChunk... chunks) throws Exception {
