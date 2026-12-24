@@ -40,9 +40,9 @@ and `Wuson.off` are over 50 KB.
 | `spz-hornedlizard-150.splat` | 150 splats | 0 | x -163.582 .. 128.640; y -170.979 .. 148.786; z -196.621 .. 103.528 (RDF) | 4800 bytes | numpy |
 | `spz-hornedlizard-150.ply` | 150 | 0 | the same as `.splat` | 3DGS PLY | MeshLab |
 
-DXF vertex counts are of distinct coordinates; the loader may return more vertices (one for each corner of a `3DFACE`, joined only
+DXF vertex counts are of distinct coordinates; the reader may return more vertices (one for each corner of a `3DFACE`, joined only
 for consecutive faces), so tests compare triangles and the bounding box. The cube of the OFF and VRML samples has 6 quads, which a
-loader returns as 12 triangles.
+reader returns as 12 triangles.
 
 ## Licence of the Assimp samples (BSD 3-Clause)
 
