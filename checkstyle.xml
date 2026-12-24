@@ -40,7 +40,7 @@
 		</module>
 		<module name="HideUtilityClassConstructor"/>
 		<module name="MutableException"/>
-		<!-- Relaxed from 2: loaders legitimately declare several checked exceptions (same as irurueta-numerical) -->
+		<!-- Relaxed from 2: readers legitimately declare several checked exceptions (same as irurueta-numerical) -->
 		<module name="ThrowsCount">
 		    <property name="max" value="4"/>
 		</module>
