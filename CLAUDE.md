@@ -37,6 +37,10 @@ report-only (no goal is bound to the build) and command-line runs use the projec
 Every build regenerates the tracked file `src/main/resources/com/irurueta/geometry/io/build-info.properties`: do not
 commit it.
 
+`maven-enforcer-plugin` (`requireReleaseDeps`, `onlyWhenRelease`) fails the build when the project version is a release
+and any dependency, transitive ones included, is a SNAPSHOT. `-SNAPSHOT` builds are not affected. So SNAPSHOT
+dependencies must be replaced by their final versions before a release.
+
 Before creating a pull request, generate the Javadoc of both main and test sources without errors:
 
 ```bash
