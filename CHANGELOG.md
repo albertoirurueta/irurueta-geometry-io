@@ -253,6 +253,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `OBJReader` does not apply the first `usemtl` to the faces before it, and does not return an empty chunk when the
   material changes before any face is read.
 - Updated `irurueta-geometry` to 1.7.0-SNAPSHOT and `irurueta-statistics` (test scope) to 1.4.2.
+- The build of a release version now fails if it depends on SNAPSHOT versions (`maven-enforcer-plugin`) (#83).
 - Quality: Checkstyle, PMD, CPD and SpotBugs now report no findings on `src/main`. Duplicated code in the readers and
   writers was removed and the static-analysis plugins use the project configuration from the command line. There is no
   public API change.
